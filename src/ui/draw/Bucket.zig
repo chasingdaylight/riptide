@@ -7,7 +7,7 @@
 //! After `DR_Bucket`, `dr_bucket_make`, the bucket stacks (`draw.mdesk`),
 //! `dr_rect`, `dr_img`, `dr_blur` and `dr_sub_bucket` (`src/draw/draw.h`,
 //! `draw.c`), commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c)
-//! Epic Games Tools.
+//! Epic Games Tools. The text calls are in `text.zig`.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -15,6 +15,7 @@ const batch = @import("batch.zig");
 const geo3d = @import("geo3d.zig");
 const pass = @import("pass.zig");
 const stack = @import("stack.zig");
+const text_mod = @import("text.zig");
 
 const Allocator = std.mem.Allocator;
 const rgl = rstd.rgl;
@@ -50,6 +51,9 @@ pub fn create(arena: Allocator) Allocator.Error!*Bucket {
 
 pub const geo3dBegin = geo3d.geo3dBegin;
 pub const mesh = geo3d.mesh;
+pub const text = text_mod.text;
+pub const textRun = text_mod.textRun;
+pub const truncatedFancyRunList = text_mod.truncatedFancyRunList;
 
 // The stacks; push returns the value it hides, pop the value it removes, and
 // pop panics when nothing is pushed.
