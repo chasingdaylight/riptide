@@ -46,6 +46,10 @@ typedef struct RiptideFormDesc {
     int height;
     const RiptideControl *controls;
     int count;
+    // the order the Tab key takes the controls in, by their places in the
+    // table, and how many it names; NULL and 0 for the table's order
+    const int *tab_order;
+    int tab_count;
 } RiptideFormDesc;
 
 // A form being shown. It must stay where it is once riptide_create was

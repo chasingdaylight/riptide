@@ -90,17 +90,17 @@ test "a click in tab-order mode takes the number under it, else the control" {
     // the box of 10 is wider than that of 9
     try testing.expectEqual(13, order.numberBox(&three.controls[0], 9).width);
     try testing.expectEqual(20, order.numberBox(&three.controls[0], 10).width);
-    try testing.expectEqual(1, order.numberAt(three.controls, 2, 32));
-    try testing.expectEqual(2, order.numberAt(three.controls, 30, 75));
-    try testing.expectEqual(null, order.numberAt(three.controls, 100, 100));
+    try testing.expectEqual(1, order.numberAt(three.controls, &.{ 1, 2, 3 }, 2, 32));
+    try testing.expectEqual(2, order.numberAt(three.controls, &.{ 1, 2, 3 }, 30, 75));
+    try testing.expectEqual(null, order.numberAt(three.controls, &.{ 1, 2, 3 }, 100, 100));
     const stacked = [_]Form.Control{
         .{ .kind = .label, .name = "under", .x = 0, .y = 0, .width = 100, .height = 100 },
         .{ .kind = .label, .name = "over", .x = 20, .y = 20, .width = 40, .height = 40 },
     };
     // the number of the control beneath still shows, and is taken
-    try testing.expectEqual(0, order.numberAt(&stacked, 2, 2));
-    try testing.expectEqual(1, order.numberAt(&stacked, 50, 50));
-    try testing.expectEqual(0, order.numberAt(&stacked, 80, 80));
+    try testing.expectEqual(0, order.numberAt(&stacked, &.{ 1, 2 }, 2, 2));
+    try testing.expectEqual(1, order.numberAt(&stacked, &.{ 1, 2 }, 50, 50));
+    try testing.expectEqual(0, order.numberAt(&stacked, &.{ 1, 2 }, 80, 80));
 }
 
 test "numbering goes on until each control has a number, then starts over" {
@@ -109,4 +109,51 @@ test "numbering goes on until each control has a number, then starts over" {
     try testing.expectEqual(2, order.nextAfter(3, 2, 1));
     try testing.expectEqual(2, order.nextAfter(3, 1, 2));
     try testing.expectEqual(0, order.nextAfter(3, 2, 2));
+}
+
+fn expectTabOrder(session: *const Session, want: []const u32) !void {
+    const got = try session.tabOrder(gpa);
+    defer gpa.free(got);
+    try testing.expectEqualSlices(u32, want, got);
+}
+
+test "restacking keeps the tab order, which the form then holds" {
+    var session: Session = try .init(gpa, &three);
+    defer session.deinit();
+    _ = try session.click(0, false);
+    try session.restack(.front);
+    try expectNames(&session, &.{ "b", "c", "a" });
+    try expectTabOrder(&session, &.{ 0, 1, 2 });
+    try testing.expect(session.form.tab_order != null);
+    try testing.expect(try session.undo());
+    try testing.expectEqual(null, session.form.tab_order);
+}
+
+test "a tab order of its own, set as one step, follows controls added and removed" {
+    var session: Session = try .init(gpa, &three);
+    defer session.deinit();
+    // the rows' order is no change
+    try session.setTabOrder(&.{ 0, 1, 2 });
+    try testing.expect(!session.canUndo());
+    try testing.expectEqual(null, session.form.tab_order);
+    try session.setTabOrder(&.{ 2, 0, 1 });
+    try expectTabOrder(&session, &.{ 2, 0, 1 });
+    _ = try session.add(.button, 0, 90);
+    try expectTabOrder(&session, &.{ 2, 0, 1, 3 });
+    _ = try session.click(0, false);
+    try session.removeSelected();
+    try expectTabOrder(&session, &.{ 2, 1, 3 });
+    try session.duplicateSelected();
+    try session.selectAll();
+    try session.paste(&.{session.controls.items[0]});
+    try expectTabOrder(&session, &.{ 2, 1, 3, 4 });
+    try session.selectAll();
+    try session.removeSelected();
+    try testing.expectEqual(null, session.form.tab_order);
+    try testing.expect(session.current().problem() == null);
+    // each was a step
+    for (0..4) |_| try testing.expect(try session.undo());
+    try expectTabOrder(&session, &.{ 2, 0, 1 });
+    try testing.expect(try session.undo());
+    try testing.expectEqual(null, session.form.tab_order);
 }

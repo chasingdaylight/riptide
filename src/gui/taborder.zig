@@ -10,7 +10,7 @@ const app = &App.app;
 
 /// Whether the mode is on
 pub var on: bool = false;
-/// How many controls, from the first, have their new place
+/// How many places of the tab order, from the first, are given in this round
 pub var next: usize = 0;
 
 /// Turns the mode on or off; it starts with nothing selected and no new place given
@@ -26,16 +26,33 @@ pub fn leave() void {
     if (on) toggle();
 }
 
+/// Each control's place in the tab order, from 1, allocated with the app's allocator
+pub fn places() error{OutOfMemory}![]usize {
+    const ids = try app.session.tabOrder(app.gpa);
+    defer app.gpa.free(ids);
+    return order.tabPlaces(app.gpa, app.session.controls.items, ids);
+}
+
 /// A click on the form, in form pixels: the control there takes the next
 /// place, as one step
 pub fn click(x: i32, y: i32) error{OutOfMemory}!void {
-    const controls = app.session.controls.items;
-    const index = order.numberAt(controls, x, y) orelse return;
+    const session = &app.session;
+    const controls = session.controls.items;
+    const ids = try session.tabOrder(app.gpa);
+    defer app.gpa.free(ids);
+    const at = try order.tabPlaces(app.gpa, controls, ids);
+    defer app.gpa.free(at);
+    const index = order.numberAt(controls, at, x, y) orelse return;
+    if (at[index] == 0) return;
+    const place = at[index] - 1;
     // an undo may have taken controls away since
-    next = @min(next, controls.len - 1);
-    const new = try order.numbered(app.gpa, controls.len, index, next);
+    next = @min(next, ids.len - 1);
+    const moved = try order.numbered(app.gpa, ids.len, place, next);
+    defer app.gpa.free(moved);
+    const new = try app.gpa.alloc(u32, ids.len);
     defer app.gpa.free(new);
-    try app.session.reorder(new);
-    next = order.nextAfter(controls.len, index, next);
+    for (moved, new) |from, *id| id.* = ids[from];
+    try session.setTabOrder(new);
+    next = order.nextAfter(ids.len, place, next);
     try surface.changed();
 }

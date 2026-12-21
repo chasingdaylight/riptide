@@ -16,5 +16,6 @@ test {
     _ = @import("_test/read.zig");
     _ = @import("_test/standard.zig");
     _ = @import("_test/syntax.zig");
+    _ = @import("_test/tab_order.zig");
     _ = @import("_test/write.zig");
 }

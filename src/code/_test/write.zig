@@ -63,7 +63,8 @@ test "a changed value replaces that value alone" {
     cs[2].name = "upper";
     form.controls = cs;
     var body = try replace(a, zig.texts[0], ".text = \"Your name:\", .x = 16", ".text = \"Name \\\"\u{e9}\\\":\", .x = -20");
-    body = try replace(a, body, "loud,", "upper,");
+    body = try replace(a, body, "name, loud, greeting", "name, upper, greeting");
+    body = try replace(a, body, ".loud, .greeting", ".upper, .greeting");
     try expectWritten(a, &zig, &form, body, "");
 
     const c = try example(a, "hello/hello.form.c");
@@ -74,6 +75,7 @@ test "a changed value replaces that value alone" {
     form.controls = ccs;
     body = try replace(a, c.texts[0], "L\"Your name:\"", "L\"Name \\\"\\u00e9\\\":\"");
     body = try replace(a, body, "[HELLO_LOUD]", "[HELLO_UPPER]");
+    body = try replace(a, body, "HELLO_LOUD, HELLO_GREETING", "HELLO_UPPER, HELLO_GREETING");
     const header = try replace(a, c.texts[1], "HELLO_LOUD,", "HELLO_UPPER,");
     try expectWritten(a, &c, &form, body, header);
 }
@@ -128,6 +130,8 @@ test "a control added, removed and moved takes its row, name and comments" {
     // the check box, with its comment, goes first; the label goes; a button comes last
     const button: Form.Control = .{ .id = 99, .kind = .button, .name = "ok", .text = "OK", .x = 1, .y = 2, .width = 88, .height = 26, .handlers = .init(.{ .click = "ok", .change = "", .select = "" }) };
     form.controls = &.{ z[2], z[0], z[1], z[4], button };
+    // the tab order is its own: the check box after Close
+    form.tab_order = &.{ z[0].id, z[1].id, z[4].id, z[2].id, button.id };
     const rows = zig.texts[0];
     const loud_row = "        // read when the name changes; a click alone does nothing\n        .{ .kind = .checkbox, .text = \"In capitals\", .x = 100, .y = 50, .width = 120, .height = 20 },\n";
     const greeting_row = "        .{ .kind = .label, .text = \"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20 },\n";
@@ -136,6 +140,7 @@ test "a control added, removed and moved takes its row, name and comments" {
     body = try replace(a, body, "    .controls = &.{\n", "    .controls = &.{\n" ++ loud_row);
     body = try replace(a, body, "handlers.close },\n", "handlers.close },\n        .{ .kind = .button, .text = \"OK\", .x = 1, .y = 2, .width = 88, .height = 26, .click = handlers.ok },\n");
     body = try replace(a, body, "enum { prompt, name, loud, greeting, close }", "enum { loud, prompt, name, close, ok }");
+    body = try replace(a, body, ".prompt, .name, .loud, .greeting, .close", ".prompt, .name, .close, .loud, .ok");
     try expectWritten(a, &zig, &form, body, "");
 
     const c = try example(a, "hello/hello.form.c");
@@ -145,11 +150,13 @@ test "a control added, removed and moved takes its row, name and comments" {
     c_button.name = "HELLO_OK";
     c_button.handlers.set(.click, "hello_ok");
     form.controls = &.{ k[2], k[0], k[1], k[4], c_button };
+    form.tab_order = &.{ k[0].id, k[1].id, k[4].id, k[2].id, c_button.id };
     const c_loud = "    // read when the name changes; a click alone does nothing\n    [HELLO_LOUD] = { .kind = RIPTIDE_CHECKBOX, .text = L\"In capitals\", .x = 100, .y = 50, .width = 120, .height = 20 },\n";
     body = try replace(a, c.texts[0], c_loud, "");
     body = try replace(a, body, "    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L\"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20 },\n", "");
     body = try replace(a, body, "[HELLO_COUNT] = {\n", "[HELLO_COUNT] = {\n" ++ c_loud);
     body = try replace(a, body, ".click = hello_close },\n", ".click = hello_close },\n    [HELLO_OK] = { .kind = RIPTIDE_BUTTON, .text = L\"OK\", .x = 1, .y = 2, .width = 88, .height = 26, .click = hello_ok },\n");
+    body = try replace(a, body, "HELLO_PROMPT, HELLO_NAME, HELLO_LOUD, HELLO_GREETING, HELLO_CLOSE", "HELLO_PROMPT, HELLO_NAME, HELLO_CLOSE, HELLO_LOUD, HELLO_OK");
     var header = try replace(a, c.texts[1], "    // read when the name changes; a click alone does nothing\n    HELLO_LOUD,\n", "");
     header = try replace(a, header, "    HELLO_GREETING,\n", "");
     header = try replace(a, header, "enum {\n", "enum {\n    // read when the name changes; a click alone does nothing\n    HELLO_LOUD,\n");
@@ -252,9 +259,11 @@ test "a form without controls" {
     const zig = try example(a, "hello/hello.form.zig");
     var form = zig.form;
     form.controls = &.{};
+    form.tab_order = null;
     const empty = try files.update(a, &zig, &form);
     try testing.expect(std.mem.find(u8, empty.texts[0], "pub const Control = enum {};\n") != null);
     try testing.expect(std.mem.find(u8, empty.texts[0], "    .controls = &.{},\n") != null);
+    try testing.expect(std.mem.find(u8, empty.texts[0], "tab_order") == null);
     // and one again
     form.controls = zig.form.controls[0..1];
     const one = try files.update(a, &empty, &form);
@@ -263,8 +272,10 @@ test "a form without controls" {
     const c = try example(a, "hello/hello.form.c");
     form = c.form;
     form.controls = &.{};
+    form.tab_order = null;
     const c_empty = try files.update(a, &c, &form);
     try testing.expect(std.mem.find(u8, c_empty.texts[0], "[HELLO_COUNT] = {};\n") != null);
     try testing.expect(std.mem.find(u8, c_empty.texts[1], "enum {\n    HELLO_COUNT\n};\n") != null);
     try testing.expect(std.mem.find(u8, c_empty.texts[1], "hello_close") == null);
+    try testing.expect(std.mem.find(u8, c_empty.texts[0], "tab_") == null);
 }

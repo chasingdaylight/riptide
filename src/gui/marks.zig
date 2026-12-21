@@ -33,7 +33,12 @@ pub fn update() void {
     }
     const shape = win32.CreateRectRgn(0, 0, 0, 0) orelse return;
     if (taborder.on) {
-        for (session.controls.items, 1..) |*control, n| addBox(shape, scaled(order.numberBox(control, n)));
+        const places = taborder.places() catch {
+            _ = win32.DeleteObject(shape);
+            return;
+        };
+        defer app.gpa.free(places);
+        for (session.controls.items, places) |*control, n| addBox(shape, scaled(order.numberBox(control, n)));
     }
     for (session.selection.items.items) |index| {
         const m = selection_marks.of(Session.rect(&session.controls.items[index]), app.dpi);
@@ -104,15 +109,17 @@ fn paintNumbers(dc: ?win32.HDC) void {
     const old_font = win32.SelectObject(dc, app.font);
     defer _ = win32.SelectObject(dc, old_font);
     _ = win32.SetBkMode(dc, win32.TRANSPARENT);
+    const places = taborder.places() catch return;
+    defer app.gpa.free(places);
     var digits: [20]u16 = undefined;
-    for (app.session.controls.items, 0..) |*control, i| {
-        const r = scaled(order.numberBox(control, i + 1));
-        const done = i < taborder.next;
+    for (app.session.controls.items, places) |*control, place| {
+        const r = scaled(order.numberBox(control, place));
+        const done = place <= taborder.next;
         _ = win32.SelectObject(dc, if (done) solid else hollow);
         _ = win32.SetTextColor(dc, if (done) white else blue);
         _ = win32.Rectangle(dc, r.x, r.y, r.x + r.width, r.y + r.height);
         var text: [20]u8 = undefined;
-        const number = std.fmt.bufPrint(&text, "{d}", .{i + 1}) catch continue;
+        const number = std.fmt.bufPrint(&text, "{d}", .{place}) catch continue;
         for (number, digits[0..number.len]) |ch, *wide| wide.* = ch;
         var box: win32.RECT = .{ .left = r.x, .top = r.y, .right = r.x + r.width, .bottom = r.y + r.height };
         _ = win32.DrawTextW(dc, @ptrCast(&digits), @intCast(number.len), &box, .{ .SINGLELINE = 1, .VCENTER = 1, .CENTER = 1 });
