@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const boundaries = @import("boundaries.zig");
+const cmds = @import("../commands/__root__.zig");
 const commands = @import("commands.zig");
 const Drag = @import("Drag.zig");
 const core = @import("../core/__root__.zig");
@@ -19,7 +20,6 @@ const View = @import("View.zig");
 
 const Allocator = std.mem.Allocator;
 const Bounds = core.Bounds;
-const Command = commands.Command;
 const Id = Panel.Id;
 const State = core.State;
 
@@ -31,8 +31,10 @@ rules: []const View.Rule,
 states: View.States,
 /// Given to every view.
 user: ?*anyopaque = null,
-/// Asked for during the frame, run by `applyCommands`.
-queue: std.ArrayList(Command) = .empty,
+/// Where the frame's commands wait; the program's.
+queue: *cmds.Queue,
+/// The program's table of commands, for the names menus show.
+specs: []const cmds.Spec,
 frames_alive: u64 = 0,
 /// The panels jump to their places instead of moving there once.
 layout_reset: bool = true,
@@ -42,26 +44,63 @@ add_menu_panel: Id = 0,
 /// The tab being dragged, if one is.
 drag: Drag = .{},
 
-pub fn init(gpa: Allocator, tree: *Tree, rules: []const View.Rule) Frame {
-    return .{ .gpa = gpa, .tree = tree, .rules = rules, .states = .init(gpa) };
+pub fn init(gpa: Allocator, tree: *Tree, rules: []const View.Rule, queue: *cmds.Queue, specs: []const cmds.Spec) Frame {
+    return .{ .gpa = gpa, .tree = tree, .rules = rules, .states = .init(gpa), .queue = queue, .specs = specs };
 }
 
 pub fn deinit(self: *Frame) void {
-    self.queue.deinit(self.gpa);
     self.states.deinit();
 }
 
-/// Queues `c` for `applyCommands` (`rd_cmd`).
-pub fn push(self: *Frame, c: Command) Allocator.Error!void {
-    try self.queue.append(self.gpa, c);
+/// Queues the panel command `kind` (`rd_cmd`).
+pub fn push(self: *Frame, kind: commands.Kind, regs: cmds.Regs) Allocator.Error!void {
+    try self.queue.push(@tagName(kind), regs);
 }
 
-/// Runs the commands queued, in order, and drops the states of the tabs
-/// they closed.
-pub fn applyCommands(self: *Frame) Allocator.Error!void {
-    defer self.queue.clearRetainingCapacity();
-    for (self.queue.items) |c| try c.apply(self.tree);
+/// Queues `run_command` for the command `name`, for the focused panel and
+/// its selected tab, as a menu does.
+pub fn pushRun(self: *Frame, name: []const u8) Allocator.Error!void {
+    var regs = commands.regsFromTree(self.tree);
+    regs.cmd_name = name;
+    try self.queue.push(cmds.run_command.name, regs);
+}
+
+/// Runs `c` if it is `run_command`, a panel or tab command, or a view's
+/// command, which opens the view in a new tab of its panel; false for
+/// another. Call `pruneStates` after.
+pub fn run(self: *Frame, c: cmds.Cmd) Allocator.Error!bool {
+    if (try cmds.run_command.run(self.queue, c)) return true;
+    if (try commands.run(self.tree, c)) return true;
+    if (View.ruleFromName(self.rules, c.name)) |rule| {
+        var regs = c.regs;
+        regs.string = rule.name;
+        try self.push(.build_tab, regs);
+        return true;
+    }
+    return false;
+}
+
+/// Drops the states of the tabs that are gone.
+pub fn pruneStates(self: *Frame) void {
     self.states.prune(self.tree);
+}
+
+/// Puts `tree` in place of the frame's tree, whose tabs' states go with
+/// it, and has the panels jump to their places (`reset_to_default_panels`).
+pub fn resetTree(self: *Frame, tree: Tree) void {
+    self.states.deinit();
+    self.states = .init(self.gpa);
+    self.tree.deinit();
+    self.tree.* = tree;
+    self.drag = .{};
+    self.layout_reset = true;
+}
+
+/// Runs the commands queued that are the panels', in order, passing over
+/// others, then `pruneStates`.
+pub fn applyCommands(self: *Frame) Allocator.Error!void {
+    while (self.queue.next()) |c| _ = try self.run(c);
+    self.pruneStates();
 }
 
 /// Builds the panels in `content`, between `beginBuild` and `endBuild`,

@@ -1,161 +1,154 @@
-//! The panel and tab commands, as values: the frame queues them while it
-//! builds and runs them after, by the IDs of the panels and tabs they
-//! name, so that a command whose panel or tab is gone does nothing. The
-//! table `specs` gives each a name and a title for menus, made for the
-//! focused panel and its selected tab.
+//! The panel and tab commands: their entries in a table of commands, the
+//! lists of them the Panel and Tab menus show, and how each runs on a
+//! panel tree by the IDs its parameters name, so that a command whose
+//! panel or tab is gone does nothing.
 //!
-//! After `rd_cmd` and the panel and tab entries of `RD_CmdTable`
-//! (`src/raddbg/raddbg_core.c`, `raddbg.mdesk`), commit d33d0a49 of
-//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
+//! After the panel and tab entries of `RD_CmdTable`
+//! (`src/raddbg/raddbg.mdesk`), the Panel and Tab menus and the panel and
+//! tab cases of `rd_frame` (`src/raddbg/raddbg_core.c`), commit d33d0a49
+//! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
+const cmds = @import("../commands/__root__.zig");
 const core = @import("../core/__root__.zig");
 const Panel = @import("Panel.zig");
 const Tree = @import("Tree.zig");
 
 const Allocator = std.mem.Allocator;
+const Cmd = cmds.Cmd;
 const Dir2 = core.Dir2;
-const Id = Panel.Id;
-const Side = core.Side;
+const Regs = cmds.Regs;
+const Spec = cmds.Spec;
 
-pub const Command = union(enum) {
-    /// `NewPanelLeft` and the rest
-    new_panel: struct { panel: Id, dir: Dir2 },
-    /// `SplitPanel` from a tab dropped on a split's drop site
-    split_with_tab: struct { dst: Id, dir: Dir2, origin: Id, tab: Id },
-    close_panel: Id,
-    focus_panel: Id,
+/// The commands; each is queued by its tag's name.
+pub const Kind = enum {
+    reset_to_default_panels,
+    new_panel_left,
+    new_panel_up,
+    new_panel_right,
+    new_panel_down,
+    split_panel,
     next_panel,
     prev_panel,
-    /// `FocusTab`; no tab selects none.
-    focus_tab: struct { panel: Id, tab: ?Id },
+    focus_panel,
+    close_panel,
+    focus_tab,
     next_tab,
     prev_tab,
-    /// `MoveTabRight`, `MoveTabLeft`
-    shift_tab: struct { tab: Id, side: Side },
-    /// `MoveView`: after `prev`, or first without one
-    move_tab: struct { tab: Id, dst: Id, prev: ?Id },
-    /// `BuildTab`; `view` must outlive the queue.
-    open_tab: struct { panel: Id, view: []const u8 },
-    close_tab: Id,
-    /// `TabBarTop`, `TabBarBottom`
-    tab_bar_side: struct { panel: Id, side: Side },
+    move_tab_right,
+    move_tab_left,
+    build_tab,
+    close_tab,
+    move_view,
+    tab_bar_top,
+    tab_bar_bottom,
+};
 
-    /// Runs the command on `tree`.
-    pub fn apply(self: Command, tree: *Tree) Allocator.Error!void {
-        switch (self) {
-            .new_panel => |c| if (tree.panelFromId(c.panel)) |p| {
-                _ = try tree.split(p, c.dir);
-            },
-            .split_with_tab => |c| {
-                const dst = tree.panelFromId(c.dst) orelse return;
-                const origin = tree.panelFromId(c.origin) orelse return;
-                const tab = tree.tabFromId(c.tab) orelse return;
-                if (tab.panel != origin) return;
-                try tree.splitWithTab(dst, c.dir, origin, tab);
-            },
-            .close_panel => |id| if (tree.panelFromId(id)) |p| tree.closePanel(p),
-            .focus_panel => |id| if (tree.panelFromId(id)) |p| tree.focusPanel(p),
-            .next_panel => tree.cyclePanel(.next),
-            .prev_panel => tree.cyclePanel(.prev),
-            .focus_tab => |c| if (tree.panelFromId(c.panel)) |p| {
-                const tab = if (c.tab) |t| tree.tabFromId(t) orelse return else null;
-                if (tab) |t| if (t.panel != p) return;
-                tree.focusTab(p, tab);
-            },
-            .next_tab => tree.cycleTab(.next),
-            .prev_tab => tree.cycleTab(.prev),
-            .shift_tab => |c| if (tree.tabFromId(c.tab)) |t| try tree.shiftTab(t, c.side),
-            .move_tab => |c| {
-                const tab = tree.tabFromId(c.tab) orelse return;
-                const dst = tree.panelFromId(c.dst) orelse return;
-                const prev = if (c.prev) |id| tree.tabFromId(id) orelse return else null;
-                if (prev) |p| if (p.panel != dst) return;
-                try tree.moveTab(tab, dst, prev);
-            },
-            .open_tab => |c| if (tree.panelFromId(c.panel)) |p| {
-                _ = try tree.openTab(p, c.view);
-            },
-            .close_tab => |id| if (tree.tabFromId(id)) |t| tree.closeTab(t),
-            .tab_bar_side => |c| if (tree.panelFromId(c.panel)) |p| tree.setTabSide(p, c.side),
-        }
+/// Their entries, in the order of the reference's table.
+pub const specs = [_]Spec{
+    .{ .name = "reset_to_default_panels", .display_name = "Reset To Default Panel Layout", .description = "Resets the window to the default panel layout.", .search_tags = "panel" },
+    .{ .name = "new_panel_left", .display_name = "Split Panel Left", .description = "Creates a new panel to the left of the active panel.", .search_tags = "panel" },
+    .{ .name = "new_panel_up", .display_name = "Split Panel Up", .description = "Creates a new panel at the top of the active panel.", .search_tags = "panel" },
+    .{ .name = "new_panel_right", .display_name = "Split Panel Right", .description = "Creates a new panel to the right of the active panel.", .search_tags = "panel" },
+    .{ .name = "new_panel_down", .display_name = "Split Panel Down", .description = "Creates a new panel at the bottom of the active panel.", .search_tags = "panel" },
+    .{ .name = "split_panel", .display_name = "Split Panel", .description = "Creates a new panel in a given direction, and moves a tab to it, if specified.", .list_in_ui = false },
+    .{ .name = "next_panel", .display_name = "Focus Next Panel", .description = "Cycles the active panel forward." },
+    .{ .name = "prev_panel", .display_name = "Focus Previous Panel", .description = "Cycles the active panel backwards." },
+    .{ .name = "focus_panel", .display_name = "Focus Panel", .description = "Focuses a new panel.", .list_in_ui = false },
+    .{ .name = "close_panel", .display_name = "Close Panel", .description = "Closes the currently active panel." },
+    .{ .name = "focus_tab", .display_name = "Focus Tab", .description = "Focuses the passed tab within its containing panel.", .list_in_ui = false },
+    .{ .name = "next_tab", .display_name = "Focus Next Tab", .description = "Focuses the next tab on the active panel." },
+    .{ .name = "prev_tab", .display_name = "Focus Previous Tab", .description = "Focuses the previous tab on the active panel." },
+    .{ .name = "move_tab_right", .display_name = "Move Tab Right", .description = "Moves the selected tab right one slot." },
+    .{ .name = "move_tab_left", .display_name = "Move Tab Left", .description = "Moves the selected tab left one slot." },
+    .{ .name = "build_tab", .display_name = "Build Tab", .description = "Opens a new tab with the parameterized view specification.", .list_in_ui = false },
+    .{ .name = "close_tab", .display_name = "Close Tab", .description = "Closes the currently opened tab." },
+    .{ .name = "move_view", .display_name = "Move View", .description = "Moves a view to a new panel.", .list_in_ui = false },
+    .{ .name = "tab_bar_top", .display_name = "Anchor Tab Bar To Top", .description = "Anchors a panel's tab bar to the top of the panel." },
+    .{ .name = "tab_bar_bottom", .display_name = "Anchor Tab Bar To Bottom", .description = "Anchors a panel's tab bar to the bottom of the panel." },
+};
+
+comptime {
+    for (specs, @typeInfo(Kind).@"enum".field_names) |s, n| std.debug.assert(std.mem.eql(u8, s.name, n));
+}
+
+/// The Panel menu's commands, an empty name a divider.
+pub const panel_menu = [_][]const u8{
+    "new_panel_up",            "new_panel_down", "new_panel_right", "new_panel_left", "close_panel",    "",
+    "next_panel",              "prev_panel",     "",                "tab_bar_top",    "tab_bar_bottom", "",
+    "reset_to_default_panels",
+};
+
+/// The Tab menu's commands, an empty name a divider.
+pub const tab_menu = [_][]const u8{ "close_tab", "", "move_tab_left", "move_tab_right", "", "next_tab", "prev_tab" };
+
+/// What a command is run with by default: the focused panel and its
+/// selected tab (`rd_regs`).
+pub fn regsFromTree(tree: *const Tree) Regs {
+    const tab = tree.focused.selected_tab;
+    return .{ .panel = tree.focused.id, .tab = if (tab) |t| t.id else 0, .view = if (tab) |t| t.id else 0 };
+}
+
+/// Runs `cmd` on `tree` if it is a panel or tab command; false otherwise.
+/// `reset_to_default_panels` is the frame's, which has the default layout.
+pub fn run(tree: *Tree, cmd: Cmd) Allocator.Error!bool {
+    const kind = std.meta.stringToEnum(Kind, cmd.name) orelse return false;
+    const r = cmd.regs;
+    switch (kind) {
+        .reset_to_default_panels => return false,
+        .new_panel_left => try newPanel(tree, r.panel, .left),
+        .new_panel_up => try newPanel(tree, r.panel, .up),
+        .new_panel_right => try newPanel(tree, r.panel, .right),
+        .new_panel_down => try newPanel(tree, r.panel, .down),
+        .split_panel => try splitPanel(tree, r),
+        .next_panel => tree.cyclePanel(.next),
+        .prev_panel => tree.cyclePanel(.prev),
+        .focus_panel => if (tree.panelFromId(r.panel)) |p| tree.focusPanel(p),
+        .close_panel => if (tree.panelFromId(r.panel)) |p| tree.closePanel(p),
+        .focus_tab => focusTab(tree, r),
+        .next_tab => tree.cycleTab(.next),
+        .prev_tab => tree.cycleTab(.prev),
+        .move_tab_right => if (tree.tabFromId(r.tab)) |t| try tree.shiftTab(t, .max),
+        .move_tab_left => if (tree.tabFromId(r.tab)) |t| try tree.shiftTab(t, .min),
+        .build_tab => if (tree.panelFromId(r.panel)) |p| {
+            _ = try tree.openTab(p, r.string);
+        },
+        .close_tab => if (tree.tabFromId(r.tab)) |t| tree.closeTab(t),
+        .move_view => try moveView(tree, r),
+        .tab_bar_top => if (tree.panelFromId(r.panel)) |p| tree.setTabSide(p, .min),
+        .tab_bar_bottom => if (tree.panelFromId(r.panel)) |p| tree.setTabSide(p, .max),
     }
-};
-
-/// A command for a menu: its name, its title, and the command it is for
-/// the focused panel and its selected tab, if it applies.
-pub const Spec = struct {
-    name: []const u8,
-    title: []const u8,
-    make: *const fn (tree: *const Tree) ?Command,
-};
-
-/// The panel commands and the tab commands, in the order of the
-/// reference's Panel and Tab menus; an empty name is a divider.
-pub const panel_specs = [_]Spec{
-    .{ .name = "new_panel_up", .title = "Split Panel Up", .make = newPanel(.up) },
-    .{ .name = "new_panel_down", .title = "Split Panel Down", .make = newPanel(.down) },
-    .{ .name = "new_panel_right", .title = "Split Panel Right", .make = newPanel(.right) },
-    .{ .name = "new_panel_left", .title = "Split Panel Left", .make = newPanel(.left) },
-    .{ .name = "close_panel", .title = "Close Panel", .make = closePanel },
-    divider,
-    .{ .name = "next_panel", .title = "Focus Next Panel", .make = always(.next_panel) },
-    .{ .name = "prev_panel", .title = "Focus Previous Panel", .make = always(.prev_panel) },
-    divider,
-    .{ .name = "tab_bar_top", .title = "Anchor Tab Bar To Top", .make = tabBar(.min) },
-    .{ .name = "tab_bar_bottom", .title = "Anchor Tab Bar To Bottom", .make = tabBar(.max) },
-};
-
-pub const tab_specs = [_]Spec{
-    .{ .name = "close_tab", .title = "Close Tab", .make = closeTab },
-    divider,
-    .{ .name = "move_tab_left", .title = "Move Tab Left", .make = shiftTab(.min) },
-    .{ .name = "move_tab_right", .title = "Move Tab Right", .make = shiftTab(.max) },
-    divider,
-    .{ .name = "next_tab", .title = "Focus Next Tab", .make = always(.next_tab) },
-    .{ .name = "prev_tab", .title = "Focus Previous Tab", .make = always(.prev_tab) },
-};
-
-pub const divider: Spec = .{ .name = "", .title = "", .make = always(null) };
-
-fn always(comptime c: ?Command) *const fn (*const Tree) ?Command {
-    return struct {
-        fn make(_: *const Tree) ?Command {
-            return c;
-        }
-    }.make;
+    return true;
 }
 
-fn newPanel(comptime dir: Dir2) *const fn (*const Tree) ?Command {
-    return struct {
-        fn make(tree: *const Tree) ?Command {
-            return .{ .new_panel = .{ .panel = tree.focused.id, .dir = dir } };
-        }
-    }.make;
+fn newPanel(tree: *Tree, panel: u64, dir: Dir2) Allocator.Error!void {
+    const p = tree.panelFromId(panel) orelse return;
+    _ = try tree.split(p, dir);
 }
 
-fn tabBar(comptime side: Side) *const fn (*const Tree) ?Command {
-    return struct {
-        fn make(tree: *const Tree) ?Command {
-            return .{ .tab_bar_side = .{ .panel = tree.focused.id, .side = side } };
-        }
-    }.make;
+/// `split_panel` with a tab: `view` leaves `panel` for the new panel.
+fn splitPanel(tree: *Tree, r: Regs) Allocator.Error!void {
+    const dst = tree.panelFromId(r.dst_panel) orelse return;
+    const dir = r.dir2 orelse return;
+    const origin = tree.panelFromId(r.panel) orelse return;
+    const tab = tree.tabFromId(r.view) orelse return;
+    if (tab.panel != origin) return;
+    try tree.splitWithTab(dst, dir, origin, tab);
 }
 
-fn shiftTab(comptime side: Side) *const fn (*const Tree) ?Command {
-    return struct {
-        fn make(tree: *const Tree) ?Command {
-            const t = tree.focused.selected_tab orelse return null;
-            return .{ .shift_tab = .{ .tab = t.id, .side = side } };
-        }
-    }.make;
+/// No tab selects none.
+fn focusTab(tree: *Tree, r: Regs) void {
+    const p = tree.panelFromId(r.panel) orelse return;
+    const tab = if (r.tab != 0) tree.tabFromId(r.tab) orelse return else null;
+    if (tab) |t| if (t.panel != p) return;
+    tree.focusTab(p, tab);
 }
 
-fn closePanel(tree: *const Tree) ?Command {
-    return .{ .close_panel = tree.focused.id };
-}
-
-fn closeTab(tree: *const Tree) ?Command {
-    const t = tree.focused.selected_tab orelse return null;
-    return .{ .close_tab = t.id };
+/// `view` to `dst_panel` after `prev_tab`, or first without one.
+fn moveView(tree: *Tree, r: Regs) Allocator.Error!void {
+    const tab = tree.tabFromId(r.view) orelse return;
+    const dst = tree.panelFromId(r.dst_panel) orelse return;
+    const prev = if (r.prev_tab != 0) tree.tabFromId(r.prev_tab) orelse return else null;
+    if (prev) |p| if (p.panel != dst) return;
+    try tree.moveTab(tab, dst, prev);
 }
