@@ -3,9 +3,11 @@
 //! RAD Debugger's `src/draw` and the parts of `src/render/render_core` it
 //! uses, commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic
 //! Games Tools. Everything is allocated from a frame arena the caller owns
-//! and resets; nothing here frees.
+//! and resets; nothing here frees. Text is laid out by the font cache
+//! (`../font`), whose runs last until its next frame.
 
 const batch = @import("batch.zig");
+const fancy = @import("fancy.zig");
 const geo3d = @import("geo3d.zig");
 const pass = @import("pass.zig");
 
@@ -32,7 +34,18 @@ pub const Topology = geo3d.Topology;
 pub const VertexFlags = geo3d.VertexFlags;
 pub const hashFromBytes = geo3d.hashFromBytes;
 
+pub const FStrParams = fancy.FStrParams;
+pub const FStrOverrides = fancy.FStrOverrides;
+pub const FStr = fancy.FStr;
+pub const FStrList = fancy.FStrList;
+pub const FRun = fancy.FRun;
+pub const FRunList = fancy.FRunList;
+pub const frunsFromFstrs = fancy.frunsFromFstrs;
+pub const dimFromFstrs = fancy.dimFromFstrs;
+
 test {
     _ = @import("_test/bucket.zig");
     _ = @import("_test/submit.zig");
+    _ = @import("_test/fancy.zig");
+    _ = @import("_test/text.zig");
 }
