@@ -35,8 +35,8 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 | Form model | `src/form` | first version |
 | Forms as code (C, Zig): the reader, the writer, the standard files | `src/code` | first version |
 | Designer core (selection, moving, sizing, naming) | `src/designer` | first version |
-| Window | `src/gui` | a first designer window made of native controls |
-| Own interface layer | | planned |
+| Window | `src/gui` | a first designer window made of native controls; `riptide ui`, a window drawn whole by the interface layer |
+| Own interface layer | `src/ui` | the RAD Debugger's interface core, widgets, box drawing and default dark theme, ported; a demonstration screen |
 | Text buffer and editor | | planned |
 | tree-sitter highlighting | | planned |
 | Language server client | | planned |
@@ -135,6 +135,8 @@ The design surface is the one place native controls stay: the controls on a form
 **Where the interface layer comes from** (emanspeaks, 2026-12-21): the interface is to resemble the RAD Debugger's closely, and that program draws its interface with a widget library of its own. So the layer starts as a port to Zig of the RAD Debugger's interface code (its `ui`, `draw`, `font_cache`, `font_provider` and `render` layers; MIT, recorded with its origin). Once that works, what can or should move into rstd's `rgl` or into rgui is looked at, piece by piece; emanspeaks wants both fleshed out over time, and this work may do some of it. A change to rstd or to rgui is made in its own repository, on a new branch from its `dev`. The ported font cache and draw layer are general and live in rstd: `rgl.font.cache`, on `rgl`'s one glyph cache (rstd N261), and `rgl.drawlist` (rstd N262; #68).
 
 **What it draws with** (emanspeaks, 2026-12-21; #4): rstd's `rgl` (fonts, text layout, a software rasterizer and Vulkan). `rgl` lacks much of what an interface needs, and it was going to be needed anyway: the draw commands of the RAD Debugger's back end (its `render` layer, written for Direct3D 11) are implemented as `rgl` calls, and `rgl` is filled out as the port goes. Converting the Direct3D back end to Zig as it is first, and moving it to `rgl` afterward, is allowed where doing both in one step proves too much. rstd is the submodule `vendor/rstd`, as in zfls; the window calls Win32 through its zigwin32 bindings (`rstd.win32`) and declares none of its own. What RIPTIDE changes in rstd goes on rstd's branch `riptide`, made from its `dev`.
+
+**The first window it draws** (#24): `riptide ui`. Each frame, the Win32 messages gathered since the last are made the core's events (`src/gui/ui_events.zig`, `src/ui/Input.zig`), the screen is built, laid out and drawn into a draw list by the RAD Debugger's per-box drawing (`src/ui/paint`), and the list is rasterized on `rgl`'s software surface and put in the window with GDI. Frames run on input, on a resize and while something animates; otherwise the window sleeps. Blur is not drawn yet, so floating backgrounds are opaque. The screen (`src/ui/demo.zig`) shows the debugger's window frame with sample contents: its top bar of menus, panels with tabs and splitters between them, a status bar, tooltips and context menus, in its default dark theme (`src/ui/dark_theme.zig`).
 
 VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interface to the Fortran Package Manager) is a source of features to consider, named by emanspeaks: panels that collapse and float, build configurations kept in a file beside the project, a grid of the build's progress per file, tests with their progress and times, problems, complexity and coverage panels, links from a tool's output to the source (#44).
 

@@ -1,13 +1,14 @@
 //! Tests: a few widgets built with a theme and a real font, drawn onto
-//! rgl's software surface through the tests' `drawBoxes`; writes
+//! rgl's software surface through `paint.drawUi`; writes
 //! `.zig-cache/tmp/riptide-ui-widgets.png` to look at.
 
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../../core/__root__.zig");
-const draw_boxes = @import("../../_test/draw_boxes.zig");
 const fonts = @import("../../core/_test/fonts.zig");
 const harness = @import("../../core/_test/harness.zig");
+const paint = @import("../../paint/__root__.zig");
+const png = @import("../../paint/_test/png.zig");
 const w = @import("../__root__.zig");
 
 const testing = std.testing;
@@ -219,11 +220,10 @@ test "widgets: a few widgets drawn with a real font" {
     try testing.expectEqual(@as(u64, 11), edit.mark);
 
     var bucket: draw.Bucket = .empty;
-    const root = h.state.rootBox() orelse return error.TestUnexpectedResult;
-    try draw_boxes.drawBoxes(arena, &h.state, &cache, root, &bucket);
+    try paint.drawUi(&h.state, arena, &bucket, .{});
     var surface = try rgl.Surface.init(arena, 520, 330, .{ .sw = .{ .fill = window_fill } });
     try draw.submit(&surface, &bucket);
-    try draw_boxes.writePng(arena, &surface, ".zig-cache/tmp/riptide-ui-widgets.png");
+    try png.write(arena, &surface, ".zig-cache/tmp/riptide-ui-widgets.png");
 
     // the image's first and last columns of texels
     const r = built.image.box.rect;

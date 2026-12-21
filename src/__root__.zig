@@ -12,4 +12,5 @@ test {
     _ = designer;
     _ = ui;
     _ = @import("form/_test/form.zig");
+    _ = @import("gui/ui_events.zig");
 }

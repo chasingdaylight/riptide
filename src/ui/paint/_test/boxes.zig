@@ -8,6 +8,7 @@ const core = @import("../../core/__root__.zig");
 const paint = @import("../__root__.zig");
 const fonts = @import("../../core/_test/fonts.zig");
 const harness = @import("../../core/_test/harness.zig");
+const png = @import("png.zig");
 
 const testing = std.testing;
 const rgl = rstd.rgl;
@@ -293,8 +294,5 @@ test "paint: a label and two buttons, one hovered, drawn with a real font" {
         try testing.expect(d.px(@intCast(x), @intCast(y)).equals(bg));
     };
 
-    const png = try rgl.codecs.png.encode(arena, &d.surface.impl.sw.target);
-    const dir = std.Io.Dir.cwd();
-    try dir.createDirPath(testing.io, ".zig-cache/tmp");
-    try dir.writeFile(testing.io, .{ .sub_path = ".zig-cache/tmp/riptide-ui-paint.png", .data = png });
+    try png.write(arena, &d.surface, ".zig-cache/tmp/riptide-ui-paint.png");
 }

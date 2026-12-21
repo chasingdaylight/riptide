@@ -90,10 +90,6 @@ fn radii(ctx: Ctx, box: *const Box) [4]f32 {
     return r;
 }
 
-fn pad(r: Bounds, by: f32) Bounds {
-    return .{ .min = .{ .x = r.min.x - by, .y = r.min.y - by }, .max = .{ .x = r.max.x + by, .y = r.max.y + by } };
-}
-
 fn rect(ctx: Ctx, dst: Bounds, color: RGBAf32, corner_radius: f32, border: f32, softness: f32) Allocator.Error!*Instance {
     return ctx.bucket.rect(ctx.arena, dst, color, corner_radius, border, softness);
 }
@@ -125,11 +121,11 @@ fn drawBox(ctx: Ctx, box: *Box) fnt.Error!void {
     }
 
     if (ctx.settings.drop_shadows and box.has(flag.draw_drop_shadow)) {
-        const inst = try rect(ctx, pad(box.rect, 8).shift(.{ .x = 4, .y = 4 }), ctx.drop_shadow, 0.8, 0, 8);
+        const inst = try rect(ctx, box.rect.pad(8).shift(.{ .x = 4, .y = 4 }), ctx.drop_shadow, 0.8, 0, 8);
         inst.corner_radii = corner_radii;
     }
     if (ctx.settings.background_blur and box.has(flag.draw_background_blur)) {
-        const params = try ctx.bucket.blur(ctx.arena, pad(box.rect, 1), box.blur_size * (1 - box.transparency), 0);
+        const params = try ctx.bucket.blur(ctx.arena, box.rect.pad(1), box.blur_size * (1 - box.transparency), 0);
         params.corner_radii = corner_radii;
     }
 
@@ -168,7 +164,7 @@ fn drawBox(ctx: Ctx, box: *Box) fnt.Error!void {
     };
 
     if (box.has(flag.clip)) {
-        var new_clip = pad(box.rect, -1);
+        var new_clip = box.rect.pad(-1);
         if (ctx.bucket.topClip()) |top| new_clip = new_clip.intersect(top);
         _ = try ctx.bucket.pushClip(ctx.arena, new_clip);
     }
@@ -191,16 +187,16 @@ fn drawBackground(ctx: Ctx, box: *Box, background: RGBAf32, t: f32, corner_radii
         .max = .{ .x = box.rect.max.x - m.x, .y = box.rect.max.y - m.y },
     };
     if (box.has(flag.draw_hot_effects)) {
-        _ = try rect(ctx, pad(bg, 8).shift(.{ .x = 4, .y = 4 }), withAlpha(ctx.drop_shadow, ctx.drop_shadow.a * t * background.a), 0.8, 0, 8);
+        _ = try rect(ctx, bg.pad(8).shift(.{ .x = 4, .y = 4 }), withAlpha(ctx.drop_shadow, ctx.drop_shadow.a * t * background.a), 0.8, 0, 8);
     }
-    const inst = try rect(ctx, pad(bg, 1), background, 0, 0, border_softness);
+    const inst = try rect(ctx, bg.pad(1), background, 0, 0, border_softness);
     inst.corner_radii = corner_radii;
 
     if (box.has(flag.draw_hot_effects)) {
         const is_hot = !box.key.isZero() and box.key.eql(ui.hotKey());
         if (is_hot) {
             const hover = try ui.colorFromTagsKeyName(box.tags_key, "hover");
-            const brighten = try rect(ctx, pad(bg, 1), withAlpha(hover, hover.a * 0.015), 0, 0, border_softness);
+            const brighten = try rect(ctx, bg.pad(1), withAlpha(hover, hover.a * 0.015), 0, 0, border_softness);
             brighten.corner_radii = corner_radii;
         }
     }
@@ -273,7 +269,7 @@ fn popBox(ctx: Ctx, b: *Box) fnt.Error!void {
     }
     if (b.has(flag.clickable) and !b.has(flag.disable_focus_border) and b.focus_active_t > 0.01) {
         var r = b.rect;
-        if (b.has(flag.floating)) r = pad(r, 1).intersect(ctx.window);
+        if (b.has(flag.floating)) r = r.pad(1).intersect(ctx.window);
         var color = try ui.colorFromTagsKeyExtras(b.tags_key, &.{ "focus", "border" });
         color.a *= b.focus_active_t;
         const inst = try rect(ctx, r, color, 0, 1, border_softness);

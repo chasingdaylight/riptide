@@ -1,0 +1,270 @@
+//! `riptide ui`: a window whose whole client area the interface draws,
+//! each frame, on rgl's software surface; it shows the demonstration
+//! screen. Frames run in `WM_PAINT`, for input, a resize or an animation;
+//! between them the loop sleeps in `GetMessageW`.
+//!
+//! The message handling follows `w32_wm_wnd_proc`
+//! (`src/win32/window_manager/win32_window_manager.c`), commit d33d0a49 of
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
+
+const std = @import("std");
+const rstd = @import("rstd");
+
+const Demo = @import("../ui/demo.zig");
+const ui = @import("../ui/__root__.zig");
+const ui_events = @import("ui_events.zig");
+
+const core = ui.core;
+const font = rstd.rgl.font.cache;
+const present = rstd.windows.present;
+const rgl = rstd.rgl;
+const win32 = rstd.win32.everything;
+const Allocator = std.mem.Allocator;
+const L = win32.L;
+
+const class = L("RiptideUi");
+
+/// Without blur in the software renderer, floating backgrounds are made
+/// opaque (the reference's `opaque_backgrounds` setting) to stay legible.
+const paint_settings: ui.paint.Settings = .{ .background_blur = false, .opaque_backgrounds = true };
+
+const Window = struct {
+    gpa: Allocator,
+    hwnd: win32.HWND,
+    state: core.State,
+    input: ui.Input,
+    demo: *Demo,
+    frame_arena: std.heap.ArenaAllocator,
+    /// As large as the client area at the last frame.
+    surface: rgl.Surface,
+    /// The surface's pixels blue first, for GDI.
+    bgra: []u8 = &.{},
+    cursor: core.wm.Cursor = .pointer,
+    qpc_per_s: u64,
+    failure: ?anyerror = null,
+};
+
+var window: Window = undefined;
+
+/// Opens the window and returns the program's exit code when it is
+/// closed; says on `out` which font is missing, if one is.
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer) !u8 {
+    var cache: font.Cache = .init(gpa);
+    defer cache.deinit();
+    var fonts: Demo.Fonts = undefined;
+    inline for (.{ .{ "main", Demo.main_font_path }, .{ "code", Demo.code_font_path } }) |f| {
+        @field(fonts, f[0]) = cache.tagFromPath(io, f[1]) catch |err| switch (err) {
+            error.FontNotFound => {
+                try out.print("riptide ui: the font {s} is missing; the window needs Segoe UI and Consolas\n", .{f[1]});
+                return 1;
+            },
+            else => return err,
+        };
+    }
+    var demo: Demo = .{ .fonts = fonts };
+    var qpc_per_s: win32.LARGE_INTEGER = undefined;
+    _ = win32.QueryPerformanceFrequency(&qpc_per_s);
+    window = .{
+        .gpa = gpa,
+        .hwnd = undefined,
+        .state = .init(gpa, &cache),
+        .input = .init(gpa),
+        .demo = &demo,
+        .frame_arena = .init(gpa),
+        .surface = try .init(gpa, 1, 1, .{ .sw = .{} }),
+        .qpc_per_s = @intCast(qpc_per_s.QuadPart),
+    };
+    defer {
+        window.surface.deinit(gpa);
+        gpa.free(window.bgra);
+        window.frame_arena.deinit();
+        window.input.deinit();
+        window.state.deinit();
+    }
+    // a console that was made for this program alone is of no use to a window
+    var ids: [2]u32 = undefined;
+    if (win32.GetConsoleProcessList(&ids, ids.len) == 1) _ = win32.FreeConsole();
+
+    const instance = win32.GetModuleHandleW(null);
+    _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
+        .cbSize = @sizeOf(win32.WNDCLASSEXW),
+        .style = win32.WNDCLASS_STYLES{ .HREDRAW = 1, .VREDRAW = 1 },
+        .lpfnWndProc = wndProc,
+        .hInstance = instance,
+        .hIcon = win32.LoadIconW(null, win32.IDI_APPLICATION),
+        .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
+        .lpszClassName = class,
+    }));
+    window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), win32.WS_OVERLAPPEDWINDOW, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
+    _ = win32.ShowWindow(window.hwnd, win32.SW_SHOWDEFAULT);
+
+    var msg: win32.MSG = undefined;
+    while (win32.GetMessageW(&msg, null, 0, 0) > 0) {
+        _ = win32.TranslateMessage(&msg);
+        _ = win32.DispatchMessageW(&msg);
+    }
+    if (window.failure) |err| return err;
+    return @intCast(msg.wParam & 0xff);
+}
+
+fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+    switch (message) {
+        win32.WM_PAINT => {
+            frame(hwnd) catch |err| {
+                window.failure = err;
+                _ = win32.DestroyWindow(hwnd);
+            };
+            return 0;
+        },
+        win32.WM_ERASEBKGND => return 1,
+        win32.WM_DESTROY => {
+            win32.PostQuitMessage(0);
+            return 0;
+        },
+        win32.WM_SETCURSOR => if (lparam & 0xffff == win32.HTCLIENT) {
+            _ = win32.SetCursor(win32.LoadCursorW(null, cursorName(window.cursor)));
+            return 1;
+        },
+        win32.WM_DPICHANGED => {
+            const r: *const win32.RECT = @ptrFromInt(@as(usize, @bitCast(lparam)));
+            _ = win32.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+            redraw(hwnd);
+            return 0;
+        },
+        win32.WM_LBUTTONDOWN, win32.WM_MBUTTONDOWN, win32.WM_RBUTTONDOWN => _ = win32.SetCapture(hwnd),
+        win32.WM_LBUTTONUP, win32.WM_MBUTTONUP, win32.WM_RBUTTONUP, win32.WM_KILLFOCUS => _ = win32.ReleaseCapture(),
+        win32.WM_MOUSEMOVE => trackLeave(hwnd),
+        win32.WM_MOUSELEAVE => {
+            push(.{ .kind = .mouse_move, .pos = ui.Input.nowhere });
+            redraw(hwnd);
+            return 0;
+        },
+        else => {},
+    }
+    var text: [4]u8 = undefined;
+    const t = ui_events.translate(message, wparam, lparam, modifiers(), clientOrigin(hwnd), &text) orelse
+        return win32.DefWindowProcW(hwnd, message, wparam, lparam);
+    switch (t) {
+        .event => |ev| push(ev),
+        .focus => |f| window.input.setFocused(f),
+    }
+    redraw(hwnd);
+    // Alt and F10 stay the window's, but Alt+F4 and the other keys with Alt go to the system
+    if (message == win32.WM_SYSKEYDOWN or message == win32.WM_SYSKEYUP) {
+        const menu = @backingInt(win32.VK_MENU);
+        if (wparam != menu and (wparam < @backingInt(win32.VK_F1) or @backingInt(win32.VK_F24) < wparam or wparam == @backingInt(win32.VK_F4)))
+            return win32.DefWindowProcW(hwnd, message, wparam, lparam);
+    }
+    if (message == win32.WM_SETFOCUS or message == win32.WM_KILLFOCUS) return win32.DefWindowProcW(hwnd, message, wparam, lparam);
+    return 0;
+}
+
+/// Builds, draws and presents a frame; asks for another while something moves.
+fn frame(hwnd: win32.HWND) !void {
+    var ps: win32.PAINTSTRUCT = undefined;
+    const hdc = win32.BeginPaint(hwnd, &ps) orelse return;
+    defer {
+        _ = win32.EndPaint(hwnd, &ps);
+        _ = win32.DwmFlush();
+    }
+    var client: win32.RECT = undefined;
+    _ = win32.GetClientRect(hwnd, &client);
+    const width: u32 = @intCast(@max(client.right, 0));
+    const height: u32 = @intCast(@max(client.bottom, 0));
+    if (width == 0 or height == 0) return;
+    const w = &window;
+    if (w.surface.width != width or w.surface.height != height or w.bgra.len == 0) {
+        const resized: rgl.Surface = try .init(w.gpa, width, height, .{ .sw = .{} });
+        w.surface.deinit(w.gpa);
+        w.surface = resized;
+        w.bgra = try w.gpa.realloc(w.bgra, @as(usize, width) * height * 4);
+    }
+    const surface = &w.surface;
+
+    const hz = win32.GetDeviceCaps(hdc, win32.VREFRESH);
+    const dt: f32 = 1 / @as(f32, @floatFromInt(if (hz > 1) hz else 60));
+    try w.state.beginBuild(w.input.frame(.{
+        .window = @fromBackingInt(@intFromPtr(hwnd)),
+        .client_rect = .{ .max = .{ .x = @floatFromInt(width), .y = @floatFromInt(height) } },
+        .now_us = nowUs(),
+        .dt = dt,
+        .modifiers = modifiers(),
+        .double_click_time = @as(f32, @floatFromInt(win32.GetDoubleClickTime())) / 1000,
+        .theme = ui.dark_theme.theme,
+        .animation_info = ui.Input.animationInfo(dt),
+    }));
+    try w.demo.build(&w.state, @floatFromInt(win32.GetDpiForWindow(hwnd)));
+    try w.state.endBuild();
+    w.input.endFrame();
+
+    _ = w.frame_arena.reset(.retain_capacity);
+    const arena = w.frame_arena.allocator();
+    var bucket: rgl.drawlist.Bucket = .empty;
+    try ui.paint.drawUi(&w.state, arena, &bucket, paint_settings);
+    try rgl.drawlist.submit(surface, &bucket);
+    try present.drawImage(hdc, 0, 0, &surface.impl.sw.target, w.bgra);
+
+    if (w.state.output.cursor) |c| if (c != w.cursor) {
+        w.cursor = c;
+        _ = win32.SetCursor(win32.LoadCursorW(null, cursorName(c)));
+    };
+    if (w.state.animating()) redraw(hwnd);
+}
+
+fn push(ev: core.Event) void {
+    var e = ev;
+    e.timestamp_us = nowUs();
+    window.input.push(e) catch |err| {
+        window.failure = err;
+        _ = win32.DestroyWindow(window.hwnd);
+    };
+}
+
+fn redraw(hwnd: win32.HWND) void {
+    _ = win32.InvalidateRect(hwnd, null, 0);
+}
+
+/// Asks for `WM_MOUSELEAVE` while the real cursor is over the window; a
+/// posted move elsewhere would end it at once.
+fn trackLeave(hwnd: win32.HWND) void {
+    var p: win32.POINT = undefined;
+    if (win32.GetCursorPos(&p) == 0 or win32.WindowFromPoint(p) != hwnd) return;
+    var tme: win32.TRACKMOUSEEVENT = .{ .cbSize = @sizeOf(win32.TRACKMOUSEEVENT), .dwFlags = win32.TME_LEAVE, .hwndTrack = hwnd, .dwHoverTime = 0 };
+    _ = win32.TrackMouseEvent(&tme);
+}
+
+fn modifiers() core.wm.Modifiers {
+    const m = core.wm.modifier;
+    var out: core.wm.Modifiers = 0;
+    if (win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0) out |= m.ctrl;
+    if (win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0) out |= m.shift;
+    if (win32.GetKeyState(@backingInt(win32.VK_MENU)) < 0) out |= m.alt;
+    return out;
+}
+
+fn clientOrigin(hwnd: win32.HWND) core.PointF32 {
+    var p: win32.POINT = .{ .x = 0, .y = 0 };
+    _ = win32.ClientToScreen(hwnd, &p);
+    return .{ .x = @floatFromInt(p.x), .y = @floatFromInt(p.y) };
+}
+
+fn nowUs() u64 {
+    var t: win32.LARGE_INTEGER = undefined;
+    _ = win32.QueryPerformanceCounter(&t);
+    const ticks: u64 = @intCast(t.QuadPart);
+    return ticks / window.qpc_per_s * std.time.us_per_s + ticks % window.qpc_per_s * std.time.us_per_s / window.qpc_per_s;
+}
+
+fn cursorName(c: core.wm.Cursor) [*:0]align(1) const u16 {
+    return switch (c) {
+        .pointer => win32.IDC_ARROW,
+        .i_bar => win32.IDC_IBEAM,
+        .left_right => win32.IDC_SIZEWE,
+        .up_down => win32.IDC_SIZENS,
+        .down_right => win32.IDC_SIZENWSE,
+        .up_right => win32.IDC_SIZENESW,
+        .up_down_left_right => win32.IDC_SIZEALL,
+        .hand_point => win32.IDC_HAND,
+        .disabled => win32.IDC_NO,
+    };
+}
