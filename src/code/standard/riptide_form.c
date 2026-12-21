@@ -1,0 +1,131 @@
+// RIPTIDE's standard form code; see riptide_form.h.
+#include "riptide_form.h"
+
+static const WCHAR riptide_class[] = L"RiptideForm";
+
+// the ID of a form's first control; the others follow in the table's order
+enum { RIPTIDE_FIRST_ID = 1001, RIPTIDE_FONT_POINTS = 9, RIPTIDE_NO_EVENT = -1 };
+
+// What a kind of control is in Win32
+typedef struct RiptideInfo {
+    const WCHAR *class_name;
+    DWORD style;
+    DWORD ex_style;
+    // the notification codes of the events this kind has
+    int click;
+    int change;
+    int select;
+} RiptideInfo;
+
+// in the order of RiptideKind
+static const RiptideInfo riptide_infos[] = {
+    {L"STATIC", SS_LEFT, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
+    {L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
+    {L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
+    {L"BUTTON", WS_TABSTOP | BS_AUTORADIOBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
+    {L"BUTTON", BS_GROUPBOX, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
+    {L"EDIT", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, EN_CHANGE, RIPTIDE_NO_EVENT},
+    {L"LISTBOX", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, LBN_SELCHANGE},
+    {L"COMBOBOX", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, CBN_SELCHANGE},
+};
+
+static int riptide_scale(int value, UINT dpi) {
+    return MulDiv(value, (int)dpi, 96);
+}
+
+// Makes the controls of the table; FALSE when one could not be made
+static BOOL riptide_controls(RiptideForm *form) {
+    UINT dpi = GetDpiForWindow(form->hwnd);
+    HINSTANCE instance = (HINSTANCE)GetWindowLongPtrW(form->hwnd, GWLP_HINSTANCE);
+    form->font = CreateFontW(-MulDiv(RIPTIDE_FONT_POINTS, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        const RiptideInfo *info = &riptide_infos[row->kind];
+        HWND control = CreateWindowExW(info->ex_style, info->class_name, row->text != NULL ? row->text : L"",
+            WS_CHILD | WS_VISIBLE | info->style, riptide_scale(row->x, dpi), riptide_scale(row->y, dpi),
+            riptide_scale(row->width, dpi), riptide_scale(row->height, dpi), form->hwnd,
+            (HMENU)(INT_PTR)(RIPTIDE_FIRST_ID + i), instance, NULL);
+        form->controls[i] = control;
+        if (control == NULL) return FALSE;
+        SendMessageW(control, WM_SETFONT, (WPARAM)form->font, TRUE);
+    }
+    return TRUE;
+}
+
+// The handler the row at `index` names for the notification `code`, or NULL
+static RiptideHandler riptide_handler(const RiptideForm *form, int index, int code) {
+    if (index < 0 || index >= form->desc->count) return NULL;
+    const RiptideControl *row = &form->desc->controls[index];
+    const RiptideInfo *info = &riptide_infos[row->kind];
+    if (code == info->click) return row->click;
+    if (code == info->change) return row->change;
+    if (code == info->select) return row->select;
+    return NULL;
+}
+
+static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    RiptideForm *form = (RiptideForm *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (message == WM_NCCREATE) {
+        form = (RiptideForm *)((CREATESTRUCTW *)lparam)->lpCreateParams;
+        form->hwnd = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)form);
+    }
+    if (form == NULL) return DefWindowProcW(hwnd, message, wparam, lparam);
+    switch (message) {
+    case WM_CREATE:
+        return riptide_controls(form) ? 0 : -1;
+    case WM_COMMAND: {
+        RiptideHandler handler = riptide_handler(form, (int)LOWORD(wparam) - RIPTIDE_FIRST_ID, HIWORD(wparam));
+        if (handler != NULL) {
+            handler(form);
+            return 0;
+        }
+        break;
+    }
+    case WM_DESTROY:
+        if (form->font != NULL) DeleteObject(form->font);
+        form->font = NULL;
+        form->hwnd = NULL;
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
+    const DWORD style = WS_OVERLAPPEDWINDOW;
+    const DWORD ex_style = WS_EX_CONTROLPARENT;
+    WNDCLASSEXW wc = {0};
+    wc.cbSize = sizeof wc;
+    wc.lpfnWndProc = riptide_proc;
+    wc.hInstance = instance;
+    wc.hIcon = LoadIconW(NULL, IDI_APPLICATION);
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = riptide_class;
+    if (RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return FALSE;
+
+    UINT dpi = GetDpiForSystem();
+    RECT rect = {0, 0, riptide_scale(form->desc->width, dpi), riptide_scale(form->desc->height, dpi)};
+    AdjustWindowRectExForDpi(&rect, style, FALSE, ex_style, dpi);
+    if (CreateWindowExW(ex_style, riptide_class, form->desc->title != NULL ? form->desc->title : L"", style,
+            CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, NULL, instance, form) == NULL) {
+        return FALSE;
+    }
+    ShowWindow(form->hwnd, show);
+    UpdateWindow(form->hwnd);
+    SetFocus(GetNextDlgTabItem(form->hwnd, NULL, FALSE));
+    return TRUE;
+}
+
+int riptide_run(RiptideForm *form) {
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        // the Tab key and the other keys of a dialog
+        if (form->hwnd != NULL && IsDialogMessageW(form->hwnd, &msg)) continue;
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    return (int)msg.wParam;
+}
