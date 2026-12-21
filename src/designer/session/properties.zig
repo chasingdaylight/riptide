@@ -1,0 +1,53 @@
+//! The properties of the session's form and its controls: names, texts,
+//! the form's size and the handlers of events
+
+const std = @import("std");
+
+const Form = @import("../../form/Form.zig");
+const Session = @import("../Session.zig");
+const geometry = @import("../geometry.zig");
+const kinds = @import("../../form/kinds.zig");
+
+/// Names the control at `index`
+pub fn rename(session: *Session, index: usize, name: []const u8) Session.NameError!void {
+    if (std.mem.eql(u8, session.controls.items[index].name, name)) return;
+    if (!Form.isName(name)) return error.BadName;
+    if (session.current().find(name) != null) return error.DuplicateName;
+    session.controls.items[index].name = try session.arena.allocator().dupe(u8, name);
+    try session.commitKept();
+}
+
+/// Sets the text of the control at `index`, or the form's title when `index` is null
+pub fn setText(session: *Session, index: ?usize, text: []const u8) error{ InvalidUtf8, OutOfMemory }!void {
+    const target = if (index) |i| &session.controls.items[i].text else &session.form.title;
+    if (std.mem.eql(u8, target.*, text)) return;
+    if (!std.unicode.utf8ValidateSlice(text)) return error.InvalidUtf8;
+    target.* = try session.arena.allocator().dupe(u8, text);
+    try session.commitKept();
+}
+
+/// Sets the size of the form's client area
+pub fn resizeForm(session: *Session, width: i32, height: i32) error{OutOfMemory}!void {
+    const w = std.math.lossyCast(u16, @max(width, geometry.min_size));
+    const h = std.math.lossyCast(u16, @max(height, geometry.min_size));
+    if (w == session.form.width and h == session.form.height) return;
+    session.form.width = w;
+    session.form.height = h;
+    try session.commitKept();
+}
+
+/// The name of the function that handles `event` of the control at `index`; empty for none
+pub fn handler(session: *const Session, index: usize, event: kinds.Event) []const u8 {
+    return session.controls.items[index].handlers.get(event);
+}
+
+/// Names the function that handles `event` of the control at `index`;
+/// an empty name takes the handler away
+pub fn setHandler(session: *Session, index: usize, event: kinds.Event, function: []const u8) Session.HandlerError!void {
+    const control = &session.controls.items[index];
+    if (std.mem.eql(u8, control.handlers.get(event), function)) return;
+    if (!control.kind.info().has(event)) return error.NoSuchEvent;
+    if (function.len != 0 and !Form.isName(function)) return error.BadName;
+    control.handlers.set(event, try session.arena.allocator().dupe(u8, function));
+    try session.commitKept();
+}

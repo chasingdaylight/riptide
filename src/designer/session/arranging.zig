@@ -1,0 +1,89 @@
+//! Moving, sizing, aligning, spacing and removing the session's selected controls
+
+const std = @import("std");
+
+const Session = @import("../Session.zig");
+const arrange = @import("../arrange.zig");
+const geometry = @import("../geometry.zig");
+const ordering = @import("ordering.zig");
+
+/// Puts the control at `index` where `r` says
+pub fn place(session: *Session, index: usize, r: geometry.Rect) error{OutOfMemory}!void {
+    try session.mark();
+    if (put(session, index, r)) try session.commit();
+}
+
+/// Removes the selected controls
+pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
+    if (session.selection.count() == 0) return;
+    try session.mark();
+    // highest first, so that each index still names its control
+    const doomed = try session.gpa.dupe(usize, session.selection.items.items);
+    defer session.gpa.free(doomed);
+    std.mem.sort(usize, doomed, {}, std.sort.desc(usize));
+    for (doomed) |i| _ = session.controls.orderedRemove(i);
+    session.selection.clear();
+    try ordering.keepTabOrder(session);
+    try session.commit();
+}
+
+/// Moves the selected controls together by `dx` and `dy` pixels
+pub fn moveSelected(session: *Session, dx: i32, dy: i32) error{OutOfMemory}!void {
+    try session.mark();
+    for (session.selection.items.items) |i| {
+        var r = Session.rect(&session.controls.items[i]);
+        r.x += dx;
+        r.y += dy;
+        _ = put(session, i, r);
+    }
+    try session.commit();
+}
+
+/// Whether enough controls are selected to align them
+pub fn canAlign(session: *const Session) bool {
+    return session.selection.count() >= arrange.align_needs;
+}
+
+/// Whether enough controls are selected to space them
+pub fn canSpace(session: *const Session) bool {
+    return session.selection.count() >= arrange.space_needs;
+}
+
+/// Lines up `edge` of each selected control with the primary's, as one
+/// step. Does nothing when fewer than two are selected.
+pub fn alignSelected(session: *Session, edge: arrange.Edge) error{OutOfMemory}!void {
+    if (!session.canAlign()) return;
+    const lead = session.selection.primary() orelse return;
+    const to = Session.rect(&session.controls.items[lead]);
+    try session.mark();
+    for (session.selection.items.items) |i| _ = put(session, i, arrange.aligned(Session.rect(&session.controls.items[i]), to, edge));
+    try session.commit();
+}
+
+/// Spaces the selected controls evenly along `axis` (see `arrange.space`),
+/// as one step. Does nothing when fewer than three are selected.
+pub fn spaceSelected(session: *Session, axis: arrange.Axis) error{OutOfMemory}!void {
+    if (!session.canSpace()) return;
+    const picked = session.selection.items.items;
+    const rects = try session.gpa.alloc(geometry.Rect, picked.len);
+    defer session.gpa.free(rects);
+    for (picked, rects) |i, *r| r.* = Session.rect(&session.controls.items[i]);
+    try arrange.space(session.gpa, rects, axis);
+    try session.mark();
+    for (picked, rects) |i, r| _ = put(session, i, r);
+    try session.commit();
+}
+
+/// Sets the control's rectangle, kept within what a form holds. Returns
+/// whether it changed.
+pub fn put(session: *Session, index: usize, r: geometry.Rect) bool {
+    const control = &session.controls.items[index];
+    var placed = control.*;
+    placed.x = std.math.lossyCast(i16, r.x);
+    placed.y = std.math.lossyCast(i16, r.y);
+    placed.width = std.math.lossyCast(u16, @max(r.width, geometry.min_size));
+    placed.height = std.math.lossyCast(u16, @max(r.height, geometry.min_size));
+    if (std.meta.eql(placed, control.*)) return false;
+    control.* = placed;
+    return true;
+}
