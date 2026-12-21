@@ -1,7 +1,8 @@
 //! Test helper: a minimal stand-in for the debugger's own drawing of the
 //! box tree, which the reference's `ui` layer leaves to its caller:
 //! backgrounds, a hot highlight, text, custom drawing, then borders and
-//! sides, in tree order. Writes a surface to a PNG to look at.
+//! sides, in tree order, clipped by the boxes that clip. Writes a surface
+//! to a PNG to look at.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -22,6 +23,14 @@ const hot_overlay: RGBAf32 = .{ .r = 1, .g = 1, .b = 1, .a = 0.3 };
 pub fn drawBoxes(arena: Allocator, ui: *State, cache: *font.Cache, root: *Box, bucket: *draw.Bucket) !void {
     var it: ?*Box = root;
     while (it) |box| : (it = box.recDfPre(root).next) {
+        // within the ancestors that clip
+        var clip: ?core.Bounds = null;
+        var anc = box.parent;
+        while (anc) |b| : (anc = b.parent) {
+            if (b.has(flag.clip)) clip = if (clip) |c| c.intersect(b.rect) else b.rect;
+        }
+        _ = try bucket.pushClip(arena, clip);
+        defer _ = bucket.popClip();
         if (box.has(flag.draw_background)) {
             const inst = try bucket.rect(arena, box.rect, box.background_color, 0, 0, 1);
             inst.corner_radii = box.corner_radii;
