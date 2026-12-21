@@ -1,5 +1,7 @@
 # The form file
 
+> This describes the first version, which the code still implements. emanspeaks decided on 2026-12-21 that a form is instead a table in the project's own language, read back by the designer, with no form file: see "Forms" in [the design](design.md). This page is rewritten when that lands.
+
 A form is a window and the controls on it. RIPTIDE keeps each form in a file of its own, `NAME.rform`, beside the code, and writes the form's code from it. The designer edits the file; it is text, and may be edited by hand as well.
 
 ## The file

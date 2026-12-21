@@ -86,6 +86,11 @@ jobs:
       - name: Markdown
         run: source .github/workflows/linters.sh && npx --yes "markdownlint-cli2@$MARKDOWNLINT_CLI2_VERSION" "**/*.md"
 
+      # reports only, until emanspeaks has a first word list (#23)
+      - name: Spelling
+        continue-on-error: true
+        run: source .github/workflows/linters.sh && npx --yes "cspell@$CSPELL_VERSION" --no-progress "**/*.md" "src/**" "build/**" build.zig "examples/**" ".github/**"
+
   ci:
     name: CI
     # the one check main's ruleset is to require: passes when every job passed
