@@ -1,0 +1,225 @@
+//! A panel's tab bar: its tabs, each with a close button, and a button
+//! that opens a new tab. A tab is pressed to select it, middle-clicked to
+//! close it, right-clicked for its menu.
+//!
+//! After the tab parts of the "panel leaf UI" part of `rd_window_frame`
+//! ("compute tab build tasks", "build tab bar container", "build tab bar
+//! contents"; `src/raddbg/raddbg_core.c`), commit d33d0a49 of
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The
+//! reference's icons are the main font's characters here, and its gear
+//! button, which edits a tab's settings, is not here.
+
+const std = @import("std");
+const core = @import("../core/__root__.zig");
+const draw = @import("rstd").rgl.drawlist;
+const leaf = @import("leaf.zig");
+const menus = @import("menus.zig");
+const Frame = @import("Frame.zig");
+const Panel = @import("Panel.zig");
+const View = @import("View.zig");
+
+const Allocator = std.mem.Allocator;
+const State = core.State;
+const Tab = Panel.Tab;
+const flag = core.box_flag;
+
+pub const close_icon = "\u{d7}";
+pub const add_icon = "+";
+
+/// A tab to build, with its title and its width this frame (`TabTask`).
+const TabTask = struct { tab: *Tab, title: []const u8, width: f32 };
+
+/// Builds `panel`'s tab bar in `r.tab_bar`.
+pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: bool) core.Error!void {
+    const fs = ui.top(.font_size);
+    const close_width = fs * 2.5;
+    const tasks = try tabTasks(frame, ui, panel, changing, close_width);
+
+    try ui.pushCornerRadius(0);
+    _ = try ui.pushRect(r.tab_bar);
+    const bar = try ui.buildBoxFromPrint(flag.clip | flag.allow_overflow_y | flag.view_clamp_x | flag.view_scroll_x | flag.clickable, "tab_bar_{d}", .{panel.id});
+    _ = ui.popRect();
+    ui.popCornerRadius();
+    const off_y: f32 = if (panel.tab_side == .max) r.tab_bar_height - r.tab_height else 0;
+    bar.view_off.y = off_y;
+    bar.view_off_target.y = off_y;
+
+    _ = try ui.push(.focus_hot, .off);
+    _ = try ui.push(.focus_active, .off);
+    _ = try ui.push(.parent, bar);
+    _ = try ui.push(.pref_height, .pct(1, 0));
+    _ = try ui.pushTag("tab");
+    defer {
+        _ = ui.popTag();
+        _ = ui.pop(.pref_height);
+        _ = ui.pop(.parent);
+        _ = ui.pop(.focus_active);
+        _ = ui.pop(.focus_hot);
+    }
+    _ = try ui.spacer(ui.em(0.5, 1));
+    {
+        const radius = fs * 0.6;
+        const top = panel.tab_side == .min;
+        _ = try ui.push(.corner_radius_00, if (top) radius else 0);
+        _ = try ui.push(.corner_radius_01, if (top) 0 else radius);
+        _ = try ui.push(.corner_radius_10, if (top) radius else 0);
+        _ = try ui.push(.corner_radius_11, if (top) 0 else radius);
+        defer {
+            _ = ui.pop(.corner_radius_11);
+            _ = ui.pop(.corner_radius_10);
+            _ = ui.pop(.corner_radius_01);
+            _ = ui.pop(.corner_radius_00);
+        }
+        for (tasks) |t| try tab(frame, ui, panel, r, t, changing, close_width);
+    }
+    try addButton(frame, ui, panel, r, changing);
+    _ = try ui.spacer(ui.em(0.5, 1));
+    _ = ui.signalFromBox(bar);
+}
+
+/// Each tab's title and width: its title's, a close button's and an em,
+/// no more than 20 em, growing from nothing when it is new.
+fn tabTasks(frame: *Frame, ui: *State, panel: *Panel, changing: bool, close_width: f32) core.Error![]TabTask {
+    const arena = ui.buildArena();
+    const fs = ui.top(.font_size);
+    const tasks = try arena.alloc(TabTask, panel.tabs.items.len);
+    const reset = frame.resetting(changing);
+    for (panel.tabs.items, tasks) |t, *task| {
+        const title = if (View.ruleFromName(frame.rules, t.view)) |rule| rule.title else t.view;
+        const target = @min(fs * 20, try textWidth(ui, title) + close_width + fs);
+        const key = try core.Key.fromPrint(arena, .zero, "tab_width_{d}", .{t.id});
+        const w = try ui.animate(key, target, .{ .initial = if (reset) target else 0, .rate = ui.animation_info.menu_animation_rate });
+        task.* = .{ .tab = t, .title = title, .width = @floor(w) };
+    }
+    return tasks;
+}
+
+/// `string`'s width in the font on the stacks (`dr_dim_from_fstrs`).
+fn textWidth(ui: *State, string: []const u8) core.Error!f32 {
+    const cache = ui.font_cache orelse return 0;
+    const f = ui.top(.font) orelse return 0;
+    const arena = ui.buildArena();
+    var list: draw.FStrList = .empty;
+    try list.push(arena, .{ .string = string, .params = .{ .font = f, .raster_flags = ui.top(.text_raster_flags), .color = .blank, .size = ui.top(.font_size) } });
+    return (try draw.dimFromFstrs(arena, cache, ui.top(.tab_size), &list)).x;
+}
+
+/// A tab: a column as wide as the tab, holding the tab's box with its
+/// title and close button.
+fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, changing: bool, close_width: f32) core.Error!void {
+    const fs = ui.top(.font_size);
+    const selected = panel.selected_tab == t.tab;
+    _ = try ui.setNext(.child_layout_axis, .y);
+    _ = try ui.setNext(.pref_width, .px(t.width, 1));
+    const column = try ui.buildBoxFromPrint(if (changing) 0 else flag.animate_pos_x, "tab_column_{d}", .{t.tab.id});
+    {
+        _ = try ui.push(.parent, column);
+        defer _ = ui.pop(.parent);
+        _ = try ui.push(.pref_height, .px(r.tab_height, 1));
+        defer _ = ui.pop(.pref_height);
+        _ = try ui.pushTag(if (selected) "" else "inactive");
+        defer _ = ui.popTag();
+        _ = try ui.spacer(.px(if (panel.tab_side == .max) r.tab_bar_height - r.tab_height - 1 else 1, 1));
+        const box = try ui.buildBoxFromPrint(flag.draw_hot_effects | flag.draw_background | flag.draw_border |
+            (if (selected) flag.draw_drop_shadow else 0) | flag.clickable, "tab_{d}", .{t.tab.id});
+        {
+            _ = try ui.push(.parent, box);
+            defer _ = ui.pop(.parent);
+            _ = try ui.setNext(.pref_width, .pct(1, 0));
+            _ = try ui.rowBegin();
+            _ = try ui.spacer(ui.em(0.5, 1));
+            _ = try ui.setNext(.pref_width, .textDim(10, 0));
+            const name = try ui.buildBoxFromKey(flag.draw_text, .zero);
+            try ui.equipDisplayString(name, t.title);
+            _ = ui.rowEnd();
+            if (try closeButton(ui, r, t.tab, close_width, fs)) try frame.push(.{ .close_tab = t.tab.id });
+        }
+        const sig = ui.signalFromBox(box);
+        if (sig.pressed()) {
+            try frame.push(.{ .focus_tab = .{ .panel = panel.id, .tab = t.tab.id } });
+            try frame.push(.{ .focus_panel = panel.id });
+        } else if (sig.rightClicked()) {
+            try frame.push(.{ .focus_tab = .{ .panel = panel.id, .tab = t.tab.id } });
+            try frame.push(.{ .focus_panel = panel.id });
+            menus.openTabMenu(ui, box);
+        } else if (sig.middleClicked()) {
+            try frame.push(.{ .close_tab = t.tab.id });
+        }
+    }
+    _ = try ui.spacer(.px(@floor(fs * 0.4), 1));
+}
+
+/// A tab's close button; returns whether it was clicked, with the left or
+/// the middle button.
+fn closeButton(ui: *State, r: leaf.Rects, t: *Tab, close_width: f32, fs: f32) core.Error!bool {
+    _ = try ui.push(.pref_width, .px(close_width, 1));
+    _ = try ui.push(.text_alignment, .center);
+    _ = try ui.push(.font_size, fs * 0.75);
+    try pushTags(ui, &.{ ".", "tab", "weak", "implicit" });
+    _ = try ui.push(.visual_margin_x, @ceil(fs * 0.5));
+    _ = try ui.push(.visual_margin_y, @floor(r.tab_height - close_width + fs * 0.25));
+    try ui.pushCornerRadius(fs);
+    defer {
+        ui.popCornerRadius();
+        _ = ui.pop(.visual_margin_y);
+        _ = ui.pop(.visual_margin_x);
+        popTags(ui, 4);
+        _ = ui.pop(.font_size);
+        _ = ui.pop(.text_alignment);
+        _ = ui.pop(.pref_width);
+    }
+    const box = try ui.buildBoxFromPrint(flag.clickable | flag.draw_border | flag.draw_background | flag.draw_text |
+        flag.draw_hot_effects | flag.draw_active_effects, "{s}###close_view_{d}", .{ close_icon, t.id });
+    const sig = ui.signalFromBox(box);
+    return sig.clicked() or sig.middleClicked();
+}
+
+/// The button after the tabs that opens a new tab, from a menu of views.
+fn addButton(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: bool) core.Error!void {
+    const vh = r.tab_height;
+    _ = try ui.push(.text_alignment, .center);
+    _ = try ui.push(.pref_width, .px(vh, 1));
+    _ = try ui.push(.pref_height, .px(vh, 1));
+    _ = try ui.pushTag(".");
+    defer {
+        _ = ui.popTag();
+        _ = ui.pop(.pref_height);
+        _ = ui.pop(.pref_width);
+        _ = ui.pop(.text_alignment);
+    }
+    _ = try ui.setNext(.child_layout_axis, .y);
+    const container = try ui.buildBoxFromString(if (changing) 0 else flag.animate_pos_x, "###add_new_tab");
+    _ = try ui.push(.parent, container);
+    defer _ = ui.pop(.parent);
+    _ = try ui.spacer(.px(if (panel.tab_side == .max) r.tab_bar_height - vh - 1 else 1, 1));
+    try ui.pushCornerRadius((vh - vh / 4) / 3);
+    _ = try ui.push(.visual_margin_x, vh / 5);
+    _ = try ui.push(.visual_margin_y, vh / 5);
+    try pushTags(ui, &.{ "implicit", "weak" });
+    const box = try ui.buildBoxFromPrint(flag.draw_text | flag.draw_border | flag.draw_background | flag.draw_hot_effects |
+        flag.draw_active_effects | flag.clickable | flag.disable_text_trunc, "{s}##add_new_tab_button_{d}", .{ add_icon, panel.id });
+    popTags(ui, 2);
+    _ = ui.pop(.visual_margin_y);
+    _ = ui.pop(.visual_margin_x);
+    ui.popCornerRadius();
+    const sig = ui.signalFromBox(box);
+    if (sig.pressed()) {
+        try frame.push(.{ .focus_panel = panel.id });
+        menus.openAddTabMenu(frame, ui, box, panel.id);
+    }
+    if (sig.hovering() and !ui.anyCtxMenuIsOpen()) {
+        try ui.tooltipBegin();
+        ui.tooltip_anchor_key = box.key;
+        _ = try ui.setNext(.pref_width, .textDim(10, 1));
+        _ = try ui.buildBoxFromString(flag.draw_text, "Open New Tab");
+        try ui.tooltipEnd();
+    }
+}
+
+fn pushTags(ui: *State, list: []const []const u8) Allocator.Error!void {
+    for (list) |t| _ = try ui.pushTag(t);
+}
+
+fn popTags(ui: *State, n: usize) void {
+    for (0..n) |_| _ = ui.popTag();
+}

@@ -3,6 +3,7 @@
 pub const Form = @import("form/Form.zig");
 pub const code = @import("code/__root__.zig");
 pub const designer = @import("designer/__root__.zig");
+pub const ide = @import("ide/__root__.zig");
 pub const kinds = @import("form/kinds.zig");
 pub const main = @import("__main__.zig").main;
 pub const ui = @import("ui/__root__.zig");
@@ -10,6 +11,7 @@ pub const ui = @import("ui/__root__.zig");
 test {
     _ = code;
     _ = designer;
+    _ = ide;
     _ = ui;
     _ = @import("form/_test/form.zig");
     _ = @import("gui/ui_events.zig");

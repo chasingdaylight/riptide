@@ -96,7 +96,23 @@ pub fn expectRect(expected: [4]f32, box: *const core.Box) !void {
     };
 }
 
-/// The first box under `root`, itself included, keyed by `string`.
+/// The first box under `root`, itself included, keyed by `string` under
+/// its nearest keyed ancestor, as `buildBoxFromString` keys it.
+pub fn findKey(root: *core.Box, string: []const u8) ?*core.Box {
+    var it: ?*core.Box = root;
+    while (it) |b| : (it = b.recDfPre(root).next) {
+        var seed: core.Key = .zero;
+        var p = b.parent;
+        while (p) |a| : (p = a.parent) if (!a.key.isZero()) {
+            seed = a.key;
+            break;
+        };
+        if (b.key.eql(.fromString(seed, string))) return b;
+    }
+    return null;
+}
+
+/// The first box under `root`, itself included, with the string `string`.
 pub fn findString(root: *core.Box, string: []const u8) ?*core.Box {
     var it: ?*core.Box = root;
     while (it) |b| : (it = b.recDfPre(root).next) {

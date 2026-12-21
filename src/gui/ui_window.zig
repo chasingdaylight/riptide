@@ -1,6 +1,6 @@
 //! `riptide ui`: a window whose whole client area the interface draws,
-//! each frame, on rgl's software surface; it shows the demonstration
-//! screen. Frames run in `WM_PAINT`, for input, a resize or an animation;
+//! each frame, on rgl's software surface; it shows the IDE's window frame
+//! (`src/ide`). Frames run in `WM_PAINT`, for input, a resize or an animation;
 //! between them the loop sleeps in `GetMessageW`.
 //!
 //! The message handling follows `w32_wm_wnd_proc`
@@ -10,7 +10,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 
-const Demo = @import("../ui/demo.zig");
+const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const ui_events = @import("ui_events.zig");
 
@@ -33,7 +33,7 @@ const Window = struct {
     hwnd: win32.HWND,
     state: core.State,
     input: ui.Input,
-    demo: *Demo,
+    ide_frame: *ide.Frame,
     frame_arena: std.heap.ArenaAllocator,
     /// As large as the client area at the last frame.
     surface: rgl.Surface,
@@ -51,8 +51,8 @@ var window: Window = undefined;
 pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
-    var fonts: Demo.Fonts = undefined;
-    inline for (.{ .{ "main", Demo.main_font_path }, .{ "code", Demo.code_font_path } }) |f| {
+    var fonts: ide.Frame.Fonts = undefined;
+    inline for (.{ .{ "main", ide.Frame.main_font_path }, .{ "code", ide.Frame.code_font_path } }) |f| {
         @field(fonts, f[0]) = cache.tagFromPath(io, f[1]) catch |err| switch (err) {
             error.FontNotFound => {
                 try out.print("riptide ui: the font {s} is missing; the window needs Segoe UI and Consolas\n", .{f[1]});
@@ -61,7 +61,9 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer) !u8 {
             else => return err,
         };
     }
-    var demo: Demo = .{ .fonts = fonts };
+    var frame_ui: ide.Frame = undefined;
+    try frame_ui.init(gpa, fonts);
+    defer frame_ui.deinit();
     var qpc_per_s: win32.LARGE_INTEGER = undefined;
     _ = win32.QueryPerformanceFrequency(&qpc_per_s);
     window = .{
@@ -69,7 +71,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer) !u8 {
         .hwnd = undefined,
         .state = .init(gpa, &cache),
         .input = .init(gpa),
-        .demo = &demo,
+        .ide_frame = &frame_ui,
         .frame_arena = .init(gpa),
         .surface = try .init(gpa, 1, 1, .{ .sw = .{} }),
         .qpc_per_s = @intCast(qpc_per_s.QuadPart),
@@ -193,7 +195,7 @@ fn frame(hwnd: win32.HWND) !void {
         .theme = ui.dark_theme.theme,
         .animation_info = ui.Input.animationInfo(dt),
     }));
-    try w.demo.build(&w.state, @floatFromInt(win32.GetDpiForWindow(hwnd)));
+    try w.ide_frame.build(&w.state, @floatFromInt(win32.GetDpiForWindow(hwnd)));
     try w.state.endBuild();
     w.input.endFrame();
 
