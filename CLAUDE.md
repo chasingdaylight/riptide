@@ -1,0 +1,66 @@
+# Notes for coding agents
+
+What a coding agent working on RIPTIDE needs to know besides the code, the [readme](readme.md), the [design](docs/design.md) and the [issues](https://github.com/chasingdaylight/riptide/issues). Notes about one machine (paths, hosts, caches) go in `CLAUDE.local.md`, which is not committed. Mistakes made more than once are written down here so they are not made again.
+
+The repository's setup follows Skein (chasingdaylight/skein), zfls (cesiumlang/zfls) and rstd (randyos-org/rstd): when something here is missing, do it as they do.
+
+## What RIPTIDE is
+
+Randy's Interface Prototyping Toolkit IDE: a native Windows IDE with a visual GUI designer that writes forms as plain Win32 calls in the project's language (C and Zig first), an editor with tree-sitter and language servers, analysis, and a debugger after the model of the RAD Debugger. `docs/design.md` is the design: read it before changing anything substantial. A change to the design starts as a pull request that changes it.
+
+The design's **Open** questions are emanspeaks's to answer; each has an issue. Until he answers, keep to what the design says stands, and never close or decide one. A new question of that kind (a trade-off between two reasonable designs, a new dependency, a change to the form file or to the generated code's shape) gets an issue labeled `question`, assigned to him, with the options laid out and no recommendation unless one is obvious.
+
+## Rules
+
+- Zig 0.17.1, for the program, its build steps and its tools. No Python, Node or Java in the repository; scripts are bash or batch. The plan is to rewrite RIPTIDE in Cesium, so prefer plain data and functions to `comptime` machinery.
+- Windows x64 is the target. Code that is not about Windows (`src/form`, `src/codegen`, `src/designer`) uses no Windows call and is tested without a window; Windows calls live in `src/win32` and `src/gui`.
+- A form's generated code is part of the product: it compiles with `-Wall -Wextra -Werror` as C11 and as Zig 0.17.1, links only Windows, and says the same thing in both languages. A change to a generator changes `docs/forms.md` and the examples' generated files in the same pull request (`riptide gen --lang c` and `--lang zig` on each example's form; a test compares them).
+- No dependency is added without asking emanspeaks (the design's open question on dependencies).
+- Never run a command that downloads or installs software without asking first, package managers included (markdownlint and cspell through `npx` excepted).
+- The repository owner is `emanspeaks` in every file, issue and pull request; write `@emanspeaks` only to ask for his input, since every `@` notifies him. "Randy's" in the project's full name is the name.
+
+## The backlog: GitHub issues
+
+- Open work is the [issues](https://github.com/chasingdaylight/riptide/issues), in milestones that are release versions (`v0.1.0`); within a milestone, the lower number comes first unless a `**Needs:**` line says otherwise. Each issue is one task, landed in one pull request.
+- Whose action is next: emanspeaks is the assignee only where he must answer or do something an agent cannot; everything else is the agent's, with no assignee and the label `agent`.
+- Labels: `question` for a decision emanspeaks makes, `blocked` with a `**Blocked:**` line naming the cause, and the release-note labels of `.github/release.yml` on pull requests (`fix`, `feature`, `performance`, `tests`, `refactor`, `ci`, `skip-changelog`), whose titles are the release notes.
+- GitHub is the record of the work, not the chat: a bug, follow-up or decision for emanspeaks gets an issue when it is found.
+
+## Git
+
+- `main` and `dev`. Work goes on a branch from `dev` and reaches `dev` through a pull request; `main` only takes releases, through the `dev` to `main` pull request, which emanspeaks merges.
+- On GitHub, agents act as the GitHub App Chasing Daylight Agent, never as emanspeaks: `GH_TOKEN="$(bash /c/scratch/github-apps/app-token.sh chasingdaylight)"` for `gh`, and `bash /c/scratch/github-apps/app-git.sh chasingdaylight <git arguments>` for commits, fetches and pushes, with the harness's AI attribution trailer. Never print, copy or commit anything in `/c/scratch/github-apps/chasingdaylight/`.
+- **Commits here are the agent's own:** agents stage, commit, push and merge into `dev` as in Skein. Small commits, one per unit of work, as the work goes.
+- Commit messages are one short line (about 50 characters), with no body; rationale and test results go in the pull request or the issue.
+- Before a commit, check `git diff --cached` and `git status` so a commit takes only your own changes. emanspeaks's uncommitted edits to `CLAUDE.md`, the LTeX files and the readme go into the next commit.
+- After a merge, delete the branch, locally and on GitHub. Where the checkout is a submodule of another repository (`CLAUDE.local.md` says), move its pointer there after a merge into `dev`.
+- `.local-gitignore` is this checkout's own ignore file (`git config core.excludesFile .local-gitignore`).
+
+## Style
+
+- `.editorconfig` is authoritative. Zig: four spaces, as `zig fmt` writes them; everything else two.
+- `const sysinfo = @import("builtin");`, never `builtin`. Every `@import` is a `const` near the top of the file. A switch mapping tags to values has one prong per distinct value.
+- Files ideally under 500 lines, never over 1000, one per logical unit; a folder for a unit too complex for one file. Test-only code goes in `_test/` folders. Code several files use goes in one shared file, never copied.
+- Panics only for unrecoverable states; bad input is an error. Exact error sets with plain names; slices, not pointers plus lengths; allocator first; `try`, never `catch @panic("OOM")`.
+- No forced unwrap (`.?`) where the value can be had another way. Where it cannot, the line before says why: `// zwanzig-disable-next-line optional-unwrap -- reason`.
+- Comments sparse and terse, no em dashes (semicolons instead), American English. Don't remove comments or commented-out lines you didn't write.
+- Markdown: one line per paragraph or list item, no hard wraps; no markdownlint warnings. Don't add dictionary words on your own; list new ones in your report.
+- Zig 0.17 removed and deprecated much that older code uses (`std.io`, `std.fs`, `allocPrint`, `indexOf`, `@intFromEnum`); Skein's and zfls's `CLAUDE.md` have the tables. The standard library of the Zig in use is the reference.
+
+## Commands
+
+- Never write a redirect that can create a `nul` file: `/dev/null` in Bash, `$null` in PowerShell.
+- Kill only processes you started, matched by their own command line.
+
+## Checks before a pull request
+
+`zig build`, `zig build test`, `zig build examples` (the generated code compiles as C and as Zig), `zig fmt --check build build.zig src examples`, and `npx markdownlint-cli2@VERSION "**/*.md"` (the version is in `.github/workflows/linters.sh`). There is no CI yet, so these checks are all that stands between a change and `dev`; say in the pull request which were run.
+
+A change to the window (`src/gui`) is also looked at: start `zig-out/bin/riptide.exe examples/hello/hello.rform` on a copy of the form and take a picture of the window (`PrintWindow`), and drive it with posted messages (`WM_LBUTTONDOWN` and the like to the window of class `RiptideFormHost`, `WM_COMMAND` to the frame) so that the user's mouse and keyboard are left alone.
+
+## Traps met before
+
+- In the Bash tool on this machine, a command line containing a single quote can fail before it runs: put such a command in a script file and run the file.
+- A resource "name" that is an integer (`IDC_SIZENS`, 32645) is an odd address: its Zig type is `[*:0]align(1) const u16`, or `@ptrFromInt` refuses it at compile time.
+- `std.zon.stringify` leaves out a default field only when its value is the very same pointer, so a form read from a file was written back with `.text = ""` and `.events = .{}` on every control; `src/form/file.zig` writes the file itself.
+- `-municode` among a C module's flags does not reach the linker in `zig build`: a C example uses `WinMain`.

@@ -1,0 +1,56 @@
+const std = @import("std");
+
+const Form = @import("../../form/Form.zig");
+const Session = @import("../Session.zig");
+
+test "adding, placing, naming and removing controls" {
+    var session: Session = try .init(std.testing.allocator, &.{ .name = "Main" });
+    defer session.deinit();
+    try std.testing.expect(!session.dirty);
+
+    const first = try session.add(.button, 10, 9);
+    const second = try session.add(.button, 100, 100);
+    try std.testing.expectEqualStrings("button1", session.controls.items[first].name);
+    try std.testing.expectEqualStrings("button2", session.controls.items[second].name);
+    try std.testing.expectEqual(12, session.controls.items[first].x);
+    try std.testing.expectEqual(8, session.controls.items[first].y);
+    try std.testing.expectEqual(second, session.selected);
+    try std.testing.expect(session.dirty);
+
+    try std.testing.expectError(error.DuplicateName, session.rename(second, "button1"));
+    try std.testing.expectError(error.BadName, session.rename(second, "two words"));
+    try std.testing.expectError(error.BadName, session.rename(null, "9lives"));
+    try session.rename(second, "cancel");
+    try session.setText(second, "Cancel");
+    try session.setHandled(second, .click, true);
+    try session.setHandled(second, .change, true);
+    try std.testing.expectEqualSlices(@TypeOf(session.controls.items[0].events[0]), &.{.click}, session.controls.items[second].events);
+    try std.testing.expectEqual(null, session.current().problem());
+
+    session.place(second, .{ .x = 40, .y = 40, .width = 2, .height = 30 });
+    try std.testing.expectEqual(8, session.controls.items[second].width);
+
+    session.removeSelected();
+    try std.testing.expectEqual(1, session.controls.items.len);
+    try std.testing.expectEqual(null, session.selected);
+    // a name that was given up is free again
+    _ = try session.add(.button, 0, 0);
+    try std.testing.expectEqualStrings("button2", session.controls.items[1].name);
+}
+
+test "what is under the mouse" {
+    const form: Form = .{ .name = "Main", .controls = &.{
+        .{ .kind = .groupbox, .name = "box", .x = 0, .y = 0, .width = 100, .height = 100 },
+        .{ .kind = .button, .name = "ok", .x = 20, .y = 20, .width = 40, .height = 20 },
+    } };
+    var session: Session = try .init(std.testing.allocator, &form);
+    defer session.deinit();
+    // the control added last is on top
+    try std.testing.expectEqual(Session.Hit{ .index = 1, .part = .body }, session.hit(30, 30));
+    try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .body }, session.hit(5, 5));
+    try std.testing.expectEqual(null, session.hit(200, 200));
+    // a handle of the selected control comes before what lies there
+    session.selected = 0;
+    try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .se }, session.hit(100, 100));
+    try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .e }, session.hit(100, 50));
+}

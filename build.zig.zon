@@ -1,0 +1,17 @@
+.{
+    .name = .riptide,
+    .fingerprint = 0xafa05c3117a27be2,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+
+    // package hash is computed from files in .paths
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "build",
+        "src",
+        "examples",
+        "LICENSE",
+    },
+}
