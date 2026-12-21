@@ -1,8 +1,12 @@
 const std = @import("std");
 
 pub const zon = @import("../build.zig.zon");
+pub const rstd = @import("rstd");
+const examples = @import("examples.zig");
 
-pub fn build(b: *std.Build) void {
+const rstdbuild = rstd.buildutils;
+
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -18,6 +22,10 @@ pub fn build(b: *std.Build) void {
     });
     mod.addOptions("build_options", options);
 
+    // rstd (vendor/rstd): rgl draws the interface; no Vulkan back end yet
+    const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none });
+    rstd_mod.addImportToModule(mod);
+
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
     b.installArtifact(exe);
 
@@ -32,5 +40,5 @@ pub fn build(b: *std.Build) void {
     run_tests.has_side_effects = true;
     b.step("test", "Run riptide's unit tests").dependOn(&run_tests.step);
 
-    @import("examples.zig").add(b, optimize);
+    examples.add(b, optimize);
 }

@@ -3,7 +3,9 @@
     .fingerprint = 0xafa05c3117a27be2,
     .version = "0.1.0",
     .minimum_zig_version = "0.17.1",
-    .dependencies = .{},
+    .dependencies = .{
+        .rstd = .{ .path = "vendor/rstd" },
+    },
 
     // package hash is computed from files in .paths
     .paths = .{
