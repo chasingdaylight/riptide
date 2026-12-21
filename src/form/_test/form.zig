@@ -34,3 +34,16 @@ test "forms that say the same" {
     try std.testing.expect(!Form.same(&.{ .controls = &.{a} }, &.{ .controls = &.{b} }));
     try std.testing.expect(!Form.same(&.{ .title = "A" }, &.{ .title = "B" }));
 }
+
+test "C's names that are two things" {
+    var close: Form.Control = .{ .kind = .button, .name = "F_CLOSE", .width = 1, .height = 1 };
+    const other: Form.Control = .{ .kind = .button, .name = "F_OK", .width = 1, .height = 1 };
+    try std.testing.expectEqual(null, (Form{ .prefix = "F_", .controls = &.{ close, other } }).cClash());
+    close.handlers.set(.click, "F_OK");
+    const clash = (Form{ .prefix = "F_", .controls = &.{ other, close } }).cClash().?;
+    try std.testing.expectEqual(1, clash.control);
+    try std.testing.expectEqualStrings("F_OK", clash.name);
+    try std.testing.expectEqual(.function, clash.with);
+    const count: Form.Control = .{ .kind = .button, .name = "F_COUNT", .width = 1, .height = 1 };
+    try std.testing.expectEqual(.count, (Form{ .prefix = "F_", .controls = &.{count} }).cClash().?.with);
+}
