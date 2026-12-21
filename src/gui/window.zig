@@ -236,6 +236,8 @@ fn save(ask: bool) error{OutOfMemory}!bool {
 /// Whether the form may be replaced: it has no unsaved changes, or the
 /// user saved them or gave them up
 fn settled() error{OutOfMemory}!bool {
+    // a drag must not reach into the form that replaces this one
+    surface.finish();
     properties.apply();
     if (!app.session.dirty()) return true;
     var style = win32.MB_YESNOCANCEL;
