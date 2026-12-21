@@ -86,7 +86,7 @@ pub fn getText(self: *const App, hwnd: ?win32.HWND) error{OutOfMemory}![]u8 {
 /// The frame's title: the form's file, with a star while it has unsaved changes
 pub fn showTitle(self: *const App) void {
     const name = if (self.path) |p| std.Io.Dir.path.basename(p) else "new form";
-    const title = self.gpa.print("{s}{s} - RIPTIDE", .{ name, if (self.session.dirty) "*" else "" }) catch return;
+    const title = self.gpa.print("{s}{s} - RIPTIDE", .{ name, if (self.session.dirty()) "*" else "" }) catch return;
     defer self.gpa.free(title);
     self.setText(self.frame, title);
 }
@@ -138,7 +138,7 @@ pub fn save(self: *App) error{OutOfMemory}!bool {
         self.alertFmt("{s} could not be written: {t}", .{ path, err });
         return false;
     };
-    self.session.dirty = false;
+    self.session.markSaved();
     for ([_]codegen.Language{ .c, .zig }) |language| {
         if (try self.hasGenerated(arena, language)) _ = try self.generate(language);
     }

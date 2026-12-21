@@ -123,7 +123,17 @@ pub fn apply() void {
     app.showTitle();
 }
 
+// the fields applied together are one step of the history
 fn applyFields() error{OutOfMemory}!void {
+    app.session.begin();
+    applyEach() catch |err| {
+        app.session.end() catch {};
+        return err;
+    };
+    try app.session.end();
+}
+
+fn applyEach() error{OutOfMemory}!void {
     const session = &app.session;
     const index = session.selected;
     const name = try app.getText(edits[@backingInt(Field.name)]);
@@ -142,7 +152,7 @@ fn applyFields() error{OutOfMemory}!void {
     };
     if (index) |i| {
         const old = Session.rect(&session.controls.items[i]);
-        session.place(i, .{
+        try session.place(i, .{
             .x = number(.x, old.x),
             .y = number(.y, old.y),
             .width = number(.width, old.width),
@@ -152,7 +162,7 @@ fn applyFields() error{OutOfMemory}!void {
             const checked = win32.SendMessageW(checks[n], win32.BM_GETCHECK, 0, 0) == 1;
             try session.setHandled(i, event, checked);
         }
-    } else session.resizeForm(number(.width, session.form.width), number(.height, session.form.height));
+    } else try session.resizeForm(number(.width, session.form.width), number(.height, session.form.height));
 }
 
 /// Whether `hwnd` is one of the panel's fields
