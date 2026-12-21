@@ -123,6 +123,8 @@ RIPTIDE opens a folder. What it knows of the project comes from the project's ow
 
 RIPTIDE is MIT-licensed. It depends on Zig's standard library and on rstd (MIT; the submodule `vendor/rstd`, with rstd's own zigwin32 submodule, and the packages rstd's build fetches when its Vulkan back end is asked for). What is planned to come in: tree-sitter and its grammars (MIT). The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
 
+Code ported from the RAD Debugger (`src/ui`, starting with its draw layer in `src/ui/draw`) names its source files and commit in each file's doc comment; its license is in [`licenses/raddebugger.txt`](../licenses/raddebugger.txt).
+
 **Open (#7):** rstd is a submodule (emanspeaks, 2026-12-21); for the others, whether dependencies are fetched by `zig build` (as zfls's), are submodules, or are copied in as forks RIPTIDE maintains with nothing fetched (as Skein's).
 
 ## Toward Cesium
