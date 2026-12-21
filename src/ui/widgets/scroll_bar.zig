@@ -23,11 +23,6 @@ const DragData = struct {
     scroll_space_px: f32,
 };
 
-/// `v` within `r`, `r.min` first when they cross (`clamp_1s64`).
-pub fn clampToRange(r: RangeI64, v: i64) i64 {
-    return if (v < r.min) r.min else if (v > r.max) r.max else v;
-}
-
 fn dragging(sig: ?Signal) bool {
     return if (sig) |s| s.dragging() else false;
 }
@@ -119,10 +114,10 @@ pub fn scrollBar(ui: *State, axis: Axis2, off_axis_size: Size, pt: ScrollPt, idx
         // a float in the reference, truncated; NaN, from no space, moves nothing
         const moved = @as(f32, @floatFromInt(d.start_pt.idx)) + drag_pct * @as(f32, @floatFromInt(range_dim));
         const new_idx = if (std.math.isNan(moved)) d.start_pt.idx else std.math.lossyCast(i64, moved);
-        new_pt.targetIdx(clampToRange(idx_range, new_idx));
+        new_pt.targetIdx(core.clamp(idx_range.min, new_idx, idx_range.max));
         new_pt.off = 0;
     }
-    if (min_sig.dragging() or dragging(before)) new_pt.targetIdx(clampToRange(idx_range, new_pt.idx - 1));
-    if (max_sig.dragging() or dragging(after)) new_pt.targetIdx(clampToRange(idx_range, new_pt.idx + 1));
+    if (min_sig.dragging() or dragging(before)) new_pt.targetIdx(core.clamp(idx_range.min, new_pt.idx - 1, idx_range.max));
+    if (max_sig.dragging() or dragging(after)) new_pt.targetIdx(core.clamp(idx_range.min, new_pt.idx + 1, idx_range.max));
     return new_pt;
 }
