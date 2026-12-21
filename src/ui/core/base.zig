@@ -74,21 +74,6 @@ pub fn containsOpt(r: ?Bounds, p: PointF32) bool {
     return if (r) |b| b.contains(p) else false;
 }
 
-/// The color's channels, for animating them one by one.
-pub fn channels(c: RGBAf32) [4]f32 {
-    return .{ c.r, c.g, c.b, c.a };
-}
-
-pub fn fromChannels(v: [4]f32) RGBAf32 {
-    return .{ .r = v[0], .g = v[1], .b = v[2], .a = v[3] };
-}
-
-/// The reference's `char_is_space`: space, tab, the line breaks, form
-/// feed and vertical tab.
-pub fn isSpace(c: u8) bool {
-    return c == ' ' or c == '\t' or c == '\n' or c == '\r' or c == 0x0c or c == 0x0b;
-}
-
 /// The reference's `Clamp(a, x, b)`: `a` below it, then `b` above it,
 /// without asserting `a <= b`.
 pub fn clamp(a: f32, x: f32, b: f32) f32 {

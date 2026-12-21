@@ -14,6 +14,7 @@ const wm = @import("wm.zig");
 
 const Allocator = std.mem.Allocator;
 const PointF32 = base.PointF32;
+pub const PointI32 = @import("rstd").rgl.geometry.PointI32;
 
 /// `UI_MouseButtonKind`
 pub const MouseButton = enum(u2) {
@@ -104,8 +105,6 @@ pub const event_flag = struct {
 /// What a navigation or edit's delta counts (`UI_EventDeltaUnit`).
 pub const DeltaUnit = enum { char, word, line, page, whole };
 
-pub const PointI32 = struct { x: i32 = 0, y: i32 = 0 };
-
 /// `UI_Event`
 pub const Event = struct {
     kind: EventKind,
@@ -121,7 +120,7 @@ pub const Event = struct {
     /// The mouse, in the window's client pixels.
     pos: PointF32 = .zero,
     delta_2f32: PointF32 = .zero,
-    delta_2s32: PointI32 = .{},
+    delta_2s32: PointI32 = .zero,
     timestamp_us: u64 = 0,
 };
 

@@ -13,6 +13,7 @@
 const std = @import("std");
 const base = @import("base.zig");
 const key_mod = @import("key.zig");
+const pool = @import("pool.zig");
 const theme = @import("theme.zig");
 const State = @import("State.zig");
 
@@ -29,30 +30,7 @@ pub const ThemeNode = struct {
 };
 
 /// The colors looked up, by the key of their tags and name.
-pub const ThemeCache = struct {
-    nodes: std.AutoHashMapUnmanaged(u64, *ThemeNode) = .empty,
-    free: std.ArrayList(*ThemeNode) = .empty,
-
-    pub fn deinit(self: *ThemeCache, gpa: Allocator) void {
-        self.nodes.deinit(gpa);
-        self.free.deinit(gpa);
-    }
-
-    /// Drops the colors not looked up in the last two builds (the
-    /// reference's walk of its least recently used list).
-    pub fn prune(self: *ThemeCache, gpa: Allocator, scratch: Allocator, build_index: u64) Allocator.Error!void {
-        var stale: std.ArrayList(u64) = .empty;
-        var it = self.nodes.iterator();
-        while (it.next()) |e| {
-            if (e.value_ptr.*.last_build_index_accessed + 2 < build_index) try stale.append(scratch, e.key_ptr.*);
-        }
-        try self.free.ensureUnusedCapacity(gpa, stale.items.len);
-        for (stale.items) |k| {
-            const kv = self.nodes.fetchRemove(k) orelse continue;
-            self.free.appendAssumeCapacity(kv.value);
-        }
-    }
-};
+pub const ThemeCache = pool.Pool(ThemeNode, "last_build_index_accessed");
 
 /// `ui_top_tags_key`
 pub fn topTagsKey(self: *const State) Key {

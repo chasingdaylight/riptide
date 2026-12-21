@@ -206,8 +206,8 @@ pub fn add(session: *Session, kind: kinds.Kind, x: i32, y: i32) error{OutOfMemor
         .kind = kind,
         .name = name,
         .text = if (kind == .textbox or kind == .listbox or kind == .combobox) "" else name,
-        .x = clamp(i16, geometry.snap(x)),
-        .y = clamp(i16, geometry.snap(y)),
+        .x = std.math.lossyCast(i16, geometry.snap(x)),
+        .y = std.math.lossyCast(i16, geometry.snap(y)),
         .width = info.width,
         .height = info.height,
     });
@@ -324,10 +324,10 @@ fn put(session: *Session, index: usize, r: geometry.Rect) bool {
         .name = control.name,
         .text = control.text,
         .events = control.events,
-        .x = clamp(i16, r.x),
-        .y = clamp(i16, r.y),
-        .width = clamp(u16, @max(r.width, geometry.min_size)),
-        .height = clamp(u16, @max(r.height, geometry.min_size)),
+        .x = std.math.lossyCast(i16, r.x),
+        .y = std.math.lossyCast(i16, r.y),
+        .width = std.math.lossyCast(u16, @max(r.width, geometry.min_size)),
+        .height = std.math.lossyCast(u16, @max(r.height, geometry.min_size)),
     };
     if (std.meta.eql(placed, control.*)) return false;
     control.* = placed;
@@ -360,8 +360,8 @@ pub fn setText(session: *Session, index: ?usize, text: []const u8) error{ Invali
 
 /// Sets the size of the form's client area
 pub fn resizeForm(session: *Session, width: i32, height: i32) error{OutOfMemory}!void {
-    const w = clamp(u16, @max(width, geometry.min_size));
-    const h = clamp(u16, @max(height, geometry.min_size));
+    const w = std.math.lossyCast(u16, @max(width, geometry.min_size));
+    const h = std.math.lossyCast(u16, @max(height, geometry.min_size));
     if (w == session.form.width and h == session.form.height) return;
     session.form.width = w;
     session.form.height = h;
@@ -387,8 +387,4 @@ pub fn setHandled(session: *Session, index: usize, event: kinds.Event, handled: 
     if (handled) try events.append(arena, event);
     control.events = events.items;
     try session.commitKept();
-}
-
-fn clamp(comptime T: type, value: i32) T {
-    return @intCast(std.math.clamp(value, std.math.minInt(T), std.math.maxInt(T)));
 }

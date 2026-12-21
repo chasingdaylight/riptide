@@ -41,7 +41,7 @@ pub fn scannedColumnFromColumn(string: []const u8, start_column: i64, side: base
     var col = start_column + @min(delta, 0);
     while (1 <= col and col <= size + 1) : (col += delta) {
         const byte: u8 = if (col <= size) string[@intCast(col - 1)] else 0;
-        const is_non_space = !base.isSpace(byte);
+        const is_non_space = !std.ascii.isWhitespace(byte);
         const is_name = charIsScanBoundary(byte);
         if ((side == .min and col == 1) or
             (side == .max and col == size + 1) or
@@ -83,7 +83,7 @@ pub fn singleLineTxtOpFromEvent(arena: Allocator, ev: *const event.Event, string
         .line, .whole, .page => {
             var first_nonspace: i64 = 0;
             for (string, 0..) |c, i| {
-                if (!base.isSpace(c)) {
+                if (!std.ascii.isWhitespace(c)) {
                     first_nonspace = @intCast(i);
                     break;
                 }
@@ -94,7 +94,7 @@ pub fn singleLineTxtOpFromEvent(arena: Allocator, ev: *const event.Event, string
     };
 
     const zero_on_select = ev.flags & flag.zero_delta_on_select != 0;
-    if (cursor != mark and zero_on_select) delta = .{};
+    if (cursor != mark and zero_on_select) delta = .zero;
 
     if (cursor == mark or !zero_on_select) {
         const lo: i64 = -@as(i64, @intCast(next_cursor - cursor_range.min));
