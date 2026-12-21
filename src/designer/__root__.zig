@@ -13,6 +13,7 @@ test {
     _ = @import("_test/group.zig");
     _ = @import("_test/history.zig");
     _ = @import("_test/marks.zig");
+    _ = @import("_test/paste.zig");
     _ = @import("_test/selection.zig");
     _ = @import("_test/session.zig");
     _ = @import("_test/undo.zig");

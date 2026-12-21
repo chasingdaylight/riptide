@@ -196,7 +196,8 @@ fn follow(d: Drag, x: i32, y: i32) void {
     }
 }
 
-fn changed() error{OutOfMemory}!void {
+/// Shows the form after a change, with its properties and title
+pub fn changed() error{OutOfMemory}!void {
     try rebuild();
     properties.refresh();
     app.showTitle();
