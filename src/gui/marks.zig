@@ -1,23 +1,54 @@
 //! What the design surface draws over the form: the marks of the selected
-//! controls and the rubber band
+//! controls and the rubber band. Both are windows above the controls, which
+//! a drawing on the form would pass under.
 
 const std = @import("std");
 
 const App = @import("App.zig");
 const Session = @import("../designer/Session.zig");
 const geometry = @import("../designer/geometry.zig");
+const selection_marks = @import("../designer/marks.zig");
 const win32 = @import("rstd").win32.everything;
 
 const app = &App.app;
 
-// the band is four thin windows above the controls, which a drawing on
-// the form would pass under
 const edge_class = win32.L("RiptideBandEdge");
+const overlay_class = win32.L("RiptideMarks");
+// the band's four thin edges
 var edges: [4]?win32.HWND = @splat(null);
+// the marks: a window over the whole form, shaped to them
+var overlay: ?win32.HWND = null;
 
-/// Draws a frame and handles around each selected control on the form's
-/// client area; the primary's handles are filled, the others' hollow
-pub fn paint(dc: ?win32.HDC) void {
+/// Shows the marks of the selected controls as they are now: a frame and
+/// handles around each; the primary's handles are filled, the others' hollow
+pub fn update() void {
+    const session = &app.session;
+    if (session.selection.count() == 0) {
+        _ = win32.ShowWindow(overlay, win32.SW_HIDE);
+        return;
+    }
+    const shape = win32.CreateRectRgn(0, 0, 0, 0) orelse return;
+    for (session.selection.items.items) |index| {
+        const m = selection_marks.of(Session.rect(&session.controls.items[index]), app.dpi);
+        for (selection_marks.edges(m.frame)) |line| addBox(shape, line);
+        for (m.handles) |box| addBox(shape, box);
+    }
+    var area = std.mem.zeroes(win32.RECT);
+    _ = win32.GetClientRect(app.host, &area);
+    // above every control, and shaped to the marks, so that the controls show between them (null is HWND_TOP)
+    _ = win32.SetWindowPos(overlay, null, 0, 0, area.right, area.bottom, .{ .SHOWWINDOW = 1, .NOACTIVATE = 1 });
+    // the window takes the region
+    _ = win32.SetWindowRgn(overlay, shape, 1);
+    _ = win32.InvalidateRect(overlay, null, 0);
+}
+
+fn addBox(shape: win32.HRGN, r: geometry.Rect) void {
+    const piece = win32.CreateRectRgn(r.x, r.y, r.x + r.width, r.y + r.height) orelse return;
+    defer _ = win32.DeleteObject(piece);
+    _ = win32.CombineRgn(shape, shape, piece, win32.RGN_OR);
+}
+
+fn paint(dc: ?win32.HDC) void {
     const session = &app.session;
     const lead = session.primary() orelse return;
     const blue: win32.COLORREF = .rgb(0x00, 0x78, 0xd4);
@@ -32,18 +63,11 @@ pub fn paint(dc: ?win32.HDC) void {
     const old_brush = win32.SelectObject(dc, win32.GetStockObject(win32.NULL_BRUSH));
     defer _ = win32.SelectObject(dc, old_brush);
     for (session.selection.items.items) |index| {
-        const r = Session.rect(&session.controls.items[index]);
+        const m = selection_marks.of(Session.rect(&session.controls.items[index]), app.dpi);
         _ = win32.SelectObject(dc, win32.GetStockObject(win32.NULL_BRUSH));
-        _ = win32.Rectangle(dc, app.scale(r.x) - 2, app.scale(r.y) - 2, app.scale(r.x + r.width) + 2, app.scale(r.y + r.height) + 2);
+        _ = win32.Rectangle(dc, m.frame.x, m.frame.y, m.frame.x + m.frame.width, m.frame.y + m.frame.height);
         _ = win32.SelectObject(dc, if (index == lead) solid else hollow);
-        for (geometry.handles) |part| {
-            const h = geometry.handleRect(r, part);
-            // drawn clear of the control, which would cover the half on it
-            const cx = app.scale(h.x + @divTrunc(h.width, 2)) + offset(part, .x);
-            const cy = app.scale(h.y + @divTrunc(h.height, 2)) + offset(part, .y);
-            const half = app.scale(3);
-            _ = win32.Rectangle(dc, cx - half, cy - half, cx + half + 1, cy + half + 1);
-        }
+        for (m.handles) |h| _ = win32.Rectangle(dc, h.x, h.y, h.x + h.width, h.y + h.height);
     }
 }
 
@@ -55,11 +79,18 @@ pub fn register(instance: ?win32.HINSTANCE) void {
         .hbrBackground = win32.GetStockObject(win32.DKGRAY_BRUSH),
         .lpszClassName = edge_class,
     }));
+    _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
+        .cbSize = @sizeOf(win32.WNDCLASSEXW),
+        .lpfnWndProc = overlayProc,
+        .hInstance = instance,
+        .lpszClassName = overlay_class,
+    }));
 }
 
-/// Makes the band's edges, hidden, on the form's client area
+/// Makes the band's edges and the marks' window, hidden, on the form's client area
 pub fn create() void {
     for (&edges) |*edge| edge.* = win32.CreateWindowExW(.{}, edge_class, null, .{ .CHILD = 1, .CLIPSIBLINGS = 1 }, 0, 0, 0, 0, app.host, null, app.instance, null);
+    overlay = win32.CreateWindowExW(.{}, overlay_class, null, .{ .CHILD = 1, .CLIPSIBLINGS = 1 }, 0, 0, 0, 0, app.host, null, app.instance, null);
 }
 
 /// Shows the rubber band at `r`, in the form's pixels, over the form and its controls
@@ -88,19 +119,18 @@ fn edgeProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.
     return win32.DefWindowProcW(hwnd, message, wparam, lparam);
 }
 
-// how far, in pixels, a handle is drawn from its place toward the outside
-fn offset(part: geometry.Part, axis: enum { x, y }) c_int {
-    const out = 3;
-    return switch (axis) {
-        .x => switch (part) {
-            .nw, .w, .sw => -out,
-            .ne, .e, .se => out,
-            .n, .s, .body => 0,
+// the marks let the mouse through to the form and draw only within their shape
+fn overlayProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+    switch (message) {
+        win32.WM_NCHITTEST => return win32.HTTRANSPARENT,
+        win32.WM_ERASEBKGND => return 1,
+        win32.WM_PAINT => {
+            var ps: win32.PAINTSTRUCT = undefined;
+            const dc = win32.BeginPaint(hwnd, &ps);
+            defer _ = win32.EndPaint(hwnd, &ps);
+            paint(dc);
+            return 0;
         },
-        .y => switch (part) {
-            .nw, .n, .ne => -out,
-            .sw, .s, .se => out,
-            .w, .e, .body => 0,
-        },
-    };
+        else => return win32.DefWindowProcW(hwnd, message, wparam, lparam),
+    }
 }

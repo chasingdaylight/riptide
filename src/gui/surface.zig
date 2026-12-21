@@ -103,6 +103,7 @@ pub fn rebuild() error{OutOfMemory}!void {
 pub fn invalidate() void {
     _ = win32.InvalidateRect(app.surface, null, 1);
     _ = win32.InvalidateRect(app.host, null, 1);
+    marks.update();
 }
 
 /// Whether the mouse is moving or sizing controls, or drawing a band;
@@ -273,9 +274,8 @@ fn hostProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.
     switch (message) {
         win32.WM_PAINT => {
             var ps: win32.PAINTSTRUCT = undefined;
-            const dc = win32.BeginPaint(hwnd, &ps);
-            defer _ = win32.EndPaint(hwnd, &ps);
-            marks.paint(dc);
+            _ = win32.BeginPaint(hwnd, &ps);
+            _ = win32.EndPaint(hwnd, &ps);
             return 0;
         },
         win32.WM_LBUTTONDOWN => {
@@ -310,7 +310,7 @@ fn hostProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.
             if (busy() and keys.LBUTTON == 0) return 0;
             if (drag) |d| {
                 follow(d, x, y);
-                _ = win32.InvalidateRect(hwnd, null, 1);
+                marks.update();
                 _ = win32.SetCursor(win32.LoadCursorW(null, cursor(d.part)));
             } else if (band) |*b| {
                 b.to_x = x;
