@@ -1,113 +1,203 @@
-# The form file
+# Forms
 
-> This describes the first version, which the code still implements. emanspeaks decided on 2026-12-21 that a form is instead a table in the project's own language, read back by the designer, with no form file: see "Forms" in [the design](design.md). This page is rewritten when that lands.
+A form is a window and the controls on it. RIPTIDE keeps a form as a table in the project's own language, in a file of its own beside the code: `NAME.form.zig`, or `NAME.form.h` and `NAME.form.c`. The designer reads that file and edits it in place; it is ordinary code, and may be edited by hand as well, within the shape below. One standard file per language, `riptide_form.zig` or `riptide_form.h` and `riptide_form.c`, makes the window from any form's table; it is written into a project once and is the project's own from then on.
 
-A form is a window and the controls on it. RIPTIDE keeps each form in a file of its own, `NAME.rform`, beside the code, and writes the form's code from it. The designer edits the file; it is text, and may be edited by hand as well.
+## The form's file
 
-## The file
+The file holds the enumeration of the form's controls, in their drawing order (the one drawn on top last), the table, with one row per control, and the form's description. It holds no statements, and the designer reads nothing else in it.
 
-The file is [ZON](https://ziglang.org/documentation/master/#Zig-Object-Notation), Zig's notation for data:
+### The file in Zig
 
 ```zig
-.{
-    .name = "HelloForm",
+const riptide_form = @import("riptide_form.zig");
+const handlers = @import("hello.zig");
+
+pub const Control = enum { prompt, name, close };
+
+pub const form: riptide_form.Form = .{
     .title = "Hello from RIPTIDE",
     .width = 340,
     .height = 150,
-    .controls = .{
-        .{ .kind = .label, .name = "prompt", .text = "Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
-        .{ .kind = .textbox, .name = "name", .x = 100, .y = 17, .width = 224, .height = 23, .events = .{.change} },
-        .{ .kind = .button, .name = "close", .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .events = .{.click} },
+    .controls = &.{
+        .{ .kind = .label, .text = "Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
+        .{ .kind = .textbox, .x = 100, .y = 17, .width = 224, .height = 23, .change = handlers.greet },
+        .{ .kind = .button, .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = handlers.close },
     },
-}
+};
 ```
 
-The form's fields:
+The enumeration is `Control`, the description `form`; the rows are in the enumeration's order. `handlers` is the project's file of the functions that handle the form's events, `NAME.zig` beside the form's file.
+
+### The file in C
+
+```c
+// hello.form.h
+#ifndef HELLO_FORM_H
+#define HELLO_FORM_H
+
+#include "riptide_form.h"
+
+enum {
+    HELLO_PROMPT,
+    HELLO_NAME,
+    HELLO_CLOSE,
+    HELLO_COUNT
+};
+
+extern const RiptideFormDesc hello_form;
+
+void hello_greet(RiptideForm *form);
+void hello_close(RiptideForm *form);
+
+#endif // HELLO_FORM_H
+```
+
+```c
+// hello.form.c
+#include "hello.form.h"
+
+static const RiptideControl hello_controls[HELLO_COUNT] = {
+    [HELLO_PROMPT] = { .kind = RIPTIDE_LABEL, .text = L"Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
+    [HELLO_NAME] = { .kind = RIPTIDE_TEXTBOX, .x = 100, .y = 17, .width = 224, .height = 23, .change = hello_greet },
+    [HELLO_CLOSE] = { .kind = RIPTIDE_BUTTON, .text = L"Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = hello_close },
+};
+
+const RiptideFormDesc hello_form = {
+    .title = L"Hello from RIPTIDE",
+    .width = 340,
+    .height = 150,
+    .controls = hello_controls,
+    .count = HELLO_COUNT,
+};
+```
+
+The header holds the enumeration, whose last name is the number of controls (`HELLO_COUNT`), and a declaration of each function the table names; the source holds the table, a `RiptideControl` array sized by that last name, each row under its control's name, and the description, a `RiptideFormDesc`. The names of new controls begin with the count's name without its `COUNT` (`HELLO_`).
+
+### Fields
+
+The description's fields:
 
 | Field | Meaning | When left out |
 | --- | --- | --- |
-| `name` | The name of the form's type in the code | required |
 | `title` | The window's title | empty |
 | `width`, `height` | The size of the window's client area | 480 by 320 |
-| `quit_on_close` | Whether closing the form ends the message loop | `true` |
-| `controls` | The controls, the one drawn on top last | none |
+| `controls` | The table | required |
+| `count` | C only: the enumeration's last name | required in C |
 
-A control's fields:
+A row's fields:
 
 | Field | Meaning | When left out |
 | --- | --- | --- |
 | `kind` | What control it is, from the table below | required |
-| `name` | The name of the control's field in the code | required |
 | `text` | Its text or caption | empty |
 | `x`, `y` | Its top left corner in the form's client area | 0 |
 | `width`, `height` | Its size | required |
-| `events` | The events the project handles | none |
+| `click`, `change`, `select` | The function that handles the event | none: the event does nothing |
 
-Sizes and positions are pixels at 96 DPI; the code scales them by the DPI of the window. A name is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig, so that one form serves both; the names `hwnd`, `font`, `user`, `handlers`, `create` and `run` are taken by the form itself. No two controls of a form have the same name.
+Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal), a kind (`.label`; `RIPTIDE_LABEL`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name.
 
-## Controls
+### Controls
 
-| `kind` | Control | Window class | Events |
-| --- | --- | --- | --- |
-| `label` | Text | `STATIC` | |
-| `button` | Push button | `BUTTON` | `click` |
-| `checkbox` | Check box | `BUTTON` | `click` |
-| `radio` | Radio button | `BUTTON` | `click` |
-| `groupbox` | Group box | `BUTTON` | |
-| `textbox` | One line of editable text | `EDIT` | `change` |
-| `listbox` | List | `LISTBOX` | `select` |
-| `combobox` | Drop-down list | `COMBOBOX` | `select` |
+| Zig `kind` | C `kind` | Control | Window class | Events |
+| --- | --- | --- | --- | --- |
+| `.label` | `RIPTIDE_LABEL` | Text | `STATIC` | |
+| `.button` | `RIPTIDE_BUTTON` | Push button | `BUTTON` | `click` |
+| `.checkbox` | `RIPTIDE_CHECKBOX` | Check box | `BUTTON` | `click` |
+| `.radio` | `RIPTIDE_RADIO` | Radio button | `BUTTON` | `click` |
+| `.groupbox` | `RIPTIDE_GROUPBOX` | Group box | `BUTTON` | |
+| `.textbox` | `RIPTIDE_TEXTBOX` | One line of editable text | `EDIT` | `change` |
+| `.listbox` | `RIPTIDE_LISTBOX` | List | `LISTBOX` | `select` |
+| `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select` |
 
-## The code
+## How the designer reads and writes it
 
-`riptide gen --lang c FORM.rform` and `riptide gen --lang zig FORM.rform` write the form's code beside the form file (or in the folder `--out` names). The designer writes the form file when the form is saved, and with it each generated file that is already there. A generated file is written whole each time; nothing in it is kept. The project's own code goes in its own files.
+The designer reads the file with tree-sitter and never guesses: anything it cannot read (an expression, a macro, a field it does not know, a row out of the enumeration's order) is an error that names the file and the line, the form does not open, and the file is left as it is. `riptide check FORM...` reads forms as the designer does, for a build step or CI.
 
-### C
+It saves by editing the text where the form changed, and leaves everything else as it was, byte for byte:
 
-`hello.rform` gives `hello.gen.h` and `hello.gen.c`. The header declares:
+- a changed value replaces that value alone; a handler set where there was none adds its field after the row's last field that comes before it in the tables above, and one cleared takes its field out;
+- a renamed control changes its name in the enumeration, and in C its row's name;
+- a new control adds a name to the enumeration and a row to the table, after the others; a removed one takes its name and row out; a control moved in the drawing order moves its name and row;
+- in C, a function the table names for the first time is declared in the header, after the last declaration, and the declaration of one the table no longer names is taken out.
 
-- `HelloForm`: a struct with the form's window `hwnd`, its `font`, an `HWND` per control under the control's name, and `user`, a pointer for the project's own use.
-- `HELLOFORM_ID_NAME` and the like: the ID of each control.
-- `BOOL HelloForm_create(HelloForm *form, HINSTANCE instance, int show)`: makes the window and its controls and shows it.
-- `int HelloForm_run(HelloForm *form)`: runs the message loop and returns the exit code.
-- `void HelloForm_close_click(HelloForm *form)` and the like: one function for each event in a control's `events`. The project defines them; one that is missing is an error at link time.
+A comment belongs to the name or the row it stands on or directly above, and moves or goes with it. A list written on one line (Zig's `enum { prompt, name, close }`) is kept on one line; when a comment stands between two of its items, its items can be renamed but none added, removed or moved, and the designer says so and saves nothing. Before it writes, the designer reads what it would write and compares it with the form; when they differ, it saves nothing. A new form is written from a template, in the layout of the examples above.
+
+## The standard files
+
+`riptide init --lang zig [DIR]` or `riptide init --lang c [DIR]` writes them into a project (into `DIR`, or the current folder). One that is there already is left as it is: the files are the project's own.
+
+They give, the same in both languages:
+
+- the types a table is made of: the kinds of control, a row, a form's description;
+- a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
+- `create`, which makes the window and its controls, scaled to the window's DPI, and shows it, and `run`, the message loop, which returns the exit code;
+- the window procedure, which calls the function a control's row names for the event that happened.
+
+The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
+
+### In C
+
+`riptide_form.h` and `riptide_form.c` are C11, compile with `-Wall -Wextra -Werror`, and include only `windows.h`. The project defines the functions its form's header declares; one that is missing is an error at link time.
 
 ```c
-#include "hello.gen.h"
+#include "hello.form.h"
 
-void HelloForm_close_click(HelloForm *form) {
+void hello_close(RiptideForm *form) {
     DestroyWindow(form->hwnd);
 }
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, int show) {
-    HelloForm form = {0};
-    if (!HelloForm_create(&form, instance, show)) return 1;
-    return HelloForm_run(&form);
+    (void)previous;
+    (void)command_line;
+    HWND controls[HELLO_COUNT];
+    RiptideForm form = {.desc = &hello_form, .controls = controls};
+    if (!riptide_create(&form, instance, show)) return 1;
+    return riptide_run(&form);
 }
 ```
 
 The code needs Windows 10 version 1607 or later and links `user32` and `gdi32`.
 
-### Zig
+### In Zig
 
-`hello.rform` gives `hello.gen.zig`, which declares `HelloForm`: a struct with the same fields as in C, and `handlers`, a struct with one optional function for each event in a control's `events`. The project sets the ones it handles. The file declares the Win32 functions it calls and imports only `std`; it makes the handle types it uses (`HWND`, `HINSTANCE` and the others) public, for the project's own Win32 declarations.
+`riptide_form.zig` imports `std` and zigwin32 (`@import("win32")`), the Win32 bindings a Zig program for Windows has anyway, and declares no Win32 of its own, so the project's own Win32 code shares its types.
 
 ```zig
-const gen = @import("hello.gen.zig");
+const win32 = @import("win32").everything;
 
-fn close(form: *gen.HelloForm) void {
-    _ = DestroyWindow(form.hwnd);
-}
+const hello = @import("hello.form.zig");
+const riptide_form = @import("riptide_form.zig");
 
 pub fn main() u8 {
-    var form: gen.HelloForm = .{ .handlers = .{ .close_click = close } };
-    form.create(GetModuleHandleW(null), 10) catch return 1;
-    return @intCast(form.run());
+    var controls: [hello.form.controls.len]?win32.HWND = @splat(null);
+    var form: riptide_form.Instance = .{ .desc = &hello.form, .controls = &controls };
+    form.create(win32.GetModuleHandleW(null), win32.SW_SHOWDEFAULT) catch return 1;
+    return form.run();
 }
 ```
 
-The form must stay where it is once `create` was called: the window keeps a pointer to it.
+A handler takes the instance, `fn close(form: *riptide_form.Instance) void`, and finds a control's window with `form.control(hello.Control.name)`.
 
-### Visual styles and DPI
+A Zig project designed in RIPTIDE therefore has zigwin32 among its dependencies, under the name `win32`. From [marlersoft/zigwin32](https://github.com/marlersoft/zigwin32), at a commit that builds with the project's Zig, `zig fetch --save=win32 git+https://github.com/marlersoft/zigwin32#COMMIT` adds it to `build.zig.zon`:
+
+```zig
+.dependencies = .{
+    .win32 = .{
+        .url = "git+https://github.com/marlersoft/zigwin32#COMMIT",
+        .hash = "...",
+    },
+},
+```
+
+and `build.zig` gives it to the module that holds the form:
+
+```zig
+const win32 = b.dependency("win32", .{}).module("win32");
+exe.root_module.addImport("win32", win32);
+```
+
+RIPTIDE's own examples take the module from the copy of zigwin32 in rstd (`vendor/rstd`).
+
+## Visual styles and DPI
 
 The controls take their modern look, and the form the DPI of its monitor, from the program's manifest, which is the program's to supply; [`examples/app.manifest`](../examples/app.manifest) is one that asks for both. [`examples/hello`](../examples/hello) is a form with a C and a Zig program around it; `zig build examples` builds both.

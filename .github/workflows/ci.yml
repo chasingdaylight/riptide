@@ -59,6 +59,10 @@ jobs:
       - name: Examples
         run: zig build examples
 
+      # the designer reads the examples' forms
+      - name: Forms read
+        run: ./zig-out/bin/riptide check examples/hello/hello.form.zig examples/hello/hello.form.c
+
       - name: The binary runs
         run: ./zig-out/bin/riptide version
 
