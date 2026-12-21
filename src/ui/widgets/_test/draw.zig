@@ -63,13 +63,34 @@ fn rightColumn(ui: *State, pt: *core.ScrollPt) !void {
         .cursor_range = .{ .{}, .{ .max = 20 } },
         .item_range = .{ .max = 20 },
     };
-    const sl = try w.scrollListBegin(ui, &params, pt, null, null);
-    defer sl.end(ui);
     _ = try ui.push(.pref_width, .pct(1, 1));
     defer _ = ui.pop(.pref_width);
-    var i = sl.visible_row_range.min;
-    while (i < sl.visible_row_range.max) : (i += 1) {
-        _ = try w.button(ui, try ui.buildArena().print("Item {d}", .{i}));
+    {
+        const sl = try w.scrollListBegin(ui, &params, pt, null, null);
+        defer sl.end(ui);
+        var i = sl.visible_row_range.min;
+        while (i < sl.visible_row_range.max) : (i += 1) {
+            _ = try w.button(ui, try ui.buildArena().print("Item {d}", .{i}));
+        }
+    }
+    _ = try ui.spacer(.px(12, 1));
+    try table(ui);
+}
+
+/// A table of two rows of three cells, a fifth, two fifths and two fifths.
+fn table(ui: *State) !void {
+    var pcts = [_]f32{ 0.2, 0.4, 0.4 };
+    var t = try w.tableBegin(ui, &pcts, "table");
+    defer t.end(ui);
+    const cells = [2][3][]const u8{ .{ "#", "Name", "Value" }, .{ "1", "width", "200" } };
+    for (cells) |row| {
+        _ = try t.vectorBegin(ui);
+        for (row) |text| {
+            _ = try t.cellBegin(ui);
+            _ = try w.label(ui, text);
+            _ = t.cellEnd(ui);
+        }
+        _ = t.vectorEnd(ui);
     }
 }
 
@@ -173,7 +194,7 @@ test "widgets: a few widgets drawn with a real font" {
     var bucket: draw.Bucket = .empty;
     const root = h.state.rootBox() orelse return error.TestUnexpectedResult;
     try draw_boxes.drawBoxes(arena, &h.state, &cache, root, &bucket);
-    var surface = try rgl.Surface.init(arena, 520, 230, .{ .sw = .{ .fill = window_fill } });
+    var surface = try rgl.Surface.init(arena, 520, 260, .{ .sw = .{ .fill = window_fill } });
     try draw.submit(&surface, &bucket);
     try draw_boxes.writePng(arena, &surface, ".zig-cache/tmp/riptide-ui-widgets.png");
 
