@@ -1,2 +1,4 @@
 {"rule":"ANY_BODY","sentence":"^\\QCommit messages are one short line (about 50 characters), with no body; rationale and test results go in the pull request or the issue.\\E$"}
 {"rule":"COMMA_COMPOUND_SENTENCE_2","sentence":"^\\QText configuration: the layout, key bindings, themes and the project's targets are text files RIPTIDE writes and a person can edit.\\E$"}
+
+{"rule":"WERE_WHERE","sentence":"^\\QConverting the Direct3D back end to Zig as it is first, and moving it to \\E(?:Dummy|Ina|Jimmy-|Dummy-|Maniquí-|Maniquíes-|Atrapa-|Dummy\\+|Dummy's\\+)[0-9]+\\Q afterward, is allowed where doing both in one step proves too much.\\E$"}
