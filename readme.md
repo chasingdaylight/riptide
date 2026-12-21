@@ -7,7 +7,7 @@ RIPTIDE is at its beginning. [The design](docs/design.md) says where it is going
 - **Forms as code:** a form is a table in the project's own language, `NAME.form.zig` or `NAME.form.h` and `NAME.form.c`, kept beside the code; one standard file per language makes the window from it ([forms](docs/forms.md)).
 - **The command line:** `riptide init --lang c|zig` writes the standard files into a project, and `riptide check FORM` reads a form as the designer does. The project's own code handles the events and is never written over.
 - **A first designer:** `riptide NAME.form.zig` (or `NAME.form.c`) opens the form: add controls from the toolbox, move and size them, set their properties and the functions that handle their events, save; the file is edited in place, comments and all.
-- **Its own interface, begun:** `riptide ui` opens a window that RIPTIDE draws whole, as the RAD Debugger does: a demonstration of the interface layer the IDE is moving to (menus, panels with tabs and splitters, tooltips, context menus).
+- **Its own interface, begun:** `riptide ui` opens a window that RIPTIDE draws whole, as the RAD Debugger does: the interface layer the IDE is moving to, with menus, and panels that split and hold tabs.
 
 ## Building
 

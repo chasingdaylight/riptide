@@ -22,7 +22,7 @@ const usage =
     \\"check" reads forms as the designer does and says what keeps one from being
     \\read. "init" writes the standard files that forms use into DIR (or here); a
     \\file that exists is left as it is. "ui" opens a window drawn whole by the
-    \\interface layer RIPTIDE is moving to, showing a demonstration screen.
+    \\interface layer RIPTIDE is moving to, with panels of sample views.
     \\
 ;
 
