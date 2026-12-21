@@ -1,3 +1,4 @@
+aro
 buildutils
 cesiumlang
 chasingdaylight
@@ -8,6 +9,7 @@ DirectWrite
 EDG
 edgcpp
 gdb
+ifndef
 IntelliSense-like
 libc
 lldb
@@ -35,4 +37,9 @@ Zig
 ZON
 zwanzig
 
-aro
+worktree
+worktrees
+zls
+WinForms-like
+WinAPI
+scratchpad
