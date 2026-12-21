@@ -6,7 +6,7 @@ const Session = @import("../Session.zig");
 test "adding, placing, naming and removing controls" {
     var session: Session = try .init(std.testing.allocator, &.{ .name = "Main" });
     defer session.deinit();
-    try std.testing.expect(!session.dirty);
+    try std.testing.expect(!session.dirty());
 
     const first = try session.add(.button, 10, 9);
     const second = try session.add(.button, 100, 100);
@@ -15,7 +15,7 @@ test "adding, placing, naming and removing controls" {
     try std.testing.expectEqual(12, session.controls.items[first].x);
     try std.testing.expectEqual(8, session.controls.items[first].y);
     try std.testing.expectEqual(second, session.selected);
-    try std.testing.expect(session.dirty);
+    try std.testing.expect(session.dirty());
 
     try std.testing.expectError(error.DuplicateName, session.rename(second, "button1"));
     try std.testing.expectError(error.BadName, session.rename(second, "two words"));
@@ -27,10 +27,10 @@ test "adding, placing, naming and removing controls" {
     try std.testing.expectEqualSlices(@TypeOf(session.controls.items[0].events[0]), &.{.click}, session.controls.items[second].events);
     try std.testing.expectEqual(null, session.current().problem());
 
-    session.place(second, .{ .x = 40, .y = 40, .width = 2, .height = 30 });
+    try session.place(second, .{ .x = 40, .y = 40, .width = 2, .height = 30 });
     try std.testing.expectEqual(8, session.controls.items[second].width);
 
-    session.removeSelected();
+    try session.removeSelected();
     try std.testing.expectEqual(1, session.controls.items.len);
     try std.testing.expectEqual(null, session.selected);
     // a name that was given up is free again
