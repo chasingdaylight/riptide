@@ -97,4 +97,6 @@ test {
     _ = @import("_test/build.zig");
     _ = @import("_test/layout.zig");
     _ = @import("_test/interact.zig");
+    _ = @import("_test/anim.zig");
+    _ = @import("_test/popup.zig");
 }
