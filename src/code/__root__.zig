@@ -1,10 +1,18 @@
 //! A form as code: its file in the project's language, read and edited
 //! with tree-sitter, and the standard files every form uses
 
+pub const Layout = @import("Layout.zig");
+pub const Source = @import("Source.zig");
+pub const files = @import("files.zig");
+pub const read = @import("read.zig");
 pub const standard = @import("standard.zig");
 pub const syntax = @import("syntax.zig");
+pub const template = @import("template.zig");
+pub const write = @import("write.zig");
 
 test {
+    _ = @import("_test/read.zig");
     _ = @import("_test/standard.zig");
     _ = @import("_test/syntax.zig");
+    _ = @import("_test/write.zig");
 }
