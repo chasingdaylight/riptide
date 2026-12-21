@@ -52,7 +52,7 @@ Each part that can be tested without a window is: the form model, the generators
 
 A form is a window with controls on it. Its file (`NAME.rform`) holds the form's name, title and size and, for each control, its kind, name, text, position, size and the events the project handles. [The form file](forms.md) is its reference. Positions and sizes are pixels at 96 DPI; the generated code scales them by the DPI of the window.
 
-**Open (#2):** the file is ZON today, because Zig reads and writes it with no code of ours and it will be simple to carry over. The alternatives are TOML (as Skein uses) or a format of RIPTIDE's own that Cesium reads natively.
+**Open (#2):** the file is ZON today, because Zig reads and writes it with no code of ours, and it will be simple to carry over. The alternatives are TOML (as Skein uses) or a format of RIPTIDE's own that Cesium reads natively.
 
 ### The generated code
 
@@ -83,7 +83,11 @@ That is what the RAD Debugger does, and it is the model for the interface in the
 
 The design surface is the one place native controls stay: the controls on a form being designed are real Win32 controls, so that the designer shows what Windows will draw.
 
-**Open (#4):** what the interface layer is built on. rstd's `rgl` (fonts, text layout, a software rasterizer and Vulkan) with rgui on top is emanspeaks's own stack and the natural choice; Direct3D 11 or Direct2D with DirectWrite is what a Windows-only program would otherwise use. Tied to it: whether RIPTIDE takes rstd as a submodule (as zfls does), which also brings the zigwin32 bindings in place of the declarations written by hand in `src/win32/api.zig`.
+**Where the interface layer comes from** (emanspeaks, 2026-12-21): the interface is to resemble the RAD Debugger's closely, and that program draws its interface with a widget library of its own. So the layer starts as a port to Zig of the RAD Debugger's interface code (its `ui`, `draw`, `font_cache`, `font_provider` and `render` layers; MIT, recorded with its origin). Once that works, what can or should move into rstd's `rgl` or into rgui is looked at, piece by piece; emanspeaks wants both fleshed out over time, and this work may do some of it. A change to rstd or to rgui is made in its own repository, on a new branch from its `dev`.
+
+**Open (#4):** what the port draws with at first: the RAD Debugger's own back ends, ported with the rest (Direct3D 11 and DirectWrite), or `rgl` (fonts, text layout, a software rasterizer and Vulkan) from the start. Tied to it: whether RIPTIDE takes rstd as a submodule (as zfls does), which also brings the zigwin32 bindings in place of the declarations written by hand in `src/win32/api.zig`.
+
+VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interface to the Fortran Package Manager) is a source of features to consider, named by emanspeaks: panels that collapse and float, build configurations kept in a file beside the project, a grid of the build's progress per file, tests with their progress and times, problems, complexity and coverage panels, links from a tool's output to the source (#44).
 
 ## The editor
 
@@ -113,7 +117,7 @@ RIPTIDE opens a folder. What it knows of the project comes from the project's ow
 
 ## Dependencies and licenses
 
-RIPTIDE is MIT-licensed. Today it depends on nothing but Zig's standard library. What is planned to come in: tree-sitter and its grammars (MIT), and whatever the interface layer is built on. The EDG front end (Apache-2.0 WITH LLVM-exception) and the RAD Debugger (MIT) are references; code taken from either is recorded with its origin and license.
+RIPTIDE is MIT-licensed. Today it depends on nothing but Zig's standard library. What is planned to come in: tree-sitter and its grammars (MIT), and whatever the interface layer is built on. The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
 
 **Open (#7):** whether dependencies are fetched by `zig build` (as zfls's), are submodules, or are copied in as forks RIPTIDE maintains with nothing fetched (as Skein's).
 
