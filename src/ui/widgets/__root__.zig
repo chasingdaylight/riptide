@@ -1,14 +1,17 @@
 //! The basic widgets, built of the core's boxes: labels, buttons, dividers,
 //! the line edit, images, expanders and sort headers, floating panes,
-//! scroll bars, scroll lists and tables. A port of the RAD Debugger's
-//! `src/ui/ui_basic_widgets.h` and `ui_basic_widgets.c`, commit d33d0a49
-//! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. Each
-//! widget is a function of the core's `State`; the rows and columns are the
-//! core's (`State.rowBegin` and the like). What the reference keeps in
-//! thread-local variables between a begin and its end is a value the begin
-//! returns.
+//! scroll bars, scroll lists, tables and color pickers. A port of the RAD
+//! Debugger's `src/ui/ui_basic_widgets.h` and `ui_basic_widgets.c`, commit
+//! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
+//! Each widget is a function of the core's `State`; the rows and columns
+//! are the core's (`State.rowBegin` and the like). What the reference
+//! keeps in thread-local variables between a begin and its end is a value
+//! the begin returns.
 
 const basic = @import("basic.zig");
+const color_picker = @import("color_picker.zig");
+const color_tooltip = @import("color_tooltip.zig");
+const hsv = @import("hsv.zig");
 const image_mod = @import("image.zig");
 const line_edit = @import("line_edit.zig");
 const pane = @import("pane.zig");
@@ -48,10 +51,17 @@ pub const scrollListItemFromRow = scroll_list.itemFromRow;
 pub const Table = table.Table;
 pub const tableBegin = table.tableBegin;
 
+pub const colorTooltip = color_tooltip.colorTooltip;
+pub const satValPicker = color_picker.satValPicker;
+pub const huePicker = color_picker.huePicker;
+pub const alphaPicker = color_picker.alphaPicker;
+pub const rgbaFromHsva = hsv.rgbaFromHsva;
+
 test {
     _ = @import("_test/basic.zig");
     _ = @import("_test/line_edit.zig");
     _ = @import("_test/scroll.zig");
     _ = @import("_test/table.zig");
+    _ = @import("_test/color.zig");
     _ = @import("_test/draw.zig");
 }

@@ -1,5 +1,5 @@
 //! Tests: tooltips at the mouse and within the window, and a context menu
-//! opened at its anchor, covering what is under it, and closed by escape
+//! opened at its anchor, covering what is under it, and closed y escape
 //! or a click outside it.
 
 const std = @import("std");
@@ -26,14 +26,6 @@ fn tooltipFrame(h: *Harness) !*core.Box {
     return tip;
 }
 
-fn findString(root: *core.Box, string: []const u8) ?*core.Box {
-    var it: ?*core.Box = root;
-    while (it) |b| : (it = b.recDfPre(root).next) {
-        if (std.mem.eql(u8, b.string, string)) return b;
-    }
-    return null;
-}
-
 test "core: a tooltip opens at the mouse, within the window" {
     var h: Harness = .init(null);
     defer h.deinit();
@@ -49,7 +41,7 @@ test "core: a tooltip opens at the mouse, within the window" {
     try h.moveMouse(380, 280);
     tip = try tooltipFrame(&h);
     try expectRect(.{ 342, 204, 400, 300 }, tip);
-    const label = findString(tip, "tip") orelse return error.TestUnexpectedResult;
+    const label = harness.findString(tip, "tip") orelse return error.TestUnexpectedResult;
     try expectRect(.{ 366, 228, 376, 276 }, label);
 
     // a frame without it: closing
