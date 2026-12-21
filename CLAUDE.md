@@ -54,7 +54,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 
 ## Checks before a pull request
 
-`zig build`, `zig build test`, `zig build examples` (the generated code compiles as C and as Zig), `zig fmt --check build build.zig src examples`, and `npx markdownlint-cli2@VERSION "**/*.md"` (the version is in `.github/workflows/linters.sh`). There is no CI yet, so these checks are all that stands between a change and `dev`; say in the pull request which were run.
+`zig build`, `zig build test`, `zig build examples` (the generated code compiles as C and as Zig), `zig fmt --check build build.zig src examples`, and `npx markdownlint-cli2@VERSION "**/*.md"` (the version is in `.github/workflows/linters.sh`). CI (`.github/workflows/ci.yml`) runs them for the `dev` to `main` pull request, for pushes to `main` and by hand (`gh workflow run CI --ref BRANCH`), never for `dev`, so these checks are all that stands between a change and `dev`; say in the pull request which were run. The repository is private, so CI's minutes count: do not start runs by hand without a reason.
 
 A change to the window (`src/gui`) is also looked at: start `zig-out/bin/riptide.exe examples/hello/hello.rform` on a copy of the form and take a picture of the window (`PrintWindow`), and drive it with posted messages (`WM_LBUTTONDOWN` and the like to the window of class `RiptideFormHost`, `WM_COMMAND` to the frame) so that the user's mouse and keyboard are left alone.
 

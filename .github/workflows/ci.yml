@@ -1,0 +1,100 @@
+name: CI
+
+# Modeled on Skein's ci.yml. Every pull request into main and every push to
+# main builds RIPTIDE, runs its unit tests and compiles the examples'
+# generated code on Windows, and checks zig fmt and the Markdown. Pushes to
+# dev and pull requests into it are not run: dev is checked as a whole by the
+# pull request that releases it (to main), which each merge into dev restarts;
+# start the workflow by hand on a branch to check it alone
+# (`gh workflow run CI --ref <branch>`).
+#
+# The repository is private, so a hosted runner's minutes count, and a Windows
+# runner's count double: the Windows job does only what needs Windows, and
+# the rest runs on Linux.
+
+on:
+  push:
+    # (not dev: see the top)
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  test:
+    name: Test windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: randyos-org/setup-zig@bd9719185e5350e25dfaed832f37f7e869f47469  # node24: v2.2.1 on Node.js 24, until upstream releases it
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: Build
+        run: zig build
+
+      - name: Unit tests
+        run: zig build test --summary line
+
+      # the generated code compiles as C11 with -Werror and as Zig
+      - name: Examples
+        run: zig build examples
+
+      - name: The binary runs
+        run: ./zig-out/bin/riptide version
+
+      # the generators say what the examples' kept files say
+      - name: riptide gen, on the example
+        run: |
+          ./zig-out/bin/riptide gen --lang c examples/hello/hello.rform
+          ./zig-out/bin/riptide gen --lang zig examples/hello/hello.rform
+          git diff --exit-code examples
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: randyos-org/setup-zig@bd9719185e5350e25dfaed832f37f7e869f47469  # node24: v2.2.1 on Node.js 24, until upstream releases it
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: zig fmt
+        run: zig fmt --check build build.zig src examples
+
+      - name: Markdown
+        run: source .github/workflows/linters.sh && npx --yes "markdownlint-cli2@$MARKDOWNLINT_CLI2_VERSION" "**/*.md"
+
+  ci:
+    name: CI
+    # the one check main's ruleset is to require: passes when every job passed
+    if: always()
+    needs: [test, lint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            case "$r" in success) ;; *) echo "::error::a job ended as $r"; exit 1 ;; esac
+          done
