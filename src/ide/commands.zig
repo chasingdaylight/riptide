@@ -1,0 +1,58 @@
+//! The commands of `riptide ui`: its table (the interface library's, the
+//! panels', a command for each view, and its own), and its own commands.
+//!
+//! After the entries of `RD_CmdTable` and `RD_ViewTabFastPathTable`
+//! (`src/raddbg/raddbg.mdesk`) for what RIPTIDE has, commit d33d0a49 of
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
+
+const std = @import("std");
+const ui = @import("../ui/__root__.zig");
+const views = @import("views.zig");
+
+const Spec = ui.commands.Spec;
+
+/// The IDE's own commands; each is queued by its tag's name.
+pub const Kind = enum {
+    exit,
+    inc_window_font_size,
+    dec_window_font_size,
+};
+
+const own_specs = [_]Spec{
+    .{ .name = "exit", .display_name = "Exit", .description = "Exits the program.", .search_tags = "quit,close,abort" },
+    .{ .name = "inc_window_font_size", .display_name = "Increase Window Font Size", .description = "Increases the window's font size by one point." },
+    .{ .name = "dec_window_font_size", .display_name = "Decrease Window Font Size", .description = "Decreases the window's font size by one point." },
+};
+
+comptime {
+    for (own_specs, @typeInfo(Kind).@"enum".field_names) |s, n| std.debug.assert(std.mem.eql(u8, s.name, n));
+}
+
+/// A command per view, named by it, that opens it in a new tab
+/// (`RD_ViewTabFastPathTable`).
+const view_specs = specs: {
+    var out: [views.rules.len]Spec = undefined;
+    for (views.rules, &out) |r, *s| s.* = .{
+        .name = r.name,
+        .display_name = r.title,
+        .description = "Opens a " ++ r.title ++ " tab.",
+        .filter_tags = "{tab_commands}",
+    };
+    break :specs out;
+};
+
+/// Every command of `riptide ui`.
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.panels.commands.specs ++ own_specs ++ view_specs;
+
+/// The File menu's commands.
+pub const file_menu = [_][]const u8{"exit"};
+
+/// The View menu's commands: the views'.
+pub const view_menu = names: {
+    var out: [views.rules.len][]const u8 = undefined;
+    for (views.rules, &out) |r, *n| n.* = r.name;
+    break :names out;
+};
+
+/// The Window menu's commands.
+pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_size" };

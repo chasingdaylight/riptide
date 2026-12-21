@@ -61,7 +61,7 @@ pub fn nonLeaf(frame: *Frame, ui: *State, panel: *Panel, panel_rect: Bounds) cor
             span(&target, axis, lo(rect, axis) - major, hi(rect, axis) + major);
             span(&target, axis.flip(), lo(panel_rect, axis.flip()), hi(panel_rect, axis.flip()));
             try futureSplit(ui, target.pad(-fs * 2));
-            if (drag.drop()) try frame.push(.{ .split_with_tab = .{ .dst = panel.id, .dir = dirOf(axis, side), .origin = drag.panel, .tab = drag.tab } });
+            if (drag.drop()) try frame.push(.split_panel, .{ .dst_panel = panel.id, .dir2 = dirOf(axis, side), .panel = drag.panel, .view = drag.tab });
         }
     }
 
@@ -86,7 +86,7 @@ pub fn nonLeaf(frame: *Frame, ui: *State, panel: *Panel, panel_rect: Bounds) cor
             try futureSplit(ui, target.pad(-fs * 2));
             // past the last child, the last one splits toward its end
             const dst, const side: Side = if (child) |ch| .{ ch, .min } else .{ panel.last orelse break, .max };
-            if (drag.drop()) try frame.push(.{ .split_with_tab = .{ .dst = dst.id, .dir = dirOf(axis, side), .origin = drag.panel, .tab = drag.tab } });
+            if (drag.drop()) try frame.push(.split_panel, .{ .dst_panel = dst.id, .dir2 = dirOf(axis, side), .panel = drag.panel, .view = drag.tab });
         }
         const ch = child orelse break;
         child = ch.next;
@@ -129,10 +129,10 @@ pub fn leaf(frame: *Frame, ui: *State, panel: *Panel, panel_rect: Bounds) core.E
             const box = try site(ui, key.*, rect, if (s.dir) |d| d.axis() else .y, look);
             if (!isDropHot(ui, box) or !drag.drop()) continue;
             if (s.dir) |d| {
-                try frame.push(.{ .split_with_tab = .{ .dst = panel.id, .dir = d, .origin = drag.panel, .tab = drag.tab } });
+                try frame.push(.split_panel, .{ .dst_panel = panel.id, .dir2 = d, .panel = drag.panel, .view = drag.tab });
             } else {
-                const last = if (panel.tabs.items.len > 0) panel.tabs.items[panel.tabs.items.len - 1].id else null;
-                try frame.push(.{ .move_tab = .{ .tab = drag.tab, .dst = panel.id, .prev = last } });
+                const last = if (panel.tabs.items.len > 0) panel.tabs.items[panel.tabs.items.len - 1].id else 0;
+                try frame.push(.move_view, .{ .view = drag.tab, .dst_panel = panel.id, .panel = drag.panel, .prev_tab = last });
             }
         }
     }
