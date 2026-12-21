@@ -8,4 +8,5 @@ test {
     _ = geometry;
     _ = @import("_test/history.zig");
     _ = @import("_test/session.zig");
+    _ = @import("_test/undo.zig");
 }

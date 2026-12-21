@@ -81,20 +81,31 @@ pub fn invalidate() void {
     _ = win32.InvalidateRect(app.host, null, 1);
 }
 
-/// Removes the selected control
+/// Removes the selected control, unless it is being dragged
 pub fn removeSelected() error{OutOfMemory}!void {
-    app.session.removeSelected();
+    if (drag != null) return;
+    try app.session.removeSelected();
     try changed();
 }
 
-/// Moves the selected control by `dx` and `dy` steps of the grid
+/// Moves the selected control by `dx` and `dy` steps of the grid, unless it is being dragged
 pub fn nudge(dx: i32, dy: i32) error{OutOfMemory}!void {
+    if (drag != null) return;
     const index = app.session.selected orelse return;
     var r = Session.rect(&app.session.controls.items[index]);
     r.x += dx * geometry.grid;
     r.y += dy * geometry.grid;
-    app.session.place(index, r);
+    try app.session.place(index, r);
     try changed();
+}
+
+// a drag is one step of the history, which closes when it ends
+fn endDrag() void {
+    if (drag == null) return;
+    drag = null;
+    app.session.end() catch app.alert("Out of memory.");
+    properties.refresh();
+    app.showTitle();
 }
 
 fn changed() error{OutOfMemory}!void {
@@ -182,6 +193,7 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
         },
         win32.WM_LBUTTONDOWN => {
             _ = win32.SetFocus(hwnd);
+            endDrag();
             const p = win32.point(lparam);
             const x = app.unscale(p.x);
             const y = app.unscale(p.y);
@@ -194,6 +206,7 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
             }
             if (app.session.hit(x, y)) |hit| {
                 app.session.selected = hit.index;
+                app.session.begin();
                 drag = .{ .index = hit.index, .part = hit.part, .start = Session.rect(&app.session.controls.items[hit.index]), .x = x, .y = y };
                 _ = win32.SetCapture(hwnd);
             } else app.session.selected = null;
@@ -207,7 +220,8 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
             const y = app.unscale(p.y);
             if (drag) |d| {
                 const r = geometry.drag(d.start, d.part, x - d.x, y - d.y);
-                app.session.place(d.index, r);
+                // within a step nothing is recorded, so nothing is allocated
+                app.session.place(d.index, r) catch {};
                 const control = &app.session.controls.items[d.index];
                 _ = win32.MoveWindow(children.items[d.index], app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), 1);
                 _ = win32.InvalidateRect(hwnd, null, 1);
@@ -221,15 +235,14 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
             return 0;
         },
         win32.WM_LBUTTONUP => {
-            if (drag != null) _ = win32.ReleaseCapture();
+            if (drag != null) {
+                endDrag();
+                _ = win32.ReleaseCapture();
+            }
             return 0;
         },
         win32.WM_CAPTURECHANGED => {
-            if (drag != null) {
-                drag = null;
-                properties.refresh();
-                app.showTitle();
-            }
+            endDrag();
             return 0;
         },
         else => return win32.DefWindowProcW(hwnd, message, wparam, lparam),

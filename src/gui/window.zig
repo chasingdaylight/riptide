@@ -18,7 +18,7 @@ const frame_class = L("RiptideFrame");
 const toolbox_width = 150;
 const properties_width = 244;
 
-const Command = enum(u16) { new = 1, open, save, save_as, generate_c, generate_zig, exit, delete };
+const Command = enum(u16) { new = 1, open, save, save_as, generate_c, generate_zig, exit, delete, undo, redo };
 const toolbox_id = 50;
 
 /// Opens the window, on the form at `form_path` if there is one, and
@@ -67,6 +67,9 @@ fn menu() ?win32.HMENU {
     _ = win32.AppendMenuW(file, win32.MF_SEPARATOR, 0, null);
     _ = win32.AppendMenuW(file, win32.MF_STRING, @backingInt(Command.exit), L("E&xit"));
     const edit = win32.CreatePopupMenu();
+    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.undo), L("&Undo\tCtrl+Z"));
+    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.redo), L("&Redo\tCtrl+Y"));
+    _ = win32.AppendMenuW(edit, win32.MF_SEPARATOR, 0, null);
     _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.delete), L("&Delete control\tDel"));
     const generate_menu = win32.CreatePopupMenu();
     _ = win32.AppendMenuW(generate_menu, win32.MF_STRING, @backingInt(Command.generate_c), L("Write the form as &C"));
@@ -93,6 +96,12 @@ fn key(msg: *const win32.MSG) error{OutOfMemory}!bool {
     }
     if (ctrl and msg.wParam == 'O') {
         try command(.open);
+        return true;
+    }
+    // a field of the properties undoes its own typing
+    if (ctrl and !properties.owns(msg.hwnd) and (msg.wParam == 'Z' or msg.wParam == 'Y')) {
+        const shift = win32.GetKeyState(win32.VK_SHIFT) < 0;
+        try command(if (msg.wParam == 'Z' and !shift) .undo else .redo);
         return true;
     }
     if (properties.owns(msg.hwnd)) {
@@ -133,7 +142,23 @@ fn command(what: Command) error{OutOfMemory}!void {
         .generate_zig => try generate(.zig),
         .exit => _ = win32.SendMessageW(app.frame, win32.WM_CLOSE, 0, 0),
         .delete => try surface.removeSelected(),
+        .undo, .redo => {
+            // a field being typed in counts as a change
+            properties.apply();
+            const done = if (what == .undo) try app.session.undo() else try app.session.redo();
+            if (done) try shown();
+        },
     }
+}
+
+// grays the undo and redo entries when there is nothing to undo or redo
+fn enableEdit(popup: ?win32.HMENU) void {
+    enable(popup, .undo, app.session.canUndo());
+    enable(popup, .redo, app.session.canRedo());
+}
+
+fn enable(popup: ?win32.HMENU, what: Command, on: bool) void {
+    _ = win32.EnableMenuItem(popup, @backingInt(what), win32.MF_BYCOMMAND | if (on) win32.MF_ENABLED else win32.MF_GRAYED);
 }
 
 /// Saves the form, asking where when it has no file yet or `ask` is set.
@@ -160,7 +185,7 @@ fn generate(language: codegen.Language) error{OutOfMemory}!void {
 /// user saved them or gave them up
 fn settled() error{OutOfMemory}!bool {
     properties.apply();
-    if (!app.session.dirty) return true;
+    if (!app.session.dirty()) return true;
     const answer = win32.MessageBoxW(app.frame, L("Save the changes to the form?"), L("RIPTIDE"), win32.MB_YESNOCANCEL | win32.MB_ICONQUESTION);
     if (answer == win32.IDCANCEL) return false;
     if (answer == win32.IDYES) return save(false);
@@ -240,6 +265,10 @@ fn frameProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: wi
             }
             const what = std.enums.fromInt(Command, id) orelse return 0;
             command(what) catch app.alert("Out of memory.");
+            return 0;
+        },
+        win32.WM_INITMENUPOPUP => {
+            enableEdit(@ptrFromInt(wparam));
             return 0;
         },
         win32.WM_CLOSE => {
