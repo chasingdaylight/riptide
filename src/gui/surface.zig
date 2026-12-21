@@ -6,8 +6,10 @@ const std = @import("std");
 const App = @import("App.zig");
 const Form = @import("../form/Form.zig");
 const Session = @import("../designer/Session.zig");
+const arrange = @import("../designer/arrange.zig");
 const geometry = @import("../designer/geometry.zig");
 const kinds = @import("../form/kinds.zig");
+const marks = @import("marks.zig");
 const properties = @import("properties.zig");
 const win32 = @import("../win32/api.zig");
 
@@ -24,7 +26,22 @@ const caption = 30;
 /// A control being dragged: where it and the mouse were at the start
 const Drag = struct { index: usize, part: geometry.Part, start: geometry.Rect, x: i32, y: i32 };
 
+/// A rubber band drawn from empty form: where it began and where the mouse
+/// is, and whether what was selected stays (Shift or Ctrl held)
+const Band = struct {
+    x: i32,
+    y: i32,
+    to_x: i32,
+    to_y: i32,
+    keep: bool,
+
+    fn rect(b: Band) geometry.Rect {
+        return geometry.span(b.x, b.y, b.to_x, b.to_y);
+    }
+};
+
 var drag: ?Drag = null;
+var band: ?Band = null;
 var children: std.ArrayList(win32.HWND) = .empty;
 
 pub fn register(instance: ?win32.HINSTANCE) void {
@@ -43,12 +60,14 @@ pub fn register(instance: ?win32.HINSTANCE) void {
         .hbrBackground = win32.GetSysColorBrush(win32.COLOR_BTNFACE),
         .lpszClassName = host_class,
     });
+    marks.register(instance);
 }
 
 /// Makes the surface and the form on it, as children of the frame
 pub fn create(parent: ?win32.HWND) void {
     app.surface = win32.CreateWindowExW(win32.WS_EX_CLIENTEDGE, surface_class, null, win32.WS_CHILD | win32.WS_VISIBLE | win32.WS_CLIPCHILDREN, 0, 0, 0, 0, parent, null, app.instance, null);
     app.host = win32.CreateWindowExW(0, host_class, null, win32.WS_CHILD | win32.WS_VISIBLE | win32.WS_CLIPCHILDREN, 0, 0, 0, 0, app.surface, null, app.instance, null);
+    marks.create();
 }
 
 /// Shows the form as the session has it now: its size, title and controls
@@ -81,22 +100,48 @@ pub fn invalidate() void {
     _ = win32.InvalidateRect(app.host, null, 1);
 }
 
-/// Removes the selected control, unless it is being dragged
+/// Whether the mouse is moving or sizing controls, or drawing a band;
+/// commands on the selection wait until it is done
+pub fn busy() bool {
+    return drag != null or band != null;
+}
+
+/// Removes the selected controls
 pub fn removeSelected() error{OutOfMemory}!void {
-    if (drag != null) return;
+    if (busy()) return;
     try app.session.removeSelected();
     try changed();
 }
 
-/// Moves the selected control by `dx` and `dy` steps of the grid, unless it is being dragged
+/// Moves the selected controls by `dx` and `dy` steps of the grid
 pub fn nudge(dx: i32, dy: i32) error{OutOfMemory}!void {
-    if (drag != null) return;
-    const index = app.session.selected orelse return;
-    var r = Session.rect(&app.session.controls.items[index]);
-    r.x += dx * geometry.grid;
-    r.y += dy * geometry.grid;
-    try app.session.place(index, r);
+    if (busy()) return;
+    try app.session.moveSelected(dx * geometry.grid, dy * geometry.grid);
     try changed();
+}
+
+/// Lines up `edge` of the selected controls with the primary's
+pub fn alignSelected(edge: arrange.Edge) error{OutOfMemory}!void {
+    if (busy()) return;
+    properties.apply();
+    try app.session.alignSelected(edge);
+    try changed();
+}
+
+/// Spaces the selected controls evenly along `axis`
+pub fn spaceSelected(axis: arrange.Axis) error{OutOfMemory}!void {
+    if (busy()) return;
+    properties.apply();
+    try app.session.spaceSelected(axis);
+    try changed();
+}
+
+pub fn selectAll() error{OutOfMemory}!void {
+    if (busy()) return;
+    properties.apply();
+    try app.session.selectAll();
+    invalidate();
+    properties.refresh();
 }
 
 // a drag is one step of the history, which closes when it ends
@@ -106,6 +151,55 @@ fn endDrag() void {
     app.session.end() catch app.alert("Out of memory.");
     properties.refresh();
     app.showTitle();
+}
+
+// a band selects what it touches when the button is let go; `apply` is
+// false when the mouse was taken away instead
+fn endBand(apply: bool) void {
+    const b = band orelse return;
+    band = null;
+    if (apply) app.session.selectTouching(b.rect(), b.keep) catch app.alert("Out of memory.");
+    marks.hideBand();
+    invalidate();
+    properties.refresh();
+}
+
+// a press of the button on the form: a control taken hold of, or a band
+// begun on empty form. `toggled` is Shift or Ctrl held.
+fn press(hwnd: win32.HWND, x: i32, y: i32, toggled: bool) error{OutOfMemory}!void {
+    if (app.session.hit(x, y)) |hit| {
+        // a handle sizes its own control alone, which becomes the primary
+        const held = try app.session.click(hit.index, toggled and hit.part == .body);
+        if (!held) return;
+        try app.session.begin();
+        drag = .{ .index = hit.index, .part = hit.part, .start = Session.rect(&app.session.controls.items[hit.index]), .x = x, .y = y };
+    } else {
+        if (!toggled) app.session.selectNone();
+        band = .{ .x = x, .y = y, .to_x = x, .to_y = y, .keep = toggled };
+    }
+    _ = win32.SetCapture(hwnd);
+}
+
+// moves what is held as the mouse moves: the selected controls together
+// by the body of one of them, or one control by a handle
+fn follow(d: Drag, x: i32, y: i32) void {
+    const session = &app.session;
+    const r = geometry.drag(d.start, d.part, x - d.x, y - d.y);
+    // within a step nothing is recorded, so nothing is allocated
+    if (d.part == .body) {
+        const now = Session.rect(&session.controls.items[d.index]);
+        session.moveSelected(r.x - now.x, r.y - now.y) catch {};
+        for (session.selection.items.items) |index| moveChild(index);
+    } else {
+        session.place(d.index, r) catch {};
+        moveChild(d.index);
+    }
+}
+
+fn moveChild(index: usize) void {
+    if (index >= children.items.len) return;
+    const control = &app.session.controls.items[index];
+    _ = win32.MoveWindow(children.items[index], app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), 1);
 }
 
 fn changed() error{OutOfMemory}!void {
@@ -152,7 +246,7 @@ fn surfaceProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: 
         },
         win32.WM_LBUTTONDOWN => {
             // beside the form: nothing is selected, and the properties are the form's
-            app.session.selected = null;
+            app.session.selectNone();
             _ = win32.SetFocus(app.host);
             invalidate();
             properties.refresh();
@@ -168,32 +262,13 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
             var ps: win32.PAINTSTRUCT = undefined;
             const dc = win32.BeginPaint(hwnd, &ps);
             defer _ = win32.EndPaint(hwnd, &ps);
-            const index = app.session.selected orelse return 0;
-            const r = Session.rect(&app.session.controls.items[index]);
-            const blue = win32.rgb(0x00, 0x78, 0xd4);
-            const pen = win32.CreatePen(win32.PS_SOLID, 1, blue);
-            defer _ = win32.DeleteObject(pen);
-            const old_pen = win32.SelectObject(dc, pen);
-            defer _ = win32.SelectObject(dc, old_pen);
-            const old_brush = win32.SelectObject(dc, win32.GetStockObject(win32.NULL_BRUSH));
-            _ = win32.Rectangle(dc, app.scale(r.x) - 2, app.scale(r.y) - 2, app.scale(r.x + r.width) + 2, app.scale(r.y + r.height) + 2);
-            const fill = win32.CreateSolidBrush(win32.rgb(0xff, 0xff, 0xff));
-            defer _ = win32.DeleteObject(fill);
-            _ = win32.SelectObject(dc, fill);
-            defer _ = win32.SelectObject(dc, old_brush);
-            for (geometry.handles) |part| {
-                const h = geometry.handleRect(r, part);
-                // drawn clear of the control, which would cover the half on it
-                const cx = app.scale(h.x + @divTrunc(h.width, 2)) + offset(part, .x);
-                const cy = app.scale(h.y + @divTrunc(h.height, 2)) + offset(part, .y);
-                const half = app.scale(3);
-                _ = win32.Rectangle(dc, cx - half, cy - half, cx + half + 1, cy + half + 1);
-            }
+            marks.paint(dc);
             return 0;
         },
         win32.WM_LBUTTONDOWN => {
             _ = win32.SetFocus(hwnd);
             endDrag();
+            endBand(false);
             const p = win32.point(lparam);
             const x = app.unscale(p.x);
             const y = app.unscale(p.y);
@@ -204,12 +279,9 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
                 changed() catch {};
                 return 0;
             }
-            if (app.session.hit(x, y)) |hit| {
-                app.session.selected = hit.index;
-                app.session.begin();
-                drag = .{ .index = hit.index, .part = hit.part, .start = Session.rect(&app.session.controls.items[hit.index]), .x = x, .y = y };
-                _ = win32.SetCapture(hwnd);
-            } else app.session.selected = null;
+            // the keys held come with the message, not from the keyboard's state now
+            const toggled = wparam & (win32.MK_SHIFT | win32.MK_CONTROL) != 0;
+            press(hwnd, x, y, toggled) catch app.alert("Out of memory.");
             invalidate();
             properties.refresh();
             return 0;
@@ -218,14 +290,17 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
             const p = win32.point(lparam);
             const x = app.unscale(p.x);
             const y = app.unscale(p.y);
+            // a drag or a band follows only moves made with the button held;
+            // Windows also sends one when windows change under the mouse
+            if (busy() and wparam & win32.MK_LBUTTON == 0) return 0;
             if (drag) |d| {
-                const r = geometry.drag(d.start, d.part, x - d.x, y - d.y);
-                // within a step nothing is recorded, so nothing is allocated
-                app.session.place(d.index, r) catch {};
-                const control = &app.session.controls.items[d.index];
-                _ = win32.MoveWindow(children.items[d.index], app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), 1);
+                follow(d, x, y);
                 _ = win32.InvalidateRect(hwnd, null, 1);
                 _ = win32.SetCursor(win32.LoadCursorW(null, cursor(d.part)));
+            } else if (band) |*b| {
+                b.to_x = x;
+                b.to_y = y;
+                marks.showBand(b.rect());
             } else if (app.tool != null) {
                 _ = win32.SetCursor(win32.LoadCursorW(null, win32.IDC_CROSS));
             } else {
@@ -235,35 +310,19 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
             return 0;
         },
         win32.WM_LBUTTONUP => {
-            if (drag != null) {
-                endDrag();
-                _ = win32.ReleaseCapture();
-            }
+            if (drag == null and band == null) return 0;
+            endDrag();
+            endBand(true);
+            _ = win32.ReleaseCapture();
             return 0;
         },
         win32.WM_CAPTURECHANGED => {
             endDrag();
+            endBand(false);
             return 0;
         },
         else => return win32.DefWindowProcW(hwnd, message, wparam, lparam),
     }
-}
-
-// how far, in pixels, a handle is drawn from its place toward the outside
-fn offset(part: geometry.Part, axis: enum { x, y }) c_int {
-    const out = 3;
-    return switch (axis) {
-        .x => switch (part) {
-            .nw, .w, .sw => -out,
-            .ne, .e, .se => out,
-            .n, .s, .body => 0,
-        },
-        .y => switch (part) {
-            .nw, .n, .ne => -out,
-            .sw, .s, .se => out,
-            .w, .e, .body => 0,
-        },
-    };
 }
 
 fn cursor(part: geometry.Part) win32.Resource {

@@ -1,12 +1,17 @@
 //! The designer: a form being edited, apart from any window
 
 pub const History = @import("History.zig");
+pub const Selection = @import("Selection.zig");
 pub const Session = @import("Session.zig");
+pub const arrange = @import("arrange.zig");
 pub const geometry = @import("geometry.zig");
 
 test {
     _ = geometry;
+    _ = @import("_test/arrange.zig");
+    _ = @import("_test/group.zig");
     _ = @import("_test/history.zig");
+    _ = @import("_test/selection.zig");
     _ = @import("_test/session.zig");
     _ = @import("_test/undo.zig");
 }

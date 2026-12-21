@@ -14,7 +14,7 @@ test "adding, placing, naming and removing controls" {
     try std.testing.expectEqualStrings("button2", session.controls.items[second].name);
     try std.testing.expectEqual(12, session.controls.items[first].x);
     try std.testing.expectEqual(8, session.controls.items[first].y);
-    try std.testing.expectEqual(second, session.selected);
+    try std.testing.expectEqualSlices(usize, &.{second}, session.selection.items.items);
     try std.testing.expect(session.dirty());
 
     try std.testing.expectError(error.DuplicateName, session.rename(second, "button1"));
@@ -32,7 +32,7 @@ test "adding, placing, naming and removing controls" {
 
     try session.removeSelected();
     try std.testing.expectEqual(1, session.controls.items.len);
-    try std.testing.expectEqual(null, session.selected);
+    try std.testing.expectEqual(null, session.primary());
     // a name that was given up is free again
     _ = try session.add(.button, 0, 0);
     try std.testing.expectEqualStrings("button2", session.controls.items[1].name);
@@ -50,7 +50,14 @@ test "what is under the mouse" {
     try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .body }, session.hit(5, 5));
     try std.testing.expectEqual(null, session.hit(200, 200));
     // a handle of the selected control comes before what lies there
-    session.selected = 0;
+    _ = try session.click(0, false);
     try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .se }, session.hit(100, 100));
     try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .e }, session.hit(100, 50));
+    // every selected control has handles; the primary's come first where they meet
+    _ = try session.click(1, true);
+    try std.testing.expectEqual(Session.Hit{ .index = 1, .part = .se }, session.hit(60, 40));
+    try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .se }, session.hit(100, 100));
+    try std.testing.expectEqual(Session.Hit{ .index = 1, .part = .nw }, session.hit(19, 19));
+    _ = try session.click(0, false);
+    try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .se }, session.hit(100, 100));
 }
