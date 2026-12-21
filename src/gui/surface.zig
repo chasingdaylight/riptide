@@ -7,6 +7,7 @@ const App = @import("App.zig");
 const Form = @import("../form/Form.zig");
 const Session = @import("../designer/Session.zig");
 const arrange = @import("../designer/arrange.zig");
+const controls = @import("controls.zig");
 const geometry = @import("../designer/geometry.zig");
 const kinds = @import("../form/kinds.zig");
 const marks = @import("marks.zig");
@@ -42,17 +43,15 @@ const Band = struct {
 
 var drag: ?Drag = null;
 var band: ?Band = null;
-/// The controls' windows, one per control in its order; null for a window that
-/// could not be made
-var children: std.ArrayList(?win32.HWND) = .empty;
 
 pub fn register(instance: ?win32.HINSTANCE) void {
+    // for the surface's buffer
+    _ = win32.BufferedPaintInit();
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
         .cbSize = @sizeOf(win32.WNDCLASSEXW),
         .lpfnWndProc = surfaceProc,
         .hInstance = instance,
         .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
-        .hbrBackground = win32.GetSysColorBrush(win32.COLOR_APPWORKSPACE),
         .lpszClassName = surface_class,
     }));
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
@@ -61,10 +60,15 @@ pub fn register(instance: ?win32.HINSTANCE) void {
         .hInstance = instance,
         // none: the host sets the cursor as the mouse moves
         .hCursor = null,
-        .hbrBackground = win32.GetSysColorBrush(win32.COLOR_BTNFACE),
         .lpszClassName = host_class,
     }));
     marks.register(instance);
+}
+
+/// Lets go of what the surface holds once the window is closed
+pub fn deinit() void {
+    controls.deinit();
+    _ = win32.BufferedPaintUnInit();
 }
 
 /// Makes the surface and the form on it, as children of the frame
@@ -76,33 +80,17 @@ pub fn create(parent: ?win32.HWND) void {
 
 /// Shows the form as the session has it now: its size, title and controls
 pub fn rebuild() error{OutOfMemory}!void {
-    for (children.items) |child| {
-        if (child) |c| _ = win32.DestroyWindow(c);
-    }
-    children.clearRetainingCapacity();
-    try children.ensureTotalCapacity(app.gpa, app.session.controls.items.len);
     const form = &app.session.form;
     _ = win32.MoveWindow(app.host, app.scale(margin), app.scale(margin + caption), app.scale(form.width), app.scale(form.height), 1);
-    for (app.session.controls.items) |*control| {
-        const info = control.kind.info();
-        const style = @as(u32, @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1, .CLIPSIBLINGS = 1 })) | info.style;
-        const class = try app.wide(info.class);
-        defer app.gpa.free(class);
-        const text = try app.wide(control.text);
-        defer app.gpa.free(text);
-        const child = win32.CreateWindowExW(@bitCast(info.ex_style), class, text, @bitCast(style), app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), app.host, null, app.instance, null);
-        children.appendAssumeCapacity(child);
-        const made = child orelse continue;
-        _ = win32.SendMessageW(made, win32.WM_SETFONT, @intFromPtr(app.font), 1);
-        _ = win32.SetWindowSubclass(made, passThrough, 1, 0);
-    }
+    try controls.sync();
     invalidate();
 }
 
 /// Has the surface and the form drawn again
 pub fn invalidate() void {
-    _ = win32.InvalidateRect(app.surface, null, 1);
-    _ = win32.InvalidateRect(app.host, null, 1);
+    _ = win32.InvalidateRect(app.surface, null, 0);
+    _ = win32.InvalidateRect(app.host, null, 0);
+    marks.update();
 }
 
 /// Whether the mouse is moving or sizing controls, or drawing a band;
@@ -201,18 +189,11 @@ fn follow(d: Drag, x: i32, y: i32) void {
     if (d.part == .body) {
         const now = Session.rect(&session.controls.items[d.index]);
         session.moveSelected(r.x - now.x, r.y - now.y) catch {};
-        for (session.selection.items.items) |index| moveChild(index);
+        for (session.selection.items.items) |index| controls.move(index);
     } else {
         session.place(d.index, r) catch {};
-        moveChild(d.index);
+        controls.move(d.index);
     }
-}
-
-fn moveChild(index: usize) void {
-    if (index >= children.items.len) return;
-    const child = children.items[index] orelse return;
-    const control = &app.session.controls.items[index];
-    _ = win32.MoveWindow(child, app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), 1);
 }
 
 fn changed() error{OutOfMemory}!void {
@@ -221,40 +202,50 @@ fn changed() error{OutOfMemory}!void {
     app.showTitle();
 }
 
-// a control on the form lets the mouse through to the form, which edits it
-fn passThrough(hwnd: ?win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM, id: usize, data: usize) callconv(.winapi) win32.LRESULT {
-    _ = id;
-    _ = data;
-    if (message == win32.WM_NCHITTEST) return win32.HTTRANSPARENT;
-    return win32.DefSubclassProc(hwnd, message, wparam, lparam);
+// the surface's background and the form's window: a border, and a title
+// bar over the client area, which the host covers
+fn paintSurface(hwnd: win32.HWND, dc: ?win32.HDC) void {
+    var area = std.mem.zeroes(win32.RECT);
+    _ = win32.GetClientRect(hwnd, &area);
+    _ = win32.FillRect(dc, &area, win32.GetSysColorBrush(win32.COLOR_APPWORKSPACE));
+    const form = &app.session.form;
+    const border = win32.CreateSolidBrush(.rgb(0x70, 0x70, 0x70));
+    defer _ = win32.DeleteObject(border);
+    const left = app.scale(margin);
+    const top = app.scale(margin);
+    const right = left + app.scale(form.width);
+    const bottom = top + app.scale(caption) + app.scale(form.height);
+    _ = win32.FillRect(dc, &.{ .left = left - 1, .top = top - 1, .right = right + 1, .bottom = bottom + 1 }, border);
+    const bar = win32.CreateSolidBrush(.rgb(0xff, 0xff, 0xff));
+    defer _ = win32.DeleteObject(bar);
+    var title_rect: win32.RECT = .{ .left = left, .top = top, .right = right, .bottom = top + app.scale(caption) };
+    _ = win32.FillRect(dc, &title_rect, bar);
+    title_rect.left += app.scale(10);
+    const title = std.unicode.utf8ToUtf16LeAllocZ(app.gpa, form.title) catch return;
+    defer app.gpa.free(title);
+    const old = win32.SelectObject(dc, app.font);
+    defer _ = win32.SelectObject(dc, old);
+    _ = win32.SetBkMode(dc, win32.TRANSPARENT);
+    _ = win32.DrawTextW(dc, title.ptr, @intCast(title.len), &title_rect, .{ .SINGLELINE = 1, .VCENTER = 1, .END_ELLIPSIS = 1 });
 }
 
 fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     switch (message) {
+        // the picture is drawn whole in WM_PAINT, never erased first
+        win32.WM_ERASEBKGND => return 1,
         win32.WM_PAINT => {
             var ps: win32.PAINTSTRUCT = undefined;
-            const dc = win32.BeginPaint(hwnd, &ps);
+            const target = win32.BeginPaint(hwnd, &ps);
             defer _ = win32.EndPaint(hwnd, &ps);
-            const form = &app.session.form;
-            // the form's window: a border, and a title bar over the client area
-            const border = win32.CreateSolidBrush(.rgb(0x70, 0x70, 0x70));
-            defer _ = win32.DeleteObject(border);
-            const left = app.scale(margin);
-            const top = app.scale(margin);
-            const right = left + app.scale(form.width);
-            const bottom = top + app.scale(caption) + app.scale(form.height);
-            _ = win32.FillRect(dc, &.{ .left = left - 1, .top = top - 1, .right = right + 1, .bottom = bottom + 1 }, border);
-            const bar = win32.CreateSolidBrush(.rgb(0xff, 0xff, 0xff));
-            defer _ = win32.DeleteObject(bar);
-            var title_rect: win32.RECT = .{ .left = left, .top = top, .right = right, .bottom = top + app.scale(caption) };
-            _ = win32.FillRect(dc, &title_rect, bar);
-            title_rect.left += app.scale(10);
-            const title = std.unicode.utf8ToUtf16LeAllocZ(app.gpa, form.title) catch return 0;
-            defer app.gpa.free(title);
-            const old = win32.SelectObject(dc, app.font);
-            defer _ = win32.SelectObject(dc, old);
-            _ = win32.SetBkMode(dc, win32.TRANSPARENT);
-            _ = win32.DrawTextW(dc, title.ptr, @intCast(title.len), &title_rect, .{ .SINGLELINE = 1, .VCENTER = 1, .END_ELLIPSIS = 1 });
+            // into a buffer, put on the window at once
+            var dc: ?win32.HDC = null;
+            const buffer = win32.BeginBufferedPaint(target, &ps.rcPaint, win32.BPBF_COMPATIBLEBITMAP, null, &dc);
+            if (buffer == 0) {
+                paintSurface(hwnd, target);
+                return 0;
+            }
+            paintSurface(hwnd, dc);
+            _ = win32.EndBufferedPaint(buffer, 1);
             return 0;
         },
         win32.WM_LBUTTONDOWN => {
@@ -271,11 +262,13 @@ fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win
 
 fn hostProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     switch (message) {
+        win32.WM_ERASEBKGND => return 1,
         win32.WM_PAINT => {
+            // one fill where no control covers the form
             var ps: win32.PAINTSTRUCT = undefined;
             const dc = win32.BeginPaint(hwnd, &ps);
             defer _ = win32.EndPaint(hwnd, &ps);
-            marks.paint(dc);
+            _ = win32.FillRect(dc, &ps.rcPaint, win32.GetSysColorBrush(win32.COLOR_BTNFACE));
             return 0;
         },
         win32.WM_LBUTTONDOWN => {
@@ -310,7 +303,7 @@ fn hostProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.
             if (busy() and keys.LBUTTON == 0) return 0;
             if (drag) |d| {
                 follow(d, x, y);
-                _ = win32.InvalidateRect(hwnd, null, 1);
+                marks.update();
                 _ = win32.SetCursor(win32.LoadCursorW(null, cursor(d.part)));
             } else if (band) |*b| {
                 b.to_x = x;

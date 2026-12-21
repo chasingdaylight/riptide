@@ -70,6 +70,13 @@ pub fn handleRect(r: Rect, part: Part) Rect {
     return .{ .x = cx - handle / 2, .y = cy - handle / 2, .width = handle, .height = handle };
 }
 
+/// A length at 96 DPI in the pixels of a window at `dpi`, rounded half away from zero
+pub fn scale(value: i32, dpi: u32) i32 {
+    const product = @as(i64, value) * dpi;
+    const magnitude = @divTrunc(@as(i64, @intCast(@abs(product))) + 48, 96);
+    return @intCast(if (product < 0) -magnitude else magnitude);
+}
+
 /// `value` at the nearest step of the grid
 pub fn snap(value: i32) i32 {
     return @divFloor(value + grid / 2, grid) * grid;

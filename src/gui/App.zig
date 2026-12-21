@@ -9,6 +9,7 @@ const files = @import("../code/files.zig");
 const read = @import("../code/read.zig");
 const kinds = @import("../form/kinds.zig");
 const Session = @import("../designer/Session.zig");
+const geometry = @import("../designer/geometry.zig");
 const win32 = @import("rstd").win32.everything;
 
 const App = @This();
@@ -46,7 +47,7 @@ pub const new_form: Form = .{ .title = "Form1" };
 
 /// A length of the form in the window's pixels
 pub fn scale(self: *const App, value: i32) c_int {
-    return win32.MulDiv(value, @intCast(self.dpi), 96);
+    return geometry.scale(value, self.dpi);
 }
 
 /// A length in the window's pixels as the form counts it
