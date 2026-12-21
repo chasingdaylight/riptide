@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
-const font = @import("../font/__root__.zig");
+const font = rstd.rgl.font.cache;
 const fancy = @import("fancy.zig");
 const Bucket = @import("Bucket.zig");
 

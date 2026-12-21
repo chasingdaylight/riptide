@@ -3,8 +3,8 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const draw = @import("../__root__.zig");
-const font = @import("../../font/__root__.zig");
-const fonts = @import("../../font/_test/fonts.zig");
+const font = rstd.rgl.font.cache;
+const fonts = @import("../../core/_test/fonts.zig");
 
 const testing = std.testing;
 const RGBAf32 = rstd.rgl.color.RGBAf32;

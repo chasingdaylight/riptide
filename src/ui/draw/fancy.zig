@@ -10,7 +10,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
-const font = @import("../font/__root__.zig");
+const font = rstd.rgl.font.cache;
 
 const Allocator = std.mem.Allocator;
 const PointF32 = rstd.rgl.geometry.PointF32;

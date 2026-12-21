@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const core = @import("../__root__.zig");
-const font = @import("../../font/__root__.zig");
+const font = @import("rstd").rgl.font.cache;
 
 const testing = std.testing;
 const PointF32 = @import("rstd").rgl.geometry.PointF32;

@@ -9,7 +9,7 @@
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const base = @import("base.zig");
-const fnt = @import("../font/__root__.zig");
+const fnt = @import("rstd").rgl.font.cache;
 const key_mod = @import("key.zig");
 const signal = @import("signal.zig");
 const size = @import("size.zig");
