@@ -5,6 +5,18 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .rstd = .{ .path = "vendor/rstd" },
+        .tree_sitter = .{
+            .url = "https://github.com/tree-sitter/tree-sitter/archive/refs/tags/v0.27.3.tar.gz",
+            .hash = "tree_sitter-0.27.3-Tw2sR0cMDgAo3hYbVZcDMEVoSTcRFf9yGDlY-XKLl2MT",
+        },
+        .tree_sitter_c = .{
+            .url = "https://github.com/tree-sitter/tree-sitter-c/archive/refs/tags/v0.24.1.tar.gz",
+            .hash = "N-V-__8AANxPSABzw3WBTSH_YkwaGAfrK6PBqAMqQedkDDim",
+        },
+        .tree_sitter_zig = .{
+            .url = "https://github.com/tree-sitter-grammars/tree-sitter-zig/archive/refs/tags/v1.1.2.tar.gz",
+            .hash = "N-V-__8AAN6NXgCZxLUnqe4620P_FqHrEY8PHTA1-VlOn4yX",
+        },
     },
 
     // package hash is computed from files in .paths
