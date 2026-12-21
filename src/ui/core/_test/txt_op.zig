@@ -41,11 +41,11 @@ const Line = struct {
 };
 
 fn nav(dx: i32, unit: core.DeltaUnit, flags: core.EventFlags) Event {
-    return .{ .kind = .navigate, .delta_2s32 = .{ .x = dx }, .delta_unit = unit, .flags = flags };
+    return .{ .kind = .navigate, .delta_2s32 = .{ .x = dx, .y = 0 }, .delta_unit = unit, .flags = flags };
 }
 
 fn edit(dx: i32, unit: core.DeltaUnit, flags: core.EventFlags) Event {
-    return .{ .kind = .edit, .delta_2s32 = .{ .x = dx }, .delta_unit = unit, .flags = flags };
+    return .{ .kind = .edit, .delta_2s32 = .{ .x = dx, .y = 0 }, .delta_unit = unit, .flags = flags };
 }
 
 test "core: typing inserts at the cursor and replaces a selection" {

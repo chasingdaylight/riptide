@@ -157,11 +157,11 @@ test "core: keyboard focus moves with tab, shift+tab, the arrows and clicks" {
     s = try listFrame(&h);
     try testing.expectEqual(@as(?usize, 0), focusedIndex(s));
 
-    try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .y = 1 } });
+    try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .x = 0, .y = 1 } });
     s = try listFrame(&h);
     try testing.expectEqual(@as(?usize, 1), focusedIndex(s));
 
-    try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .y = 1 }, .flags = ef.explicit_directional });
+    try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .x = 0, .y = 1 }, .flags = ef.explicit_directional });
     s = try listFrame(&h);
     try testing.expectEqual(@as(?usize, 2), focusedIndex(s));
 
@@ -180,12 +180,12 @@ test "core: keyboard focus moves with tab, shift+tab, the arrows and clicks" {
     try h.push(.{ .kind = .press, .key = .tab, .modifiers = core.wm.modifier.shift });
     s = try listFrame(&h);
     try testing.expectEqual(@as(?usize, 2), focusedIndex(s));
-    try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .y = -1 } });
+    try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .x = 0, .y = -1 } });
     s = try listFrame(&h);
     try testing.expectEqual(@as(?usize, 1), focusedIndex(s));
 
     // the list navigates vertically only: a move right is not taken
-    try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .x = 1 } });
+    try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .x = 1, .y = 0 } });
     s = try listFrame(&h);
     try testing.expectEqual(@as(?usize, 1), focusedIndex(s));
 

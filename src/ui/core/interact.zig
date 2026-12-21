@@ -8,6 +8,7 @@ const std = @import("std");
 const anim = @import("anim.zig");
 const base = @import("base.zig");
 const event = @import("event.zig");
+const fnt = @import("rstd").rgl.font.cache;
 const focus = @import("focus.zig");
 const key_mod = @import("key.zig");
 const signal = @import("signal.zig");
@@ -242,11 +243,10 @@ fn ancestorIsFocused(box: *const Box) bool {
     return focused;
 }
 
-/// The codepoint `s` is, if it is exactly one.
+/// The codepoint `s` is, if it is exactly one; `s` is not empty.
 fn singleCodepoint(s: []const u8) ?u21 {
-    const n = std.unicode.utf8ByteSequenceLength(s[0]) catch return null;
-    if (n != s.len) return null;
-    return std.unicode.utf8Decode(s) catch null;
+    const d = fnt.decode(s);
+    return if (d.size == s.len) d.codepoint else null;
 }
 
 /// A scroll delta in steps of 40, at least one.

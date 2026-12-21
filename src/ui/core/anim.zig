@@ -10,6 +10,7 @@
 const std = @import("std");
 const base = @import("base.zig");
 const key_mod = @import("key.zig");
+const pool = @import("pool.zig");
 const Box = @import("Box.zig");
 const State = @import("State.zig");
 
@@ -39,30 +40,7 @@ pub const AnimNode = struct {
 };
 
 /// The animated values, by key.
-pub const Cache = struct {
-    nodes: std.AutoHashMapUnmanaged(u64, *AnimNode) = .empty,
-    free: std.ArrayList(*AnimNode) = .empty,
-
-    pub fn deinit(self: *Cache, gpa: Allocator) void {
-        self.nodes.deinit(gpa);
-        self.free.deinit(gpa);
-    }
-
-    /// Drops the values not asked for in the last two builds (the
-    /// reference's walk of its least recently used list).
-    pub fn prune(self: *Cache, gpa: Allocator, scratch: Allocator, build_index: u64) Allocator.Error!void {
-        var stale: std.ArrayList(u64) = .empty;
-        var it = self.nodes.iterator();
-        while (it.next()) |e| {
-            if (e.value_ptr.*.last_touched_build_index + 2 < build_index) try stale.append(scratch, e.key_ptr.*);
-        }
-        try self.free.ensureUnusedCapacity(gpa, stale.items.len);
-        for (stale.items) |k| {
-            const kv = self.nodes.fetchRemove(k) orelse continue;
-            self.free.appendAssumeCapacity(kv.value);
-        }
-    }
-};
+pub const Cache = pool.Pool(AnimNode, "last_touched_build_index");
 
 /// The value of `key` this frame, made at `params.initial` on first use;
 /// `params` replace those it had (`ui_anim_`).
@@ -119,13 +97,13 @@ pub fn animateFrame(self: *State) void {
     var colors = self.theme_cache.nodes.valueIterator();
     while (colors.next()) |np| {
         const n = np.*;
-        var cur = base.channels(n.current_rgba);
-        const tgt = base.channels(n.target_rgba);
+        var cur = n.current_rgba.toArray();
+        const tgt = n.target_rgba.toArray();
         for (&cur, tgt) |*c, t| {
             c.* += (t - c.*) * slow_rate;
             self.is_animating = self.is_animating or @abs(t - c.*) > 0.001;
         }
-        n.current_rgba = base.fromChannels(cur);
+        n.current_rgba = .fromArray(cur);
     }
 
     const info = self.animation_info;
