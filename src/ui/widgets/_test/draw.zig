@@ -35,6 +35,7 @@ const Built = struct {
     button: core.Signal,
     image: core.Signal,
     line_edit: core.Signal,
+    sat_val: core.Signal,
 };
 
 /// Two columns 20 from the left and the top, 20 apart.
@@ -95,7 +96,8 @@ fn table(ui: *State) !void {
 }
 
 /// A column: a label, a button, a divider, an expander beside a sort
-/// header, an image, and a line edit in a row that navigates it.
+/// header, an image, a line edit in a row that navigates it, and color
+/// pickers.
 fn leftColumn(ui: *State, texture: *const rgl.RgbaImage, edit: *w.Edit) !Built {
     _ = try ui.setNext(.pref_width, .px(240, 1));
     _ = try ui.setNext(.pref_height, .childrenSum(1));
@@ -136,7 +138,32 @@ fn leftColumn(ui: *State, texture: *const rgl.RgbaImage, edit: *w.Edit) !Built {
     _ = try ui.setNext(.pref_height, .px(40, 1));
     const line_edit = try w.lineEdit(ui, edit, "", "edit");
     _ = ui.rowEnd();
-    return .{ .button = button, .image = image, .line_edit = line_edit };
+    _ = try ui.spacer(.px(8, 1));
+    const sat_val = try pickers(ui);
+    return .{ .button = button, .image = image, .line_edit = line_edit, .sat_val = sat_val };
+}
+
+/// A row of color pickers, 80 tall: saturation and value 120 wide, then hue
+/// and alpha 20 wide each.
+fn pickers(ui: *State) !core.Signal {
+    _ = try ui.setNext(.pref_height, .px(80, 1));
+    _ = try ui.rowBegin();
+    defer _ = ui.rowEnd();
+    _ = try ui.push(.pref_height, .px(80, 1));
+    defer _ = ui.pop(.pref_height);
+    var hue: f32 = 0.6;
+    var sat: f32 = 0.7;
+    var val: f32 = 0.8;
+    var alpha: f32 = 0.5;
+    _ = try ui.setNext(.pref_width, .px(120, 1));
+    const sat_val = try w.satValPicker(ui, hue, &sat, &val, "sat val");
+    _ = try ui.spacer(.px(8, 1));
+    _ = try ui.setNext(.pref_width, .px(20, 1));
+    _ = try w.huePicker(ui, &hue, sat, val, "hue");
+    _ = try ui.spacer(.px(8, 1));
+    _ = try ui.setNext(.pref_width, .px(20, 1));
+    _ = try w.alphaPicker(ui, &alpha, "alpha");
+    return sat_val;
 }
 
 fn pixel(surface: *const rgl.Surface, x: f32, y: f32) RGBA {
@@ -194,7 +221,7 @@ test "widgets: a few widgets drawn with a real font" {
     var bucket: draw.Bucket = .empty;
     const root = h.state.rootBox() orelse return error.TestUnexpectedResult;
     try draw_boxes.drawBoxes(arena, &h.state, &cache, root, &bucket);
-    var surface = try rgl.Surface.init(arena, 520, 260, .{ .sw = .{ .fill = window_fill } });
+    var surface = try rgl.Surface.init(arena, 520, 330, .{ .sw = .{ .fill = window_fill } });
     try draw.submit(&surface, &bucket);
     try draw_boxes.writePng(arena, &surface, ".zig-cache/tmp/riptide-ui-widgets.png");
 
@@ -204,4 +231,9 @@ test "widgets: a few widgets drawn with a real font" {
     const last = pixel(&surface, r.max.x - 4, r.min.y + 4);
     try testing.expect(first.r > 200 and first.g < 50);
     try testing.expect(last.r > 200 and last.g > 200 and last.b < 50);
+
+    // the saturation and value square's top right: the hue, a blue
+    const sv = built.sat_val.box.rect;
+    const hue = pixel(&surface, sv.max.x - 4, sv.min.y + 4);
+    try testing.expect(hue.b > 200 and hue.g > hue.r);
 }

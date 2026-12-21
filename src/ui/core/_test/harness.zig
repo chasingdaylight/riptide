@@ -95,3 +95,12 @@ pub fn expectRect(expected: [4]f32, box: *const core.Box) !void {
         return err;
     };
 }
+
+/// The first box under `root`, itself included, keyed by `string`.
+pub fn findString(root: *core.Box, string: []const u8) ?*core.Box {
+    var it: ?*core.Box = root;
+    while (it) |b| : (it = b.recDfPre(root).next) {
+        if (std.mem.eql(u8, b.string, string)) return b;
+    }
+    return null;
+}
