@@ -18,7 +18,27 @@ const frame_class = L("RiptideFrame");
 const toolbox_width = 150;
 const properties_width = 244;
 
-const Command = enum(u16) { new = 1, open, save, save_as, generate_c, generate_zig, exit, delete, undo, redo };
+const Command = enum(u16) {
+    new = 1,
+    open,
+    save,
+    save_as,
+    generate_c,
+    generate_zig,
+    exit,
+    delete,
+    undo,
+    redo,
+    select_all,
+    align_lefts,
+    align_centers,
+    align_rights,
+    align_tops,
+    align_middles,
+    align_bottoms,
+    space_across,
+    space_down,
+};
 const toolbox_id = 50;
 
 /// Opens the window, on the form at `form_path` if there is one, and
@@ -70,14 +90,32 @@ fn menu() ?win32.HMENU {
     _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.undo), L("&Undo\tCtrl+Z"));
     _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.redo), L("&Redo\tCtrl+Y"));
     _ = win32.AppendMenuW(edit, win32.MF_SEPARATOR, 0, null);
-    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.delete), L("&Delete control\tDel"));
+    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.delete), L("&Delete\tDel"));
+    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.select_all), L("Select &all\tCtrl+A"));
     const generate_menu = win32.CreatePopupMenu();
     _ = win32.AppendMenuW(generate_menu, win32.MF_STRING, @backingInt(Command.generate_c), L("Write the form as &C"));
     _ = win32.AppendMenuW(generate_menu, win32.MF_STRING, @backingInt(Command.generate_zig), L("Write the form as &Zig"));
     _ = win32.AppendMenuW(bar, win32.MF_POPUP, @intFromPtr(file), L("&File"));
     _ = win32.AppendMenuW(bar, win32.MF_POPUP, @intFromPtr(edit), L("&Edit"));
+    _ = win32.AppendMenuW(bar, win32.MF_POPUP, @intFromPtr(formatMenu()), L("F&ormat"));
     _ = win32.AppendMenuW(bar, win32.MF_POPUP, @intFromPtr(generate_menu), L("&Generate"));
     return bar;
+}
+
+// aligning and spacing the selected controls
+fn formatMenu() ?win32.HMENU {
+    const format = win32.CreatePopupMenu();
+    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_lefts), L("Align &lefts"));
+    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_centers), L("Align &centers"));
+    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_rights), L("Align &rights"));
+    _ = win32.AppendMenuW(format, win32.MF_SEPARATOR, 0, null);
+    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_tops), L("Align &tops"));
+    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_middles), L("Align &middles"));
+    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_bottoms), L("Align &bottoms"));
+    _ = win32.AppendMenuW(format, win32.MF_SEPARATOR, 0, null);
+    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.space_across), L("Space evenly &across"));
+    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.space_down), L("Space evenly &down"));
+    return format;
 }
 
 /// Shows the form the session holds, after it was opened or replaced
@@ -102,6 +140,11 @@ fn key(msg: *const win32.MSG) error{OutOfMemory}!bool {
     if (ctrl and !properties.owns(msg.hwnd) and (msg.wParam == 'Z' or msg.wParam == 'Y')) {
         const shift = win32.GetKeyState(win32.VK_SHIFT) < 0;
         try command(if (msg.wParam == 'Z' and !shift) .undo else .redo);
+        return true;
+    }
+    // a field of the properties selects its own text
+    if (ctrl and !properties.owns(msg.hwnd) and msg.wParam == 'A') {
+        try command(.select_all);
         return true;
     }
     if (properties.owns(msg.hwnd)) {
@@ -148,13 +191,30 @@ fn command(what: Command) error{OutOfMemory}!void {
             const done = if (what == .undo) try app.session.undo() else try app.session.redo();
             if (done) try shown();
         },
+        .select_all => try surface.selectAll(),
+        .align_lefts => try surface.alignSelected(.lefts),
+        .align_centers => try surface.alignSelected(.centers),
+        .align_rights => try surface.alignSelected(.rights),
+        .align_tops => try surface.alignSelected(.tops),
+        .align_middles => try surface.alignSelected(.middles),
+        .align_bottoms => try surface.alignSelected(.bottoms),
+        .space_across => try surface.spaceSelected(.across),
+        .space_down => try surface.spaceSelected(.down),
     }
 }
 
-// grays the undo and redo entries when there is nothing to undo or redo
-fn enableEdit(popup: ?win32.HMENU) void {
-    enable(popup, .undo, app.session.canUndo());
-    enable(popup, .redo, app.session.canRedo());
+const align_commands = [_]Command{ .align_lefts, .align_centers, .align_rights, .align_tops, .align_middles, .align_bottoms };
+
+// grays the entries that have nothing to work on
+fn enableCommands(popup: ?win32.HMENU) void {
+    const session = &app.session;
+    enable(popup, .undo, session.canUndo());
+    enable(popup, .redo, session.canRedo());
+    enable(popup, .delete, session.selection.count() > 0);
+    enable(popup, .select_all, session.controls.items.len > 0);
+    for (align_commands) |what| enable(popup, what, session.canAlign());
+    enable(popup, .space_across, session.canSpace());
+    enable(popup, .space_down, session.canSpace());
 }
 
 fn enable(popup: ?win32.HMENU, what: Command, on: bool) void {
@@ -268,7 +328,7 @@ fn frameProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: wi
             return 0;
         },
         win32.WM_INITMENUPOPUP => {
-            enableEdit(@ptrFromInt(wparam));
+            enableCommands(@ptrFromInt(wparam));
             return 0;
         },
         win32.WM_CLOSE => {
