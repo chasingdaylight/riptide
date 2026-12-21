@@ -1,7 +1,8 @@
-//! The panels `riptide ui` starts with: those of the RAD Debugger's default
-//! layout, holding RIPTIDE's views. A column of 70 percent on the left for
-//! the code; on the right, a quarter, a half and a quarter, for the files,
-//! the watch and output, and the symbols.
+//! The panels `riptide ui` starts with when the user has no layout saved:
+//! those of the RAD Debugger's default layout, holding RIPTIDE's
+//! views, as config text. A column of 70 percent on the left for the code;
+//! on the right, a quarter, a half and a quarter, for the files, the watch
+//! and output, and the symbols.
 //!
 //! After the default layout of `ResetToDefaultPanels` in `rd_frame`
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -12,27 +13,34 @@ const panels = @import("../ui/__root__.zig").panels;
 
 const Allocator = std.mem.Allocator;
 
-pub fn build(gpa: Allocator) Allocator.Error!panels.Tree {
-    var tree: panels.Tree = try .init(gpa, .x);
-    errdefer tree.deinit();
-    const code = tree.root;
-    const files = try tree.split(code, .right);
-    const watch = try tree.split(files, .down);
-    const symbols = try tree.split(watch, .down);
-    code.pct_of_parent = 0.7;
-    if (code.next) |right| right.pct_of_parent = 0.3;
-    files.pct_of_parent = 0.25;
-    watch.pct_of_parent = 0.5;
-    symbols.pct_of_parent = 0.25;
+pub const text =
+    \\window: split_x panels:
+    \\{
+    \\  0.70:
+    \\  {
+    \\    hello_zig: selected
+    \\    hello_c
+    \\    selected
+    \\  }
+    \\  0.30:
+    \\  {
+    \\    0.25: files: selected
+    \\    0.50:
+    \\    {
+    \\      watch: selected
+    \\      output
+    \\    }
+    \\    0.25: symbols: selected
+    \\  }
+    \\}
+    \\
+;
 
-    const hello_zig = try tree.openTab(code, "hello_zig");
-    _ = try tree.openTab(code, "hello_c");
-    tree.focusTab(code, hello_zig);
-    _ = try tree.openTab(files, "files");
-    const w = try tree.openTab(watch, "watch");
-    _ = try tree.openTab(watch, "output");
-    tree.focusTab(watch, w);
-    _ = try tree.openTab(symbols, "symbols");
-    tree.focusPanel(code);
-    return tree;
+/// The default layout's tree. Panics if `text` has no panels, a broken
+/// invariant.
+pub fn build(gpa: Allocator) Allocator.Error!panels.Tree {
+    return panels.config.read(gpa, text) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.NoPanels => std.debug.panic("the default layout has no panels", .{}),
+    };
 }

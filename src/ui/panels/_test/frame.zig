@@ -129,7 +129,7 @@ test "frame: a tab's close button and a middle click close it" {
     const a = f.left.tabs.items[0];
     try f.click(.left, (try f.box("\u{d7}###close_view_{d}", .{a.id})).rect.center());
     try testing.expectEqual(@as(usize, 1), f.left.tabs.items.len);
-    try testing.expectEqualStrings("b", f.left.selected_tab.?.view);
+    try testing.expectEqualStrings("b", (f.left.selected_tab orelse return error.TestUnexpectedResult).view);
     const b = f.left.tabs.items[0];
     for (0..6) |_| try f.step();
     try f.click(.middle, (try f.box("tab_{d}", .{b.id})).rect.center());
@@ -178,7 +178,7 @@ test "frame: the add button's menu opens a view in a new tab" {
     for (0..6) |_| try f.step();
     try f.click(.left, (try f.box("###cmd_Gamma", .{})).rect.center());
     try testing.expectEqual(@as(usize, 2), f.right.tabs.items.len);
-    try testing.expectEqualStrings("c", f.right.selected_tab.?.view);
+    try testing.expectEqualStrings("c", (f.right.selected_tab orelse return error.TestUnexpectedResult).view);
     try testing.expectEqual(f.right, f.tree.focused);
 }
 
@@ -192,6 +192,6 @@ test "frame: a tab's menu runs a panel command" {
     for (0..6) |_| try f.step();
     try f.click(.left, (try f.box("###cmd_Split Panel Down", .{})).rect.center());
     try testing.expect(!f.right.isLeaf() or f.right.parent != f.tree.root);
-    try testing.expectEqual(@as(u64, 2), f.right.parent.?.child_count);
+    try testing.expectEqual(@as(u64, 2), (f.right.parent orelse return error.TestUnexpectedResult).child_count);
     try testing.expect(f.tree.focused.tabs.items.len == 0);
 }
