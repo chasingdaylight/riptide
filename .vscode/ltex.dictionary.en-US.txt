@@ -1,7 +1,9 @@
+buildutils
 cesiumlang
 chasingdaylight
 clangd
 cspell
+datas
 DirectWrite
 EDG
 edgcpp
@@ -9,6 +11,7 @@ gdb
 IntelliSense-like
 libc
 lldb
+lldb-dap
 LTeX
 markdownlint
 MSVC
@@ -16,16 +19,20 @@ municode
 randyos
 randyos-org
 rasterizer
+rasterizes
 readme
 rform
 rgui
 rstd
+rstdbuild
+Segoe
+sfnt
+upem
+VibeFPMGUI
 Vulkan
 zfls
 Zig
 ZON
 zwanzig
 
-lldb-dap
-
-VibeFPMGUI
+aro

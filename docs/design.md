@@ -22,18 +22,18 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 ## Principles
 
 1. **The generated code is ordinary code.** A form in C compiles with any Windows C compiler and links only Windows; a form in Zig declares the Win32 it uses and imports nothing but `std`. Nobody needs RIPTIDE to build a project that was designed in it.
-2. **Generated and written code never share a file.** RIPTIDE writes `NAME.gen.*` and writes it whole each time; the project's code lives in its own files and is never touched. There are no marked regions to keep intact.
-3. **Text files, in git.** A form is a text file that diffs and merges line by line. Settings and layouts are text too.
+2. **The form is code, and the code is the truth** (emanspeaks, 2026-12-21). A form is a table in the project's own language, in a file the designer owns and reads back; there is no second file that the code is made from. The project's other code lives in its own files and is never touched. There are no marked regions to keep intact.
+3. **Text files, in git.** A form is source code that diffs and merges line by line. Settings and layouts are text too.
 4. **Fast and direct.** Starts at once, draws every frame itself, never waits on a language server or a debugger to stay responsive: those run beside the interface, not in it.
-5. **The parts are usable without the window.** `riptide gen` writes a form's code from the command line, for a build step or CI. The same goes for what comes later (formatting, analysis).
+5. **The parts are usable without the window.** `riptide` reads, checks and writes a form's file from the command line, for a build step or CI. The same goes for what comes later (formatting, analysis).
 6. **Zig now, Cesium later.** Zig 0.17.1 until Cesium can replace it. Code is written so that the move is a translation: plain data and functions, little `comptime` machinery.
 
 ## The parts
 
 | Part | Folder | State |
 | --- | --- | --- |
-| Form model and form files | `src/form` | first version |
-| Code generators (C, Zig) | `src/codegen` | first version |
+| Form model | `src/form` | first version; still read from a form file (`NAME.rform`), to be read from the table |
+| Code generators (C, Zig) | `src/codegen` | first version; to become the readers and writers of the table and the standard files |
 | Designer core (selection, moving, sizing, naming) | `src/designer` | first version |
 | Window | `src/gui` | a first designer window made of native controls |
 | Own interface layer | | planned |
@@ -50,20 +50,59 @@ Each part that can be tested without a window is: the form model, the generators
 
 ### Forms
 
-A form is a window with controls on it. Its file (`NAME.rform`) holds the form's name, title and size and, for each control, its kind, name, text, position, size and the events the project handles. [The form file](forms.md) is its reference. Positions and sizes are pixels at 96 DPI; the generated code scales them by the DPI of the window.
+A form is a window with controls on it: its name, title and size and, for each control, its kind, name, text, position, size and the events the project handles. Positions and sizes are pixels at 96 DPI; the code scales them by the DPI of the window.
 
-**Open (#2):** the file is ZON today, because Zig reads and writes it with no code of ours, and it will be simple to carry over. The alternatives are TOML (as Skein uses) or a format of RIPTIDE's own that Cesium reads natively.
+**The form is a table in the project's language** (emanspeaks, 2026-12-21; #2 and #3). There is no form file in a notation of its own. For a form `HelloForm`, the designer owns one file in the project's language (`hello.form.zig`; `hello.form.h` and `hello.form.c`), which holds:
 
-### The generated code
+- an enumeration that names the form's controls, in their drawing order;
+- the table: one row per control, a struct literal with the control's kind, text, position, size and, for each event the project handles, the function that handles it;
+- the form's own description: its title, its size, and the table.
 
-For a form `MainForm` in `main_form.rform`:
+It holds no statements. One standard function, the same for every form, loops over a table and makes the window and its controls; a standard window procedure finds a control's row by its ID and calls the handler the row names. Both are in one file of plain Win32 code per language (`riptide_form.zig`; `riptide_form.h` and `riptide_form.c`) that RIPTIDE writes into a project once and that is the project's from then on: no library, nothing to install (principle 1).
 
-- **C:** `main_form.gen.h` declares a struct with the form's window and one `HWND` per control, an ID per control, `MainForm_create` and `MainForm_run`, and one function per handled event (`MainForm_ok_click`) that the project defines. `main_form.gen.c` defines the rest.
-- **Zig:** `main_form.gen.zig` declares a struct with the same fields, `create` and `run`, and a `Handlers` struct with an optional function per handled event that the project fills in. It declares the Win32 functions it calls itself, so it needs no bindings.
+```zig
+pub const Control = enum { prompt, name, close };
 
-The two say the same thing in each language's own way: an undefined handler is a link error in C, a null field in Zig. A generator is a function from a form to files; a new language is a new generator and a line in the list of languages.
+pub const form: riptide_form.Form = .{
+    .title = "Hello from RIPTIDE",
+    .width = 340,
+    .height = 150,
+    .controls = &.{
+        .{ .kind = .label, .text = "Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
+        .{ .kind = .textbox, .x = 100, .y = 17, .width = 224, .height = 23, .change = handlers.name_change },
+        .{ .kind = .button, .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = handlers.close_click },
+    },
+};
+```
 
-**Open (#3):** this is one of two models. The other is Windows Forms' own: the code is the truth, and the designer reads the form back from an `InitializeComponent` it parses. That needs a parser for each language's creation code and restricts what may be written there; the form file avoids both, at the cost of a second file. The form file stands until emanspeaks says otherwise.
+```c
+enum { HELLO_PROMPT, HELLO_NAME, HELLO_CLOSE, HELLO_COUNT };
+
+const RiptideControl hello_controls[HELLO_COUNT] = {
+    [HELLO_PROMPT] = { .kind = RIPTIDE_LABEL, .text = L"Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
+    [HELLO_NAME] = { .kind = RIPTIDE_TEXTBOX, .x = 100, .y = 17, .width = 224, .height = 23, .change = HelloForm_name_change },
+    [HELLO_CLOSE] = { .kind = RIPTIDE_BUTTON, .text = L"Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = HelloForm_close_click },
+};
+
+const RiptideFormDesc hello_form = { .title = L"Hello from RIPTIDE", .width = 340, .height = 150, .controls = hello_controls, .count = HELLO_COUNT };
+```
+
+**What the designer reads.** Only that file, and in it only the enumeration, the table and the description. A field's value is a literal (a string, a whole number, `true` or `false`), a name from the standard file's enumerations, or, for an event, the name of a function. Zig's own parser (`std.zig.Ast`) reads the Zig file; a small reader of this subset of C reads the C file, until tree-sitter is there to do it. The designer never guesses: a row it cannot read (an expression, a macro, a field it does not know) is reported with its line, the form does not open, and the file is left as it is. A file it can read is written back whole on save, in one fixed layout, so a hand edit that keeps to the shape survives and its spacing and comments inside the table do not.
+
+**Events.** An event handled is a function named in the control's row, so a handler that is missing is an error when the project is built, in both languages: C declares the function in `hello.form.h` and the linker wants it; Zig's file imports the project's file of handlers by a name the form's description gives. The designer writes a handler's name into the row; writing the handler's stub into the project's code is the editor's work (#38).
+
+**What this replaces.** The first version kept each form in a file of its own (`NAME.rform`, in ZON) and wrote `NAME.gen.*` from it, with a `create` and a window procedure per form; [the form file](forms.md) describes that, and it is what the code does until the table lands. The form model in memory (`src/form`) and the designer above it stay as they are: the readers and writers of the two languages take the place of the form file's reader and of the generators.
+
+### The standard function
+
+What `riptide_form.*` gives, the same in both languages:
+
+- the types a table is made of: the kinds of control, a control's row, a form's description;
+- a form's instance: its window, its font, an `HWND` per control (indexed by the form's enumeration), and `user`, a pointer for the project's own use;
+- `create`, which makes the window and loops over the table to make the controls, scaled to the window's DPI, and `run`, the message loop;
+- the window procedure, which turns `WM_COMMAND` and the like into a call of the handler in the control's row.
+
+In C it is a header and a source file that include only `windows.h`; in Zig one file that declares the Win32 it calls and imports only `std`, and makes the handle types public for the project's own declarations. A new language is a reader, a writer and a standard file.
 
 ### Selecting, aligning and spacing
 
@@ -103,7 +142,7 @@ VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interfac
 
 - **Text buffer:** a piece table or rope with line indexing, undo history shared with the designer's, and multiple cursors.
 - **tree-sitter:** the C runtime built by `zig cc` as part of `zig build`, with the grammars of C and Zig, and Cesium's (`cesiumlang/grammar`) when Cesium is added. Highlighting, folding, indentation and selection by syntax node come from each grammar's queries, parsed again incrementally on every edit.
-- **Language servers:** an LSP client that starts a server per language and project: clangd for C (configured for `zig cc`: its target and include paths), ZLS for Zig, zfls for Fortran should it be wanted, Cesium's server later. Semantic tokens refine tree-sitter's colors where a server has them.
+- **Language servers:** an LSP client that starts a server per language and project. RIPTIDE comes with a server for Zig (ZLS) and one for C by default (emanspeaks, 2026-12-21; #5); zfls for Fortran should it be wanted, Cesium's server later. Semantic tokens refine tree-sitter's colors where a server has them.
 
 ## Code completion and analysis
 
@@ -111,7 +150,7 @@ VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interfac
 
 Static analysis beyond the compiler's diagnostics is a second source of the same underlines: Clang's static analyzer and clang-tidy for C, Zig's own checks (`zig ast-check`, a build with the cache warm) and its linters, each run in the background and shown with its rule's name.
 
-**Open (#5):** how far RIPTIDE goes on its own for C. The EDG C and C++ front end, open source since 2026-09-30 (`github.com/edgcpp/compiler`, Apache License 2.0 with LLVM exceptions, in the care of the C++ Alliance), is a front end built to accept what Clang, GCC and MSVC accept, and a reference for how one is made. Three levels are possible: clangd only; clangd plus checks of RIPTIDE's own that read EDG's or Clang's results; a C front end of RIPTIDE's own, written with EDG's as the reference, that serves the editor without a server. The first is what the plan assumes; the third is a project of its own and would be decided as one.
+**The server for C** (emanspeaks, 2026-12-21; #5): either upstream clangd, configured for `zig cc` (its target and include paths), or one of RIPTIDE's own built on aro, the C front end written in Zig that Zig carries (`lib/compiler/aro`); he is open to both, and which it is is proposed when v0.3.0 reaches it. Packaging either is a dependency, asked for then. The EDG C and C++ front end, open source since 2026-09-30 (`github.com/edgcpp/compiler`, Apache License 2.0 with LLVM exceptions, in the care of the C++ Alliance), accepts what Clang, GCC and MSVC accept and is a reference for how a front end is made.
 
 ## The debugger
 
@@ -119,7 +158,7 @@ A debugger for native Windows programs: processes started or attached, breakpoin
 
 The RAD Debugger (Epic Games Tools, MIT license) is the reference for its architecture as well as for its interface: debug information converted once into a format made for fast lookup, a control thread that owns the debugged processes, and an interface that never waits for either. zfls's debug adapter (`zfls dap`), which drives gdb, lldb-dap and Windows's Debugger Engine, is the nearer reference for what works on this machine today.
 
-**Open (#6):** whether the first debugger is a client of the Debug Adapter Protocol (lldb-dap and the like, which gives a debugger soon and for every language with an adapter) or RIPTIDE's own engine on the Windows debugging API from the start (which is what the RAD Debugger's speed and views rest on).
+**The engine** (emanspeaks, 2026-12-21; #6): the default is the RAD Debugger's own engine, ported to Zig as its interface is, on the Windows debugging API; it is what that program's speed and views rest on. The Debug Adapter Protocol, which is the standard, is supported beside it as an option, for using an external debugger (lldb-dap and the like).
 
 ## Projects
 
@@ -131,7 +170,7 @@ RIPTIDE is MIT-licensed. It depends on Zig's standard library and on rstd (MIT; 
 
 Code ported from the RAD Debugger (`src/ui`; its font cache and draw layer are in rstd) names its source files and commit in each file's doc comment; its license is in [`licenses/raddebugger.txt`](../licenses/raddebugger.txt).
 
-**Open (#7):** rstd is a submodule (emanspeaks, 2026-12-21); for the others, whether dependencies are fetched by `zig build` (as zfls's), are submodules, or are copied in as forks RIPTIDE maintains with nothing fetched (as Skein's).
+**How dependencies come in** (emanspeaks, 2026-12-21; #7): through `build.zig.zon`, pinned by hash. Each new one is asked for first; once he has approved it, `zig build` may fetch it. rstd is a submodule instead because it is developed alongside RIPTIDE.
 
 ## Toward Cesium
 
@@ -139,7 +178,7 @@ RIPTIDE is written in Zig 0.17.1 and is meant to be rewritten in Cesium. Until t
 
 ## Milestones
 
-1. **v0.1.0, the designer:** what "The designer" lists, in a window still made of native controls; `riptide gen` usable in a build.
+1. **v0.1.0, the designer:** what "The designer" lists, in a window still made of native controls; forms as tables in the project's code.
 2. **v0.2.0, the interface and the editor:** the interface layer, panels and tabs, the text buffer, tree-sitter highlighting; the designer moves into it as a view.
 3. **v0.3.0, language services:** the LSP client, completion and the rest, diagnostics and analysis, the project model and the build runner.
 4. **v0.4.0, the debugger.**

@@ -8,7 +8,10 @@
     ".local-gitignore",
     "zig-pkg/**",
     ".zig-cache*/**",
-    "zig-out/**"
+    "zig-out/**",
+    // code and text of other projects, as they published it
+    "vendor/**",
+    "licenses/**"
   ],
   "dictionaryDefinitions": [
     {
