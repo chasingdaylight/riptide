@@ -47,6 +47,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, form_path: ?[]const u8) error{Out
     defer app.session.deinit();
     defer app.file_arena.deinit();
     defer if (app.path) |path| gpa.free(path);
+    defer surface.deinit();
     // a console that was made for this program alone is of no use to a window
     var ids: [2]u32 = undefined;
     if (win32.GetConsoleProcessList(&ids, ids.len) == 1) _ = win32.FreeConsole();
