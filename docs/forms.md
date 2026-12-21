@@ -4,7 +4,7 @@ A form is a window and the controls on it. RIPTIDE keeps a form as a table in th
 
 ## The form's file
 
-The file holds the enumeration of the form's controls, in their drawing order (the one drawn on top last), the table, with one row per control, and the form's description. It holds no statements, and the designer reads nothing else in it.
+The file holds the enumeration of the form's controls, in their drawing order (the one drawn on top last), which is also their tab order, the table, with one row per control, and the form's description. It holds no statements, and the designer reads nothing else in it.
 
 ### The file in Zig
 
@@ -117,7 +117,7 @@ It saves by editing the text where the form changed, and leaves everything else 
 
 - a changed value replaces that value alone; a handler set where there was none adds its field after the row's last field that comes before it in the tables above, and one cleared takes its field out;
 - a renamed control changes its name in the enumeration, and in C its row's name;
-- a new control adds a name to the enumeration and a row to the table, after the others; a removed one takes its name and row out; a control moved in the drawing order moves its name and row;
+- a new control adds a name to the enumeration and a row to the table, after the others; a removed one takes its name and row out; a control moved in the drawing order or the tab order moves its name and row;
 - in C, a function the table names for the first time is declared in the header, after the last declaration, and the declaration of one the table no longer names is taken out.
 
 A comment belongs to the name or the row it stands on or directly above, and moves or goes with it. A list written on one line (Zig's `enum { prompt, name, close }`) is kept on one line; when a comment stands between two of its items, its items can be renamed but none added, removed or moved, and the designer says so and saves nothing. Before it writes, the designer reads what it would write and compares it with the form; when they differ, it saves nothing. A new form is written from a template, in the layout of the examples above.

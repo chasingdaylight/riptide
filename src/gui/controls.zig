@@ -115,12 +115,14 @@ fn update(child: *Child, control: *const Form.Control) error{OutOfMemory}!void {
     child.text = copy;
 }
 
-// puts the windows in the controls' order, the first on top, as the
-// standard files make them
+// puts the windows in the controls' order, each over those before it, as
+// the form's program draws them and `Session.hit` finds them
 fn stack() void {
     var above: ?win32.HWND = null;
-    for (children.items) |*child| {
-        const window = child.window orelse continue;
+    var i = children.items.len;
+    while (i > 0) {
+        i -= 1;
+        const window = children.items[i].window orelse continue;
         _ = win32.SetWindowPos(window, above, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
         above = window;
     }

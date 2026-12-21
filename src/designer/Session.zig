@@ -11,6 +11,7 @@ const History = @import("History.zig");
 const Selection = @import("Selection.zig");
 const arrange = @import("arrange.zig");
 const geometry = @import("geometry.zig");
+const order = @import("order.zig");
 
 const Session = @This();
 
@@ -363,6 +364,33 @@ pub fn moveSelected(session: *Session, dx: i32, dy: i32) error{OutOfMemory}!void
         r.y += dy;
         _ = session.put(i, r);
     }
+    try session.commit();
+}
+
+/// Moves the selected controls in the drawing order, which is also the
+/// tab order (see `order.Move`), as one step
+pub fn restack(session: *Session, how: order.Move) error{OutOfMemory}!void {
+    const new = try order.moved(session.gpa, session.controls.items.len, session.selection.items.items, how);
+    defer session.gpa.free(new);
+    try session.reorder(new);
+}
+
+/// Puts the controls in the order `new` gives, the old index of each in its
+/// new place, as one step; the same controls stay selected. Panics when
+/// `new` is not a permutation of the controls, which is a bug of the caller.
+pub fn reorder(session: *Session, new: []const usize) error{OutOfMemory}!void {
+    const items = session.controls.items;
+    if (new.len != items.len) @panic("Session.reorder: wrong length");
+    const old = try session.gpa.dupe(Form.Control, items);
+    defer session.gpa.free(old);
+    const went = try session.gpa.alloc(usize, items.len);
+    defer session.gpa.free(went);
+    try session.mark();
+    for (new, items, 0..) |from, *slot, to| {
+        slot.* = old[from];
+        went[from] = to;
+    }
+    for (session.selection.items.items) |*i| i.* = went[i.*];
     try session.commit();
 }
 
