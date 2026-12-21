@@ -1,0 +1,216 @@
+//! A window's panel tree: the panels, the one focused, and the commands
+//! that select, move, open and close tabs and focus panels. Splitting and
+//! closing panels and moving tabs between them are in `edit.zig`.
+//!
+//! After `CFG_PanelTree` and the panel and tab commands of `rd_frame`
+//! (`FocusPanel`, `NextPanel`, `PrevPanel`, `FocusTab`, `NextTab`,
+//! `PrevTab`, `MoveTabRight`, `MoveTabLeft`, `BuildTab`, `CloseTab`,
+//! `TabBarTop`, `TabBarBottom`; `src/config/config_panels.h`,
+//! `src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
+//! MIT, Copyright (c) Epic Games Tools. Tabs the reference hides as another
+//! project's are not here: every tab is shown.
+
+const std = @import("std");
+const core = @import("../core/__root__.zig");
+const edit = @import("edit.zig");
+const Panel = @import("Panel.zig");
+
+const Allocator = std.mem.Allocator;
+const Axis2 = core.Axis2;
+const Id = Panel.Id;
+const Side = core.Side;
+const Tab = Panel.Tab;
+
+const Tree = @This();
+
+gpa: Allocator,
+root: *Panel,
+/// A leaf, unless a parent was focused on purpose.
+focused: *Panel,
+next_id: Id = 1,
+
+/// A tree of one empty panel whose children, when it has some, are laid
+/// out along `axis`.
+pub fn init(gpa: Allocator, axis: Axis2) Allocator.Error!Tree {
+    var self: Tree = .{ .gpa = gpa, .root = undefined, .focused = undefined };
+    self.root = try self.newPanel(1);
+    self.root.split_axis = axis;
+    self.focused = self.root;
+    return self;
+}
+
+pub fn deinit(self: *Tree) void {
+    self.destroyPanel(self.root);
+    self.* = undefined;
+}
+
+pub const split = edit.split;
+pub const splitWithTab = edit.splitWithTab;
+pub const closePanel = edit.closePanel;
+pub const moveTab = edit.moveTab;
+
+/// A panel with no links, no tabs and a share of `pct`.
+pub fn newPanel(self: *Tree, pct: f32) Allocator.Error!*Panel {
+    const p = try self.gpa.create(Panel);
+    p.* = .{ .id = self.takeId(), .pct_of_parent = pct };
+    return p;
+}
+
+/// Frees `panel`, its children and their tabs; unhook it first.
+pub fn destroyPanel(self: *Tree, panel: *Panel) void {
+    var child = panel.first;
+    while (child) |c| {
+        child = c.next;
+        self.destroyPanel(c);
+    }
+    for (panel.tabs.items) |t| self.destroyTab(t);
+    panel.tabs.deinit(self.gpa);
+    self.gpa.destroy(panel);
+}
+
+/// A tab of `view` in `panel` after `prev`, or first without one.
+pub fn newTab(self: *Tree, panel: *Panel, prev: ?*Tab, view: []const u8) Allocator.Error!*Tab {
+    const t = try self.gpa.create(Tab);
+    errdefer self.gpa.destroy(t);
+    t.* = .{ .id = self.takeId(), .panel = panel, .view = try self.gpa.dupe(u8, view) };
+    errdefer self.gpa.free(t.view);
+    try panel.insertTab(self.gpa, prev, t);
+    return t;
+}
+
+fn destroyTab(self: *Tree, tab: *Tab) void {
+    self.gpa.free(tab.view);
+    self.gpa.destroy(tab);
+}
+
+fn takeId(self: *Tree) Id {
+    defer self.next_id += 1;
+    return self.next_id;
+}
+
+/// Gives every panel below the root the other axis from its parent's, as
+/// the reference does when it reads the tree.
+pub fn fixAxes(self: *Tree) void {
+    var it: ?*Panel = self.root;
+    while (it) |p| : (it = p.nextPre(self.root)) {
+        if (p.parent) |par| p.split_axis = par.split_axis.flip();
+    }
+}
+
+/// `cfg_panel_node_from_tree_cfg`, by the panel's ID.
+pub fn panelFromId(self: *const Tree, id: Id) ?*Panel {
+    var it: ?*Panel = self.root;
+    while (it) |p| : (it = p.nextPre(self.root)) if (p.id == id) return p;
+    return null;
+}
+
+pub fn tabFromId(self: *const Tree, id: Id) ?*Tab {
+    var it: ?*Panel = self.root;
+    while (it) |p| : (it = p.nextPre(self.root)) {
+        for (p.tabs.items) |t| if (t.id == id) return t;
+    }
+    return null;
+}
+
+/// Whether `panel` is in the tree; compares addresses only.
+pub fn contains(self: *const Tree, panel: *const Panel) bool {
+    var it: ?*Panel = self.root;
+    while (it) |p| : (it = p.nextPre(self.root)) if (p == panel) return true;
+    return false;
+}
+
+/// `FocusPanel`
+pub fn focusPanel(self: *Tree, panel: *Panel) void {
+    self.focused = panel;
+}
+
+/// Selects `tab` in `panel`, or no tab (`FocusTab`).
+pub fn focusTab(self: *Tree, panel: *Panel, tab: ?*Tab) void {
+    _ = self;
+    panel.selected_tab = tab;
+}
+
+/// The focused panel's tab after the selected one, around to the first
+/// (`NextTab`), or before it (`PrevTab`).
+pub fn cycleTab(self: *Tree, dir: enum { next, prev }) void {
+    const p = self.focused;
+    const tabs = p.tabs.items;
+    if (tabs.len < 2) return;
+    const sel = p.selected_tab orelse return;
+    const i = p.tabIndex(sel) orelse return;
+    const j = switch (dir) {
+        .next => (i + 1) % tabs.len,
+        .prev => (i + tabs.len - 1) % tabs.len,
+    };
+    self.focusTab(p, tabs[j]);
+}
+
+/// The leaf after the focused one, children before siblings, around to
+/// the first (`NextPanel`), or before it (`PrevPanel`).
+pub fn cyclePanel(self: *Tree, dir: enum { next, prev }) void {
+    const step = switch (dir) {
+        .next => &Panel.nextPre,
+        .prev => &Panel.nextPreRev,
+    };
+    const from = self.focused;
+    var it: ?*Panel = from;
+    while (it) |p| : (it = step(p, self.root)) {
+        if (p != from and p.isLeaf()) return self.focusPanel(p);
+    }
+    it = self.root;
+    while (it) |p| : (it = step(p, self.root)) {
+        if (p != from and p.isLeaf()) return self.focusPanel(p);
+    }
+}
+
+/// Moves `tab` a place right or left in its panel, around the ends
+/// (`MoveTabRight`, `MoveTabLeft`).
+pub fn shiftTab(self: *Tree, tab: *Tab, side: Side) Allocator.Error!void {
+    const p = tab.panel;
+    const tabs = p.tabs.items;
+    const i = p.tabIndex(tab) orelse return;
+    const prev2: ?*Tab = if (i >= 2) tabs[i - 2] else null;
+    const prev: ?*Tab = if (i >= 1) tabs[i - 1] else null;
+    const next: ?*Tab = if (i + 1 < tabs.len) tabs[i + 1] else null;
+    var new_prev = switch (side) {
+        .max => next,
+        .min => prev2,
+    };
+    if (new_prev == prev) new_prev = tabs[tabs.len - 1];
+    try self.moveTab(tab, p, new_prev);
+}
+
+/// A new tab of `view` at the end of `panel`, selected (`BuildTab`).
+pub fn openTab(self: *Tree, panel: *Panel, view: []const u8) Allocator.Error!*Tab {
+    const last: ?*Tab = if (panel.tabs.items.len > 0) panel.tabs.items[panel.tabs.items.len - 1] else null;
+    const t = try self.newTab(panel, last, view);
+    self.focusTab(panel, t);
+    return t;
+}
+
+/// Closes `tab`; if it was selected, the one after it is, or else the last
+/// before it (`CloseTab`). The panel stays, even with no tabs.
+pub fn closeTab(self: *Tree, tab: *Tab) void {
+    const p = tab.panel;
+    if (p.selected_tab == tab) {
+        var found = false;
+        var next: ?*Tab = null;
+        for (p.tabs.items) |t| {
+            if (t == tab) {
+                found = true;
+            } else {
+                next = t;
+                if (found) break;
+            }
+        }
+        self.focusTab(p, next);
+    }
+    p.removeTab(tab);
+    self.destroyTab(tab);
+}
+
+/// `TabBarTop`, `TabBarBottom`
+pub fn setTabSide(self: *Tree, panel: *Panel, side: Side) void {
+    _ = self;
+    panel.tab_side = side;
+}
