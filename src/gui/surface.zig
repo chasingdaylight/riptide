@@ -105,6 +105,13 @@ pub fn busy() bool {
     return drag != null or band != null;
 }
 
+/// Ends a drag, as one step, and drops a band, before the form is replaced
+pub fn finish() void {
+    endDrag();
+    endBand(false);
+    if (win32.GetCapture() == app.host) _ = win32.ReleaseCapture();
+}
+
 /// Removes the selected controls
 pub fn removeSelected() error{OutOfMemory}!void {
     if (busy()) return;
