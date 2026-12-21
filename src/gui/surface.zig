@@ -42,7 +42,9 @@ const Band = struct {
 
 var drag: ?Drag = null;
 var band: ?Band = null;
-var children: std.ArrayList(win32.HWND) = .empty;
+/// The controls' windows, one per control in its order; null for a window that
+/// could not be made
+var children: std.ArrayList(?win32.HWND) = .empty;
 
 pub fn register(instance: ?win32.HINSTANCE) void {
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
@@ -74,8 +76,11 @@ pub fn create(parent: ?win32.HWND) void {
 
 /// Shows the form as the session has it now: its size, title and controls
 pub fn rebuild() error{OutOfMemory}!void {
-    for (children.items) |child| _ = win32.DestroyWindow(child);
+    for (children.items) |child| {
+        if (child) |c| _ = win32.DestroyWindow(c);
+    }
     children.clearRetainingCapacity();
+    try children.ensureTotalCapacity(app.gpa, app.session.controls.items.len);
     const form = &app.session.form;
     _ = win32.MoveWindow(app.host, app.scale(margin), app.scale(margin + caption), app.scale(form.width), app.scale(form.height), 1);
     for (app.session.controls.items) |*control| {
@@ -85,10 +90,11 @@ pub fn rebuild() error{OutOfMemory}!void {
         defer app.gpa.free(class);
         const text = try app.wide(control.text);
         defer app.gpa.free(text);
-        const child = win32.CreateWindowExW(@bitCast(info.ex_style), class, text, @bitCast(style), app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), app.host, null, app.instance, null) orelse continue;
-        _ = win32.SendMessageW(child, win32.WM_SETFONT, @intFromPtr(app.font), 1);
-        _ = win32.SetWindowSubclass(child, passThrough, 1, 0);
-        try children.append(app.gpa, child);
+        const child = win32.CreateWindowExW(@bitCast(info.ex_style), class, text, @bitCast(style), app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), app.host, null, app.instance, null);
+        children.appendAssumeCapacity(child);
+        const made = child orelse continue;
+        _ = win32.SendMessageW(made, win32.WM_SETFONT, @intFromPtr(app.font), 1);
+        _ = win32.SetWindowSubclass(made, passThrough, 1, 0);
     }
     invalidate();
 }
@@ -103,6 +109,13 @@ pub fn invalidate() void {
 /// commands on the selection wait until it is done
 pub fn busy() bool {
     return drag != null or band != null;
+}
+
+/// Ends a drag, as one step, and drops a band, before the form is replaced
+pub fn finish() void {
+    endDrag();
+    endBand(false);
+    if (win32.GetCapture() == app.host) _ = win32.ReleaseCapture();
 }
 
 /// Removes the selected controls
@@ -197,8 +210,9 @@ fn follow(d: Drag, x: i32, y: i32) void {
 
 fn moveChild(index: usize) void {
     if (index >= children.items.len) return;
+    const child = children.items[index] orelse return;
     const control = &app.session.controls.items[index];
-    _ = win32.MoveWindow(children.items[index], app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), 1);
+    _ = win32.MoveWindow(child, app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), 1);
 }
 
 fn changed() error{OutOfMemory}!void {
