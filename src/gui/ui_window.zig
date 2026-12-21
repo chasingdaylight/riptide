@@ -193,6 +193,12 @@ fn frame(hwnd: win32.HWND) !void {
     }
     const surface = &w.surface;
 
+    // the commands asked for last frame run first, as the reference's do
+    try w.ide_frame.runCommands();
+    if (w.ide_frame.exit_requested) {
+        _ = win32.DestroyWindow(hwnd);
+        return;
+    }
     const hz = win32.GetDeviceCaps(hdc, win32.VREFRESH);
     const dt: f32 = 1 / @as(f32, @floatFromInt(if (hz > 1) hz else 60));
     try w.state.beginBuild(w.input.frame(.{
@@ -220,7 +226,7 @@ fn frame(hwnd: win32.HWND) !void {
         w.cursor = c;
         _ = win32.SetCursor(win32.LoadCursorW(null, cursorName(c)));
     };
-    if (w.state.animating()) redraw(hwnd);
+    if (w.state.animating() or w.ide_frame.queue.pending()) redraw(hwnd);
 }
 
 fn push(ev: core.Event) void {

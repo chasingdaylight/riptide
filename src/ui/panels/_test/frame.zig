@@ -11,6 +11,8 @@ const Frame = @import("../Frame.zig");
 const Panel = @import("../Panel.zig");
 const Tree = @import("../Tree.zig");
 const View = @import("../View.zig");
+const cmds = @import("../../commands/__root__.zig");
+const commands = @import("../commands.zig");
 const font = @import("rstd").rgl.font.cache;
 
 const testing = std.testing;
@@ -34,6 +36,7 @@ pub const Fixture = struct {
     cache: font.Cache,
     h: Harness,
     tree: Tree,
+    queue: cmds.Queue,
     frame: Frame,
     left: *Panel,
     right: *Panel,
@@ -55,12 +58,14 @@ pub const Fixture = struct {
         _ = try self.tree.openTab(self.right, "c");
         self.tree.focusTab(self.left, self.left.tabs.items[0]);
         self.tree.focusPanel(self.left);
-        self.frame = .init(testing.allocator, &self.tree, &rules);
+        self.queue = .init(testing.allocator);
+        self.frame = .init(testing.allocator, &self.tree, &rules, &self.queue, &commands.specs);
         self.main = main;
     }
 
     pub fn deinit(self: *Fixture) void {
         self.frame.deinit();
+        self.queue.deinit();
         self.tree.deinit();
         self.h.deinit();
         self.cache.deinit();
@@ -116,7 +121,7 @@ test "frame: the selected tab's view is built, with a state of its own" {
     try testing.expectEqual(@as(u32, 3), (try f.frame.states.get(Counter, a.id)).builds);
     try testing.expectEqual(@as(u32, 3), (try f.frame.states.get(Counter, c.id)).builds);
     // a tab closed takes its state with it
-    try f.frame.push(.{ .close_tab = a.id });
+    try f.frame.push(.close_tab, .{ .tab = a.id });
     try f.frame.applyCommands();
     try testing.expect(!f.frame.states.map.contains(a.id));
 }
@@ -140,7 +145,7 @@ test "frame: an empty panel offers to close itself" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
-    try f.frame.push(.{ .close_tab = f.right.tabs.items[0].id });
+    try f.frame.push(.close_tab, .{ .tab = f.right.tabs.items[0].id });
     try f.frame.applyCommands();
     for (0..6) |_| try f.step();
     const button = try f.box("Close Panel", .{});
@@ -176,7 +181,7 @@ test "frame: the add button's menu opens a view in a new tab" {
     for (0..6) |_| try f.step();
     try f.click(.left, (try f.box("+##add_new_tab_button_{d}", .{f.right.id})).rect.center());
     for (0..6) |_| try f.step();
-    try f.click(.left, (try f.box("###cmd_Gamma", .{})).rect.center());
+    try f.click(.left, (try f.box("###cmd_c", .{})).rect.center());
     try testing.expectEqual(@as(usize, 2), f.right.tabs.items.len);
     try testing.expectEqualStrings("c", (f.right.selected_tab orelse return error.TestUnexpectedResult).view);
     try testing.expectEqual(f.right, f.tree.focused);
@@ -190,7 +195,7 @@ test "frame: a tab's menu runs a panel command" {
     const c = f.right.tabs.items[0];
     try f.click(.right, (try f.box("tab_{d}", .{c.id})).rect.center());
     for (0..6) |_| try f.step();
-    try f.click(.left, (try f.box("###cmd_Split Panel Down", .{})).rect.center());
+    try f.click(.left, (try f.box("###cmd_new_panel_down", .{})).rect.center());
     try testing.expect(!f.right.isLeaf() or f.right.parent != f.tree.root);
     try testing.expectEqual(@as(u64, 2), (f.right.parent orelse return error.TestUnexpectedResult).child_count);
     try testing.expect(f.tree.focused.tabs.items.len == 0);

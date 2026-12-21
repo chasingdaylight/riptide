@@ -6,9 +6,10 @@
 //! top-level rectangles, top bar and bottom bar) and `rd_menu_bar_button`
 //! and `rd_cmd_spec_button` (`src/raddbg/raddbg_widgets.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-//! Its menus hold samples and the panel commands.
+//! Its menus hold the commands of `commands.zig`.
 
 const std = @import("std");
+const commands = @import("commands.zig");
 const default_layout = @import("default_layout.zig");
 const ui = @import("../ui/__root__.zig");
 const views = @import("views.zig");
@@ -31,13 +32,12 @@ pub const code_font_path = "C:\\Windows\\Fonts\\consola.ttf";
 
 pub const Fonts = struct { main: font.Tag, code: font.Tag };
 
-const Menu = struct { name: []const u8, items: []const []const u8 = &.{}, kind: enum { sample, views, panel } = .sample };
+const Menu = struct { name: []const u8, items: []const []const u8 };
 const menus = [_]Menu{
-    .{ .name = "File", .items = &.{ "Open", "Save", "", "Exit" } },
-    .{ .name = "Edit", .items = &.{ "Undo", "Redo", "", "Find" } },
-    .{ .name = "View", .kind = .views },
-    .{ .name = "Panel", .kind = .panel },
-    .{ .name = "Help", .items = &.{"About RIPTIDE"} },
+    .{ .name = "File", .items = &commands.file_menu },
+    .{ .name = "Window", .items = &commands.window_menu },
+    .{ .name = "Panel", .items = &ui.panels.commands.panel_menu },
+    .{ .name = "View", .items = &commands.view_menu },
 };
 
 fonts: Fonts,
@@ -46,7 +46,10 @@ font_size: f32 = 11,
 last_dpi: f32 = 0,
 tree: *panels.Tree,
 panel_frame: panels.Frame,
-/// What was last chosen, for the status bar.
+queue: ui.commands.Queue,
+/// Set by `exit`; the window closes.
+exit_requested: bool = false,
+/// The command last run that is listed, for the status bar.
 status: []const u8 = "Ready",
 
 /// The frame with the panels of `layout`, config text, or the default
@@ -59,19 +62,21 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, layout: ?[]const u8) All
         error.OutOfMemory => return error.OutOfMemory,
         error.NoPanels => try default_layout.build(gpa),
     } else try default_layout.build(gpa);
-    self.* = .{ .fonts = fonts, .tree = tree, .panel_frame = .init(gpa, tree, &views.rules) };
+    self.* = .{ .fonts = fonts, .tree = tree, .panel_frame = undefined, .queue = .init(gpa) };
+    self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
 }
 
 pub fn deinit(self: *Frame) void {
     const gpa = self.panel_frame.gpa;
     self.panel_frame.deinit();
+    self.queue.deinit();
     self.tree.deinit();
     gpa.destroy(self.tree);
 }
 
-/// Builds the frame's boxes between `beginBuild` and `endBuild`, and runs
-/// the commands they asked for; `dpi` is the window's now.
+/// Builds the frame's boxes between `beginBuild` and `endBuild`; `dpi` is
+/// the window's now. The commands they ask for run at `runCommands`.
 pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     // a new DPI scales the font size, as the reference keeps it in whole points
     if (self.last_dpi == 0) self.last_dpi = dpi;
@@ -99,7 +104,27 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     try self.topBar(s, top_bar);
     try self.bottomBar(s, bottom_bar);
     try self.panel_frame.build(s, content);
-    try self.panel_frame.applyCommands();
+}
+
+/// Runs the commands queued, in order, those they queue included (the
+/// command loop of `rd_frame`).
+pub fn runCommands(self: *Frame) Allocator.Error!void {
+    while (self.queue.next()) |c| {
+        if (ui.commands.Spec.fromName(&commands.table, c.name)) |spec| if (spec.list_in_ui) {
+            self.status = spec.display_name;
+        };
+        if (try self.panel_frame.run(c)) continue;
+        if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.reset_to_default_panels))) {
+            self.panel_frame.resetTree(try default_layout.build(self.panel_frame.gpa));
+            continue;
+        }
+        switch (std.meta.stringToEnum(commands.Kind, c.name) orelse continue) {
+            .exit => self.exit_requested = true,
+            .inc_window_font_size => self.font_size = @min(self.font_size + 1, 72),
+            .dec_window_font_size => self.font_size = @max(self.font_size - 1, 6),
+        }
+    }
+    self.panel_frame.pruneStates();
 }
 
 /// The top bar: the menu names, each opening its menu below it.
@@ -165,25 +190,9 @@ fn menuKey(m: Menu) Key {
     return .fromString(.zero, m.name);
 }
 
-/// A menu's buttons: samples that show in the status bar, the views that
-/// open in a new tab of the focused panel, or the panel commands.
+/// A menu's buttons, its commands.
 fn menuContents(self: *Frame, s: *State, m: Menu) core.Error!void {
-    switch (m.kind) {
-        .sample => if (try panels.menus.buttons(s, m.items)) |i| {
-            self.status = m.items[i];
-        },
-        .views => {
-            const titles = try s.buildArena().alloc([]const u8, views.rules.len);
-            for (views.rules, titles) |r, *t| t.* = r.title;
-            if (try panels.menus.buttons(s, titles)) |i| {
-                try self.panel_frame.push(.{ .open_tab = .{ .panel = self.tree.focused.id, .view = views.rules[i].name } });
-                self.status = views.rules[i].title;
-            }
-        },
-        .panel => if (try panels.menus.specButtons(&self.panel_frame, s, &panels.commands.panel_specs)) |c| {
-            try self.panel_frame.push(c);
-        },
-    }
+    try panels.menus.cmdListButtons(&self.panel_frame, s, m.items);
 }
 
 fn bottomBar(self: *Frame, s: *State, rect: Bounds) core.Error!void {

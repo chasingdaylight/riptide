@@ -37,6 +37,7 @@ const Fixture = struct {
         const ui = try self.h.begin();
         try self.frame.build(ui, 96);
         try self.h.end();
+        try self.frame.runCommands();
     }
 
     fn center(self: *Fixture, string: []const u8) !core.PointF32 {
@@ -70,11 +71,11 @@ test "ide: a menu opens on press under its name, and hovering another switches t
     try f.h.release(.left);
     try f.step();
     try testing.expect(f.h.state.ctxMenuIsOpen(.fromString(.zero, "File")));
-    const edit = try f.center("Edit");
-    try f.h.moveMouse(edit.x, edit.y);
+    const window = try f.center("Window");
+    try f.h.moveMouse(window.x, window.y);
     try f.step();
     try f.step();
-    try testing.expect(f.h.state.ctxMenuIsOpen(.fromString(.zero, "Edit")));
+    try testing.expect(f.h.state.ctxMenuIsOpen(.fromString(.zero, "Window")));
 }
 
 test "ide: the default layout has four panels, the code focused" {
@@ -96,7 +97,7 @@ test "ide: the View menu opens a view in the focused panel" {
     for (0..3) |_| try f.step();
     try f.click(.left, "View");
     for (0..6) |_| try f.step();
-    try f.click(.left, "###cmd_Watch");
+    try f.click(.left, "###cmd_watch");
     const focused = f.frame.tree.focused;
     try testing.expectEqual(@as(usize, 3), focused.tabs.items.len);
     try testing.expectEqualStrings("watch", (focused.selected_tab orelse return error.TestUnexpectedResult).view);
@@ -111,7 +112,46 @@ test "ide: the Panel menu splits the focused panel" {
     const before = f.frame.tree.focused;
     try f.click(.left, "Panel");
     for (0..6) |_| try f.step();
-    try f.click(.left, "###cmd_Split Panel Right");
+    try f.click(.left, "###cmd_new_panel_right");
     try testing.expect(f.frame.tree.focused != before);
     try testing.expectEqual(before.next, f.frame.tree.focused);
+}
+
+test "ide: Exit in the File menu asks the window to close" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    for (0..3) |_| try f.step();
+    try f.click(.left, "File");
+    for (0..6) |_| try f.step();
+    try f.click(.left, "###cmd_exit");
+    try testing.expect(f.frame.exit_requested);
+}
+
+test "ide: the font size commands change it by a point, within 6 and 72" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    try f.step();
+    try f.frame.queue.push("inc_window_font_size", .{});
+    try f.step();
+    try testing.expectEqual(@as(f32, 12), f.frame.font_size);
+    f.frame.font_size = 6;
+    try f.frame.queue.push("dec_window_font_size", .{});
+    try f.step();
+    try testing.expectEqual(@as(f32, 6), f.frame.font_size);
+    try testing.expectEqualStrings("Decrease Window Font Size", f.frame.status);
+}
+
+test "ide: reset_to_default_panels brings back the default layout" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    try f.step();
+    try f.frame.queue.push("close_panel", .{ .panel = f.frame.tree.focused.id });
+    try f.step();
+    try testing.expect(!std.mem.eql(u8, "hello_zig", if (f.frame.tree.focused.selected_tab) |t| t.view else ""));
+    try f.frame.queue.push("reset_to_default_panels", .{});
+    try f.step();
+    try testing.expectEqualStrings("hello_zig", (f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult).view);
 }

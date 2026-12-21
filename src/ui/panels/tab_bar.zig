@@ -86,7 +86,7 @@ pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, catchall: 
     _ = try ui.spacer(ui.em(0.5, 1));
     _ = ui.signalFromBox(bar);
     if (drop_active and frame.drag.drop()) {
-        try frame.push(.{ .move_tab = .{ .tab = frame.drag.tab, .dst = panel.id, .prev = if (drop_prev) |p| p.id else null } });
+        try frame.push(.move_view, .{ .view = frame.drag.tab, .dst_panel = panel.id, .panel = frame.drag.panel, .prev_tab = if (drop_prev) |p| p.id else 0 });
     }
 }
 
@@ -148,20 +148,20 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
             const name = try ui.buildBoxFromKey(flag.draw_text, .zero);
             try ui.equipDisplayString(name, t.title);
             _ = ui.rowEnd();
-            if (try closeButton(ui, r, t.tab, close_width, fs)) try frame.push(.{ .close_tab = t.tab.id });
+            if (try closeButton(ui, r, t.tab, close_width, fs)) try frame.push(.close_tab, .{ .tab = t.tab.id });
         }
         const sig = ui.signalFromBox(box);
         if (sig.pressed()) {
-            try frame.push(.{ .focus_tab = .{ .panel = panel.id, .tab = t.tab.id } });
-            try frame.push(.{ .focus_panel = panel.id });
+            try frame.push(.focus_tab, .{ .panel = panel.id, .tab = t.tab.id });
+            try frame.push(.focus_panel, .{ .panel = panel.id });
         } else if (sig.dragging() and !frame.drag.isActive() and ui.dragDelta().length() > 10) {
             frame.drag.begin(panel.id, t.tab.id);
         } else if (sig.rightClicked()) {
-            try frame.push(.{ .focus_tab = .{ .panel = panel.id, .tab = t.tab.id } });
-            try frame.push(.{ .focus_panel = panel.id });
+            try frame.push(.focus_tab, .{ .panel = panel.id, .tab = t.tab.id });
+            try frame.push(.focus_panel, .{ .panel = panel.id });
             menus.openTabMenu(ui, box);
         } else if (sig.middleClicked()) {
-            try frame.push(.{ .close_tab = t.tab.id });
+            try frame.push(.close_tab, .{ .tab = t.tab.id });
         }
     }
     _ = try ui.spacer(.px(@floor(fs * 0.4), 1));
@@ -273,7 +273,7 @@ fn addButton(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: 
     ui.popCornerRadius();
     const sig = ui.signalFromBox(box);
     if (sig.pressed()) {
-        try frame.push(.{ .focus_panel = panel.id });
+        try frame.push(.focus_panel, .{ .panel = panel.id });
         menus.openAddTabMenu(frame, ui, box, panel.id);
     }
     if (sig.hovering() and !ui.anyCtxMenuIsOpen()) {

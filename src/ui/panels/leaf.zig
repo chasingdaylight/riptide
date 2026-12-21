@@ -121,7 +121,7 @@ pub fn build(frame: *Frame, ui: *State, content: Bounds, panel: *Panel, changing
         defer _ = ui.pop(.pref_width);
         try viewContents(frame, ui, panel, r.content);
     }
-    if (ui.signalFromBox(panel_box).pressed()) try frame.push(.{ .focus_panel = panel.id });
+    if (ui.signalFromBox(panel_box).pressed()) try frame.push(.focus_panel, .{ .panel = panel.id });
 
     try tab_bar.build(frame, ui, panel, r, catchall, changing);
 }
@@ -174,7 +174,7 @@ fn emptyView(frame: *Frame, ui: *State, panel: *Panel) core.Error!void {
         ui.popCornerRadius();
         _ = ui.pop(.pref_width);
         _ = ui.pop(.text_alignment);
-        if (sig.clicked()) try frame.push(.{ .close_panel = panel.id });
+        if (sig.clicked()) try frame.push(.close_panel, .{ .panel = panel.id });
         _ = try ui.spacer(.pct(1, 0));
     }
     _ = try ui.spacer(.pct(1, 0));
