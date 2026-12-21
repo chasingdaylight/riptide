@@ -52,6 +52,13 @@ pub fn sync() error{OutOfMemory}!void {
     stack();
 }
 
+/// Frees the list when the window is closed; the controls' windows went with it
+pub fn deinit() void {
+    for (children.items) |child| app.gpa.free(child.text);
+    children.deinit(app.gpa);
+    children = .empty;
+}
+
 /// Puts the window of the control at `index` where the control is
 pub fn move(index: usize) void {
     if (index >= children.items.len) return;

@@ -65,6 +65,12 @@ pub fn register(instance: ?win32.HINSTANCE) void {
     marks.register(instance);
 }
 
+/// Lets go of what the surface holds once the window is closed
+pub fn deinit() void {
+    controls.deinit();
+    _ = win32.BufferedPaintUnInit();
+}
+
 /// Makes the surface and the form on it, as children of the frame
 pub fn create(parent: ?win32.HWND) void {
     app.surface = win32.CreateWindowExW(win32.WS_EX_CLIENTEDGE, surface_class, null, .{ .CHILD = 1, .VISIBLE = 1, .CLIPCHILDREN = 1 }, 0, 0, 0, 0, parent, null, app.instance, null);
