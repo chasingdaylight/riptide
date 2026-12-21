@@ -27,3 +27,5 @@ ZON
 zwanzig
 
 lldb-dap
+
+VibeFPMGUI

@@ -16,6 +16,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 - Windows x64 is the target. Code that is not about Windows (`src/form`, `src/codegen`, `src/designer`) uses no Windows call and is tested without a window; Windows calls live in `src/win32` and `src/gui`.
 - A form's generated code is part of the product: it compiles with `-Wall -Wextra -Werror` as C11 and as Zig 0.17.1, links only Windows, and says the same thing in both languages. A change to a generator changes `docs/forms.md` and the examples' generated files in the same pull request (`riptide gen --lang c` and `--lang zig` on each example's form; a test compares them).
 - No dependency is added without asking emanspeaks (the design's open question on dependencies).
+- rstd is the submodule `vendor/rstd` (randyos-org/rstd), as in zfls: clone with `--recurse-submodules`, since rstd has a submodule of its own. Its `rgl` draws the interface. A change RIPTIDE needs in rstd is made there, under rstd's own `CLAUDE.md` (its issues and IDs, the `randyos-agent` app), on rstd's branch `riptide`, which was made from its `dev` for this (emanspeaks, 2026-12-21); the pointer here moves to a commit that is pushed there.
 - Never run a command that downloads or installs software without asking first, package managers included (markdownlint and cspell through `npx` excepted).
 - The repository owner is `emanspeaks` in every file, issue and pull request; write `@emanspeaks` only to ask for his input, since every `@` notifies him. "Randy's" in the project's full name is the name.
 
@@ -32,7 +33,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 - On GitHub, agents act as the GitHub App Chasing Daylight Agent, never as emanspeaks: `GH_TOKEN="$(bash /c/scratch/github-apps/app-token.sh chasingdaylight)"` for `gh`, and `bash /c/scratch/github-apps/app-git.sh chasingdaylight <git arguments>` for commits, fetches and pushes, with the harness's AI attribution trailer. Never print, copy or commit anything in `/c/scratch/github-apps/chasingdaylight/`.
 - **Commits here are the agent's own:** agents stage, commit, push and merge into `dev` as in Skein. Small commits, one per unit of work, as the work goes.
 - Commit messages are one short line (about 50 characters), with no body; rationale and test results go in the pull request or the issue.
-- Before a commit, check `git diff --cached` and `git status` so a commit takes only your own changes. emanspeaks's uncommitted edits to `CLAUDE.md`, the LTeX files and the readme go into the next commit.
+- Before a commit, check `git diff --cached` and `git status` so that a commit takes only your own changes. emanspeaks's uncommitted edits to `CLAUDE.md`, the LTeX files and the readme go into the next commit.
 - After a merge, delete the branch, locally and on GitHub. Where the checkout is a submodule of another repository (`CLAUDE.local.md` says), move its pointer there after a merge into `dev`.
 - `.local-gitignore` is this checkout's own ignore file (`git config core.excludesFile .local-gitignore`).
 
