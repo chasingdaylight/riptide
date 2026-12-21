@@ -85,7 +85,7 @@ The design surface is the one place native controls stay: the controls on a form
 
 **Where the interface layer comes from** (emanspeaks, 2026-12-21): the interface is to resemble the RAD Debugger's closely, and that program draws its interface with a widget library of its own. So the layer starts as a port to Zig of the RAD Debugger's interface code (its `ui`, `draw`, `font_cache`, `font_provider` and `render` layers; MIT, recorded with its origin). Once that works, what can or should move into rstd's `rgl` or into rgui is looked at, piece by piece; emanspeaks wants both fleshed out over time, and this work may do some of it. A change to rstd or to rgui is made in its own repository, on a new branch from its `dev`.
 
-**Open (#4):** what the port draws with at first: the RAD Debugger's own back ends, ported with the rest (Direct3D 11 and DirectWrite), or `rgl` (fonts, text layout, a software rasterizer and Vulkan) from the start. Tied to it: whether RIPTIDE takes rstd as a submodule (as zfls does), which also brings the zigwin32 bindings in place of the declarations written by hand in `src/win32/api.zig`.
+**What it draws with** (emanspeaks, 2026-12-21; #4): rstd's `rgl` (fonts, text layout, a software rasterizer and Vulkan). `rgl` lacks much of what an interface needs, and it was going to be needed anyway: the draw commands of the RAD Debugger's back end (its `render` layer, written for Direct3D 11) are implemented as `rgl` calls, and `rgl` is filled out as the port goes. Converting the Direct3D back end to Zig as it is first, and moving it to `rgl` afterward, is allowed where doing both in one step proves too much. rstd is the submodule `vendor/rstd`, as in zfls; its zigwin32 bindings can take the place of the declarations written by hand in `src/win32/api.zig`. What RIPTIDE changes in rstd goes on rstd's branch `riptide`, made from its `dev`.
 
 VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interface to the Fortran Package Manager) is a source of features to consider, named by emanspeaks: panels that collapse and float, build configurations kept in a file beside the project, a grid of the build's progress per file, tests with their progress and times, problems, complexity and coverage panels, links from a tool's output to the source (#44).
 
@@ -117,9 +117,9 @@ RIPTIDE opens a folder. What it knows of the project comes from the project's ow
 
 ## Dependencies and licenses
 
-RIPTIDE is MIT-licensed. Today it depends on nothing but Zig's standard library. What is planned to come in: tree-sitter and its grammars (MIT), and whatever the interface layer is built on. The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
+RIPTIDE is MIT-licensed. It depends on Zig's standard library and on rstd (MIT; the submodule `vendor/rstd`, with rstd's own zigwin32 submodule, and the packages rstd's build fetches when its Vulkan back end is asked for). What is planned to come in: tree-sitter and its grammars (MIT). The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
 
-**Open (#7):** whether dependencies are fetched by `zig build` (as zfls's), are submodules, or are copied in as forks RIPTIDE maintains with nothing fetched (as Skein's).
+**Open (#7):** rstd is a submodule (emanspeaks, 2026-12-21); for the others, whether dependencies are fetched by `zig build` (as zfls's), are submodules, or are copied in as forks RIPTIDE maintains with nothing fetched (as Skein's).
 
 ## Toward Cesium
 
