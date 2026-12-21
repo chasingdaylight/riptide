@@ -5,7 +5,7 @@ const std = @import("std");
 
 const App = @import("App.zig");
 const Session = @import("../designer/Session.zig");
-const codegen = @import("../codegen/__root__.zig");
+const files = @import("../code/files.zig");
 const kinds = @import("../form/kinds.zig");
 const menus = @import("rstd").windows.menu;
 const properties = @import("properties.zig");
@@ -24,8 +24,6 @@ const Command = enum(u16) {
     open,
     save,
     save_as,
-    generate_c,
-    generate_zig,
     exit,
     delete,
     undo,
@@ -45,8 +43,9 @@ const toolbox_id = 50;
 /// Opens the window, on the form at `form_path` if there is one, and
 /// returns the program's exit code when it is closed
 pub fn run(gpa: std.mem.Allocator, io: std.Io, form_path: ?[]const u8) error{OutOfMemory}!u8 {
-    app.* = .{ .gpa = gpa, .io = io, .session = try .init(gpa, &App.new_form) };
+    app.* = .{ .gpa = gpa, .io = io, .session = try .init(gpa, &App.new_form), .file_arena = .init(gpa) };
     defer app.session.deinit();
+    defer app.file_arena.deinit();
     defer if (app.path) |path| gpa.free(path);
     // a console that was made for this program alone is of no use to a window
     var ids: [2]u32 = undefined;
@@ -96,13 +95,9 @@ fn menu() menus.AppendError!win32.HMENU {
     try menus.appendSeparator(edit);
     try menus.appendItem(edit, @backingInt(Command.delete), "Delete\tDel", 'd');
     try menus.appendItem(edit, @backingInt(Command.select_all), "Select all\tCtrl+A", 'a');
-    const generate_menu = win32.CreatePopupMenu() orelse return error.AppendFailed;
-    try menus.appendItem(generate_menu, @backingInt(Command.generate_c), "Write the form as C", 'c');
-    try menus.appendItem(generate_menu, @backingInt(Command.generate_zig), "Write the form as Zig", 'z');
     try menus.appendSubmenu(bar, file, "File", 'f');
     try menus.appendSubmenu(bar, edit, "Edit", 'e');
     try menus.appendSubmenu(bar, try formatMenu(), "Format", 'o');
-    try menus.appendSubmenu(bar, generate_menu, "Generate", 'g');
     return bar;
 }
 
@@ -185,8 +180,6 @@ fn command(what: Command) error{OutOfMemory}!void {
         },
         .save => _ = try save(false),
         .save_as => _ = try save(true),
-        .generate_c => try generate(.c),
-        .generate_zig => try generate(.zig),
         .exit => _ = win32.SendMessageW(app.frame, win32.WM_CLOSE, 0, 0),
         .delete => try surface.removeSelected(),
         .undo, .redo => {
@@ -230,19 +223,14 @@ fn enable(popup: ?win32.HMENU, what: Command, on: bool) void {
 fn save(ask: bool) error{OutOfMemory}!bool {
     // a field being typed in counts
     properties.apply();
-    if (ask or app.path == null) {
+    if (ask or app.where == null) {
         const path = (try askPath(.save)) orelse return false;
-        if (app.path) |old| app.gpa.free(old);
-        app.path = path;
+        defer app.gpa.free(path);
+        if (!try app.saveTo(path)) return false;
     }
     const saved = try app.save();
     app.showTitle();
     return saved;
-}
-
-fn generate(language: codegen.Language) error{OutOfMemory}!void {
-    if (!try save(false)) return;
-    _ = try app.generate(language);
 }
 
 /// Whether the form may be replaced: it has no unsaved changes, or the
@@ -258,17 +246,23 @@ fn settled() error{OutOfMemory}!bool {
     return true;
 }
 
-/// Asks for a form file to open or to save to; the path is allocated with
-/// the app's allocator, and null when the user chose none
+// what a new form's files end with, by the filter chosen when saving
+const save_endings = [_][]const u8{ ".form.zig", ".form.c" };
+
+/// Asks for a form's file to open or to save to; the path is allocated
+/// with the app's allocator, and null when the user chose none. A name
+/// saved to without a form's ending gets that of the filter chosen.
 fn askPath(mode: enum { open, save }) error{OutOfMemory}!?[]u8 {
     var buf: [1024:0]u16 = @splat(0);
     var ofn = std.mem.zeroInit(win32.OPENFILENAMEW, .{
         .lStructSize = @sizeOf(win32.OPENFILENAMEW),
         .hwndOwner = app.frame,
-        .lpstrFilter = L("RIPTIDE forms (*.rform)\x00*.rform\x00All files\x00*.*\x00"),
+        .lpstrFilter = switch (mode) {
+            .open => L("Forms (*.form.zig, *.form.c, *.form.h)\x00*.form.zig;*.form.c;*.form.h\x00All files\x00*.*\x00"),
+            .save => L("Zig form (*.form.zig)\x00*.form.zig\x00C form (*.form.c and .h)\x00*.form.c\x00"),
+        },
         .lpstrFile = &buf,
         .nMaxFile = buf.len,
-        .lpstrDefExt = L("rform"),
         .Flags = switch (mode) {
             .open => win32.OPEN_FILENAME_FLAGS{ .FILEMUSTEXIST = 1, .PATHMUSTEXIST = 1 },
             .save => win32.OPEN_FILENAME_FLAGS{ .OVERWRITEPROMPT = 1, .PATHMUSTEXIST = 1 },
@@ -279,11 +273,26 @@ fn askPath(mode: enum { open, save }) error{OutOfMemory}!?[]u8 {
         .save => win32.GetSaveFileNameW(&ofn),
     };
     if (chosen == 0) return null;
-    return std.unicode.utf16LeToUtf8Alloc(app.gpa, std.mem.sliceTo(&buf, 0)) catch |err| switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
+    const path = std.unicode.utf16LeToUtf8Alloc(app.gpa, std.mem.sliceTo(&buf, 0)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
         // a file name that is not Unicode cannot be opened through std
-        else => null,
+        else => return null,
     };
+    if (mode == .open or files.isFormFile(path)) return path;
+    defer app.gpa.free(path);
+    const ending = save_endings[@min(ofn.nFilterIndex -| 1, save_endings.len - 1)];
+    const named = try std.mem.concat(app.gpa, u8, &.{ path, ending });
+    // the dialog asked about the name without its ending
+    std.Io.Dir.cwd().access(app.io, named, .{}) catch return named;
+    const question = try app.gpa.print("{s} exists. Replace it?", .{named});
+    defer app.gpa.free(question);
+    const wide = try app.wide(question);
+    defer app.gpa.free(wide);
+    var style = win32.MB_YESNO;
+    style.ICONQUESTION = 1;
+    if (win32.MessageBoxW(app.frame, wide, L("RIPTIDE"), style) == win32.IDYES) return named;
+    app.gpa.free(named);
+    return null;
 }
 
 fn layout(hwnd: win32.HWND) void {
