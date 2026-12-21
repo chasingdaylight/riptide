@@ -9,7 +9,7 @@ const loading = @import("../form/load.zig");
 const codegen = @import("../codegen/__root__.zig");
 const kinds = @import("../form/kinds.zig");
 const Session = @import("../designer/Session.zig");
-const win32 = @import("../win32/api.zig");
+const win32 = @import("rstd").win32.everything;
 
 const App = @This();
 
@@ -48,7 +48,7 @@ pub fn unscale(self: *const App, pixels: i32) i32 {
 pub fn alert(self: *const App, message: []const u8) void {
     const text = self.wide(message) catch return;
     defer self.gpa.free(text);
-    _ = win32.MessageBoxW(self.frame, text, win32.L("RIPTIDE"), win32.MB_OK | win32.MB_ICONERROR);
+    _ = win32.MessageBoxW(self.frame, text, win32.L("RIPTIDE"), win32.MB_ICONERROR);
 }
 
 pub fn alertFmt(self: *const App, comptime fmt: []const u8, args: anytype) void {
@@ -74,7 +74,7 @@ pub fn setText(self: *const App, hwnd: ?win32.HWND, text: []const u8) void {
 
 /// A window's text as UTF-8, allocated with `gpa`
 pub fn getText(self: *const App, hwnd: ?win32.HWND) error{OutOfMemory}![]u8 {
-    var buf: [1024]u16 = undefined;
+    var buf: [1024:0]u16 = undefined;
     const len: usize = @intCast(win32.GetWindowTextW(hwnd, &buf, buf.len));
     return std.unicode.utf16LeToUtf8Alloc(self.gpa, buf[0..len]) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
