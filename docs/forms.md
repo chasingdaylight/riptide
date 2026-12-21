@@ -101,7 +101,7 @@ A row's fields:
 | `width`, `height` | Its size | required |
 | `click`, `change`, `select` | The function that handles the event | none: the event does nothing |
 
-Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal), a kind (`.label`; `RIPTIDE_LABEL`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name.
+Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal), a kind (`.label`; `RIPTIDE_LABEL`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name. In C, where a control's name and a function's share one namespace, no control has the name of a function the table names, nor the count's; the designer does not save such a form, and the reader says where it is. A clash with a name of the C library or of Windows is the C compiler's to report.
 
 ### Controls
 

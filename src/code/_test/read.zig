@@ -277,3 +277,34 @@ test "what the reader cannot read is an error naming the line" {
         \\extern const RiptideFormDesc f_form;
     , .header, 2, "no value");
 }
+
+test "a C form whose control and function share a name does not read" {
+    const c_header =
+        \\enum {
+        \\    F_A,
+        \\    F_B,
+        \\    F_COUNT
+        \\};
+        \\extern const RiptideFormDesc f_form;
+        \\void F_A(RiptideForm *form);
+        \\
+    ;
+    try expectUnreadable(.c,
+        \\static const RiptideControl f_controls[F_COUNT] = {
+        \\    [F_A] = { .kind = RIPTIDE_BUTTON, .width = 88, .height = 26 },
+        \\    [F_B] = { .kind = RIPTIDE_BUTTON, .width = 88, .height = 26, .click = F_A },
+        \\};
+        \\const RiptideFormDesc f_form = { .controls = f_controls, .count = F_COUNT };
+        \\
+    , c_header, .body, 3, "names both a control and a function");
+    // in Zig they are apart: Control.close and handlers.close
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    _ = try readOk(arena.allocator(), .zig,
+        \\pub const Control = enum { close };
+        \\pub const form: riptide_form.Form = .{ .controls = &.{
+        \\    .{ .kind = .button, .width = 88, .height = 26, .click = handlers.close },
+        \\} };
+        \\
+    , "");
+}

@@ -191,7 +191,9 @@ pub fn save(self: *App) error{OutOfMemory}!bool {
     const arena = arena_state.allocator();
     const where = try copyPaths(arena, old_where);
     const form = self.session.current();
-    if (form.problem()) |problem| {
+    const clash = if (where.language == .c) form.cClash() else null;
+    const found = form.problem() orelse if (clash) |c| Form.Problem{ .c_clash = c } else null;
+    if (found) |problem| {
         self.alertFmt("The form was not saved: {f}.", .{problem});
         return false;
     }
