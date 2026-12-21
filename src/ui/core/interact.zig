@@ -77,7 +77,7 @@ pub fn signalFromBox(self: *State, box: *Box) Signal {
         }
     };
 
-    const mouse_in = base.contains(rect, self.mouse) and !base.containsOpt(blacklist, self.mouse);
+    const mouse_in = rect.contains(self.mouse) and !base.containsOpt(blacklist, self.mouse);
     if (mouse_in) sig.f |= sf.mouse_over;
 
     // hovering, when no other box is hot or active
@@ -138,7 +138,7 @@ fn freeOrSelf(self: *const State, box: *const Box, b: MouseButton) bool {
 /// What one event does to `box` and its signal; true when the box takes it.
 fn takeEvent(self: *State, box: *Box, sig: *Signal, evt: event.Event, rect: base.Bounds, blacklist: ?base.Bounds, is_focus_hot: bool, view_scrolled: *bool) bool {
     var taken = false;
-    const in_bounds = !base.containsOpt(blacklist, evt.pos) and base.contains(rect, evt.pos);
+    const in_bounds = !base.containsOpt(blacklist, evt.pos) and rect.contains(evt.pos);
     const button = MouseButton.fromKey(evt.key);
     const b = button orelse .left;
     const i = b.index();

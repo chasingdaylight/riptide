@@ -10,7 +10,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
-const draw = @import("../draw/__root__.zig");
+const draw = @import("rstd").rgl.drawlist;
 const fnt = @import("rstd").rgl.font.cache;
 const key_mod = @import("key.zig");
 const size = @import("size.zig");
@@ -247,7 +247,7 @@ pub fn clippedRect(self: *const Box) Bounds {
     var rect = self.rect;
     var p = self.parent;
     while (p) |b| : (p = b.parent) {
-        if (b.has(flag.clip)) rect = base.intersect(rect, b.rect);
+        if (b.has(flag.clip)) rect = rect.intersect(b.rect);
     }
     return rect;
 }

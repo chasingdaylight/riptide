@@ -11,7 +11,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
-const draw = @import("../draw/__root__.zig");
+const draw = @import("rstd").rgl.drawlist;
 const fnt = @import("rstd").rgl.font.cache;
 const focus = @import("focus.zig");
 const key_mod = @import("key.zig");

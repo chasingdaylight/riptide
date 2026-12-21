@@ -270,7 +270,7 @@ fn placeFloatingRoots(self: *State) Allocator.Error!void {
     if (menu) |m| if (self.ctx_menu_touched_this_frame and !self.ctx_menu_changed) {
         if (self.boxFromKey(self.ctx_menu_anchor_key)) |anchor| {
             const pos = anchor.rect.min.add(self.ctx_menu_anchor_off);
-            m.rect = base.shift(m.rect, pos.sub(m.rect.min));
+            m.rect = m.rect.shift(pos.sub(m.rect.min));
             m.fixed_position = m.rect.min;
             m.fixed_size = m.rect.size();
         }
@@ -296,8 +296,8 @@ fn placeFloatingRoots(self: *State) Allocator.Error!void {
         const r = fr.box orelse continue;
         const c: f32 = if (fr.contain) 1 else 0;
         var rect = r.rect;
-        rect = base.shift(rect, .{ .x = -@max(0, rect.max.x - window.max.x) * c, .y = -@max(0, rect.max.y - window.max.y) * c });
-        rect = base.shift(rect, .{ .x = @max(0, window.min.x - rect.min.x) * c, .y = @max(0, window.min.y - rect.min.y) * c });
+        rect = rect.shift(.{ .x = -@max(0, rect.max.x - window.max.x) * c, .y = -@max(0, rect.max.y - window.max.y) * c });
+        rect = rect.shift(.{ .x = @max(0, window.min.x - rect.min.x) * c, .y = @max(0, window.min.y - rect.min.y) * c });
         r.fixed_position = rect.min;
         r.fixed_size = rect.size();
         r.rect = rect;
