@@ -88,14 +88,10 @@ pub fn removeSelected() error{OutOfMemory}!void {
     try changed();
 }
 
-/// Moves the selected control by `dx` and `dy` steps of the grid, unless it is being dragged
+/// Moves the selected controls by `dx` and `dy` steps of the grid, unless they are being dragged
 pub fn nudge(dx: i32, dy: i32) error{OutOfMemory}!void {
     if (drag != null) return;
-    const index = app.session.selected orelse return;
-    var r = Session.rect(&app.session.controls.items[index]);
-    r.x += dx * geometry.grid;
-    r.y += dy * geometry.grid;
-    try app.session.place(index, r);
+    try app.session.moveSelected(dx * geometry.grid, dy * geometry.grid);
     try changed();
 }
 
@@ -152,7 +148,7 @@ fn surfaceProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: 
         },
         win32.WM_LBUTTONDOWN => {
             // beside the form: nothing is selected, and the properties are the form's
-            app.session.selected = null;
+            app.session.selectNone();
             _ = win32.SetFocus(app.host);
             invalidate();
             properties.refresh();
@@ -168,7 +164,7 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
             var ps: win32.PAINTSTRUCT = undefined;
             const dc = win32.BeginPaint(hwnd, &ps);
             defer _ = win32.EndPaint(hwnd, &ps);
-            const index = app.session.selected orelse return 0;
+            const index = app.session.primary() orelse return 0;
             const r = Session.rect(&app.session.controls.items[index]);
             const blue = win32.rgb(0x00, 0x78, 0xd4);
             const pen = win32.CreatePen(win32.PS_SOLID, 1, blue);
@@ -205,11 +201,11 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
                 return 0;
             }
             if (app.session.hit(x, y)) |hit| {
-                app.session.selected = hit.index;
-                app.session.begin();
+                _ = app.session.click(hit.index, false) catch return 0;
+                app.session.begin() catch return 0;
                 drag = .{ .index = hit.index, .part = hit.part, .start = Session.rect(&app.session.controls.items[hit.index]), .x = x, .y = y };
                 _ = win32.SetCapture(hwnd);
-            } else app.session.selected = null;
+            } else app.session.selectNone();
             invalidate();
             properties.refresh();
             return 0;

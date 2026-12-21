@@ -1,5 +1,5 @@
-//! The properties panel: the name, text, place and events of the selected
-//! control, or of the form when no control is selected
+//! The properties panel: the name, text, place and events of the primary
+//! selected control, or of the form when no control is selected
 
 const std = @import("std");
 
@@ -68,7 +68,7 @@ pub fn refresh() void {
     defer busy = false;
     const session = &app.session;
     var buf: [128]u8 = undefined;
-    if (session.selected) |index| {
+    if (session.primary()) |index| {
         const control = &session.controls.items[index];
         const info = control.kind.info();
         app.setText(heading, std.mem.print(&buf, "{s} ({s})", .{ control.name, info.label }) catch control.name);
@@ -92,7 +92,7 @@ pub fn refresh() void {
         for (checks) |check| _ = win32.ShowWindow(check, win32.SW_HIDE);
     }
     // a form has no place of its own
-    const show: c_int = if (session.selected != null) win32.SW_SHOW else win32.SW_HIDE;
+    const show: c_int = if (session.primary() != null) win32.SW_SHOW else win32.SW_HIDE;
     for ([_]Field{ .x, .y }) |field| {
         _ = win32.ShowWindow(labels[@backingInt(field)], show);
         _ = win32.ShowWindow(edits[@backingInt(field)], show);
@@ -125,7 +125,7 @@ pub fn apply() void {
 
 // the fields applied together are one step of the history
 fn applyFields() error{OutOfMemory}!void {
-    app.session.begin();
+    try app.session.begin();
     applyEach() catch |err| {
         app.session.end() catch {};
         return err;
@@ -135,7 +135,7 @@ fn applyFields() error{OutOfMemory}!void {
 
 fn applyEach() error{OutOfMemory}!void {
     const session = &app.session;
-    const index = session.selected;
+    const index = session.primary();
     const name = try app.getText(edits[@backingInt(Field.name)]);
     defer app.gpa.free(name);
     session.rename(index, name) catch |err| switch (err) {

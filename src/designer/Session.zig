@@ -1,4 +1,4 @@
-//! A form being edited: its controls, which one is selected, and the
+//! A form being edited: its controls, which of them are selected, and the
 //! history of its changes, which undoes them and says whether it has any
 //! that are not saved. The window shows it and calls it; nothing here
 //! knows of a window.
@@ -8,6 +8,8 @@ const std = @import("std");
 const Form = @import("../form/Form.zig");
 const kinds = @import("../form/kinds.zig");
 const History = @import("History.zig");
+const Selection = @import("Selection.zig");
+const arrange = @import("arrange.zig");
 const geometry = @import("geometry.zig");
 
 const Session = @This();
@@ -17,12 +19,13 @@ gpa: std.mem.Allocator,
 arena: std.heap.ArenaAllocator,
 form: Form,
 controls: std.ArrayList(Form.Control) = .empty,
-selected: ?usize = null,
+selection: Selection = .{},
 history: History = .{},
 /// How many steps are open (`begin`); their changes are recorded when the outermost closes
 open: u32 = 0,
-/// What was selected when the outermost step opened
-open_selected: ?usize = null,
+/// What was selected before the change being made: taken when the
+/// outermost step opens, or when a change made outside a step begins
+before: std.ArrayList(usize) = .empty,
 
 pub const Hit = struct { index: usize, part: geometry.Part };
 
@@ -43,11 +46,13 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
         copy.events = try arena.dupe(kinds.Event, control.events);
         try session.controls.append(arena, copy);
     }
-    session.history = try .init(gpa, &session.current(), null);
+    session.history = try .init(gpa, &session.current());
     return session;
 }
 
 pub fn deinit(session: *Session) void {
+    session.before.deinit(session.gpa);
+    session.selection.deinit(session.gpa);
     session.history.deinit(session.gpa);
     session.arena.deinit();
 }
@@ -64,8 +69,8 @@ pub fn markSaved(session: *Session) void {
 
 /// Opens a step: the changes made until the matching `end` are undone as
 /// one (a drag, the fields of the properties applied together). Steps nest.
-pub fn begin(session: *Session) void {
-    if (session.open == 0) session.open_selected = session.selected;
+pub fn begin(session: *Session) error{OutOfMemory}!void {
+    try session.mark();
     session.open += 1;
 }
 
@@ -74,7 +79,7 @@ pub fn begin(session: *Session) void {
 pub fn end(session: *Session) error{OutOfMemory}!void {
     if (session.open == 0) @panic("Session.end without begin");
     session.open -= 1;
-    try session.commit(session.open_selected);
+    try session.commit();
 }
 
 pub fn canUndo(session: *const Session) bool {
@@ -111,20 +116,35 @@ pub fn redo(session: *Session) error{OutOfMemory}!bool {
 
 fn restore(session: *Session, target: History.Target) error{OutOfMemory}!void {
     try session.controls.ensureTotalCapacity(session.arena.allocator(), target.form.controls.len);
+    try session.selection.items.ensureTotalCapacity(session.gpa, target.selection.len);
     session.form = target.form.*;
     session.form.controls = &.{};
     session.controls.clearRetainingCapacity();
     session.controls.appendSliceAssumeCapacity(target.form.controls);
-    const len = session.controls.items.len;
-    session.selected = if (target.selected) |i| (if (i < len) i else null) else null;
+    session.selection.clear();
+    session.selection.items.appendSliceAssumeCapacity(target.selection);
+    session.selection.limit(session.controls.items.len);
 }
 
-/// Records the form as a step, unless a step is open or nothing changed.
-/// `before` is what was selected before the change.
-fn commit(session: *Session, before: ?usize) error{OutOfMemory}!void {
+/// Notes what is selected before a change, unless a step is open, whose
+/// start says it
+fn mark(session: *Session) error{OutOfMemory}!void {
+    if (session.open > 0) return;
+    session.before.clearRetainingCapacity();
+    try session.before.appendSlice(session.gpa, session.selection.items.items);
+}
+
+/// Records the form as a step, unless a step is open or nothing changed
+fn commit(session: *Session) error{OutOfMemory}!void {
     if (session.open > 0 or session.recorded()) return;
     const form = session.current();
-    try session.history.record(session.gpa, &form, before, session.selected);
+    try session.history.record(session.gpa, &form, session.before.items, session.selection.items.items);
+}
+
+/// Records a change that left the selection as it was
+fn commitKept(session: *Session) error{OutOfMemory}!void {
+    try session.mark();
+    try session.commit();
 }
 
 /// Whether the form is as the history's current state has it. Strings
@@ -151,13 +171,16 @@ pub fn rect(control: *const Form.Control) geometry.Rect {
     return .{ .x = control.x, .y = control.y, .width = control.width, .height = control.height };
 }
 
-/// What is at a point of the form: a handle of the selected control, or
-/// else the topmost control there
+/// What is at a point of the form: a handle of a selected control (the
+/// primary's first), or else the topmost control there
 pub fn hit(session: *const Session, x: i32, y: i32) ?Hit {
-    if (session.selected) |index| {
-        const r = rect(&session.controls.items[index]);
+    const picked = session.selection.items.items;
+    var k = picked.len;
+    while (k > 0) {
+        k -= 1;
+        const r = rect(&session.controls.items[picked[k]]);
         for (geometry.handles) |part| {
-            if (geometry.handleRect(r, part).contains(x, y)) return .{ .index = index, .part = part };
+            if (geometry.handleRect(r, part).contains(x, y)) return .{ .index = picked[k], .part = part };
         }
     }
     var i = session.controls.items.len;
@@ -171,7 +194,7 @@ pub fn hit(session: *const Session, x: i32, y: i32) ?Hit {
 /// Adds a control of `kind` with its top left corner near the point, names
 /// it after its kind, selects it and returns its index
 pub fn add(session: *Session, kind: kinds.Kind, x: i32, y: i32) error{OutOfMemory}!usize {
-    const before = session.selected;
+    try session.mark();
     const arena = session.arena.allocator();
     const info = kind.info();
     var n: usize = 1;
@@ -189,22 +212,112 @@ pub fn add(session: *Session, kind: kinds.Kind, x: i32, y: i32) error{OutOfMemor
         .height = info.height,
     });
     const index = session.controls.items.len - 1;
-    session.selected = index;
-    try session.commit(before);
+    try session.selection.only(session.gpa, index);
+    try session.commit();
     return index;
-}
-
-/// Removes the selected control, if there is one
-pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
-    const index = session.selected orelse return;
-    _ = session.controls.orderedRemove(index);
-    session.selected = null;
-    try session.commit(index);
 }
 
 /// Puts the control at `index` where `r` says
 pub fn place(session: *Session, index: usize, r: geometry.Rect) error{OutOfMemory}!void {
-    const before = session.selected;
+    try session.mark();
+    if (session.put(index, r)) try session.commit();
+}
+
+/// The control the properties show and alignment follows: the one picked last
+pub fn primary(session: *const Session) ?usize {
+    return session.selection.primary();
+}
+
+/// What a click on the control at `index` does to the selection (see
+/// `Selection.click`). Returns whether the control is selected after.
+pub fn click(session: *Session, index: usize, toggled: bool) error{OutOfMemory}!bool {
+    return session.selection.click(session.gpa, index, toggled);
+}
+
+pub fn selectNone(session: *Session) void {
+    session.selection.clear();
+}
+
+/// Selects every control; the last on the form is the primary
+pub fn selectAll(session: *Session) error{OutOfMemory}!void {
+    const len = session.controls.items.len;
+    try session.selection.items.ensureTotalCapacity(session.gpa, len);
+    session.selection.clear();
+    for (0..len) |i| session.selection.items.appendAssumeCapacity(i);
+}
+
+/// Selects the controls that `band` touches, in their order on the form,
+/// so that the topmost is the primary. With `keep`, those selected stay.
+pub fn selectTouching(session: *Session, band: geometry.Rect, keep: bool) error{OutOfMemory}!void {
+    if (!keep) session.selection.clear();
+    for (session.controls.items, 0..) |*control, i| {
+        if (band.touches(rect(control)) and !session.selection.contains(i)) try session.selection.pick(session.gpa, i);
+    }
+}
+
+/// Removes the selected controls
+pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
+    if (session.selection.count() == 0) return;
+    try session.mark();
+    // highest first, so that each index still names its control
+    const doomed = try session.gpa.dupe(usize, session.selection.items.items);
+    defer session.gpa.free(doomed);
+    std.mem.sort(usize, doomed, {}, std.sort.desc(usize));
+    for (doomed) |i| _ = session.controls.orderedRemove(i);
+    session.selection.clear();
+    try session.commit();
+}
+
+/// Moves the selected controls together by `dx` and `dy` pixels
+pub fn moveSelected(session: *Session, dx: i32, dy: i32) error{OutOfMemory}!void {
+    try session.mark();
+    for (session.selection.items.items) |i| {
+        var r = rect(&session.controls.items[i]);
+        r.x += dx;
+        r.y += dy;
+        _ = session.put(i, r);
+    }
+    try session.commit();
+}
+
+/// Whether enough controls are selected to align them
+pub fn canAlign(session: *const Session) bool {
+    return session.selection.count() >= arrange.align_needs;
+}
+
+/// Whether enough controls are selected to space them
+pub fn canSpace(session: *const Session) bool {
+    return session.selection.count() >= arrange.space_needs;
+}
+
+/// Lines up `edge` of each selected control with the primary's, as one
+/// step. Does nothing when fewer than two are selected.
+pub fn alignSelected(session: *Session, edge: arrange.Edge) error{OutOfMemory}!void {
+    if (!session.canAlign()) return;
+    const lead = session.selection.primary() orelse return;
+    const to = rect(&session.controls.items[lead]);
+    try session.mark();
+    for (session.selection.items.items) |i| _ = session.put(i, arrange.aligned(rect(&session.controls.items[i]), to, edge));
+    try session.commit();
+}
+
+/// Spaces the selected controls evenly along `axis` (see `arrange.space`),
+/// as one step. Does nothing when fewer than three are selected.
+pub fn spaceSelected(session: *Session, axis: arrange.Axis) error{OutOfMemory}!void {
+    if (!session.canSpace()) return;
+    const picked = session.selection.items.items;
+    const rects = try session.gpa.alloc(geometry.Rect, picked.len);
+    defer session.gpa.free(rects);
+    for (picked, rects) |i, *r| r.* = rect(&session.controls.items[i]);
+    try arrange.space(session.gpa, rects, axis);
+    try session.mark();
+    for (picked, rects) |i, r| _ = session.put(i, r);
+    try session.commit();
+}
+
+/// Sets the control's rectangle, kept within what a form holds. Returns
+/// whether it changed.
+fn put(session: *Session, index: usize, r: geometry.Rect) bool {
     const control = &session.controls.items[index];
     const placed: Form.Control = .{
         .kind = control.kind,
@@ -216,9 +329,9 @@ pub fn place(session: *Session, index: usize, r: geometry.Rect) error{OutOfMemor
         .width = clamp(u16, @max(r.width, geometry.min_size)),
         .height = clamp(u16, @max(r.height, geometry.min_size)),
     };
-    if (std.meta.eql(placed, control.*)) return;
+    if (std.meta.eql(placed, control.*)) return false;
     control.* = placed;
-    try session.commit(before);
+    return true;
 }
 
 /// Names the control at `index`, or the form when `index` is null
@@ -233,7 +346,7 @@ pub fn rename(session: *Session, index: ?usize, name: []const u8) NameError!void
         if (session.current().find(name) != null) return error.DuplicateName;
         session.controls.items[i].name = copy;
     } else session.form.name = copy;
-    try session.commit(session.selected);
+    try session.commitKept();
 }
 
 /// Sets the text of the control at `index`, or the form's title when `index` is null
@@ -242,7 +355,7 @@ pub fn setText(session: *Session, index: ?usize, text: []const u8) error{ Invali
     if (std.mem.eql(u8, target.*, text)) return;
     if (!std.unicode.utf8ValidateSlice(text)) return error.InvalidUtf8;
     target.* = try session.arena.allocator().dupe(u8, text);
-    try session.commit(session.selected);
+    try session.commitKept();
 }
 
 /// Sets the size of the form's client area
@@ -252,7 +365,7 @@ pub fn resizeForm(session: *Session, width: i32, height: i32) error{OutOfMemory}
     if (w == session.form.width and h == session.form.height) return;
     session.form.width = w;
     session.form.height = h;
-    try session.commit(session.selected);
+    try session.commitKept();
 }
 
 /// Whether the project handles `event` of the control at `index`
@@ -273,7 +386,7 @@ pub fn setHandled(session: *Session, index: usize, event: kinds.Event, handled: 
     }
     if (handled) try events.append(arena, event);
     control.events = events.items;
-    try session.commit(session.selected);
+    try session.commitKept();
 }
 
 fn clamp(comptime T: type, value: i32) T {
