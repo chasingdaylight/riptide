@@ -98,7 +98,7 @@ pub const SaveError = error{ Unwritable, CommentInTheWay, OutOfMemory };
 
 /// `form` written into `source`'s texts and read back, checked to say what
 /// `form` says. The result's controls carry `form`'s IDs, so it is the base
-/// of the next save. `error.Unwritable` when what was written does not
+/// of the next save, and its tab order names them by those. `error.Unwritable` when what was written does not
 /// read back as `form`; the files are then left as they are.
 pub fn update(arena: std.mem.Allocator, source: *const Source, form: *const Form) SaveError!Source {
     const texts = try write.write(arena, source, form);
@@ -110,6 +110,16 @@ pub fn update(arena: std.mem.Allocator, source: *const Source, form: *const Form
     if (!Form.same(&result.form, form)) return error.Unwritable;
     const controls = try arena.dupe(Form.Control, result.form.controls);
     for (controls, form.controls) |*c, *f| c.id = f.id;
+    // and its tab order names them by those
+    if (result.form.tab_order) |read_ids| {
+        const ids = try arena.alloc(u32, read_ids.len);
+        for (read_ids, ids) |read_id, *id| {
+            for (result.form.controls, form.controls) |*r, *f| {
+                if (r.id == read_id) id.* = f.id;
+            }
+        }
+        result.form.tab_order = ids;
+    }
     result.form.controls = controls;
     return result;
 }

@@ -16,6 +16,9 @@ height: u16 = 320,
 /// in capitals (`HELLO_BUTTON1`), Zig's none (`button1`)
 prefix: []const u8 = "",
 controls: []const Control = &.{},
+/// The order the Tab key takes the controls in, by their IDs; null for the
+/// order of `controls`, which is always the drawing order
+tab_order: ?[]const u32 = null,
 
 /// The name of the function that handles each event; empty for none
 pub const Handlers = std.EnumArray(kinds.Event, []const u8);
@@ -49,6 +52,8 @@ pub const Problem = union(enum) {
     /// Text that is not UTF-8, in the control named (or the title, when empty)
     bad_text: []const u8,
     too_many_controls,
+    /// A tab order that does not name each control once
+    bad_tab_order,
 
     pub fn format(self: Problem, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
@@ -60,6 +65,7 @@ pub const Problem = union(enum) {
             else
                 try writer.print("the text of \"{s}\" is not UTF-8", .{name}),
             .too_many_controls => try writer.print("more than {d} controls", .{max_controls}),
+            .bad_tab_order => try writer.writeAll("the tab order does not name each control once"),
         }
     }
 };
@@ -73,6 +79,9 @@ pub fn problem(form: *const Form) ?Problem {
         for (form.controls[0..i]) |*earlier| {
             if (std.mem.eql(u8, earlier.name, control.name)) return .{ .duplicate_name = control.name };
         }
+    }
+    if (form.tab_order) |ids| {
+        if (!isOrder(form.controls, ids)) return .bad_tab_order;
     }
     return null;
 }
@@ -106,6 +115,41 @@ pub fn same(a: *const Form, b: *const Form) bool {
     if (a.controls.len != b.controls.len) return false;
     for (a.controls, b.controls) |*x, *y| {
         if (!sameControl(x, y)) return false;
+    }
+    return sameTabOrder(a, b);
+}
+
+// whether the two tab orders name the same controls, by their names
+fn sameTabOrder(a: *const Form, b: *const Form) bool {
+    const x = a.tab_order orelse return b.tab_order == null;
+    const y = b.tab_order orelse return false;
+    if (x.len != y.len) return false;
+    for (x, y) |i, j| {
+        const p = a.byId(i) orelse return false;
+        const q = b.byId(j) orelse return false;
+        if (!std.mem.eql(u8, p.name, q.name)) return false;
+    }
+    return true;
+}
+
+/// The control whose ID is `id`
+pub fn byId(form: *const Form, id: u32) ?*const Control {
+    for (form.controls) |*control| {
+        if (control.id == id) return control;
+    }
+    return null;
+}
+
+/// Whether `ids` names each of `controls` once, by their IDs
+pub fn isOrder(controls: []const Control, ids: []const u32) bool {
+    if (ids.len != controls.len) return false;
+    for (ids, 0..) |id, k| {
+        for (ids[0..k]) |earlier| {
+            if (earlier == id) return false;
+        }
+        for (controls) |*control| {
+            if (control.id == id) break;
+        } else return false;
     }
     return true;
 }

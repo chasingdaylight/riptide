@@ -17,7 +17,7 @@ pub const List = struct {
 
 /// The fields a row or the form's description can have, in the order the
 /// designer writes them
-pub const Field = enum { title, kind, text, x, y, width, height, click, change, select, controls, count };
+pub const Field = enum { title, kind, text, x, y, width, height, click, change, select, controls, count, tab_order, tab_count };
 
 /// A field of a struct literal as written
 pub const Entry = struct {
@@ -53,6 +53,10 @@ row_inits: []const Init,
 /// C: the name in each row's designator (`[HELLO_NAME]`); empty for Zig
 designators: []const Span = &.{},
 description: Init,
+/// The tab order's list of names, when the form has one
+tab_order: ?List = null,
+/// The names in it, each without Zig's `.`
+tab_names: []const Span = &.{},
 /// C: the handlers' declarations in the header
 prototypes: []const Prototype = &.{},
 /// C: where a new declaration goes: the end of the line of the last, or of the description's `extern`
