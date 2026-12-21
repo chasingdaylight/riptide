@@ -1,6 +1,7 @@
-//! A panel's part of the frame: its rectangles, the darkening of a panel
-//! not focused, its box with the selected tab's view (or, with no tab, a
-//! button that closes the panel), and its tab bar.
+//! A panel's part of the frame: its rectangles, its drop sites while a tab
+//! is dragged, the darkening of a panel not focused, its box with the
+//! selected tab's view (or, with no tab, a button that closes the panel),
+//! and its tab bar.
 //!
 //! After the "panel leaf UI" part of `rd_window_frame`
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -9,6 +10,7 @@
 
 const std = @import("std");
 const core = @import("../core/__root__.zig");
+const drop_sites = @import("drop_sites.zig");
 const tab_bar = @import("tab_bar.zig");
 const widgets = @import("../widgets/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -87,6 +89,9 @@ pub fn build(frame: *Frame, ui: *State, content: Bounds, panel: *Panel, changing
         r.content.max.y > r.content.min.y and ui.top(.transparency) < 0.99;
     if (!build_panel) return;
 
+    try drop_sites.leaf(frame, ui, panel, r.panel);
+    const catchall = try drop_sites.catchAll(frame, ui, panel, r.panel);
+
     // a panel not focused is darker
     if (panel != tree.focused) {
         _ = try ui.pushRect(r.content);
@@ -118,7 +123,7 @@ pub fn build(frame: *Frame, ui: *State, content: Bounds, panel: *Panel, changing
     }
     if (ui.signalFromBox(panel_box).pressed()) try frame.push(.{ .focus_panel = panel.id });
 
-    try tab_bar.build(frame, ui, panel, r, changing);
+    try tab_bar.build(frame, ui, panel, r, catchall, changing);
 }
 
 /// The selected tab's view in `rect`, or, in a panel with no tab that is
