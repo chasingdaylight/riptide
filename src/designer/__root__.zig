@@ -8,6 +8,7 @@ pub const form_handles = @import("form_handles.zig");
 pub const geometry = @import("geometry.zig");
 pub const marks = @import("marks.zig");
 pub const order = @import("order.zig");
+pub const scroll = @import("scroll.zig");
 
 test {
     _ = geometry;
@@ -18,6 +19,7 @@ test {
     _ = @import("_test/marks.zig");
     _ = @import("_test/order.zig");
     _ = @import("_test/paste.zig");
+    _ = @import("_test/scroll.zig");
     _ = @import("_test/selection.zig");
     _ = @import("_test/session.zig");
     _ = @import("_test/undo.zig");
