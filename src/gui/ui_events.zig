@@ -100,21 +100,21 @@ pub fn keyFromVkey(vkey: usize) ?Key {
     if (vk >= vkv(win32.VK_F1) and vk <= vkv(win32.VK_F24)) return offset(.f1, vk - vkv(win32.VK_F1));
     if (vk >= 0xDF and vk < 0xDF + 30) return offset(.ex0, vk - 0xDF);
     const table = [_]struct { win32.VIRTUAL_KEY, Key }{
-        .{ win32.VK_SPACE, .space },           .{ win32.VK_OEM_3, .tick },           .{ win32.VK_OEM_MINUS, .minus },
-        .{ win32.VK_OEM_PLUS, .equal },        .{ win32.VK_OEM_4, .left_bracket },   .{ win32.VK_OEM_6, .right_bracket },
-        .{ win32.VK_OEM_1, .semicolon },       .{ win32.VK_OEM_7, .quote },          .{ win32.VK_OEM_COMMA, .comma },
-        .{ win32.VK_OEM_PERIOD, .period },     .{ win32.VK_OEM_2, .slash },          .{ win32.VK_OEM_5, .back_slash },
-        .{ win32.VK_TAB, .tab },               .{ win32.VK_PAUSE, .pause },          .{ win32.VK_ESCAPE, .esc },
-        .{ win32.VK_UP, .up },                 .{ win32.VK_LEFT, .left },            .{ win32.VK_DOWN, .down },
-        .{ win32.VK_RIGHT, .right },           .{ win32.VK_BACK, .backspace },       .{ win32.VK_RETURN, .@"return" },
-        .{ win32.VK_DELETE, .delete },         .{ win32.VK_INSERT, .insert },        .{ win32.VK_PRIOR, .page_up },
-        .{ win32.VK_NEXT, .page_down },        .{ win32.VK_HOME, .home },            .{ win32.VK_END, .end },
-        .{ win32.VK_CAPITAL, .caps_lock },     .{ win32.VK_NUMLOCK, .num_lock },     .{ win32.VK_SCROLL, .scroll_lock },
-        .{ win32.VK_APPS, .menu },             .{ win32.VK_CONTROL, .ctrl },         .{ win32.VK_LCONTROL, .ctrl },
-        .{ win32.VK_RCONTROL, .ctrl },         .{ win32.VK_SHIFT, .shift },          .{ win32.VK_LSHIFT, .shift },
-        .{ win32.VK_RSHIFT, .shift },          .{ win32.VK_MENU, .alt },             .{ win32.VK_LMENU, .alt },
-        .{ win32.VK_RMENU, .alt },             .{ win32.VK_DIVIDE, .num_slash },     .{ win32.VK_MULTIPLY, .num_star },
-        .{ win32.VK_SUBTRACT, .num_minus },    .{ win32.VK_ADD, .num_plus },         .{ win32.VK_DECIMAL, .num_period },
+        .{ win32.VK_SPACE, .space },        .{ win32.VK_OEM_3, .tick },         .{ win32.VK_OEM_MINUS, .minus },
+        .{ win32.VK_OEM_PLUS, .equal },     .{ win32.VK_OEM_4, .left_bracket }, .{ win32.VK_OEM_6, .right_bracket },
+        .{ win32.VK_OEM_1, .semicolon },    .{ win32.VK_OEM_7, .quote },        .{ win32.VK_OEM_COMMA, .comma },
+        .{ win32.VK_OEM_PERIOD, .period },  .{ win32.VK_OEM_2, .slash },        .{ win32.VK_OEM_5, .back_slash },
+        .{ win32.VK_TAB, .tab },            .{ win32.VK_PAUSE, .pause },        .{ win32.VK_ESCAPE, .esc },
+        .{ win32.VK_UP, .up },              .{ win32.VK_LEFT, .left },          .{ win32.VK_DOWN, .down },
+        .{ win32.VK_RIGHT, .right },        .{ win32.VK_BACK, .backspace },     .{ win32.VK_RETURN, .@"return" },
+        .{ win32.VK_DELETE, .delete },      .{ win32.VK_INSERT, .insert },      .{ win32.VK_PRIOR, .page_up },
+        .{ win32.VK_NEXT, .page_down },     .{ win32.VK_HOME, .home },          .{ win32.VK_END, .end },
+        .{ win32.VK_CAPITAL, .caps_lock },  .{ win32.VK_NUMLOCK, .num_lock },   .{ win32.VK_SCROLL, .scroll_lock },
+        .{ win32.VK_APPS, .menu },          .{ win32.VK_CONTROL, .ctrl },       .{ win32.VK_LCONTROL, .ctrl },
+        .{ win32.VK_RCONTROL, .ctrl },      .{ win32.VK_SHIFT, .shift },        .{ win32.VK_LSHIFT, .shift },
+        .{ win32.VK_RSHIFT, .shift },       .{ win32.VK_MENU, .alt },           .{ win32.VK_LMENU, .alt },
+        .{ win32.VK_RMENU, .alt },          .{ win32.VK_DIVIDE, .num_slash },   .{ win32.VK_MULTIPLY, .num_star },
+        .{ win32.VK_SUBTRACT, .num_minus }, .{ win32.VK_ADD, .num_plus },       .{ win32.VK_DECIMAL, .num_period },
     };
     for (table) |e| if (vkv(e[0]) == vk) return e[1];
     return null;

@@ -7,6 +7,7 @@ RIPTIDE is at its beginning. [The design](docs/design.md) says where it is going
 - **Forms as files:** a form is a `.rform` file, plain text kept beside the code ([the form file](docs/forms.md)).
 - **Code generation:** `riptide gen FORM.rform` writes the form as C (`.gen.h` and `.gen.c`) or as Zig (`.gen.zig`). The project's own code handles the events and is never written over.
 - **A first designer:** `riptide FORM.rform` opens the form: add controls from the toolbox, move and size them, set their properties, save.
+- **Its own interface, begun:** `riptide ui` opens a window that RIPTIDE draws whole, as the RAD Debugger does: a demonstration of the interface layer the IDE is moving to (menus, panels with tabs and splitters, tooltips, context menus).
 
 ## Building
 

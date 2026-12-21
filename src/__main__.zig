@@ -4,6 +4,7 @@ const std = @import("std");
 const sysinfo = @import("builtin");
 
 const gen = @import("commands/gen.zig");
+const ui_window = @import("gui/ui_window.zig");
 const window = @import("gui/window.zig");
 
 const version = @import("build_options").version;
@@ -11,11 +12,13 @@ const version = @import("build_options").version;
 const usage =
     \\Usage: riptide [FORM.rform]
     \\       riptide gen --lang c|zig [--out DIR] FORM.rform...
+    \\       riptide ui
     \\       riptide version | help
     \\
     \\Without a command, riptide opens its window, with the form if one is named.
     \\"gen" writes each form as code in the language named, beside the form file
-    \\or in DIR.
+    \\or in DIR. "ui" opens a window drawn whole by the interface layer RIPTIDE is
+    \\moving to, showing a demonstration screen.
     \\
 ;
 
@@ -39,6 +42,13 @@ pub fn main(init: std.process.Init) !u8 {
     }
     const command = args[0];
     if (std.mem.eql(u8, command, "gen")) return gen.run(arena, init.gpa, io, args[1..], out);
+    if (std.mem.eql(u8, command, "ui")) {
+        if (sysinfo.target.os.tag != .windows) {
+            try out.writeAll("riptide: the window is for Windows only so far; see \"riptide help\"\n");
+            return 1;
+        }
+        return ui_window.run(init.gpa, io, out);
+    }
     if (std.mem.eql(u8, command, "version") or std.mem.eql(u8, command, "--version")) {
         try out.print("riptide {s}\n", .{version});
         return 0;

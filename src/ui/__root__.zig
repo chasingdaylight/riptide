@@ -3,6 +3,7 @@
 
 pub const core = @import("core/__root__.zig");
 pub const dark_theme = @import("dark_theme.zig");
+pub const Demo = @import("demo.zig");
 pub const Input = @import("Input.zig");
 pub const paint = @import("paint/__root__.zig");
 pub const widgets = @import("widgets/__root__.zig");
@@ -13,5 +14,6 @@ test {
     _ = paint;
     _ = widgets;
     _ = @import("_test/dark_theme.zig");
+    _ = @import("_test/demo.zig");
     _ = @import("_test/input.zig");
 }
