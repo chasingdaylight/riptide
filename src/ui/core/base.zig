@@ -34,15 +34,7 @@ pub const Axis2 = enum(u1) {
 pub const Side = enum { min, max };
 
 /// `Rng1U64`
-pub const RangeU64 = struct {
-    min: u64 = 0,
-    max: u64 = 0,
-
-    /// Its ends in order (`r1u64`).
-    pub fn of(a: u64, b: u64) RangeU64 {
-        return .{ .min = @min(a, b), .max = @max(a, b) };
-    }
-};
+pub const RangeU64 = rstd.rgl.drawlist.RangeU64;
 
 /// `Rng1S64`
 pub const RangeI64 = struct {
