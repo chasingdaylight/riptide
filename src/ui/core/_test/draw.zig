@@ -10,8 +10,8 @@ const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../__root__.zig");
 const draw = @import("../../draw/__root__.zig");
-const font = @import("../../font/__root__.zig");
-const fonts = @import("../../font/_test/fonts.zig");
+const font = rstd.rgl.font.cache;
+const fonts = @import("fonts.zig");
 const harness = @import("harness.zig");
 
 const testing = std.testing;

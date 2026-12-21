@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const base = @import("base.zig");
-const font = @import("../font/__root__.zig");
+const font = @import("rstd").rgl.font.cache;
 
 /// `UI_IconKind`, without its null kind.
 pub const IconKind = enum {
