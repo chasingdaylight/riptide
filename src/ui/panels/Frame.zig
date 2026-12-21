@@ -9,6 +9,7 @@
 const std = @import("std");
 const boundaries = @import("boundaries.zig");
 const commands = @import("commands.zig");
+const Drag = @import("Drag.zig");
 const core = @import("../core/__root__.zig");
 const leaf = @import("leaf.zig");
 const menus = @import("menus.zig");
@@ -38,6 +39,8 @@ layout_reset: bool = true,
 last_content: Bounds = .{},
 /// The panel whose add button opened the menu of views.
 add_menu_panel: Id = 0,
+/// The tab being dragged, if one is.
+drag: Drag = .{},
 
 pub fn init(gpa: Allocator, tree: *Tree, rules: []const View.Rule) Frame {
     return .{ .gpa = gpa, .tree = tree, .rules = rules, .states = .init(gpa) };
@@ -65,6 +68,8 @@ pub fn applyCommands(self: *Frame) Allocator.Error!void {
 /// with the window's stacks pushed.
 pub fn build(self: *Frame, ui: *State, content: Bounds) core.Error!void {
     self.frames_alive += 1;
+    self.drag.beginFrame(ui);
+    try self.drag.tooltip(self, ui);
     const changing = try boundaries.build(self, ui, content);
     try self.animate(ui, content, changing);
     if (content.max.x > content.min.x and content.max.y > content.min.y) {
@@ -73,6 +78,7 @@ pub fn build(self: *Frame, ui: *State, content: Bounds) core.Error!void {
     }
     try menus.tabMenu(self, ui);
     try menus.addTabMenu(self, ui);
+    self.drag.endFrame(ui);
 }
 
 /// Whether the panels jump to their places this frame rather than move.

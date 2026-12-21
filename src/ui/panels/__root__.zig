@@ -3,6 +3,7 @@
 //! builds it (riptide#25).
 
 pub const commands = @import("commands.zig");
+pub const Drag = @import("Drag.zig");
 pub const menus = @import("menus.zig");
 pub const Frame = @import("Frame.zig");
 pub const Panel = @import("Panel.zig");
@@ -13,4 +14,5 @@ pub const View = @import("View.zig");
 test {
     _ = @import("_test/tree.zig");
     _ = @import("_test/frame.zig");
+    _ = @import("_test/drag.zig");
 }

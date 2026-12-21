@@ -136,9 +136,10 @@ pub fn removeTab(self: *Panel, tab: *Tab) void {
     if (self.selected_tab == tab) self.selected_tab = null;
 }
 
-/// `panel`'s rectangle in its parent's, `parent_rect`, rounded to pixels
+/// `panel`'s rectangle in its parent's, `parent_rect`, rounded to pixels;
+/// with no panel, the empty one past the last child
 /// (`cfg_target_rect_from_panel_node_child`).
-pub fn targetRectChild(parent_rect: Bounds, parent: ?*const Panel, panel: *const Panel) Bounds {
+pub fn targetRectChild(parent_rect: Bounds, parent: ?*const Panel, panel: ?*const Panel) Bounds {
     var rect = parent_rect;
     if (parent) |par| {
         const size = core.axisComponent(parent_rect.size(), par.split_axis);
@@ -148,7 +149,7 @@ pub fn targetRectChild(parent_rect: Bounds, parent: ?*const Panel, panel: *const
         var child = par.first;
         while (child) |c| : (child = c.next) {
             hi.* += size * c.pct_of_parent;
-            if (c == panel) break;
+            if (panel) |p| if (c == p) break;
             lo.* = hi.*;
         }
     }
