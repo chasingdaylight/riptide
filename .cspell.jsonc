@@ -23,5 +23,13 @@
     "zig",
     "project-words"
   ],
-  "allowCompoundWords": true
+  "allowCompoundWords": true,
+  "ignoreRegExpList": [
+    "/-W.*/",
+    "/-D.*/",
+    "/-X.*/",
+    "/-i.*/",
+    "/-I.*/",
+    "/-f.*/",
+  ],
 }
