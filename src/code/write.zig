@@ -1,0 +1,290 @@
+//! Writing a form back into its file by editing the text where the form
+//! changed: a changed value replaces that value alone, a new control adds
+//! a row and a name, a removed one takes its row and name out, a reorder
+//! moves them (see `list.zig`), and everything else stays byte for byte.
+
+const std = @import("std");
+
+const Form = @import("../form/Form.zig");
+const kinds = @import("../form/kinds.zig");
+const Layout = @import("Layout.zig");
+const Source = @import("Source.zig");
+const edit = @import("edit.zig");
+const list = @import("list.zig");
+const literal = @import("literal.zig");
+const read = @import("read.zig");
+const read_c = @import("read_c.zig");
+
+const Edit = edit.Edit;
+const Field = Layout.Field;
+const Writer = std.Io.Writer;
+
+pub const Error = list.Error;
+
+/// The texts of `source`'s files (in `Layout.Part`'s order) edited to hold
+/// `form`, whose controls are matched with the rows by their IDs. `form`
+/// has no `Form.problem`. Everything is allocated in `arena`.
+pub fn write(arena: std.mem.Allocator, source: *const Source, form: *const Form) Error![2][]const u8 {
+    var w: Writing = .{ .arena = arena, .source = source };
+    const old = source.form.controls;
+    const new = form.controls;
+    const old_of_new = try arena.alloc(?usize, new.len);
+    var kept: usize = 0;
+    var in_order = true;
+    var last: ?usize = null;
+    for (new, old_of_new) |*c, *match| {
+        match.* = for (old, 0..) |*o, i| {
+            if (o.id == c.id) break i;
+        } else null;
+        if (match.*) |i| {
+            kept += 1;
+            if (last) |l| in_order = in_order and i > l;
+            last = i;
+        }
+    }
+
+    for (new, old_of_new) |*c, match| {
+        if (match) |i| try w.row(i, &old[i], c);
+    }
+    if (kept != old.len or kept != new.len or !in_order) try w.reorder(new, old_of_new);
+    try w.description(&source.form, form);
+    if (source.language == .c) try w.prototypes(&source.form, form);
+
+    var texts: [2][]const u8 = source.texts;
+    for (&texts, &w.edits, source.texts) |*out, *edits, text| {
+        if (edits.items.len != 0) out.* = try edit.apply(arena, text, edits.items);
+    }
+    return texts;
+}
+
+const Writing = struct {
+    arena: std.mem.Allocator,
+    source: *const Source,
+    edits: [2]std.ArrayList(Edit) = .{ .empty, .empty },
+
+    fn add(self: *Writing, part: Layout.Part, e: Edit) error{OutOfMemory}!void {
+        try self.edits[@backingInt(part)].append(self.arena, e);
+    }
+
+    fn has(self: *const Writing, part: Layout.Part, e: Edit) bool {
+        for (self.edits[@backingInt(part)].items) |o| {
+            if (o.start == e.start and o.end == e.end and std.mem.eql(u8, o.text, e.text)) return true;
+        }
+        return false;
+    }
+
+    fn text(self: *const Writing, part: Layout.Part) []const u8 {
+        return self.source.texts[@backingInt(part)];
+    }
+
+    fn print(self: *Writing, comptime fmt: []const u8, args: anytype) error{OutOfMemory}![]const u8 {
+        return self.arena.print(fmt, args);
+    }
+
+    /// The edits that make the row at `index`, which says `old`, say `new`
+    fn row(self: *Writing, index: usize, old: *const Form.Control, new: *const Form.Control) error{OutOfMemory}!void {
+        const layout = &self.source.layout;
+        if (!std.mem.eql(u8, old.name, new.name)) {
+            try self.add(layout.names.part, .{ .start = layout.names.items[index].start, .end = layout.names.items[index].end, .text = new.name });
+            if (layout.designators.len != 0) {
+                const d = layout.designators[index];
+                try self.add(layout.rows.part, .{ .start = d.start, .end = d.end, .text = new.name });
+            }
+        }
+        const init = &layout.row_inits[index];
+        if (old.kind != new.kind) try self.set(init, .kind, try self.value(.kind, new));
+        if (!std.mem.eql(u8, old.text, new.text)) try self.set(init, .text, try self.value(.text, new));
+        if (old.x != new.x) try self.set(init, .x, try self.value(.x, new));
+        if (old.y != new.y) try self.set(init, .y, try self.value(.y, new));
+        if (old.width != new.width) try self.set(init, .width, try self.value(.width, new));
+        if (old.height != new.height) try self.set(init, .height, try self.value(.height, new));
+        for ([_]Field{ .click, .change, .select }, [_]kinds.Event{ .click, .change, .select }) |f, event| {
+            const was = old.handlers.get(event);
+            const now = new.handlers.get(event);
+            if (std.mem.eql(u8, was, now)) continue;
+            try self.set(init, f, if (now.len == 0) null else try self.value(f, new));
+        }
+    }
+
+    /// A row's field's value as the language writes it
+    fn value(self: *Writing, field: Field, c: *const Form.Control) error{OutOfMemory}![]const u8 {
+        var out: Writer.Allocating = .init(self.arena);
+        const w = &out.writer;
+        const language = self.source.language;
+        (switch (field) {
+            .kind => literal.kind(w, language, c.kind),
+            .text => literal.string(w, language, c.text),
+            .x => w.print("{d}", .{c.x}),
+            .y => w.print("{d}", .{c.y}),
+            .width => w.print("{d}", .{c.width}),
+            .height => w.print("{d}", .{c.height}),
+            .click => literal.handler(w, language, c.handlers.get(.click)),
+            .change => literal.handler(w, language, c.handlers.get(.change)),
+            .select => literal.handler(w, language, c.handlers.get(.select)),
+            .title, .controls, .count => unreachable,
+        }) catch return error.OutOfMemory;
+        return out.written();
+    }
+
+    /// Gives `field` of the struct literal `init` the value `to`, or takes it out when `to` is null
+    fn set(self: *Writing, init: *const Layout.Init, field: Field, to: ?[]const u8) error{OutOfMemory}!void {
+        const t = self.text(init.part);
+        const lines = isMultiline(t, init);
+        for (init.entries, 0..) |*entry, at| {
+            if (entry.field != field) continue;
+            if (to) |v| return self.add(init.part, .{ .start = entry.value.start, .end = entry.value.end, .text = v });
+            // take the field out
+            if (lines) return self.add(init.part, .{ .start = read.lineStart(t, entry.whole.start), .end = read.lineEnd(t, entry.whole.end), .text = "" });
+            if (at > 0) return self.add(init.part, .{ .start = init.entries[at - 1].value.end, .end = entry.value.end, .text = "" });
+            const end = if (init.entries.len > 1) init.entries[1].whole.start else entry.whole.end;
+            return self.add(init.part, .{ .start = entry.whole.start, .end = end, .text = "" });
+        }
+        const v = to orelse return;
+        // after the last field that comes before it, or before the first
+        var after: ?*const Layout.Entry = null;
+        var after_rank: usize = 0;
+        for (init.entries) |*entry| {
+            const rank = @backingInt(entry.field);
+            if (rank < @backingInt(field) and (after == null or rank > after_rank)) {
+                after = entry;
+                after_rank = rank;
+            }
+        }
+        if (lines) {
+            if (after) |a| {
+                const comma: Edit = .{ .start = a.value.end, .end = a.value.end, .text = "," };
+                if (!list.commaAfter(t, a.value.end) and !self.has(init.part, comma)) try self.add(init.part, comma);
+                const at = read.lineEnd(t, a.whole.end);
+                return self.add(init.part, .{ .start = at, .end = at, .text = try self.print("{s}.{t} = {s},\n", .{ list.indentAt(t, a.whole.start), field, v }) });
+            }
+            const first = init.entries[0].whole.start;
+            const at = read.lineStart(t, first);
+            return self.add(init.part, .{ .start = at, .end = at, .text = try self.print("{s}.{t} = {s},\n", .{ list.indentAt(t, first), field, v }) });
+        }
+        if (after) |a| return self.add(init.part, .{ .start = a.value.end, .end = a.value.end, .text = try self.print(", .{t} = {s}", .{ field, v }) });
+        if (init.entries.len == 0) return self.add(init.part, .{ .start = init.open, .end = init.open, .text = try self.print(" .{t} = {s} ", .{ field, v }) });
+        const first = init.entries[0].whole.start;
+        return self.add(init.part, .{ .start = first, .end = first, .text = try self.print(".{t} = {s}, ", .{ field, v }) });
+    }
+
+    /// Rewrites the names and the rows in the new order
+    fn reorder(self: *Writing, new: []const Form.Control, old_of_new: []const ?usize) Error!void {
+        const layout = &self.source.layout;
+        const c = self.source.language == .c;
+        // C's enumeration ends with the count, which stays last
+        const names = try self.arena.alloc(list.Item, new.len + @intFromBool(c));
+        const rows = try self.arena.alloc(list.Item, new.len);
+        for (new, old_of_new, names[0..new.len], rows) |*control, match, *name, *r| {
+            if (match) |i| {
+                name.* = .{ .old = i };
+                r.* = .{ .old = i };
+            } else {
+                name.* = .{ .new = control.name };
+                r.* = .{ .new = try self.newRow(control) };
+            }
+        }
+        if (c) names[new.len] = .{ .old = layout.names.items.len - 1 };
+        try self.replace(layout.names, names);
+        try self.replace(layout.rows, rows);
+    }
+
+    /// Replaces the list with one holding `order`, taking in the edits inside it
+    fn replace(self: *Writing, l: Layout.List, order: []const list.Item) Error!void {
+        const edits = &self.edits[@backingInt(l.part)];
+        edit.sort(edits.items);
+        const region = try list.relist(self.arena, self.text(l.part), l, order, edits.items);
+        var k: usize = 0;
+        for (edits.items) |e| {
+            // relist applied those within it
+            if (e.start >= region.start and e.end <= region.end) continue;
+            edits.items[k] = e;
+            k += 1;
+        }
+        edits.shrinkRetainingCapacity(k);
+        try edits.append(self.arena, region);
+    }
+
+    /// A new control's row, in the order the designer writes fields
+    fn newRow(self: *Writing, c: *const Form.Control) error{OutOfMemory}![]const u8 {
+        var out: Writer.Allocating = .init(self.arena);
+        const w = &out.writer;
+        (switch (self.source.language) {
+            .zig => w.writeAll(".{ "),
+            .c => w.print("[{s}] = {{ ", .{c.name}),
+        }) catch return error.OutOfMemory;
+        var first = true;
+        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .click, .change, .select }) |f| {
+            const omitted = switch (f) {
+                .text => c.text.len == 0,
+                .click => c.handlers.get(.click).len == 0,
+                .change => c.handlers.get(.change).len == 0,
+                .select => c.handlers.get(.select).len == 0,
+                else => false,
+            };
+            if (omitted) continue;
+            w.print("{s}.{t} = {s}", .{ if (first) "" else ", ", f, try self.value(f, c) }) catch return error.OutOfMemory;
+            first = false;
+        }
+        w.writeAll(" }") catch return error.OutOfMemory;
+        return out.written();
+    }
+
+    /// The edits of the form's own fields
+    fn description(self: *Writing, old: *const Form, new: *const Form) error{OutOfMemory}!void {
+        const init = &self.source.layout.description;
+        if (!std.mem.eql(u8, old.title, new.title)) {
+            var out: Writer.Allocating = .init(self.arena);
+            literal.string(&out.writer, self.source.language, new.title) catch return error.OutOfMemory;
+            try self.set(init, .title, out.written());
+        }
+        if (old.width != new.width) try self.set(init, .width, try self.print("{d}", .{new.width}));
+        if (old.height != new.height) try self.set(init, .height, try self.print("{d}", .{new.height}));
+    }
+
+    /// C: declares in the header each handler the form now names, and takes
+    /// out the declarations of those it named and names no more
+    fn prototypes(self: *Writing, old: *const Form, new: *const Form) error{OutOfMemory}!void {
+        const layout = &self.source.layout;
+        var added: Writer.Allocating = .init(self.arena);
+        var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
+        for (new.controls) |*c| {
+            for (c.handlers.values) |function| {
+                if (function.len == 0 or (try seen.getOrPut(self.arena, function)).found_existing) continue;
+                if (declared(layout.prototypes, function)) continue;
+                added.writer.print("void {s}({s} *form);\n", .{ function, read_c.instance_type }) catch return error.OutOfMemory;
+            }
+        }
+        for (layout.prototypes) |p| {
+            if (usesHandler(old, p.name) and !usesHandler(new, p.name)) try self.add(.header, .{ .start = p.line.start, .end = p.line.end, .text = "" });
+        }
+        if (added.written().len != 0) {
+            const block = if (layout.prototypes.len == 0) try self.print("\n{s}", .{added.written()}) else added.written();
+            try self.add(.header, .{ .start = layout.prototype_anchor, .end = layout.prototype_anchor, .text = block });
+        }
+    }
+};
+
+fn declared(prototypes: []const Layout.Prototype, function: []const u8) bool {
+    for (prototypes) |p| {
+        if (std.mem.eql(u8, p.name, function)) return true;
+    }
+    return false;
+}
+
+/// Whether a control of `form` has `function` handle an event
+fn usesHandler(form: *const Form, function: []const u8) bool {
+    for (form.controls) |*c| {
+        for (c.handlers.values) |f| {
+            if (std.mem.eql(u8, f, function)) return true;
+        }
+    }
+    return false;
+}
+
+/// Whether the struct literal's fields stand on lines of their own
+fn isMultiline(text: []const u8, init: *const Layout.Init) bool {
+    if (init.entries.len < 2) return false;
+    const first = init.entries[0].whole.start;
+    const last = init.entries[init.entries.len - 1].whole.start;
+    return std.mem.findScalar(u8, text[first..last], '\n') != null;
+}

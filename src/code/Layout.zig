@@ -1,0 +1,59 @@
+//! Where in a form's files each thing the designer edits is: what the
+//! writer needs to edit the text in place. Offsets are bytes of the file.
+
+/// Which of a form's files: Zig has one, C a source and a header
+pub const Part = enum(u1) { body, header };
+
+pub const Span = struct { start: u32, end: u32 };
+
+/// A list in braces: the enumeration's names or the table's rows
+pub const List = struct {
+    part: Part,
+    /// Just after the `{`, and at the `}`
+    open: u32,
+    close: u32,
+    items: []const Span,
+};
+
+/// The fields a row or the form's description can have, in the order the
+/// designer writes them
+pub const Field = enum { title, kind, text, x, y, width, height, click, change, select, controls, count };
+
+/// A field of a struct literal as written
+pub const Entry = struct {
+    field: Field,
+    /// From the field's `.` to the end of its value
+    whole: Span,
+    value: Span,
+};
+
+/// A struct literal: a row of the table, or the form's description
+pub const Init = struct {
+    part: Part,
+    open: u32,
+    close: u32,
+    entries: []const Entry,
+
+    pub fn find(self: *const Init, field: Field) ?*const Entry {
+        for (self.entries) |*entry| {
+            if (entry.field == field) return entry;
+        }
+        return null;
+    }
+};
+
+/// A declaration of a handler in C's header: `void NAME(RiptideForm *form);`
+pub const Prototype = struct { name: []const u8, line: Span };
+
+/// The enumeration of the controls' names; in C it ends with the count, which is not a control
+names: List,
+/// The table's rows, one per name
+rows: List,
+row_inits: []const Init,
+/// C: the name in each row's designator (`[HELLO_NAME]`); empty for Zig
+designators: []const Span = &.{},
+description: Init,
+/// C: the handlers' declarations in the header
+prototypes: []const Prototype = &.{},
+/// C: where a new declaration goes: the end of the line of the last, or of the description's `extern`
+prototype_anchor: u32 = 0,

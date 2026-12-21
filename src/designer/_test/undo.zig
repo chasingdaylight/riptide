@@ -5,7 +5,7 @@ const Session = @import("../Session.zig");
 
 const gpa = std.testing.allocator;
 
-const two_buttons: Form = .{ .name = "Main", .title = "Main", .controls = &.{
+const two_buttons: Form = .{ .title = "Main", .controls = &.{
     .{ .kind = .button, .name = "ok", .text = "OK", .x = 8, .y = 8, .width = 80, .height = 24 },
     .{ .kind = .button, .name = "cancel", .text = "Cancel", .x = 96, .y = 8, .width = 80, .height = 24 },
 } };
@@ -47,11 +47,6 @@ test "every kind of change is undone and redone" {
     try std.testing.expect(try session.undo());
     try std.testing.expectEqualStrings("ok", session.controls.items[0].name);
 
-    try session.rename(null, "Other");
-    try expectUndoRedo(&session);
-    try std.testing.expect(try session.undo());
-    try std.testing.expectEqualStrings("Main", session.form.name);
-
     try session.setText(1, "Stop");
     try expectUndoRedo(&session);
     try std.testing.expect(try session.undo());
@@ -62,10 +57,10 @@ test "every kind of change is undone and redone" {
     try std.testing.expect(try session.undo());
     try std.testing.expectEqualStrings("Main", session.form.title);
 
-    try session.setHandled(0, .click, true);
+    try session.setHandler(0, .click, "accept");
     try expectUndoRedo(&session);
     try std.testing.expect(try session.undo());
-    try std.testing.expect(!session.handles(0, .click));
+    try std.testing.expectEqualStrings("", session.handler(0, .click));
 
     try session.resizeForm(200, 100);
     try expectUndoRedo(&session);
@@ -82,7 +77,7 @@ test "a change that changes nothing is no step" {
     try session.setText(0, "OK");
     try session.place(0, .{ .x = 8, .y = 8, .width = 80, .height = 24 });
     try session.resizeForm(480, 320);
-    try session.setHandled(0, .change, true);
+    try session.setHandler(0, .click, "");
     try std.testing.expect(!session.canUndo());
     try std.testing.expect(!session.dirty());
 }

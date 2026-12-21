@@ -4,9 +4,9 @@
 const std = @import("std");
 
 const Form = @import("../form/Form.zig");
-const form_file = @import("../form/file.zig");
-const loading = @import("../form/load.zig");
-const codegen = @import("../codegen/__root__.zig");
+const Source = @import("../code/Source.zig");
+const files = @import("../code/files.zig");
+const read = @import("../code/read.zig");
 const kinds = @import("../form/kinds.zig");
 const Session = @import("../designer/Session.zig");
 const win32 = @import("rstd").win32.everything;
@@ -15,11 +15,21 @@ const App = @This();
 
 pub var app: App = undefined;
 
+const form_files = "NAME.form.zig, or NAME.form.c with NAME.form.h";
+
 gpa: std.mem.Allocator,
 io: std.Io,
 session: Session,
-/// The form's file, allocated with `gpa`; null until the form is saved
+/// The file the form was opened from or saved to, allocated with `gpa`;
+/// null until the form has one
 path: ?[]u8 = null,
+/// Holds `where` and `base`
+file_arena: std.heap.ArenaAllocator,
+/// The form's files; null until the form has them
+where: ?files.Paths = null,
+/// The form's files as last read or written, which the next save edits;
+/// null when it writes them anew
+base: ?Source = null,
 /// The kind of control the next click on the form adds
 tool: ?kinds.Kind = null,
 instance: ?win32.HINSTANCE = null,
@@ -32,7 +42,7 @@ properties: ?win32.HWND = null,
 font: ?win32.HFONT = null,
 dpi: c_uint = 96,
 
-pub const new_form: Form = .{ .name = "Form1", .title = "Form1" };
+pub const new_form: Form = .{ .title = "Form1" };
 
 /// A length of the form in the window's pixels
 pub fn scale(self: *const App, value: i32) c_int {
@@ -92,24 +102,35 @@ pub fn showTitle(self: *const App) void {
 }
 
 /// Replaces the form being edited with the one in the file at `path`.
-/// Returns false, after saying why, when the file holds no usable form.
+/// Returns false, after saying why, when the file holds no form the designer reads.
 pub fn open(self: *App, path: []const u8) error{OutOfMemory}!bool {
     var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
-    defer arena_state.deinit();
-    var problems: std.Io.Writer.Allocating = .init(arena_state.allocator());
-    const form = loading.load(arena_state.allocator(), self.gpa, self.io, std.Io.Dir.cwd(), path, &problems.writer) catch |err| switch (err) {
-        error.InvalidForm => {
-            self.alert(problems.written());
+    errdefer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const where = files.paths(arena, path) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NotAFormFile => {
+            arena_state.deinit();
+            self.alertFmt("{s} is not a form's file: " ++ form_files ++ ".", .{path});
             return false;
         },
-        error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
     };
-    const session: Session = try .init(self.gpa, &form);
+    var diagnostic: read.Diagnostic = .{};
+    const source = files.load(arena, self.io, std.Io.Dir.cwd(), &where, &diagnostic) catch |err| {
+        const at = where.paths[@backingInt(diagnostic.part)];
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CannotRead => self.alertFmt("{s} could not be read: {s}", .{ at, diagnostic.message }),
+            error.Unreadable => self.alertFmt("{s}, line {d}: {s}\n\nThe file was left as it is.", .{ at, diagnostic.line, diagnostic.message }),
+        }
+        arena_state.deinit();
+        return false;
+    };
+    const session: Session = try .init(self.gpa, &source.form);
     const owned = try self.gpa.dupe(u8, path);
     self.session.deinit();
     self.session = session;
-    if (self.path) |old| self.gpa.free(old);
-    self.path = owned;
+    self.replaceFile(arena_state, where, source, owned);
     return true;
 }
 
@@ -118,67 +139,87 @@ pub fn reset(self: *App) error{OutOfMemory}!void {
     const session: Session = try .init(self.gpa, &new_form);
     self.session.deinit();
     self.session = session;
+    self.forget();
+}
+
+/// Lets go of the form's files: the next save asks where
+fn forget(self: *App) void {
+    self.file_arena.deinit();
+    self.file_arena = .init(self.gpa);
+    self.where = null;
+    self.base = null;
     if (self.path) |old| self.gpa.free(old);
     self.path = null;
 }
 
-/// Writes the form to its file, and again each generated file found beside it.
-/// The form must have a path. Returns false, after saying why, when it could not.
+fn replaceFile(self: *App, arena: std.heap.ArenaAllocator, where: files.Paths, base: ?Source, path: []u8) void {
+    self.file_arena.deinit();
+    self.file_arena = arena;
+    self.where = where;
+    self.base = base;
+    if (self.path) |old| self.gpa.free(old);
+    self.path = path;
+}
+
+/// Makes `path` the form's file, which the next save writes anew.
+/// Returns false, after saying why, when it is no name of a form's file.
+pub fn saveTo(self: *App, path: []const u8) error{OutOfMemory}!bool {
+    var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+    errdefer arena_state.deinit();
+    const where = files.paths(arena_state.allocator(), path) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NotAFormFile => {
+            arena_state.deinit();
+            self.alertFmt("{s} is no name of a form's file: " ++ form_files ++ ".", .{path});
+            return false;
+        },
+    };
+    const owned = try self.gpa.dupe(u8, path);
+    self.replaceFile(arena_state, where, null, owned);
+    return true;
+}
+
+/// Writes the form into its files, editing only what changed. The form
+/// must have a file (`open` or `saveTo`). Returns false, after saying why,
+/// when it could not.
 pub fn save(self: *App) error{OutOfMemory}!bool {
-    // zwanzig-disable-next-line optional-unwrap -- the caller asked for a path first
-    const path = self.path.?;
+    // zwanzig-disable-next-line optional-unwrap -- the caller gave the form a file first
+    const old_where = &self.where.?;
     var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const form = self.session.current();
-    var text: std.Io.Writer.Allocating = .init(arena);
-    form_file.write(&form, &text.writer) catch return error.OutOfMemory;
-    const cwd = std.Io.Dir.cwd();
-    cwd.writeFile(self.io, .{ .sub_path = path, .data = text.written() }) catch |err| {
-        self.alertFmt("{s} could not be written: {t}", .{ path, err });
-        return false;
-    };
-    self.session.markSaved();
-    for ([_]codegen.Language{ .c, .zig }) |language| {
-        if (try self.hasGenerated(arena, language)) _ = try self.generate(language);
-    }
-    return true;
-}
-
-fn hasGenerated(self: *App, arena: std.mem.Allocator, language: codegen.Language) error{OutOfMemory}!bool {
-    // zwanzig-disable-next-line optional-unwrap -- only called for a saved form
-    const path = self.path.?;
-    const dir = std.Io.Dir.path.dirname(path) orelse ".";
-    const suffix: []const u8 = switch (language) {
-        .c => ".gen.c",
-        .zig => ".gen.zig",
-    };
-    const name = try arena.print("{s}{s}", .{ form_file.stem(path), suffix });
-    const file_path = try std.Io.Dir.path.join(arena, &.{ dir, name });
-    std.Io.Dir.cwd().access(self.io, file_path, .{}) catch return false;
-    return true;
-}
-
-/// Writes the form as code in `language` beside its file. The form must
-/// have a path. Returns false, after saying why, when it could not.
-pub fn generate(self: *App, language: codegen.Language) error{OutOfMemory}!bool {
-    // zwanzig-disable-next-line optional-unwrap -- the caller asked for a path first
-    const path = self.path.?;
-    var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    const where = try copyPaths(arena, old_where);
     const form = self.session.current();
     if (form.problem()) |problem| {
-        self.alertFmt("No code was written: {f}.", .{problem});
+        self.alertFmt("The form was not saved: {f}.", .{problem});
         return false;
     }
-    const dir = std.Io.Dir.path.dirname(path) orelse ".";
-    for (try codegen.generate(arena, &form, path, language)) |file| {
-        const file_path = try std.Io.Dir.path.join(arena, &.{ dir, file.name });
-        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = file_path, .data = file.text }) catch |err| {
-            self.alertFmt("{s} could not be written: {t}", .{ file_path, err });
-            return false;
-        };
-    }
+    const base = if (self.base) |*b| b.* else try files.new(arena, &where);
+    const written = files.update(arena, &base, &form) catch |err| {
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CommentInTheWay => self.alertFmt("The form was not saved: a comment stands between two names or rows of {s} written on one line; put each on a line of its own.", .{where.paths[0]}),
+            error.Unwritable => self.alertFmt("The form was not saved: what RIPTIDE would write into {s} does not read back as the form. This is a bug of RIPTIDE; the file was left as it is.", .{where.paths[0]}),
+        }
+        return false;
+    };
+    files.store(self.io, std.Io.Dir.cwd(), &where, &written, if (self.base) |*b| b else null) catch |err| {
+        self.alertFmt("{s} could not be written: {t}", .{ where.paths[0], err });
+        return false;
+    };
+    // the arena now holds the files as they are
+    const owned = arena_state;
+    arena_state = .init(self.gpa);
+    const path = try self.gpa.dupe(u8, self.path orelse where.paths[0]);
+    self.replaceFile(owned, where, written, path);
+    self.session.markSaved();
     return true;
+}
+
+fn copyPaths(arena: std.mem.Allocator, where: *const files.Paths) error{OutOfMemory}!files.Paths {
+    var copy = where.*;
+    for (&copy.paths) |*p| p.* = try arena.dupe(u8, p.*);
+    copy.stem = try arena.dupe(u8, where.stem);
+    copy.name = try arena.dupe(u8, where.name);
+    return copy;
 }

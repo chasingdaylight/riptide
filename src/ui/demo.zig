@@ -335,7 +335,7 @@ fn panelMenu(self: *Demo, ui: *State) core.Error!void {
     try ui.endCtxMenu();
 }
 
-const files = [_][]const u8{ "hello.zig", "hello.c", "hello.rform", "build.zig" };
+const files = [_][]const u8{ "hello.zig", "hello.c", "hello.form.zig", "build.zig" };
 const symbols = [_][]const u8{ "main", "WinMain", "wndProc", "onClick" };
 const actions = [_][2][]const u8{
     .{ "Build", "Builds the hello example" },

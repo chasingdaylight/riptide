@@ -4,7 +4,7 @@ const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 
 test "adding, placing, naming and removing controls" {
-    var session: Session = try .init(std.testing.allocator, &.{ .name = "Main" });
+    var session: Session = try .init(std.testing.allocator, &.{});
     defer session.deinit();
     try std.testing.expect(!session.dirty());
 
@@ -19,12 +19,14 @@ test "adding, placing, naming and removing controls" {
 
     try std.testing.expectError(error.DuplicateName, session.rename(second, "button1"));
     try std.testing.expectError(error.BadName, session.rename(second, "two words"));
-    try std.testing.expectError(error.BadName, session.rename(null, "9lives"));
+    try std.testing.expectError(error.BadName, session.rename(second, "9lives"));
     try session.rename(second, "cancel");
     try session.setText(second, "Cancel");
-    try session.setHandled(second, .click, true);
-    try session.setHandled(second, .change, true);
-    try std.testing.expectEqualSlices(@TypeOf(session.controls.items[0].events[0]), &.{.click}, session.controls.items[second].events);
+    try session.setHandler(second, .click, "cancel");
+    try std.testing.expectError(error.NoSuchEvent, session.setHandler(second, .change, "cancel"));
+    try std.testing.expectError(error.BadName, session.setHandler(second, .click, "if"));
+    try std.testing.expectEqualStrings("cancel", session.handler(second, .click));
+    try std.testing.expectEqualStrings("", session.handler(second, .change));
     try std.testing.expectEqual(null, session.current().problem());
 
     try session.place(second, .{ .x = 40, .y = 40, .width = 2, .height = 30 });
@@ -39,7 +41,7 @@ test "adding, placing, naming and removing controls" {
 }
 
 test "what is under the mouse" {
-    const form: Form = .{ .name = "Main", .controls = &.{
+    const form: Form = .{ .controls = &.{
         .{ .kind = .groupbox, .name = "box", .x = 0, .y = 0, .width = 100, .height = 100 },
         .{ .kind = .button, .name = "ok", .x = 20, .y = 20, .width = 40, .height = 20 },
     } };
@@ -60,4 +62,18 @@ test "what is under the mouse" {
     try std.testing.expectEqual(Session.Hit{ .index = 1, .part = .nw }, session.hit(19, 19));
     _ = try session.click(0, false);
     try std.testing.expectEqual(Session.Hit{ .index = 0, .part = .se }, session.hit(100, 100));
+}
+
+test "a new control is named after the form's prefix and never takes an ID again" {
+    const form: Form = .{ .prefix = "HELLO_", .controls = &.{
+        .{ .id = 4, .kind = .button, .name = "HELLO_OK", .width = 40, .height = 20 },
+    } };
+    var session: Session = try .init(std.testing.allocator, &form);
+    defer session.deinit();
+    const added = try session.add(.checkbox, 0, 0);
+    try std.testing.expectEqualStrings("HELLO_CHECKBOX1", session.controls.items[added].name);
+    try std.testing.expectEqualStrings("checkbox1", session.controls.items[added].text);
+    try std.testing.expectEqual(5, session.controls.items[added].id);
+    try std.testing.expect(try session.undo());
+    try std.testing.expectEqual(6, session.controls.items[try session.add(.label, 0, 0)].id);
 }

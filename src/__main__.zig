@@ -3,22 +3,26 @@
 const std = @import("std");
 const sysinfo = @import("builtin");
 
-const gen = @import("commands/gen.zig");
+const check = @import("commands/check.zig");
+const files = @import("code/files.zig");
+const init_command = @import("commands/init.zig");
 const ui_window = @import("gui/ui_window.zig");
 const window = @import("gui/window.zig");
 
 const version = @import("build_options").version;
 
 const usage =
-    \\Usage: riptide [FORM.rform]
-    \\       riptide gen --lang c|zig [--out DIR] FORM.rform...
+    \\Usage: riptide [NAME.form.zig | NAME.form.c]
+    \\       riptide check FORM...
+    \\       riptide init --lang c|zig [DIR]
     \\       riptide ui
     \\       riptide version | help
     \\
     \\Without a command, riptide opens its window, with the form if one is named.
-    \\"gen" writes each form as code in the language named, beside the form file
-    \\or in DIR. "ui" opens a window drawn whole by the interface layer RIPTIDE is
-    \\moving to, showing a demonstration screen.
+    \\"check" reads forms as the designer does and says what keeps one from being
+    \\read. "init" writes the standard files that forms use into DIR (or here); a
+    \\file that exists is left as it is. "ui" opens a window drawn whole by the
+    \\interface layer RIPTIDE is moving to, showing a demonstration screen.
     \\
 ;
 
@@ -33,7 +37,7 @@ pub fn main(init: std.process.Init) !u8 {
     const out = &stdout.interface;
     defer out.flush() catch {};
 
-    if (args.len == 0 or std.mem.endsWith(u8, args[0], ".rform")) {
+    if (args.len == 0 or files.isFormFile(args[0])) {
         if (sysinfo.target.os.tag != .windows) {
             try out.writeAll("riptide: the window is for Windows only so far; see \"riptide help\"\n");
             return 1;
@@ -41,7 +45,8 @@ pub fn main(init: std.process.Init) !u8 {
         return window.run(init.gpa, io, if (args.len == 0) null else args[0]);
     }
     const command = args[0];
-    if (std.mem.eql(u8, command, "gen")) return gen.run(arena, init.gpa, io, args[1..], out);
+    if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
+    if (std.mem.eql(u8, command, "init")) return init_command.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "ui")) {
         if (sysinfo.target.os.tag != .windows) {
             try out.writeAll("riptide: the window is for Windows only so far; see \"riptide help\"\n");

@@ -59,6 +59,10 @@ jobs:
       - name: Examples
         run: zig build examples
 
+      # the designer reads the examples' forms
+      - name: Forms read
+        run: ./zig-out/bin/riptide check examples/hello/hello.form.zig examples/hello/hello.form.c
+
       - name: The binary runs
         run: ./zig-out/bin/riptide version
 
@@ -79,9 +83,7 @@ jobs:
       - name: Markdown
         run: source .github/workflows/linters.sh && npx --yes "markdownlint-cli2@$MARKDOWNLINT_CLI2_VERSION" "**/*.md"
 
-      # reports only, until emanspeaks has a first word list (#23)
       - name: Spelling
-        continue-on-error: true
         run: bash .github/workflows/spelling.sh
 
   ci:
