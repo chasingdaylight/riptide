@@ -30,7 +30,7 @@ test "every kind of change is undone and redone" {
     try std.testing.expect(try session.undo());
     try std.testing.expectEqual(2, session.controls.items.len);
 
-    session.selected = 0;
+    _ = try session.click(0, false);
     try session.removeSelected();
     try expectUndoRedo(&session);
     try std.testing.expectEqualStrings("cancel", session.controls.items[0].name);
@@ -91,15 +91,15 @@ test "a step that is open makes its changes one" {
     var session: Session = try .init(gpa, &two_buttons);
     defer session.deinit();
     // a drag: one change per move of the mouse
-    session.selected = 1;
-    session.begin();
+    _ = try session.click(1, false);
+    try session.begin();
     var x: i32 = 100;
     while (x <= 140) : (x += 4) try session.place(1, .{ .x = x, .y = 8, .width = 80, .height = 24 });
     // no undo in the middle of a step
     try std.testing.expect(!session.canUndo());
     try std.testing.expect(!try session.undo());
     // steps nest; the inner one records nothing of its own
-    session.begin();
+    try session.begin();
     try session.setText(1, "Stop");
     try session.end();
     try std.testing.expect(!session.canUndo());
@@ -112,7 +112,7 @@ test "a step that is open makes its changes one" {
     try std.testing.expect(!session.canUndo());
 
     // a step in which nothing changed: a click without a move
-    session.begin();
+    try session.begin();
     try session.end();
     try std.testing.expect(!session.canUndo());
     try std.testing.expect(session.canRedo());
@@ -121,22 +121,22 @@ test "a step that is open makes its changes one" {
 test "undo and redo select what the change was about" {
     var session: Session = try .init(gpa, &two_buttons);
     defer session.deinit();
-    session.selected = 0;
+    _ = try session.click(0, false);
     try session.removeSelected();
-    try std.testing.expectEqual(null, session.selected);
+    try std.testing.expectEqual(null, session.primary());
     // the removed control comes back selected
     try std.testing.expect(try session.undo());
-    try std.testing.expectEqual(0, session.selected);
+    try std.testing.expectEqual(0, session.primary());
     try std.testing.expect(try session.redo());
-    try std.testing.expectEqual(null, session.selected);
+    try std.testing.expectEqual(null, session.primary());
 
     // an added control is selected again when its addition is redone
-    session.selected = 0;
+    _ = try session.click(0, false);
     const added = try session.add(.button, 0, 60);
     try std.testing.expect(try session.undo());
-    try std.testing.expectEqual(0, session.selected);
+    try std.testing.expectEqual(0, session.primary());
     try std.testing.expect(try session.redo());
-    try std.testing.expectEqual(added, session.selected);
+    try std.testing.expectEqual(added, session.primary());
 }
 
 test "a new change after an undo drops what was undone" {

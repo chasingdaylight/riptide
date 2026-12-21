@@ -19,7 +19,17 @@ pub const Rect = struct {
     pub fn contains(r: Rect, x: i32, y: i32) bool {
         return x >= r.x and y >= r.y and x < r.x + r.width and y < r.y + r.height;
     }
+
+    /// Whether the two share a pixel, or touch when one of them is empty
+    pub fn touches(a: Rect, b: Rect) bool {
+        return a.x <= b.x + b.width and b.x <= a.x + a.width and a.y <= b.y + b.height and b.y <= a.y + a.height;
+    }
 };
+
+/// The rectangle with corners at the two points, in either order
+pub fn span(x0: i32, y0: i32, x1: i32, y1: i32) Rect {
+    return .{ .x = @min(x0, x1), .y = @min(y0, y1), .width = @max(x0, x1) - @min(x0, x1), .height = @max(y0, y1) - @min(y0, y1) };
+}
 
 /// What the mouse holds of a control: all of it, or a handle on an edge or corner
 pub const Part = enum {
@@ -89,6 +99,15 @@ test drag {
     // an edge never crosses the one opposite
     try std.testing.expectEqual(Rect{ .x = 40, .y = 20, .width = 8, .height = 8 }, drag(start, .nw, 500, 500));
     try std.testing.expectEqual(Rect{ .x = 8, .y = 8, .width = 8, .height = 8 }, drag(start, .se, -500, -500));
+}
+
+test span {
+    const r = span(30, 5, 10, 25);
+    try std.testing.expectEqual(Rect{ .x = 10, .y = 5, .width = 20, .height = 20 }, r);
+    try std.testing.expect(r.touches(.{ .x = 29, .y = 24, .width = 10, .height = 10 }));
+    try std.testing.expect(!r.touches(.{ .x = 31, .y = 0, .width = 10, .height = 10 }));
+    // a band that is a mere point still touches what is under it
+    try std.testing.expect(span(15, 15, 15, 15).touches(r));
 }
 
 test handleRect {
