@@ -1,0 +1,10 @@
+# Zig
+.zig-cache*/
+zig-out/
+zig-pkg/
+*.o
+*.obj
+*.pdb
+.zigversion
+
+*.log
