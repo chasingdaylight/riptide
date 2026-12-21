@@ -23,6 +23,9 @@ markdownlint
 mdesk
 MSVC
 municode
+pcts
+ptag
+raddbg
 randyos
 randyos-org
 rasterizer
@@ -33,9 +36,12 @@ rgui
 rstd
 rstdbuild
 scratchpad
+scroller
 Segoe
 sfnt
 stringf
+strs
+tagf
 upem
 VibeFPMGUI
 Vulkan

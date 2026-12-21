@@ -10,8 +10,8 @@ const std = @import("std");
 const rgl = @import("rstd").rgl;
 const basic = @import("basic.zig");
 const core = @import("../core/__root__.zig");
-const hsv = @import("hsv.zig");
 
+const HSVAf32 = rgl.color.HSVAf32;
 const State = core.State;
 const flag = core.box_flag;
 const fnt = rgl.font.cache;
@@ -29,7 +29,7 @@ pub fn colorTooltip(ui: *State, h: f32, s: f32, v: f32, alpha: ?f32) fnt.Error!v
 }
 
 fn body(ui: *State, h: f32, s: f32, v: f32, alpha: ?f32) fnt.Error!void {
-    const rgba = hsv.rgbaFromHsva(h, s, v, alpha orelse 1);
+    const rgba = (HSVAf32{ .h = h, .s = s, .v = v, .a = alpha orelse 1 }).toRGBAf32();
     const arena = ui.buildArena();
     _ = try ui.spacer(ui.em(2, 1));
 

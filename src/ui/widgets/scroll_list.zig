@@ -21,7 +21,6 @@ const PointF32 = core.PointF32;
 const RangeI64 = core.RangeI64;
 const ScrollPt = core.ScrollPt;
 const State = core.State;
-const clampToRange = scroll_bar.clampToRange;
 const ef = core.event_flag;
 const flag = core.box_flag;
 
@@ -102,7 +101,7 @@ pub const ScrollList = struct {
         const list = ui.pop(.parent) orelse @panic("scroll list ended without its begin");
         _ = ui.pop(.parent);
         const sig = ui.signalFromBox(list);
-        if (sig.scroll.y != 0) self.scroll_pt.targetIdx(clampToRange(self.scroll_idx_range, self.scroll_pt.idx + sig.scroll.y));
+        if (sig.scroll.y != 0) self.scroll_pt.targetIdx(core.clamp(self.scroll_idx_range.min, self.scroll_pt.idx + sig.scroll.y, self.scroll_idx_range.max));
         self.scroll_pt.clampIdx(self.scroll_idx_range);
     }
 };
@@ -120,12 +119,12 @@ fn navigate(params: *const Params, cursor: *Point, evt: *const core.Event, rows:
             c.* += dv;
             if (c.* < ra.min) c.* = ra.max;
             if (c.* > ra.max) c.* = ra.min;
-            c.* = clampToRange(ra, c.*);
+            c.* = core.clamp(ra.min, c.*, ra.max);
         },
         .word, .line, .page => {
             if (d[0] > 0) cursor[0] = r[0].max else if (d[0] < 0) cursor[0] = r[0].min + empty[0];
             if (d[1] > 0) cursor[1] += rows - 3 else if (d[1] < 0) cursor[1] -= rows - 3;
-            cursor[1] = clampToRange(.{ .min = r[1].min + empty[1], .max = r[1].max }, cursor[1]);
+            cursor[1] = core.clamp(r[1].min + empty[1], cursor[1], r[1].max);
         },
         .whole => for (cursor, d, r, empty) |*c, dv, ra, e| {
             if (dv > 0) c.* = ra.max else if (dv < 0) c.* = ra.min + e;
@@ -174,14 +173,14 @@ pub fn scrollListBegin(ui: *State, params: *const Params, scroll_pt: *ScrollPt, 
                 want.max = want.min + 4;
             }
             const delta = @min(0, want.min - vis.min) + @max(0, want.max - vis.max);
-            scroll_pt.targetIdx(clampToRange(scroll_idx_range, scroll_pt.idx + delta));
+            scroll_pt.targetIdx(core.clamp(scroll_idx_range.min, scroll_pt.idx + delta, scroll_idx_range.max));
         }
     };
 
     const whole_off: i64 = @intFromFloat(scroll_pt.off);
     const visible: RangeI64 = .{
-        .min = clampToRange(items, scroll_pt.idx + whole_off - @intFromBool(scroll_pt.off < 0)),
-        .max = clampToRange(items, scroll_pt.idx + whole_off + rows + 1),
+        .min = core.clamp(items.min, scroll_pt.idx + whole_off - @intFromBool(scroll_pt.off < 0), items.max),
+        .max = core.clamp(items.min, scroll_pt.idx + whole_off + rows + 1, items.max),
     };
 
     const bar_px = ui.bottom(.font_size) * 1.5;

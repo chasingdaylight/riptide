@@ -82,7 +82,7 @@ jobs:
       # reports only, until emanspeaks has a first word list (#23)
       - name: Spelling
         continue-on-error: true
-        run: source .github/workflows/linters.sh && npx --yes "cspell@$CSPELL_VERSION" --no-progress "**/*.md" "src/**" "build/**" build.zig "examples/**" ".github/**"
+        run: bash .github/workflows/spelling.sh
 
   ci:
     name: CI
