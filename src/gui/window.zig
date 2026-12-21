@@ -7,6 +7,7 @@ const App = @import("App.zig");
 const Session = @import("../designer/Session.zig");
 const codegen = @import("../codegen/__root__.zig");
 const kinds = @import("../form/kinds.zig");
+const menus = @import("rstd").windows.menu;
 const properties = @import("properties.zig");
 const surface = @import("surface.zig");
 const win32 = @import("rstd").win32.everything;
@@ -65,7 +66,7 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, form_path: ?[]const u8) error{Out
     properties.register(app.instance);
     var style = win32.WS_OVERLAPPEDWINDOW;
     style.CLIPCHILDREN = 1;
-    if (win32.CreateWindowExW(.{}, frame_class, L("RIPTIDE"), style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1100, 700, null, menu(), app.instance, null) == null) return 1;
+    if (win32.CreateWindowExW(.{}, frame_class, L("RIPTIDE"), style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1100, 700, null, menu() catch return 1, app.instance, null) == null) return 1;
     if (form_path) |path| _ = try app.open(path);
     try shown();
     _ = win32.ShowWindow(app.frame, win32.SW_SHOWDEFAULT);
@@ -80,44 +81,44 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, form_path: ?[]const u8) error{Out
     return @intCast(msg.wParam & 0xff);
 }
 
-fn menu() ?win32.HMENU {
-    const bar = win32.CreateMenu();
-    const file = win32.CreatePopupMenu();
-    _ = win32.AppendMenuW(file, win32.MF_STRING, @backingInt(Command.new), L("&New form"));
-    _ = win32.AppendMenuW(file, win32.MF_STRING, @backingInt(Command.open), L("&Open...\tCtrl+O"));
-    _ = win32.AppendMenuW(file, win32.MF_STRING, @backingInt(Command.save), L("&Save\tCtrl+S"));
-    _ = win32.AppendMenuW(file, win32.MF_STRING, @backingInt(Command.save_as), L("Save &as..."));
-    _ = win32.AppendMenuW(file, win32.MF_SEPARATOR, 0, null);
-    _ = win32.AppendMenuW(file, win32.MF_STRING, @backingInt(Command.exit), L("E&xit"));
-    const edit = win32.CreatePopupMenu();
-    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.undo), L("&Undo\tCtrl+Z"));
-    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.redo), L("&Redo\tCtrl+Y"));
-    _ = win32.AppendMenuW(edit, win32.MF_SEPARATOR, 0, null);
-    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.delete), L("&Delete\tDel"));
-    _ = win32.AppendMenuW(edit, win32.MF_STRING, @backingInt(Command.select_all), L("Select &all\tCtrl+A"));
-    const generate_menu = win32.CreatePopupMenu();
-    _ = win32.AppendMenuW(generate_menu, win32.MF_STRING, @backingInt(Command.generate_c), L("Write the form as &C"));
-    _ = win32.AppendMenuW(generate_menu, win32.MF_STRING, @backingInt(Command.generate_zig), L("Write the form as &Zig"));
-    _ = win32.AppendMenuW(bar, win32.MF_POPUP, @intFromPtr(file), L("&File"));
-    _ = win32.AppendMenuW(bar, win32.MF_POPUP, @intFromPtr(edit), L("&Edit"));
-    _ = win32.AppendMenuW(bar, win32.MF_POPUP, @intFromPtr(formatMenu()), L("F&ormat"));
-    _ = win32.AppendMenuW(bar, win32.MF_POPUP, @intFromPtr(generate_menu), L("&Generate"));
+fn menu() menus.AppendError!win32.HMENU {
+    const bar = win32.CreateMenu() orelse return error.AppendFailed;
+    const file = win32.CreatePopupMenu() orelse return error.AppendFailed;
+    try menus.appendItem(file, @backingInt(Command.new), "New form", 'n');
+    try menus.appendItem(file, @backingInt(Command.open), "Open...\tCtrl+O", 'o');
+    try menus.appendItem(file, @backingInt(Command.save), "Save\tCtrl+S", 's');
+    try menus.appendItem(file, @backingInt(Command.save_as), "Save as...", 'a');
+    try menus.appendSeparator(file);
+    try menus.appendItem(file, @backingInt(Command.exit), "Exit", 'x');
+    const edit = win32.CreatePopupMenu() orelse return error.AppendFailed;
+    try menus.appendItem(edit, @backingInt(Command.undo), "Undo\tCtrl+Z", 'u');
+    try menus.appendItem(edit, @backingInt(Command.redo), "Redo\tCtrl+Y", 'r');
+    try menus.appendSeparator(edit);
+    try menus.appendItem(edit, @backingInt(Command.delete), "Delete\tDel", 'd');
+    try menus.appendItem(edit, @backingInt(Command.select_all), "Select all\tCtrl+A", 'a');
+    const generate_menu = win32.CreatePopupMenu() orelse return error.AppendFailed;
+    try menus.appendItem(generate_menu, @backingInt(Command.generate_c), "Write the form as C", 'c');
+    try menus.appendItem(generate_menu, @backingInt(Command.generate_zig), "Write the form as Zig", 'z');
+    try menus.appendSubmenu(bar, file, "File", 'f');
+    try menus.appendSubmenu(bar, edit, "Edit", 'e');
+    try menus.appendSubmenu(bar, try formatMenu(), "Format", 'o');
+    try menus.appendSubmenu(bar, generate_menu, "Generate", 'g');
     return bar;
 }
 
 // aligning and spacing the selected controls
-fn formatMenu() ?win32.HMENU {
-    const format = win32.CreatePopupMenu();
-    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_lefts), L("Align &lefts"));
-    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_centers), L("Align &centers"));
-    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_rights), L("Align &rights"));
-    _ = win32.AppendMenuW(format, win32.MF_SEPARATOR, 0, null);
-    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_tops), L("Align &tops"));
-    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_middles), L("Align &middles"));
-    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.align_bottoms), L("Align &bottoms"));
-    _ = win32.AppendMenuW(format, win32.MF_SEPARATOR, 0, null);
-    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.space_across), L("Space evenly &across"));
-    _ = win32.AppendMenuW(format, win32.MF_STRING, @backingInt(Command.space_down), L("Space evenly &down"));
+fn formatMenu() menus.AppendError!win32.HMENU {
+    const format = win32.CreatePopupMenu() orelse return error.AppendFailed;
+    try menus.appendItem(format, @backingInt(Command.align_lefts), "Align lefts", 'l');
+    try menus.appendItem(format, @backingInt(Command.align_centers), "Align centers", 'c');
+    try menus.appendItem(format, @backingInt(Command.align_rights), "Align rights", 'r');
+    try menus.appendSeparator(format);
+    try menus.appendItem(format, @backingInt(Command.align_tops), "Align tops", 't');
+    try menus.appendItem(format, @backingInt(Command.align_middles), "Align middles", 'm');
+    try menus.appendItem(format, @backingInt(Command.align_bottoms), "Align bottoms", 'b');
+    try menus.appendSeparator(format);
+    try menus.appendItem(format, @backingInt(Command.space_across), "Space evenly across", 'a');
+    try menus.appendItem(format, @backingInt(Command.space_down), "Space evenly down", 'd');
     return format;
 }
 

@@ -28,6 +28,8 @@ pub const FuzzyMatchRanges = base.FuzzyMatchRanges;
 pub const Bounds = base.Bounds;
 pub const PointF32 = base.PointF32;
 pub const RGBAf32 = base.RGBAf32;
+pub const clamp = base.clamp;
+pub const axisComponent = base.get;
 
 pub const Key = key.Key;
 pub const hashPart = key.hashPart;
