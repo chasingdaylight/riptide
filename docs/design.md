@@ -65,9 +65,13 @@ The two say the same thing in each language's own way: an undefined handler is a
 
 **Open (#3):** this is one of two models. The other is Windows Forms' own: the code is the truth, and the designer reads the form back from an `InitializeComponent` it parses. That needs a parser for each language's creation code and restricts what may be written there; the form file avoids both, at the cost of a second file. The form file stands until emanspeaks says otherwise.
 
+### Undo and redo
+
+Every change the designer makes to a form (a control added, removed, moved or sized, a property, an event, the form's own name, title and size) is a step of its history (`src/designer/History.zig`), undone with Ctrl+Z and made again with Ctrl+Y or Ctrl+Shift+Z, or from the Edit menu. A drag is one step, and so are the properties panel's fields applied together. The history keeps the form as it was after each step, and which of those states its file holds, so a form undone back to what was saved has no unsaved changes. A change made after an undo drops the steps undone. Undo and redo select the control the step was about. In a field of the properties panel, Ctrl+Z is the field's own undo of its typing. The editor's text buffer is to share this history (see "The editor").
+
 ### What the designer still needs
 
-In rough order: undo and redo; several controls selected at once, aligned and spaced; copy and paste; tab order; anchors and docking (controls that follow the form's edges when it is resized); the rest of the common controls (list view, tree view, tab control, progress bar, slider, date picker, rich edit); menus, toolbars and status bars; dialogs and several forms in one program; fonts and colors per control; icons and other resources (a generated `.rc` file); a preview that runs the form; going from an event in the designer to its handler in the editor, writing the stub when there is none.
+In rough order: several controls selected at once, aligned and spaced; copy and paste; tab order; anchors and docking (controls that follow the form's edges when it is resized); the rest of the common controls (list view, tree view, tab control, progress bar, slider, date picker, rich edit); menus, toolbars and status bars; dialogs and several forms in one program; fonts and colors per control; icons and other resources (a generated `.rc` file); a preview that runs the form; going from an event in the designer to its handler in the editor, writing the stub when there is none.
 
 ## The interface
 
