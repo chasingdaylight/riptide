@@ -1,6 +1,5 @@
 //! The RAD Debugger's default dark theme: its colors by tags, sRGB as the
-//! reference writes them, made linear as it does (`linear_from_srgba` of
-//! `rgba_from_u32`).
+//! reference writes them, made linear as it does when it reads them.
 //!
 //! From the "Default (Dark)" entry of `RD_ThemePresetTable`
 //! (`src/raddbg/raddbg.mdesk`), commit d33d0a49 of EpicGames/raddebugger;
