@@ -150,7 +150,7 @@ VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interfac
 
 Static analysis beyond the compiler's diagnostics is a second source of the same underlines: Clang's static analyzer and clang-tidy for C, Zig's own checks (`zig ast-check`, a build with the cache warm) and its linters, each run in the background and shown with its rule's name.
 
-**The server for C** (emanspeaks, 2026-12-21; #5): either upstream clangd, configured for `zig cc` (its target and include paths), or one of RIPTIDE's own built on aro, the C front end written in Zig that Zig carries (`lib/compiler/aro`); he is open to both, and which it is is proposed when v0.3.0 reaches it. Packaging either is a dependency, asked for then. The EDG C and C++ front end, open source since 2026-09-30 (`github.com/edgcpp/compiler`, Apache License 2.0 with LLVM exceptions, in the care of the C++ Alliance), accepts what Clang, GCC and MSVC accept and is a reference for how a front end is made.
+**The server for C** (emanspeaks, 2026-12-21; #5): either upstream clangd, configured for `zig cc` (its target and include paths), or one of RIPTIDE's own built on aro, the C front end written in Zig that Zig carries (`lib/compiler/aro`); he is open to both, and which is proposed when v0.3.0 reaches it. Packaging either is a dependency, asked for then. The EDG C and C++ front end, open source since 2026-09-30 (`github.com/edgcpp/compiler`, Apache License 2.0 with LLVM exceptions, in the care of the C++ Alliance), accepts what Clang, GCC and MSVC accept and is a reference for how a front end is made.
 
 ## The debugger
 
