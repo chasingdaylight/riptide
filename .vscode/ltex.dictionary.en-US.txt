@@ -54,3 +54,4 @@ Zig
 zls
 ZON
 zwanzig
+emanspeaks
