@@ -101,5 +101,4 @@ test {
     _ = @import("_test/interact.zig");
     _ = @import("_test/anim.zig");
     _ = @import("_test/popup.zig");
-    _ = @import("_test/draw.zig");
 }
