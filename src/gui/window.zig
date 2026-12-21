@@ -9,7 +9,7 @@ const codegen = @import("../codegen/__root__.zig");
 const kinds = @import("../form/kinds.zig");
 const properties = @import("properties.zig");
 const surface = @import("surface.zig");
-const win32 = @import("../win32/api.zig");
+const win32 = @import("rstd").win32.everything;
 
 const L = win32.L;
 const app = &App.app;
@@ -52,17 +52,20 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, form_path: ?[]const u8) error{Out
     if (win32.GetConsoleProcessList(&ids, ids.len) == 1) _ = win32.FreeConsole();
 
     app.instance = win32.GetModuleHandleW(null);
-    _ = win32.RegisterClassExW(&.{
+    _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
+        .cbSize = @sizeOf(win32.WNDCLASSEXW),
         .lpfnWndProc = frameProc,
         .hInstance = app.instance,
         .hIcon = win32.LoadIconW(null, win32.IDI_APPLICATION),
         .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
         .hbrBackground = win32.GetSysColorBrush(win32.COLOR_BTNFACE),
         .lpszClassName = frame_class,
-    });
+    }));
     surface.register(app.instance);
     properties.register(app.instance);
-    if (win32.CreateWindowExW(0, frame_class, L("RIPTIDE"), win32.WS_OVERLAPPEDWINDOW | win32.WS_CLIPCHILDREN, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1100, 700, null, menu(), app.instance, null) == null) return 1;
+    var style = win32.WS_OVERLAPPEDWINDOW;
+    style.CLIPCHILDREN = 1;
+    if (win32.CreateWindowExW(.{}, frame_class, L("RIPTIDE"), style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1100, 700, null, menu(), app.instance, null) == null) return 1;
     if (form_path) |path| _ = try app.open(path);
     try shown();
     _ = win32.ShowWindow(app.frame, win32.SW_SHOWDEFAULT);
@@ -127,7 +130,7 @@ fn shown() error{OutOfMemory}!void {
 
 /// The keys the window takes before its controls see them. Returns whether it took the key.
 fn key(msg: *const win32.MSG) error{OutOfMemory}!bool {
-    const ctrl = win32.GetKeyState(win32.VK_CONTROL) < 0;
+    const ctrl = win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0;
     if (ctrl and msg.wParam == 'S') {
         try command(.save);
         return true;
@@ -138,7 +141,7 @@ fn key(msg: *const win32.MSG) error{OutOfMemory}!bool {
     }
     // a field of the properties undoes its own typing
     if (ctrl and !properties.owns(msg.hwnd) and (msg.wParam == 'Z' or msg.wParam == 'Y')) {
-        const shift = win32.GetKeyState(win32.VK_SHIFT) < 0;
+        const shift = win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0;
         try command(if (msg.wParam == 'Z' and !shift) .undo else .redo);
         return true;
     }
@@ -148,18 +151,18 @@ fn key(msg: *const win32.MSG) error{OutOfMemory}!bool {
         return true;
     }
     if (properties.owns(msg.hwnd)) {
-        if (msg.wParam != win32.VK_RETURN) return false;
+        if (msg.wParam != @backingInt(win32.VK_RETURN)) return false;
         properties.apply();
         return true;
     }
     if (msg.hwnd != app.host) return false;
     switch (msg.wParam) {
-        win32.VK_DELETE => try surface.removeSelected(),
-        win32.VK_LEFT => try surface.nudge(-1, 0),
-        win32.VK_RIGHT => try surface.nudge(1, 0),
-        win32.VK_UP => try surface.nudge(0, -1),
-        win32.VK_DOWN => try surface.nudge(0, 1),
-        win32.VK_ESCAPE => {
+        @backingInt(win32.VK_DELETE) => try surface.removeSelected(),
+        @backingInt(win32.VK_LEFT) => try surface.nudge(-1, 0),
+        @backingInt(win32.VK_RIGHT) => try surface.nudge(1, 0),
+        @backingInt(win32.VK_UP) => try surface.nudge(0, -1),
+        @backingInt(win32.VK_DOWN) => try surface.nudge(0, 1),
+        @backingInt(win32.VK_ESCAPE) => {
             app.tool = null;
             _ = win32.SendMessageW(app.toolbox, win32.LB_SETCURSEL, 0, 0);
         },
@@ -218,7 +221,7 @@ fn enableCommands(popup: ?win32.HMENU) void {
 }
 
 fn enable(popup: ?win32.HMENU, what: Command, on: bool) void {
-    _ = win32.EnableMenuItem(popup, @backingInt(what), win32.MF_BYCOMMAND | if (on) win32.MF_ENABLED else win32.MF_GRAYED);
+    _ = win32.EnableMenuItem(popup, @backingInt(what), if (on) win32.MF_ENABLED else win32.MF_GRAYED);
 }
 
 /// Saves the form, asking where when it has no file yet or `ask` is set.
@@ -246,7 +249,9 @@ fn generate(language: codegen.Language) error{OutOfMemory}!void {
 fn settled() error{OutOfMemory}!bool {
     properties.apply();
     if (!app.session.dirty()) return true;
-    const answer = win32.MessageBoxW(app.frame, L("Save the changes to the form?"), L("RIPTIDE"), win32.MB_YESNOCANCEL | win32.MB_ICONQUESTION);
+    var style = win32.MB_YESNOCANCEL;
+    style.ICONQUESTION = 1;
+    const answer = win32.MessageBoxW(app.frame, L("Save the changes to the form?"), L("RIPTIDE"), style);
     if (answer == win32.IDCANCEL) return false;
     if (answer == win32.IDYES) return save(false);
     return true;
@@ -256,17 +261,18 @@ fn settled() error{OutOfMemory}!bool {
 /// the app's allocator, and null when the user chose none
 fn askPath(mode: enum { open, save }) error{OutOfMemory}!?[]u8 {
     var buf: [1024:0]u16 = @splat(0);
-    var ofn: win32.OPENFILENAMEW = .{
+    var ofn = std.mem.zeroInit(win32.OPENFILENAMEW, .{
+        .lStructSize = @sizeOf(win32.OPENFILENAMEW),
         .hwndOwner = app.frame,
         .lpstrFilter = L("RIPTIDE forms (*.rform)\x00*.rform\x00All files\x00*.*\x00"),
         .lpstrFile = &buf,
         .nMaxFile = buf.len,
         .lpstrDefExt = L("rform"),
         .Flags = switch (mode) {
-            .open => win32.OFN_FILEMUSTEXIST | win32.OFN_PATHMUSTEXIST,
-            .save => win32.OFN_OVERWRITEPROMPT | win32.OFN_PATHMUSTEXIST,
+            .open => win32.OPEN_FILENAME_FLAGS{ .FILEMUSTEXIST = 1, .PATHMUSTEXIST = 1 },
+            .save => win32.OPEN_FILENAME_FLAGS{ .OVERWRITEPROMPT = 1, .PATHMUSTEXIST = 1 },
         },
-    };
+    });
     const chosen = switch (mode) {
         .open => win32.GetOpenFileNameW(&ofn),
         .save => win32.GetSaveFileNameW(&ofn),
@@ -280,7 +286,7 @@ fn askPath(mode: enum { open, save }) error{OutOfMemory}!?[]u8 {
 }
 
 fn layout(hwnd: win32.HWND) void {
-    var rect: win32.RECT = .{};
+    var rect = std.mem.zeroes(win32.RECT);
     _ = win32.GetClientRect(hwnd, &rect);
     const left = app.scale(toolbox_width);
     const right = app.scale(properties_width);
@@ -289,13 +295,13 @@ fn layout(hwnd: win32.HWND) void {
     _ = win32.MoveWindow(app.properties, rect.right - right, 0, right, rect.bottom, 1);
 }
 
-fn frameProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+fn frameProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     switch (message) {
         win32.WM_CREATE => {
             app.frame = hwnd;
             app.dpi = win32.GetDpiForWindow(hwnd);
-            app.font = win32.CreateFontW(-win32.MulDiv(9, @intCast(app.dpi), 72), 0, 0, 0, 400, 0, 0, 0, win32.DEFAULT_CHARSET, 0, 0, win32.CLEARTYPE_QUALITY, 0, L("Segoe UI"));
-            app.toolbox = win32.CreateWindowExW(0, L("LISTBOX"), null, win32.WS_CHILD | win32.WS_VISIBLE | win32.WS_VSCROLL | win32.LBS_NOTIFY | win32.LBS_NOINTEGRALHEIGHT, 0, 0, 0, 0, hwnd, @ptrFromInt(toolbox_id), app.instance, null);
+            app.font = win32.CreateFontW(-win32.MulDiv(9, @intCast(app.dpi), 72), 0, 0, 0, 400, 0, 0, 0, @backingInt(win32.DEFAULT_CHARSET), 0, 0, @backingInt(win32.CLEARTYPE_QUALITY), 0, L("Segoe UI"));
+            app.toolbox = win32.CreateWindowExW(.{}, L("LISTBOX"), null, @bitCast(@as(u32, @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1, .VSCROLL = 1 })) | win32.LBS_NOTIFY | win32.LBS_NOINTEGRALHEIGHT), 0, 0, 0, 0, hwnd, @ptrFromInt(toolbox_id), app.instance, null);
             _ = win32.SendMessageW(app.toolbox, win32.WM_SETFONT, @intFromPtr(app.font), 1);
             _ = win32.SendMessageW(app.toolbox, win32.LB_ADDSTRING, 0, @bitCast(@intFromPtr(L("Pointer"))));
             for (@typeInfo(kinds.Kind).@"enum".field_names) |name| {

@@ -11,7 +11,7 @@ const geometry = @import("../designer/geometry.zig");
 const kinds = @import("../form/kinds.zig");
 const marks = @import("marks.zig");
 const properties = @import("properties.zig");
-const win32 = @import("../win32/api.zig");
+const win32 = @import("rstd").win32.everything;
 
 const L = win32.L;
 const app = &App.app;
@@ -45,28 +45,30 @@ var band: ?Band = null;
 var children: std.ArrayList(win32.HWND) = .empty;
 
 pub fn register(instance: ?win32.HINSTANCE) void {
-    _ = win32.RegisterClassExW(&.{
+    _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
+        .cbSize = @sizeOf(win32.WNDCLASSEXW),
         .lpfnWndProc = surfaceProc,
         .hInstance = instance,
         .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
         .hbrBackground = win32.GetSysColorBrush(win32.COLOR_APPWORKSPACE),
         .lpszClassName = surface_class,
-    });
-    _ = win32.RegisterClassExW(&.{
+    }));
+    _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
+        .cbSize = @sizeOf(win32.WNDCLASSEXW),
         .lpfnWndProc = hostProc,
         .hInstance = instance,
         // none: the host sets the cursor as the mouse moves
         .hCursor = null,
         .hbrBackground = win32.GetSysColorBrush(win32.COLOR_BTNFACE),
         .lpszClassName = host_class,
-    });
+    }));
     marks.register(instance);
 }
 
 /// Makes the surface and the form on it, as children of the frame
 pub fn create(parent: ?win32.HWND) void {
-    app.surface = win32.CreateWindowExW(win32.WS_EX_CLIENTEDGE, surface_class, null, win32.WS_CHILD | win32.WS_VISIBLE | win32.WS_CLIPCHILDREN, 0, 0, 0, 0, parent, null, app.instance, null);
-    app.host = win32.CreateWindowExW(0, host_class, null, win32.WS_CHILD | win32.WS_VISIBLE | win32.WS_CLIPCHILDREN, 0, 0, 0, 0, app.surface, null, app.instance, null);
+    app.surface = win32.CreateWindowExW(win32.WS_EX_CLIENTEDGE, surface_class, null, .{ .CHILD = 1, .VISIBLE = 1, .CLIPCHILDREN = 1 }, 0, 0, 0, 0, parent, null, app.instance, null);
+    app.host = win32.CreateWindowExW(.{}, host_class, null, .{ .CHILD = 1, .VISIBLE = 1, .CLIPCHILDREN = 1 }, 0, 0, 0, 0, app.surface, null, app.instance, null);
     marks.create();
 }
 
@@ -78,7 +80,7 @@ pub fn rebuild() error{OutOfMemory}!void {
     _ = win32.MoveWindow(app.host, app.scale(margin), app.scale(margin + caption), app.scale(form.width), app.scale(form.height), 1);
     for (app.session.controls.items) |*control| {
         const info = control.kind.info();
-        var style = win32.WS_CHILD | win32.WS_VISIBLE | win32.WS_CLIPSIBLINGS;
+        var style: u32 = @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1, .CLIPSIBLINGS = 1 });
         for (info.styles) |s| style |= s.value;
         var ex_style: u32 = 0;
         for (info.ex_styles) |s| ex_style |= s.value;
@@ -86,7 +88,7 @@ pub fn rebuild() error{OutOfMemory}!void {
         defer app.gpa.free(class);
         const text = try app.wide(control.text);
         defer app.gpa.free(text);
-        const child = win32.CreateWindowExW(ex_style, class, text, style, app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), app.host, null, app.instance, null) orelse continue;
+        const child = win32.CreateWindowExW(@bitCast(ex_style), class, text, @bitCast(style), app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), app.host, null, app.instance, null) orelse continue;
         _ = win32.SendMessageW(child, win32.WM_SETFONT, @intFromPtr(app.font), 1);
         _ = win32.SetWindowSubclass(child, passThrough, 1, 0);
         try children.append(app.gpa, child);
@@ -209,14 +211,14 @@ fn changed() error{OutOfMemory}!void {
 }
 
 // a control on the form lets the mouse through to the form, which edits it
-fn passThrough(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win32.LPARAM, id: usize, data: usize) callconv(.winapi) win32.LRESULT {
+fn passThrough(hwnd: ?win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM, id: usize, data: usize) callconv(.winapi) win32.LRESULT {
     _ = id;
     _ = data;
     if (message == win32.WM_NCHITTEST) return win32.HTTRANSPARENT;
     return win32.DefSubclassProc(hwnd, message, wparam, lparam);
 }
 
-fn surfaceProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     switch (message) {
         win32.WM_PAINT => {
             var ps: win32.PAINTSTRUCT = undefined;
@@ -224,14 +226,14 @@ fn surfaceProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: 
             defer _ = win32.EndPaint(hwnd, &ps);
             const form = &app.session.form;
             // the form's window: a border, and a title bar over the client area
-            const border = win32.CreateSolidBrush(win32.rgb(0x70, 0x70, 0x70));
+            const border = win32.CreateSolidBrush(.rgb(0x70, 0x70, 0x70));
             defer _ = win32.DeleteObject(border);
             const left = app.scale(margin);
             const top = app.scale(margin);
             const right = left + app.scale(form.width);
             const bottom = top + app.scale(caption) + app.scale(form.height);
             _ = win32.FillRect(dc, &.{ .left = left - 1, .top = top - 1, .right = right + 1, .bottom = bottom + 1 }, border);
-            const bar = win32.CreateSolidBrush(win32.rgb(0xff, 0xff, 0xff));
+            const bar = win32.CreateSolidBrush(.rgb(0xff, 0xff, 0xff));
             defer _ = win32.DeleteObject(bar);
             var title_rect: win32.RECT = .{ .left = left, .top = top, .right = right, .bottom = top + app.scale(caption) };
             _ = win32.FillRect(dc, &title_rect, bar);
@@ -241,7 +243,7 @@ fn surfaceProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: 
             const old = win32.SelectObject(dc, app.font);
             defer _ = win32.SelectObject(dc, old);
             _ = win32.SetBkMode(dc, win32.TRANSPARENT);
-            _ = win32.DrawTextW(dc, title.ptr, @intCast(title.len), &title_rect, win32.DT_SINGLELINE | win32.DT_VCENTER | win32.DT_END_ELLIPSIS);
+            _ = win32.DrawTextW(dc, title.ptr, @intCast(title.len), &title_rect, .{ .SINGLELINE = 1, .VCENTER = 1, .END_ELLIPSIS = 1 });
             return 0;
         },
         win32.WM_LBUTTONDOWN => {
@@ -256,7 +258,7 @@ fn surfaceProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: 
     }
 }
 
-fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+fn hostProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     switch (message) {
         win32.WM_PAINT => {
             var ps: win32.PAINTSTRUCT = undefined;
@@ -269,7 +271,7 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
             _ = win32.SetFocus(hwnd);
             endDrag();
             endBand(false);
-            const p = win32.point(lparam);
+            const p = win32.pointFromLparam(lparam);
             const x = app.unscale(p.x);
             const y = app.unscale(p.y);
             if (app.tool) |kind| {
@@ -280,19 +282,21 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
                 return 0;
             }
             // the keys held come with the message, not from the keyboard's state now
-            const toggled = wparam & (win32.MK_SHIFT | win32.MK_CONTROL) != 0;
+            const keys: win32.MODIFIERKEYS_FLAGS = @bitCast(@as(u32, @truncate(wparam)));
+            const toggled = keys.SHIFT == 1 or keys.CONTROL == 1;
             press(hwnd, x, y, toggled) catch app.alert("Out of memory.");
             invalidate();
             properties.refresh();
             return 0;
         },
         win32.WM_MOUSEMOVE => {
-            const p = win32.point(lparam);
+            const p = win32.pointFromLparam(lparam);
             const x = app.unscale(p.x);
             const y = app.unscale(p.y);
             // a drag or a band follows only moves made with the button held;
             // Windows also sends one when windows change under the mouse
-            if (busy() and wparam & win32.MK_LBUTTON == 0) return 0;
+            const keys: win32.MODIFIERKEYS_FLAGS = @bitCast(@as(u32, @truncate(wparam)));
+            if (busy() and keys.LBUTTON == 0) return 0;
             if (drag) |d| {
                 follow(d, x, y);
                 _ = win32.InvalidateRect(hwnd, null, 1);
@@ -325,7 +329,7 @@ fn hostProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win
     }
 }
 
-fn cursor(part: geometry.Part) win32.Resource {
+fn cursor(part: geometry.Part) [*:0]align(1) const u16 {
     return switch (part) {
         .body => win32.IDC_SIZEALL,
         .n, .s => win32.IDC_SIZENS,
