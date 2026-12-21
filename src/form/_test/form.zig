@@ -64,3 +64,29 @@ test "the stem of a form file" {
     try std.testing.expectEqualStrings("main_form", file.stem("src/ui/main_form.rform"));
     try std.testing.expectEqualStrings("other", file.stem("other.txt"));
 }
+
+test "an example's form file is written as it is kept" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, @import("build_options").examples_dir, .{});
+    defer dir.close(std.testing.io);
+    const kept = try dir.readFileAlloc(std.testing.io, "hello/hello.rform", arena, .limited(1 << 20));
+    const form = try parse(arena, try arena.dupeSentinel(u8, kept, 0));
+    var out: std.Io.Writer.Allocating = .init(arena);
+    try file.write(&form, &out.writer);
+    try std.testing.expectEqualStrings(kept, out.written());
+}
+
+test "a form file with several events and no title" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const form: Form = .{ .name = "A", .quit_on_close = false, .controls = &.{
+        .{ .kind = .textbox, .name = "t", .width = 8, .height = 8, .events = &.{ .change, .change } },
+    } };
+    var out: std.Io.Writer.Allocating = .init(arena);
+    try file.write(&form, &out.writer);
+    const again = try parse(arena, try arena.dupeSentinel(u8, out.written(), 0));
+    try std.testing.expectEqualDeep(form, again);
+}

@@ -16,6 +16,9 @@ pub const HBRUSH = HGDIOBJ;
 pub const HFONT = HGDIOBJ;
 pub const HPEN = HGDIOBJ;
 
+/// The name of a resource: a string, or an integer in a pointer's place
+pub const Resource = [*:0]align(1) const u16;
+
 pub const WPARAM = usize;
 pub const LPARAM = isize;
 pub const LRESULT = isize;
@@ -153,14 +156,14 @@ pub const PS_SOLID = 0;
 pub const NULL_BRUSH = 5;
 pub const DEFAULT_CHARSET = 1;
 pub const CLEARTYPE_QUALITY = 5;
-pub const IDC_ARROW: [*:0]const u16 = @ptrFromInt(32512);
-pub const IDC_SIZENWSE: [*:0]const u16 = @ptrFromInt(32642);
-pub const IDC_SIZENESW: [*:0]const u16 = @ptrFromInt(32643);
-pub const IDC_SIZEWE: [*:0]const u16 = @ptrFromInt(32644);
-pub const IDC_SIZENS: [*:0]const u16 = @ptrFromInt(32645);
-pub const IDC_SIZEALL: [*:0]const u16 = @ptrFromInt(32646);
-pub const IDC_CROSS: [*:0]const u16 = @ptrFromInt(32515);
-pub const IDI_APPLICATION: [*:0]const u16 = @ptrFromInt(32512);
+pub const IDC_ARROW: Resource = @ptrFromInt(32512);
+pub const IDC_SIZENWSE: Resource = @ptrFromInt(32642);
+pub const IDC_SIZENESW: Resource = @ptrFromInt(32643);
+pub const IDC_SIZEWE: Resource = @ptrFromInt(32644);
+pub const IDC_SIZENS: Resource = @ptrFromInt(32645);
+pub const IDC_SIZEALL: Resource = @ptrFromInt(32646);
+pub const IDC_CROSS: Resource = @ptrFromInt(32515);
+pub const IDI_APPLICATION: Resource = @ptrFromInt(32512);
 
 pub extern "user32" fn RegisterClassExW(*const WNDCLASSEXW) callconv(.winapi) u16;
 pub extern "user32" fn CreateWindowExW(ex_style: u32, class: [*:0]const u16, text: ?[*:0]const u16, style: u32, x: c_int, y: c_int, w: c_int, h: c_int, parent: ?HWND, menu: ?HMENU, instance: ?HINSTANCE, param: ?*anyopaque) callconv(.winapi) ?HWND;
@@ -178,8 +181,8 @@ pub extern "user32" fn PostQuitMessage(c_int) callconv(.winapi) void;
 pub extern "user32" fn SendMessageW(?HWND, c_uint, WPARAM, LPARAM) callconv(.winapi) LRESULT;
 pub extern "user32" fn GetWindowLongPtrW(?HWND, c_int) callconv(.winapi) isize;
 pub extern "user32" fn SetWindowLongPtrW(?HWND, c_int, isize) callconv(.winapi) isize;
-pub extern "user32" fn LoadCursorW(?HINSTANCE, [*:0]const u16) callconv(.winapi) ?HCURSOR;
-pub extern "user32" fn LoadIconW(?HINSTANCE, [*:0]const u16) callconv(.winapi) ?HICON;
+pub extern "user32" fn LoadCursorW(?HINSTANCE, Resource) callconv(.winapi) ?HCURSOR;
+pub extern "user32" fn LoadIconW(?HINSTANCE, Resource) callconv(.winapi) ?HICON;
 pub extern "user32" fn SetCursor(?HCURSOR) callconv(.winapi) ?HCURSOR;
 pub extern "user32" fn GetDpiForWindow(?HWND) callconv(.winapi) c_uint;
 pub extern "user32" fn BeginPaint(?HWND, *PAINTSTRUCT) callconv(.winapi) ?HDC;

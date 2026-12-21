@@ -18,7 +18,7 @@ pub fn build(b: *std.Build) void {
     });
     mod.addOptions("build_options", options);
 
-    const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod });
+    const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
     b.installArtifact(exe);
 
     const run_cmd = b.addRunArtifact(exe);
