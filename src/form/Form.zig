@@ -1,5 +1,5 @@
 //! A form: a window and the controls on it, as the designer edits it and
-//! the form file holds it. Sizes and positions are pixels at 96 DPI.
+//! the form's file holds it. Sizes and positions are pixels at 96 DPI.
 
 const std = @import("std");
 
@@ -7,28 +7,32 @@ const kinds = @import("kinds.zig");
 
 const Form = @This();
 
-/// The name of the form's type in the generated code
-name: []const u8,
 /// The window's title
 title: []const u8 = "",
 /// The size of the client area
 width: u16 = 480,
 height: u16 = 320,
-/// Whether closing the form ends the program's message loop
-quit_on_close: bool = true,
+/// What the names of new controls begin with: C's carry the form's prefix
+/// in capitals (`HELLO_BUTTON1`), Zig's none (`button1`)
+prefix: []const u8 = "",
 controls: []const Control = &.{},
 
+/// The name of the function that handles each event; empty for none
+pub const Handlers = std.EnumArray(kinds.Event, []const u8);
+
 pub const Control = struct {
+    /// Which control this is while the form is edited, the same through
+    /// renames and moves: the writer matches controls with rows by it
+    id: u32 = 0,
     kind: kinds.Kind,
-    /// The name of the control's field in the generated code
+    /// Its name in the form's enumeration of its controls
     name: []const u8,
     text: []const u8 = "",
     x: i16 = 0,
     y: i16 = 0,
     width: u16,
     height: u16,
-    /// The events the project handles
-    events: []const kinds.Event = &.{},
+    handlers: Handlers = .initFill(""),
 };
 
 /// The largest number of controls on a form: their IDs must stay below
@@ -40,44 +44,49 @@ pub const Problem = union(enum) {
     bad_name: []const u8,
     /// Two controls with one name
     duplicate_name: []const u8,
-    /// A control with an event its kind does not have
+    /// A control with a handler for an event its kind does not have
     no_such_event: struct { control: []const u8, event: kinds.Event },
-    /// An event listed twice for one control
-    duplicate_event: struct { control: []const u8, event: kinds.Event },
-    /// Text that is not UTF-8, in the control (or the form) named
+    /// Text that is not UTF-8, in the control named (or the title, when empty)
     bad_text: []const u8,
     too_many_controls,
 
     pub fn format(self: Problem, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
-            .bad_name => |name| try writer.print("\"{s}\" cannot be a name in the generated code", .{name}),
+            .bad_name => |name| try writer.print("\"{s}\" cannot be a name in C and Zig", .{name}),
             .duplicate_name => |name| try writer.print("two controls are named \"{s}\"", .{name}),
             .no_such_event => |e| try writer.print("control \"{s}\" has no event \"{t}\"", .{ e.control, e.event }),
-            .duplicate_event => |e| try writer.print("control \"{s}\" lists the event \"{t}\" twice", .{ e.control, e.event }),
-            .bad_text => |name| try writer.print("the text of \"{s}\" is not UTF-8", .{name}),
+            .bad_text => |name| if (name.len == 0)
+                try writer.writeAll("the title is not UTF-8")
+            else
+                try writer.print("the text of \"{s}\" is not UTF-8", .{name}),
             .too_many_controls => try writer.print("more than {d} controls", .{max_controls}),
         }
     }
 };
 
-/// The first thing that keeps code from being generated for the form, or null
+/// The first thing that keeps the form from being written as code, or null
 pub fn problem(form: *const Form) ?Problem {
-    if (!isName(form.name)) return .{ .bad_name = form.name };
-    if (!std.unicode.utf8ValidateSlice(form.title)) return .{ .bad_text = form.name };
+    if (!std.unicode.utf8ValidateSlice(form.title)) return .{ .bad_text = "" };
     if (form.controls.len > max_controls) return .too_many_controls;
     for (form.controls, 0..) |*control, i| {
-        if (!isName(control.name) or isReserved(control.name)) return .{ .bad_name = control.name };
+        if (controlProblem(control)) |p| return p;
         for (form.controls[0..i]) |*earlier| {
             if (std.mem.eql(u8, earlier.name, control.name)) return .{ .duplicate_name = control.name };
         }
-        if (!std.unicode.utf8ValidateSlice(control.text)) return .{ .bad_text = control.name };
-        const info = control.kind.info();
-        for (control.events, 0..) |event, j| {
-            if (info.notification(event) == null) return .{ .no_such_event = .{ .control = control.name, .event = event } };
-            if (std.mem.findScalar(kinds.Event, control.events[0..j], event) != null) {
-                return .{ .duplicate_event = .{ .control = control.name, .event = event } };
-            }
-        }
+    }
+    return null;
+}
+
+/// The first thing wrong with the control alone, or null
+pub fn controlProblem(control: *const Control) ?Problem {
+    if (!isName(control.name)) return .{ .bad_name = control.name };
+    if (!std.unicode.utf8ValidateSlice(control.text)) return .{ .bad_text = control.name };
+    const info = control.kind.info();
+    for (std.enums.values(kinds.Event)) |event| {
+        const function = control.handlers.get(event);
+        if (function.len == 0) continue;
+        if (!isName(function)) return .{ .bad_name = function };
+        if (!info.has(event)) return .{ .no_such_event = .{ .control = control.name, .event = event } };
     }
     return null;
 }
@@ -90,22 +99,25 @@ pub fn find(form: *const Form, name: []const u8) ?usize {
     return null;
 }
 
-/// Whether the project handles any event of the form's controls
-pub fn hasEvents(form: *const Form) bool {
-    for (form.controls) |*control| {
-        if (control.events.len != 0) return true;
+/// Whether `a` and `b` say the same, whatever their controls' IDs and the
+/// addresses of their strings
+pub fn same(a: *const Form, b: *const Form) bool {
+    if (!std.mem.eql(u8, a.title, b.title) or a.width != b.width or a.height != b.height) return false;
+    if (a.controls.len != b.controls.len) return false;
+    for (a.controls, b.controls) |*x, *y| {
+        if (!sameControl(x, y)) return false;
     }
-    return false;
+    return true;
 }
 
-// the fields every generated form has besides its controls
-const reserved = [_][]const u8{ "hwnd", "font", "user", "handlers", "create", "run" };
-
-fn isReserved(name: []const u8) bool {
-    for (reserved) |r| {
-        if (std.mem.eql(u8, r, name)) return true;
+/// Whether two controls say the same, whatever their IDs
+pub fn sameControl(a: *const Control, b: *const Control) bool {
+    if (a.kind != b.kind or a.x != b.x or a.y != b.y or a.width != b.width or a.height != b.height) return false;
+    if (!std.mem.eql(u8, a.name, b.name) or !std.mem.eql(u8, a.text, b.text)) return false;
+    for (std.enums.values(kinds.Event)) |event| {
+        if (!std.mem.eql(u8, a.handlers.get(event), b.handlers.get(event))) return false;
     }
-    return false;
+    return true;
 }
 
 // keywords of C23 and of Zig; a name must be usable as it is in both

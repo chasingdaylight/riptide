@@ -17,8 +17,6 @@
     },
     "files.associations": {
       ".local-gitignore": "gitignore",
-      // a form file is ZON
-      "*.rform": "zig",
     },
     "terminal.integrated.automationProfile.windows": {
       "path": "C:\\windows\\system32\\cmd.exe",

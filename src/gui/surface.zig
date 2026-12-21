@@ -80,15 +80,12 @@ pub fn rebuild() error{OutOfMemory}!void {
     _ = win32.MoveWindow(app.host, app.scale(margin), app.scale(margin + caption), app.scale(form.width), app.scale(form.height), 1);
     for (app.session.controls.items) |*control| {
         const info = control.kind.info();
-        var style: u32 = @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1, .CLIPSIBLINGS = 1 });
-        for (info.styles) |s| style |= s.value;
-        var ex_style: u32 = 0;
-        for (info.ex_styles) |s| ex_style |= s.value;
+        const style = @as(u32, @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1, .CLIPSIBLINGS = 1 })) | info.style;
         const class = try app.wide(info.class);
         defer app.gpa.free(class);
         const text = try app.wide(control.text);
         defer app.gpa.free(text);
-        const child = win32.CreateWindowExW(@bitCast(ex_style), class, text, @bitCast(style), app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), app.host, null, app.instance, null) orelse continue;
+        const child = win32.CreateWindowExW(@bitCast(info.ex_style), class, text, @bitCast(style), app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), app.host, null, app.instance, null) orelse continue;
         _ = win32.SendMessageW(child, win32.WM_SETFONT, @intFromPtr(app.font), 1);
         _ = win32.SetWindowSubclass(child, passThrough, 1, 0);
         try children.append(app.gpa, child);

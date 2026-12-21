@@ -26,25 +26,30 @@ open: u32 = 0,
 /// What was selected before the change being made: taken when the
 /// outermost step opens, or when a change made outside a step begins
 before: std.ArrayList(usize) = .empty,
+/// The ID of the next control added
+next_id: u32 = 0,
 
 pub const Hit = struct { index: usize, part: geometry.Part };
 
 pub const NameError = error{ BadName, DuplicateName, OutOfMemory };
+pub const HandlerError = error{ BadName, NoSuchEvent, OutOfMemory };
 
-/// A session on a copy of `form`, which is taken as its file holds it
+/// A session on a copy of `form`, which is taken as its file holds it. Its
+/// controls keep their IDs, which a new control's never repeat.
 pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Session {
     var session: Session = .{ .gpa = gpa, .arena = .init(gpa), .form = form.* };
     errdefer session.deinit();
     const arena = session.arena.allocator();
-    session.form.name = try arena.dupe(u8, form.name);
     session.form.title = try arena.dupe(u8, form.title);
+    session.form.prefix = try arena.dupe(u8, form.prefix);
     session.form.controls = &.{};
     for (form.controls) |control| {
         var copy = control;
         copy.name = try arena.dupe(u8, control.name);
         copy.text = try arena.dupe(u8, control.text);
-        copy.events = try arena.dupe(kinds.Event, control.events);
+        for (&copy.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
         try session.controls.append(arena, copy);
+        session.next_id = @max(session.next_id, control.id + 1);
     }
     session.history = try .init(gpa, &session.current());
     return session;
@@ -192,25 +197,30 @@ pub fn hit(session: *const Session, x: i32, y: i32) ?Hit {
 }
 
 /// Adds a control of `kind` with its top left corner near the point, names
-/// it after its kind, selects it and returns its index
+/// it after its kind (after the form's prefix, in capitals, when it has
+/// one), selects it and returns its index
 pub fn add(session: *Session, kind: kinds.Kind, x: i32, y: i32) error{OutOfMemory}!usize {
     try session.mark();
     const arena = session.arena.allocator();
     const info = kind.info();
+    const prefix = session.form.prefix;
     var n: usize = 1;
-    const name = while (true) : (n += 1) {
-        const candidate = try arena.print("{t}{d}", .{ kind, n });
-        if (session.current().find(candidate) == null) break candidate;
+    const text, const name = while (true) : (n += 1) {
+        const text = try arena.print("{t}{d}", .{ kind, n });
+        const name = if (prefix.len == 0) text else try std.ascii.allocUpperString(arena, try arena.print("{s}{s}", .{ prefix, text }));
+        if (session.current().find(name) == null) break .{ text, name };
     };
     try session.controls.append(arena, .{
+        .id = session.next_id,
         .kind = kind,
         .name = name,
-        .text = if (kind == .textbox or kind == .listbox or kind == .combobox) "" else name,
+        .text = if (kind == .textbox or kind == .listbox or kind == .combobox) "" else text,
         .x = std.math.lossyCast(i16, geometry.snap(x)),
         .y = std.math.lossyCast(i16, geometry.snap(y)),
         .width = info.width,
         .height = info.height,
     });
+    session.next_id += 1;
     const index = session.controls.items.len - 1;
     try session.selection.only(session.gpa, index);
     try session.commit();
@@ -319,33 +329,22 @@ pub fn spaceSelected(session: *Session, axis: arrange.Axis) error{OutOfMemory}!v
 /// whether it changed.
 fn put(session: *Session, index: usize, r: geometry.Rect) bool {
     const control = &session.controls.items[index];
-    const placed: Form.Control = .{
-        .kind = control.kind,
-        .name = control.name,
-        .text = control.text,
-        .events = control.events,
-        .x = std.math.lossyCast(i16, r.x),
-        .y = std.math.lossyCast(i16, r.y),
-        .width = std.math.lossyCast(u16, @max(r.width, geometry.min_size)),
-        .height = std.math.lossyCast(u16, @max(r.height, geometry.min_size)),
-    };
+    var placed = control.*;
+    placed.x = std.math.lossyCast(i16, r.x);
+    placed.y = std.math.lossyCast(i16, r.y);
+    placed.width = std.math.lossyCast(u16, @max(r.width, geometry.min_size));
+    placed.height = std.math.lossyCast(u16, @max(r.height, geometry.min_size));
     if (std.meta.eql(placed, control.*)) return false;
     control.* = placed;
     return true;
 }
 
-/// Names the control at `index`, or the form when `index` is null
-pub fn rename(session: *Session, index: ?usize, name: []const u8) NameError!void {
-    const old = if (index) |i| session.controls.items[i].name else session.form.name;
-    if (std.mem.eql(u8, old, name)) return;
-    var probe: Form = .{ .name = "A" };
-    if (index == null) probe.name = name else probe.controls = &.{.{ .kind = .label, .name = name, .width = 1, .height = 1 }};
-    if (probe.problem() != null) return error.BadName;
-    const copy = try session.arena.allocator().dupe(u8, name);
-    if (index) |i| {
-        if (session.current().find(name) != null) return error.DuplicateName;
-        session.controls.items[i].name = copy;
-    } else session.form.name = copy;
+/// Names the control at `index`
+pub fn rename(session: *Session, index: usize, name: []const u8) NameError!void {
+    if (std.mem.eql(u8, session.controls.items[index].name, name)) return;
+    if (!Form.isName(name)) return error.BadName;
+    if (session.current().find(name) != null) return error.DuplicateName;
+    session.controls.items[index].name = try session.arena.allocator().dupe(u8, name);
     try session.commitKept();
 }
 
@@ -368,23 +367,18 @@ pub fn resizeForm(session: *Session, width: i32, height: i32) error{OutOfMemory}
     try session.commitKept();
 }
 
-/// Whether the project handles `event` of the control at `index`
-pub fn handles(session: *const Session, index: usize, event: kinds.Event) bool {
-    return std.mem.findScalar(kinds.Event, session.controls.items[index].events, event) != null;
+/// The name of the function that handles `event` of the control at `index`; empty for none
+pub fn handler(session: *const Session, index: usize, event: kinds.Event) []const u8 {
+    return session.controls.items[index].handlers.get(event);
 }
 
-/// Says whether the project handles `event` of the control at `index`.
-/// An event the control's kind does not have is left alone.
-pub fn setHandled(session: *Session, index: usize, event: kinds.Event, handled: bool) error{OutOfMemory}!void {
+/// Names the function that handles `event` of the control at `index`;
+/// an empty name takes the handler away
+pub fn setHandler(session: *Session, index: usize, event: kinds.Event, function: []const u8) HandlerError!void {
     const control = &session.controls.items[index];
-    if (control.kind.info().notification(event) == null) return;
-    if (session.handles(index, event) == handled) return;
-    var events: std.ArrayList(kinds.Event) = .empty;
-    const arena = session.arena.allocator();
-    for (control.events) |e| {
-        if (e != event) try events.append(arena, e);
-    }
-    if (handled) try events.append(arena, event);
-    control.events = events.items;
+    if (std.mem.eql(u8, control.handlers.get(event), function)) return;
+    if (!control.kind.info().has(event)) return error.NoSuchEvent;
+    if (function.len != 0 and !Form.isName(function)) return error.BadName;
+    control.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }

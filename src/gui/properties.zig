@@ -1,5 +1,6 @@
-//! The properties panel: the name, text, place and events of the primary
-//! selected control, or of the form when no control is selected
+//! The properties panel: the name, text, place and handlers of the primary
+//! selected control, or the title and size of the form when no control is
+//! selected
 
 const std = @import("std");
 
@@ -14,20 +15,19 @@ const app = &App.app;
 
 const class_name = L("RiptideProperties");
 
-const Field = enum { name, text, x, y, width, height };
-const field_labels = [_][*:0]const u16{ L("Name"), L("Text"), L("X"), L("Y"), L("Width"), L("Height") };
+const Field = enum { name, text, x, y, width, height, click, change, select };
+const field_labels = [_][*:0]const u16{ L("Name"), L("Text"), L("X"), L("Y"), L("Width"), L("Height"), L("Click"), L("Change"), L("Select") };
+/// The events whose handlers the last fields name, in `Field`'s order
 const events = [_]kinds.Event{ .click, .change, .select };
-const event_labels = [_][*:0]const u16{ L("Handle click"), L("Handle change"), L("Handle select") };
+const first_event = @backingInt(Field.click);
 
 var heading: ?win32.HWND = null;
 var labels: [field_labels.len]?win32.HWND = @splat(null);
 var edits: [field_labels.len]?win32.HWND = @splat(null);
-var checks: [events.len]?win32.HWND = @splat(null);
 // set while the panel fills or reads its fields, whose messages then mean nothing
 var busy = false;
 
 const row = 28;
-const first_check_id = 100;
 
 pub fn register(instance: ?win32.HINSTANCE) void {
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
@@ -48,13 +48,11 @@ pub fn create(parent: ?win32.HWND) void {
     const tabstop: u32 = @bitCast(win32.WS_TABSTOP);
     heading = make(L("STATIC"), null, child, .{}, 8, 8, 224, 20, 0);
     for (field_labels, 0..) |label, i| {
-        const y: i32 = @intCast(36 + i * row);
+        // the handlers stand apart from the rest
+        const gap: usize = if (i >= first_event) 8 else 0;
+        const y: i32 = @intCast(36 + i * row + gap);
         labels[i] = make(L("STATIC"), label, child, .{}, 8, y + 3, 56, 20, 0);
         edits[i] = make(L("EDIT"), null, child | tabstop | win32.ES_AUTOHSCROLL, win32.WS_EX_CLIENTEDGE, 68, y, 164, 23, i + 1);
-    }
-    for (event_labels, 0..) |label, i| {
-        const y: i32 = @intCast(36 + field_labels.len * row + 8 + i * 24);
-        checks[i] = make(L("BUTTON"), label, child | tabstop | win32.BS_AUTOCHECKBOX, .{}, 68, y, 164, 20, first_check_id + i);
     }
 }
 
@@ -80,25 +78,26 @@ pub fn refresh() void {
         setNumber(.y, control.y);
         setNumber(.width, control.width);
         setNumber(.height, control.height);
-        for (events, 0..) |event, i| {
-            const has = info.notification(event) != null;
-            _ = win32.ShowWindow(checks[i], if (has) win32.SW_SHOW else win32.SW_HIDE);
-            _ = win32.SendMessageW(checks[i], win32.BM_SETCHECK, @intFromBool(session.handles(index, event)), 0);
+        for (events, first_event..) |event, i| {
+            show(i, info.has(event));
+            app.setText(edits[i], session.handler(index, event));
         }
     } else {
-        app.setText(heading, std.mem.print(&buf, "{s} (Form)", .{session.form.name}) catch session.form.name);
-        app.setText(edits[@backingInt(Field.name)], session.form.name);
+        app.setText(heading, "Form");
         app.setText(edits[@backingInt(Field.text)], session.form.title);
         setNumber(.width, session.form.width);
         setNumber(.height, session.form.height);
-        for (checks) |check| _ = win32.ShowWindow(check, win32.SW_HIDE);
+        for (first_event..field_labels.len) |i| show(i, false);
     }
-    // a form has no place of its own
-    const show: win32.SHOW_WINDOW_CMD = if (session.primary() != null) win32.SW_SHOW else win32.SW_HIDE;
-    for ([_]Field{ .x, .y }) |field| {
-        _ = win32.ShowWindow(labels[@backingInt(field)], show);
-        _ = win32.ShowWindow(edits[@backingInt(field)], show);
-    }
+    // a form has a title and a size alone
+    const selected = session.primary() != null;
+    for ([_]Field{ .name, .x, .y }) |field| show(@backingInt(field), selected);
+}
+
+fn show(field: usize, on: bool) void {
+    const how: win32.SHOW_WINDOW_CMD = if (on) win32.SW_SHOW else win32.SW_HIDE;
+    _ = win32.ShowWindow(labels[field], how);
+    _ = win32.ShowWindow(edits[field], how);
 }
 
 fn setNumber(field: Field, value: i32) void {
@@ -135,16 +134,11 @@ fn applyFields() error{OutOfMemory}!void {
     try app.session.end();
 }
 
+const bad_name = "a name is letters, digits and underscores, does not begin with a digit, and is no keyword of C or Zig";
+
 fn applyEach() error{OutOfMemory}!void {
     const session = &app.session;
     const index = session.primary();
-    const name = try app.getText(edits[@backingInt(Field.name)]);
-    defer app.gpa.free(name);
-    session.rename(index, name) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.BadName => app.alertFmt("\"{s}\" cannot be a name: a name is letters, digits and underscores, does not begin with a digit, and is no keyword of C or Zig.", .{name}),
-        error.DuplicateName => app.alertFmt("Another control is named \"{s}\".", .{name}),
-    };
     const text = try app.getText(edits[@backingInt(Field.text)]);
     defer app.gpa.free(text);
     session.setText(index, text) catch |err| switch (err) {
@@ -152,19 +146,33 @@ fn applyEach() error{OutOfMemory}!void {
         // getText gives UTF-8
         error.InvalidUtf8 => unreachable,
     };
-    if (index) |i| {
-        const old = Session.rect(&session.controls.items[i]);
-        try session.place(i, .{
-            .x = number(.x, old.x),
-            .y = number(.y, old.y),
-            .width = number(.width, old.width),
-            .height = number(.height, old.height),
-        });
-        for (events, 0..) |event, n| {
-            const checked = win32.SendMessageW(checks[n], win32.BM_GETCHECK, 0, 0) == 1;
-            try session.setHandled(i, event, checked);
-        }
-    } else try session.resizeForm(number(.width, session.form.width), number(.height, session.form.height));
+    const i = index orelse return session.resizeForm(number(.width, session.form.width), number(.height, session.form.height));
+    const name = try app.getText(edits[@backingInt(Field.name)]);
+    defer app.gpa.free(name);
+    session.rename(i, name) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadName => app.alertFmt("\"{s}\" cannot be a name: " ++ bad_name ++ ".", .{name}),
+        error.DuplicateName => app.alertFmt("Another control is named \"{s}\".", .{name}),
+    };
+    const old = Session.rect(&session.controls.items[i]);
+    try session.place(i, .{
+        .x = number(.x, old.x),
+        .y = number(.y, old.y),
+        .width = number(.width, old.width),
+        .height = number(.height, old.height),
+    });
+    const info = session.controls.items[i].kind.info();
+    for (events, first_event..) |event, field| {
+        if (!info.has(event)) continue;
+        const function = try app.getText(edits[field]);
+        defer app.gpa.free(function);
+        session.setHandler(i, event, std.mem.trim(u8, function, " ")) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadName => app.alertFmt("\"{s}\" cannot name a function: " ++ bad_name ++ ".", .{function}),
+            // the field is hidden then
+            error.NoSuchEvent => unreachable,
+        };
+    }
 }
 
 /// Whether `hwnd` is one of the panel's fields
@@ -175,9 +183,8 @@ pub fn owns(hwnd: ?win32.HWND) bool {
 fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     if (message == win32.WM_COMMAND) {
         const code: u16 = @truncate(wparam >> 16);
-        const id: u16 = @truncate(wparam);
-        // a field that loses the focus, or an event that is ticked
-        if ((id < first_check_id and code == win32.EN_KILLFOCUS) or (id >= first_check_id and code == win32.BN_CLICKED)) apply();
+        // a field that loses the focus
+        if (code == win32.EN_KILLFOCUS) apply();
         return 0;
     }
     return win32.DefWindowProcW(hwnd, message, wparam, lparam);

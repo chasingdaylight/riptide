@@ -36,3 +36,40 @@ pub fn is(node: ts.TSNode, name: []const u8) bool {
 pub fn line(node: ts.TSNode) u32 {
     return ts.ts_node_start_point(node).row + 1;
 }
+
+/// The child of `node` in the grammar's field `name`, if it has one
+pub fn field(node: ts.TSNode, name: []const u8) ?ts.TSNode {
+    const found = ts.ts_node_child_by_field_name(node, name.ptr, @intCast(name.len));
+    return if (ts.ts_node_is_null(found)) null else found;
+}
+
+/// The children of `node`, named or not, in order
+pub fn children(arena: std.mem.Allocator, node: ts.TSNode) error{OutOfMemory}![]ts.TSNode {
+    const all = try arena.alloc(ts.TSNode, ts.ts_node_child_count(node));
+    for (all, 0..) |*child, i| child.* = ts.ts_node_child(node, @intCast(i));
+    return all;
+}
+
+/// The first node under `node`, depth first, that is a syntax error or a
+/// missing token, or holds one tree-sitter does not show
+pub fn firstError(node: ts.TSNode) ?ts.TSNode {
+    if (isEmptyField(node)) return null;
+    if (ts.ts_node_is_error(node) or ts.ts_node_is_missing(node)) return node;
+    if (!ts.ts_node_has_error(node)) return null;
+    var shown = false;
+    for (0..ts.ts_node_child_count(node)) |i| {
+        const child = ts.ts_node_child(node, @intCast(i));
+        if (firstError(child)) |found| return found;
+        shown = shown or ts.ts_node_has_error(child);
+    }
+    // the error is in a hidden child, unless it was an empty field's
+    return if (shown) null else node;
+}
+
+/// Whether `node` is what tree-sitter-zig (v1.1.2) reads in the braces of
+/// an empty container, `enum {}`: a field whose name is missing
+pub fn isEmptyField(node: ts.TSNode) bool {
+    if (!is(node, "container_field") or ts.ts_node_named_child_count(node) != 1) return false;
+    const name = field(node, "name") orelse return false;
+    return ts.ts_node_start_byte(name) == ts.ts_node_end_byte(name);
+}

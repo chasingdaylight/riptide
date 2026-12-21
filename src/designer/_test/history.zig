@@ -8,22 +8,22 @@ const gpa = std.testing.allocator;
 const buttons: [3]Form.Control = @splat(.{ .kind = .button, .name = "b", .width = 1, .height = 1 });
 
 fn withButtons(n: usize) Form {
-    return .{ .name = "Main", .controls = buttons[0..n] };
+    return .{ .controls = buttons[0..n] };
 }
 
 test "a new history has one state, saved" {
-    var history: History = try .init(gpa, &.{ .name = "Main" });
+    var history: History = try .init(gpa, &.{ .title = "Main" });
     defer history.deinit(gpa);
     try std.testing.expect(!history.canUndo());
     try std.testing.expect(!history.canRedo());
     try std.testing.expect(!history.dirty());
     try std.testing.expectEqual(null, history.undo());
     try std.testing.expectEqual(null, history.redo());
-    try std.testing.expectEqualStrings("Main", history.current().form.name);
+    try std.testing.expectEqualStrings("Main", history.current().form.title);
 }
 
 test "undo and redo walk the states and give the selection of each move" {
-    var history: History = try .init(gpa, &.{ .name = "Main" });
+    var history: History = try .init(gpa, &.{});
     defer history.deinit(gpa);
     try history.record(gpa, &withButtons(1), &.{}, &.{0});
     try history.record(gpa, &withButtons(2), &.{0}, &.{ 0, 1 });
@@ -50,7 +50,7 @@ test "undo and redo walk the states and give the selection of each move" {
 
 test "the history holds its own copy of the controls and selections" {
     var controls = [_]Form.Control{.{ .kind = .button, .name = "b", .x = 5, .width = 1, .height = 1 }};
-    var history: History = try .init(gpa, &.{ .name = "Main", .controls = &controls });
+    var history: History = try .init(gpa, &.{ .controls = &controls });
     defer history.deinit(gpa);
     controls[0].x = 50;
     try std.testing.expectEqual(5, history.current().form.controls[0].x);
@@ -63,7 +63,7 @@ test "the history holds its own copy of the controls and selections" {
 }
 
 test "a change after an undo drops the states undone" {
-    var history: History = try .init(gpa, &.{ .name = "Main" });
+    var history: History = try .init(gpa, &.{});
     defer history.deinit(gpa);
     try history.record(gpa, &withButtons(1), &.{}, &.{0});
     try history.record(gpa, &withButtons(2), &.{0}, &.{1});
@@ -75,7 +75,7 @@ test "a change after an undo drops the states undone" {
 }
 
 test "the saved state is clean, and is lost when it is dropped" {
-    var history: History = try .init(gpa, &.{ .name = "Main" });
+    var history: History = try .init(gpa, &.{});
     defer history.deinit(gpa);
     try history.record(gpa, &withButtons(1), &.{}, &.{0});
     try history.record(gpa, &withButtons(2), &.{0}, &.{1});

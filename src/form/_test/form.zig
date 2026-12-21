@@ -1,79 +1,36 @@
 const std = @import("std");
 
 const Form = @import("../Form.zig");
-const file = @import("../file.zig");
 
-fn parse(arena: std.mem.Allocator, source: [:0]const u8) !Form {
-    var diagnostics: std.zon.parse.Diagnostics = undefined;
-    return file.parse(arena, std.testing.allocator, source, &diagnostics);
-}
-
-test "a form file is read and written back the same" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const source =
-        \\.{
-        \\    .name = "Main",
-        \\    .title = "A \"title\"",
-        \\    .controls = .{
-        \\        .{ .kind = .button, .name = "ok", .text = "OK", .x = -4, .y = 8, .width = 88, .height = 26, .events = .{.click} },
-        \\    },
-        \\}
-    ;
-    const form = try parse(arena, source);
-    try std.testing.expectEqualStrings("Main", form.name);
-    try std.testing.expectEqual(480, form.width);
-    try std.testing.expectEqual(-4, form.controls[0].x);
-    try std.testing.expectEqual(null, form.problem());
-
-    var out: std.Io.Writer.Allocating = .init(arena);
-    try file.write(&form, &out.writer);
-    const again = try parse(arena, try arena.dupeSentinel(u8, out.written(), 0));
-    try std.testing.expectEqualDeep(form, again);
-}
-
-test "a form file with an unknown field or kind is refused" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try std.testing.expectError(error.ParseZon, parse(arena, ".{ .name = \"A\", .colour = 1 }"));
-    try std.testing.expectError(error.ParseZon, parse(arena, ".{ .name = \"A\", .controls = .{.{ .kind = .slider, .name = \"s\", .width = 1, .height = 1 }} }"));
-}
-
-test "what keeps a form from being generated" {
+test "what keeps a form from being written" {
     const button: Form.Control = .{ .kind = .button, .name = "ok", .width = 1, .height = 1 };
-    try std.testing.expect((Form{ .name = "2nd" }).problem().? == .bad_name);
-    try std.testing.expect((Form{ .name = "A", .controls = &.{ button, button } }).problem().? == .duplicate_name);
+    try std.testing.expectEqual(null, (Form{ .controls = &.{button} }).problem());
+    try std.testing.expect((Form{ .controls = &.{ button, button } }).problem().? == .duplicate_name);
     var bad = button;
     bad.name = "while";
-    try std.testing.expect((Form{ .name = "A", .controls = &.{bad} }).problem().? == .bad_name);
-    bad.name = "hwnd";
-    try std.testing.expect((Form{ .name = "A", .controls = &.{bad} }).problem().? == .bad_name);
+    try std.testing.expect((Form{ .controls = &.{bad} }).problem().? == .bad_name);
+    bad.name = "2nd";
+    try std.testing.expect((Form{ .controls = &.{bad} }).problem().? == .bad_name);
     bad = button;
-    bad.events = &.{.change};
-    try std.testing.expect((Form{ .name = "A", .controls = &.{bad} }).problem().? == .no_such_event);
-    bad.events = &.{ .click, .click };
-    try std.testing.expect((Form{ .name = "A", .controls = &.{bad} }).problem().? == .duplicate_event);
+    bad.handlers.set(.change, "edited");
+    try std.testing.expect((Form{ .controls = &.{bad} }).problem().? == .no_such_event);
+    bad = button;
+    bad.handlers.set(.click, "not a name");
+    try std.testing.expect((Form{ .controls = &.{bad} }).problem().? == .bad_name);
     bad = button;
     bad.text = "\xff";
-    try std.testing.expect((Form{ .name = "A", .controls = &.{bad} }).problem().? == .bad_text);
+    try std.testing.expect((Form{ .controls = &.{bad} }).problem().? == .bad_text);
+    try std.testing.expect((Form{ .title = "\xff" }).problem().? == .bad_text);
 }
 
-test "the stem of a form file" {
-    try std.testing.expectEqualStrings("main_form", file.stem("src/ui/main_form.rform"));
-    try std.testing.expectEqualStrings("other", file.stem("other.txt"));
-}
-
-test "a form file with several events and no title" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const form: Form = .{ .name = "A", .quit_on_close = false, .controls = &.{
-        .{ .kind = .textbox, .name = "t", .width = 8, .height = 8, .events = &.{ .change, .change } },
-    } };
-    var out: std.Io.Writer.Allocating = .init(arena);
-    try file.write(&form, &out.writer);
-    const again = try parse(arena, try arena.dupeSentinel(u8, out.written(), 0));
-    try std.testing.expectEqualDeep(form, again);
+test "forms that say the same" {
+    var a: Form.Control = .{ .id = 1, .kind = .button, .name = "ok", .width = 1, .height = 1 };
+    var b = a;
+    b.id = 7;
+    b.name = try std.testing.allocator.dupe(u8, "ok");
+    defer std.testing.allocator.free(b.name);
+    try std.testing.expect(Form.same(&.{ .controls = &.{a} }, &.{ .controls = &.{b} }));
+    a.handlers.set(.click, "done");
+    try std.testing.expect(!Form.same(&.{ .controls = &.{a} }, &.{ .controls = &.{b} }));
+    try std.testing.expect(!Form.same(&.{ .title = "A" }, &.{ .title = "B" }));
 }
