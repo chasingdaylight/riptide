@@ -96,7 +96,7 @@ pub const layout = @import("layout.zig");
 test {
     _ = @import("_test/types.zig");
     _ = @import("_test/txt_op.zig");
-    _ = @import("_test/build.zig");
+    _ = @import("_test/building.zig");
     _ = @import("_test/layout.zig");
     _ = @import("_test/interact.zig");
     _ = @import("_test/anim.zig");
