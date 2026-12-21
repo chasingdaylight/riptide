@@ -26,17 +26,21 @@ const theme: core.Theme = .{ .patterns = &.{
     .{ .tags = &.{"background"}, .linear = .{ .r = 0.03, .g = 0.05, .b = 0.1, .a = 1 } },
     .{ .tags = &.{"text"}, .linear = .{ .r = 0.85, .g = 0.85, .b = 0.9, .a = 1 } },
     .{ .tags = &.{"border"}, .linear = border },
+    .{ .tags = &.{"cursor"}, .linear = .{ .r = 0.4, .g = 0.9, .b = 0.4, .a = 1 } },
+    .{ .tags = &.{"selection"}, .linear = .{ .r = 0.2, .g = 0.4, .b = 0.9, .a = 0.5 } },
 } };
 
 /// What the test looks at after the last frame.
 const Built = struct {
     button: core.Signal,
     image: core.Signal,
+    line_edit: core.Signal,
 };
 
 /// A column 20 from the left and the top: a label, a button, a divider,
-/// an expander beside a sort header, and an image.
-fn build(ui: *State, sans: font.Tag, texture: *const rgl.RgbaImage) !Built {
+/// an expander beside a sort header, an image, and a line edit in a row
+/// that navigates it.
+fn build(ui: *State, sans: font.Tag, texture: *const rgl.RgbaImage, edit: *w.Edit) !Built {
     _ = try ui.push(.font, sans);
     defer _ = ui.pop(.font);
     _ = try ui.push(.font_size, 14);
@@ -70,7 +74,18 @@ fn build(ui: *State, sans: font.Tag, texture: *const rgl.RgbaImage) !Built {
     _ = try ui.setNext(.pref_width, .px(64, 1));
     _ = try ui.setNext(.pref_height, .px(32, 1));
     const image = try w.image(ui, texture, .nearest, .{ .max = .{ .x = 4, .y = 2 } }, .{ .r = 1, .g = 1, .b = 1, .a = 1 }, 0, "image");
-    return .{ .button = button, .image = image };
+    _ = try ui.spacer(.px(8, 1));
+    _ = try ui.push(.focus_hot, .on);
+    defer _ = ui.pop(.focus_hot);
+    _ = try ui.push(.focus_active, .on);
+    defer _ = ui.pop(.focus_active);
+    _ = try ui.setNext(.pref_height, .px(40, 1));
+    _ = try ui.setNext(.flags, core.box_flag.default_focus_nav_x);
+    _ = try ui.namedRowBegin("edit row");
+    _ = try ui.setNext(.pref_height, .px(40, 1));
+    const line_edit = try w.lineEdit(ui, edit, "", "edit");
+    _ = ui.rowEnd();
+    return .{ .button = button, .image = image, .line_edit = line_edit };
 }
 
 fn pixel(surface: *const rgl.Surface, x: f32, y: f32) RGBA {
@@ -94,21 +109,38 @@ test "widgets: a few widgets drawn with a real font" {
     defer h.deinit();
     h.theme = theme;
     h.icon_info.icon_font = sans;
+    var buf: [32]u8 = undefined;
+    var edit: w.Edit = .{ .buffer = &buf };
     var built: Built = undefined;
-    for (0..4) |i| {
-        // the button is at y 48 to 76
-        if (i == 1) try h.moveMouse(100, 62);
+    for (0..12) |i| {
+        // the line edit is at y 168 to 208, the button at 48 to 76
+        if (i == 1) {
+            try h.moveMouse(100, 188);
+            try h.press(.left);
+            try h.release(.left);
+            try h.press(.left);
+            try h.release(.left);
+        }
+        if (i == 3) {
+            try h.push(.{ .kind = .text, .string = "a line edit" });
+            try h.push(.{ .kind = .navigate, .delta_2s32 = .{ .x = -1, .y = 0 }, .delta_unit = .word, .flags = core.event_flag.keep_mark });
+            try h.moveMouse(100, 62);
+        }
         const ui = try h.begin();
-        built = try build(ui, sans, &texture);
+        built = try build(ui, sans, &texture, &edit);
         try h.end();
     }
     try testing.expect(built.button.hovering());
     try harness.expectRect(.{ 20, 48, 260, 76 }, built.button.box);
+    try harness.expectRect(.{ 20, 168, 260, 208 }, built.line_edit.box);
+    try testing.expectEqualStrings("a line edit", edit.text());
+    try testing.expectEqual(@as(u64, 7), edit.cursor);
+    try testing.expectEqual(@as(u64, 11), edit.mark);
 
     var bucket: draw.Bucket = .empty;
     const root = h.state.rootBox() orelse return error.TestUnexpectedResult;
     try draw_boxes.drawBoxes(arena, &h.state, &cache, root, &bucket);
-    var surface = try rgl.Surface.init(arena, 280, 200, .{ .sw = .{ .fill = window_fill } });
+    var surface = try rgl.Surface.init(arena, 280, 230, .{ .sw = .{ .fill = window_fill } });
     try draw.submit(&surface, &bucket);
     try draw_boxes.writePng(arena, &surface, ".zig-cache/tmp/riptide-ui-widgets.png");
 

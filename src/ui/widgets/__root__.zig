@@ -1,14 +1,15 @@
 //! The basic widgets, built of the core's boxes: labels, buttons, dividers,
-//! images, expanders and sort headers, floating panes. A port of the RAD
-//! Debugger's `src/ui/ui_basic_widgets.h` and `ui_basic_widgets.c`, commit
-//! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-//! Each widget is a function of the core's `State`; the rows and columns
-//! are the core's (`State.rowBegin` and the like). What the reference keeps
-//! in thread-local variables between a begin and its end is a value the
-//! begin returns.
+//! the line edit, images, expanders and sort headers, floating panes. A
+//! port of the RAD Debugger's `src/ui/ui_basic_widgets.h` and
+//! `ui_basic_widgets.c`, commit d33d0a49 of EpicGames/raddebugger; MIT,
+//! Copyright (c) Epic Games Tools. Each widget is a function of the core's
+//! `State`; the rows and columns are the core's (`State.rowBegin` and the
+//! like). What the reference keeps in thread-local variables between a
+//! begin and its end is a value the begin returns.
 
 const basic = @import("basic.zig");
 const image_mod = @import("image.zig");
+const line_edit = @import("line_edit.zig");
 const pane = @import("pane.zig");
 const special = @import("special.zig");
 
@@ -17,6 +18,9 @@ pub const label = basic.label;
 pub const labelMultiline = basic.labelMultiline;
 pub const button = basic.button;
 pub const hoverLabel = basic.hoverLabel;
+
+pub const Edit = line_edit.Edit;
+pub const lineEdit = line_edit.lineEdit;
 
 pub const image = image_mod.image;
 
@@ -28,5 +32,6 @@ pub const paneEnd = pane.paneEnd;
 
 test {
     _ = @import("_test/basic.zig");
+    _ = @import("_test/line_edit.zig");
     _ = @import("_test/draw.zig");
 }
