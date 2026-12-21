@@ -1,15 +1,13 @@
 //! Tests: a small interface built, laid out and hovered, drawn into a
 //! bucket and onto rgl's software surface with a real font; writes
-//! `.zig-cache/tmp/riptide-ui-core.png` to look at.
-//!
-//! The reference's `ui_core` does not draw boxes; the debugger's own code
-//! does. `drawBoxes` is a minimal stand-in for it, for this test only:
-//! backgrounds, a hot highlight, borders and text, in tree order.
+//! `.zig-cache/tmp/riptide-ui-core.png` to look at. The reference's
+//! `ui_core` does not draw boxes; `drawBoxes` is a minimal stand-in.
 
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../__root__.zig");
 const draw = rstd.rgl.drawlist;
+const draw_boxes = @import("../../_test/draw_boxes.zig");
 const font = rstd.rgl.font.cache;
 const fonts = @import("fonts.zig");
 const harness = @import("harness.zig");
@@ -17,8 +15,7 @@ const harness = @import("harness.zig");
 const testing = std.testing;
 const rgl = rstd.rgl;
 const flag = core.box_flag;
-const Allocator = std.mem.Allocator;
-const Box = core.Box;
+const drawBoxes = draw_boxes.drawBoxes;
 const Harness = harness.Harness;
 const RGBA = rgl.color.RGBA;
 const RGBAf32 = core.RGBAf32;
@@ -29,45 +26,6 @@ const button_bg: RGBAf32 = .{ .r = 0.03, .g = 0.05, .b = 0.1, .a = 1 };
 const button_border: RGBAf32 = .{ .r = 0.35, .g = 0.4, .b = 0.5, .a = 1 };
 const button_text: RGBAf32 = .{ .r = 0.85, .g = 0.85, .b = 0.9, .a = 1 };
 const label_text: RGBAf32 = .{ .r = 1, .g = 0.6, .b = 0.2, .a = 1 };
-const hot_overlay: RGBAf32 = .{ .r = 1, .g = 1, .b = 1, .a = 0.3 };
-
-/// Every box under `root`, in tree order: its background (lighter at the
-/// top by its hot animation), its text, then its border.
-fn drawBoxes(arena: Allocator, ui: *State, cache: *font.Cache, root: *Box, bucket: *draw.Bucket) !void {
-    var it: ?*Box = root;
-    while (it) |box| : (it = box.recDfPre(root).next) {
-        if (box.has(flag.draw_background)) {
-            const inst = try bucket.rect(arena, box.rect, box.background_color, 0, 0, 1);
-            inst.corner_radii = box.corner_radii;
-        }
-        if (box.has(flag.draw_hot_effects) and box.hot_t > 0.01) {
-            var top = hot_overlay;
-            top.a *= box.hot_t;
-            var bottom = top;
-            bottom.a = 0;
-            const inst = try bucket.rect(arena, box.rect, top, 0, 0, 1);
-            inst.corner_radii = box.corner_radii;
-            inst.colors[@backingInt(rgl.rect.Corner.bottom_left)] = bottom;
-            inst.colors[@backingInt(rgl.rect.Corner.bottom_right)] = bottom;
-        }
-        if (box.has(flag.draw_text)) if (box.font) |f| {
-            const trailer = try cache.runFromString(f, box.font_size, 0, 0, box.text_raster_flags, "...");
-            const p = ui.textPosition(box);
-            // the width left, from the text's start
-            const max_x = box.rect.max.x - box.text_padding - p.x;
-            try bucket.truncatedFancyRunList(arena, p, &box.display_fruns, max_x, trailer);
-        };
-        if (box.has(flag.draw_border)) {
-            var color = box.border_color;
-            // brighter while hot
-            color.r += (1 - color.r) * 0.5 * box.hot_t;
-            color.g += (1 - color.g) * 0.5 * box.hot_t;
-            color.b += (1 - color.b) * 0.5 * box.hot_t;
-            const inst = try bucket.rect(arena, box.rect, color, 0, 1, 1);
-            inst.corner_radii = box.corner_radii;
-        }
-    }
-}
 
 fn button(ui: *State, name: []const u8) !core.Signal {
     _ = try ui.setNext(.pref_width, .px(160, 1));
@@ -154,8 +112,5 @@ test "core: a label and two buttons, one hovered, drawn with a real font" {
         try testing.expect(pixel(&surface, @floatFromInt(x), @floatFromInt(y)).equals(window_fill));
     };
 
-    const png = try rgl.codecs.png.encode(arena, &surface.impl.sw.target);
-    const dir = std.Io.Dir.cwd();
-    try dir.createDirPath(testing.io, ".zig-cache/tmp");
-    try dir.writeFile(testing.io, .{ .sub_path = ".zig-cache/tmp/riptide-ui-core.png", .data = png });
+    try draw_boxes.writePng(arena, &surface, ".zig-cache/tmp/riptide-ui-core.png");
 }

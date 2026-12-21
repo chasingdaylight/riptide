@@ -18,6 +18,7 @@ pub const Harness = struct {
     mouse: PointF32 = .{ .x = -100, .y = -100 },
     buttons: [3]bool = @splat(false),
     theme: core.Theme = .{},
+    icon_info: core.IconInfo = .{},
     clipboard: ?[]const u8 = null,
     input: core.FrameInput = undefined,
 
@@ -58,6 +59,7 @@ pub const Harness = struct {
             .window = @fromBackingInt(1),
             .events = &self.events,
             .theme = self.theme,
+            .icon_info = self.icon_info,
             .animation_info = .{
                 .hot_animation_rate = 0.5,
                 .active_animation_rate = 0.5,
