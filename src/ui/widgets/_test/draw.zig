@@ -37,15 +37,45 @@ const Built = struct {
     line_edit: core.Signal,
 };
 
-/// A column 20 from the left and the top: a label, a button, a divider,
-/// an expander beside a sort header, an image, and a line edit in a row
-/// that navigates it.
-fn build(ui: *State, sans: font.Tag, texture: *const rgl.RgbaImage, edit: *w.Edit) !Built {
+/// Two columns 20 from the left and the top, 20 apart.
+fn build(ui: *State, sans: font.Tag, texture: *const rgl.RgbaImage, edit: *w.Edit, pt: *core.ScrollPt) !Built {
     _ = try ui.push(.font, sans);
     defer _ = ui.pop(.font);
     _ = try ui.push(.font_size, 14);
     defer _ = ui.pop(.font_size);
     _ = try ui.spacer(.px(20, 1));
+    const built = try leftColumn(ui, texture, edit);
+    _ = try ui.spacer(.px(20, 1));
+    try rightColumn(ui, pt);
+    return built;
+}
+
+/// A scroll list of twenty items, 200 by 140, scrolled to the fifth.
+fn rightColumn(ui: *State, pt: *core.ScrollPt) !void {
+    _ = try ui.setNext(.pref_width, .px(200, 1));
+    _ = try ui.setNext(.pref_height, .childrenSum(1));
+    _ = try ui.columnBegin();
+    defer _ = ui.columnEnd();
+    _ = try ui.spacer(.px(20, 1));
+    const params: w.ScrollListParams = .{
+        .dim_px = .{ .x = 200, .y = 140 },
+        .row_height_px = 28,
+        .cursor_range = .{ .{}, .{ .max = 20 } },
+        .item_range = .{ .max = 20 },
+    };
+    const sl = try w.scrollListBegin(ui, &params, pt, null, null);
+    defer sl.end(ui);
+    _ = try ui.push(.pref_width, .pct(1, 1));
+    defer _ = ui.pop(.pref_width);
+    var i = sl.visible_row_range.min;
+    while (i < sl.visible_row_range.max) : (i += 1) {
+        _ = try w.button(ui, try ui.buildArena().print("Item {d}", .{i}));
+    }
+}
+
+/// A column: a label, a button, a divider, an expander beside a sort
+/// header, an image, and a line edit in a row that navigates it.
+fn leftColumn(ui: *State, texture: *const rgl.RgbaImage, edit: *w.Edit) !Built {
     _ = try ui.setNext(.pref_width, .px(240, 1));
     _ = try ui.setNext(.pref_height, .childrenSum(1));
     _ = try ui.columnBegin();
@@ -109,8 +139,11 @@ test "widgets: a few widgets drawn with a real font" {
     defer h.deinit();
     h.theme = theme;
     h.icon_info.icon_font = sans;
+    h.icon_info.icon_kind_text_map.set(.up_arrow, "^");
+    h.icon_info.icon_kind_text_map.set(.down_arrow, "v");
     var buf: [32]u8 = undefined;
     var edit: w.Edit = .{ .buffer = &buf };
+    var pt: core.ScrollPt = .{ .idx = 4 };
     var built: Built = undefined;
     for (0..12) |i| {
         // the line edit is at y 168 to 208, the button at 48 to 76
@@ -127,7 +160,7 @@ test "widgets: a few widgets drawn with a real font" {
             try h.moveMouse(100, 62);
         }
         const ui = try h.begin();
-        built = try build(ui, sans, &texture, &edit);
+        built = try build(ui, sans, &texture, &edit, &pt);
         try h.end();
     }
     try testing.expect(built.button.hovering());
@@ -140,7 +173,7 @@ test "widgets: a few widgets drawn with a real font" {
     var bucket: draw.Bucket = .empty;
     const root = h.state.rootBox() orelse return error.TestUnexpectedResult;
     try draw_boxes.drawBoxes(arena, &h.state, &cache, root, &bucket);
-    var surface = try rgl.Surface.init(arena, 280, 230, .{ .sw = .{ .fill = window_fill } });
+    var surface = try rgl.Surface.init(arena, 520, 230, .{ .sw = .{ .fill = window_fill } });
     try draw.submit(&surface, &bucket);
     try draw_boxes.writePng(arena, &surface, ".zig-cache/tmp/riptide-ui-widgets.png");
 
