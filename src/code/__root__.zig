@@ -3,6 +3,7 @@
 
 pub const Layout = @import("Layout.zig");
 pub const Source = @import("Source.zig");
+pub const clip = @import("clip.zig");
 pub const files = @import("files.zig");
 pub const read = @import("read.zig");
 pub const standard = @import("standard.zig");
@@ -11,6 +12,7 @@ pub const template = @import("template.zig");
 pub const write = @import("write.zig");
 
 test {
+    _ = @import("_test/clip.zig");
     _ = @import("_test/read.zig");
     _ = @import("_test/standard.zig");
     _ = @import("_test/syntax.zig");
