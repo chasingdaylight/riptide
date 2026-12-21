@@ -1,10 +1,13 @@
 //! A panel's tab bar: its tabs, each with a close button, and a button
 //! that opens a new tab. A tab is pressed to select it, middle-clicked to
-//! close it, right-clicked for its menu.
+//! close it, right-clicked for its menu, and dragged to move it; a tab
+//! dropped on the panel goes to the bar, at the tab boundary nearest the
+//! mouse.
 //!
 //! After the tab parts of the "panel leaf UI" part of `rd_window_frame`
-//! ("compute tab build tasks", "build tab bar container", "build tab bar
-//! contents"; `src/raddbg/raddbg_core.c`), commit d33d0a49 of
+//! ("compute tab build tasks", "build tab bar container", "determine tab
+//! drop site", "build tab bar contents", "accept tab drops";
+//! `src/raddbg/raddbg_core.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The
 //! reference's icons are the main font's characters here, and its gear
 //! button, which edits a tab's settings, is not here.
@@ -19,6 +22,7 @@ const Panel = @import("Panel.zig");
 const View = @import("View.zig");
 
 const Allocator = std.mem.Allocator;
+const Key = core.Key;
 const State = core.State;
 const Tab = Panel.Tab;
 const flag = core.box_flag;
@@ -30,7 +34,7 @@ pub const add_icon = "+";
 const TabTask = struct { tab: *Tab, title: []const u8, width: f32 };
 
 /// Builds `panel`'s tab bar in `r.tab_bar`.
-pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: bool) core.Error!void {
+pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, catchall: Key, changing: bool) core.Error!void {
     const fs = ui.top(.font_size);
     const close_width = fs * 2.5;
     const tasks = try tabTasks(frame, ui, panel, changing, close_width);
@@ -43,6 +47,8 @@ pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: 
     const off_y: f32 = if (panel.tab_side == .max) r.tab_bar_height - r.tab_height else 0;
     bar.view_off.y = off_y;
     bar.view_off_target.y = off_y;
+    const drop_prev = dropPrev(ui, bar.rect, tasks);
+    const drop_active = frame.drag.isActive() and ui.dropHotKey().eql(catchall) and !isNoOp(frame, panel, tasks, drop_prev);
 
     _ = try ui.push(.focus_hot, .off);
     _ = try ui.push(.focus_active, .off);
@@ -70,11 +76,18 @@ pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: 
             _ = ui.pop(.corner_radius_01);
             _ = ui.pop(.corner_radius_00);
         }
-        for (tasks) |t| try tab(frame, ui, panel, r, t, changing, close_width);
+        if (drop_active and drop_prev == null) try dropSpot(ui, panel, r, catchall, changing);
+        for (tasks) |t| {
+            try tab(frame, ui, panel, r, t, changing, close_width);
+            if (drop_active and drop_prev == t.tab) try dropSpot(ui, panel, r, catchall, changing);
+        }
     }
     try addButton(frame, ui, panel, r, changing);
     _ = try ui.spacer(ui.em(0.5, 1));
     _ = ui.signalFromBox(bar);
+    if (drop_active and frame.drag.drop()) {
+        try frame.push(.{ .move_tab = .{ .tab = frame.drag.tab, .dst = panel.id, .prev = if (drop_prev) |p| p.id else null } });
+    }
 }
 
 /// Each tab's title and width: its title's, a close button's and an em,
@@ -105,10 +118,11 @@ fn textWidth(ui: *State, string: []const u8) core.Error!f32 {
 }
 
 /// A tab: a column as wide as the tab, holding the tab's box with its
-/// title and close button.
+/// title and close button; the tab dragged is hollow.
 fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, changing: bool, close_width: f32) core.Error!void {
     const fs = ui.top(.font_size);
     const selected = panel.selected_tab == t.tab;
+    const omit_name = frame.drag.isTab(t.tab.id);
     _ = try ui.setNext(.child_layout_axis, .y);
     _ = try ui.setNext(.pref_width, .px(t.width, 1));
     const column = try ui.buildBoxFromPrint(if (changing) 0 else flag.animate_pos_x, "tab_column_{d}", .{t.tab.id});
@@ -117,12 +131,14 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
         defer _ = ui.pop(.parent);
         _ = try ui.push(.pref_height, .px(r.tab_height, 1));
         defer _ = ui.pop(.pref_height);
-        _ = try ui.pushTag(if (selected) "" else "inactive");
+        _ = try ui.pushTag(if (omit_name) "hollow" else "");
+        defer _ = ui.popTag();
+        _ = try ui.pushTag(if (!omit_name and !selected) "inactive" else "");
         defer _ = ui.popTag();
         _ = try ui.spacer(.px(if (panel.tab_side == .max) r.tab_bar_height - r.tab_height - 1 else 1, 1));
         const box = try ui.buildBoxFromPrint(flag.draw_hot_effects | flag.draw_background | flag.draw_border |
             (if (selected) flag.draw_drop_shadow else 0) | flag.clickable, "tab_{d}", .{t.tab.id});
-        {
+        if (!omit_name) {
             _ = try ui.push(.parent, box);
             defer _ = ui.pop(.parent);
             _ = try ui.setNext(.pref_width, .pct(1, 0));
@@ -138,6 +154,8 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
         if (sig.pressed()) {
             try frame.push(.{ .focus_tab = .{ .panel = panel.id, .tab = t.tab.id } });
             try frame.push(.{ .focus_panel = panel.id });
+        } else if (sig.dragging() and !frame.drag.isActive() and ui.dragDelta().length() > 10) {
+            frame.drag.begin(panel.id, t.tab.id);
         } else if (sig.rightClicked()) {
             try frame.push(.{ .focus_tab = .{ .panel = panel.id, .tab = t.tab.id } });
             try frame.push(.{ .focus_panel = panel.id });
@@ -145,6 +163,57 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
         } else if (sig.middleClicked()) {
             try frame.push(.{ .close_tab = t.tab.id });
         }
+    }
+    _ = try ui.spacer(.px(@floor(fs * 0.4), 1));
+}
+
+/// The tab after which a tab dropped on the bar goes, none for the first
+/// place: the one whose end, on the bar's lower edge, is nearest the mouse.
+fn dropPrev(ui: *const State, bar: core.Bounds, tasks: []const TabTask) ?*Tab {
+    var best: f32 = 1000000;
+    var prev: ?*Tab = null;
+    var off: f32 = 0;
+    for (0..tasks.len + 1) |i| {
+        if (i > 0) off += tasks[i - 1].width;
+        const anchor: core.PointF32 = .{ .x = bar.min.x + off, .y = bar.max.y };
+        const d = ui.mouse.sub(anchor).length();
+        if (d < best) {
+            best = d;
+            prev = if (i > 0) tasks[i - 1].tab else null;
+        }
+    }
+    return prev;
+}
+
+/// Whether dropping after `prev` leaves the tab dragged where it is
+/// ("turn off drop visualization if this drag would be a no-op").
+fn isNoOp(frame: *const Frame, panel: *const Panel, tasks: []const TabTask, prev: ?*Tab) bool {
+    if (frame.drag.panel != panel.id) return false;
+    if (prev) |p| if (p.id == frame.drag.tab) return true;
+    for (tasks, 0..) |t, i| {
+        const before: ?*Tab = if (i == 0) null else tasks[i - 1].tab;
+        if (before == prev and t.tab.id == frame.drag.tab) return true;
+    }
+    return false;
+}
+
+/// The hollow space where the tab dragged would go, lit with the panel's
+/// catch-all site.
+fn dropSpot(ui: *State, panel: *const Panel, r: leaf.Rects, catchall: Key, changing: bool) core.Error!void {
+    const fs = ui.top(.font_size);
+    _ = try ui.setNext(.child_layout_axis, .y);
+    _ = try ui.setNext(.pref_width, .px(fs * 4, 1));
+    const column = try ui.buildBoxFromKey(if (changing) 0 else flag.animate_pos_x, .zero);
+    {
+        _ = try ui.push(.parent, column);
+        defer _ = ui.pop(.parent);
+        _ = try ui.push(.pref_height, .px(r.tab_height, 1));
+        defer _ = ui.pop(.pref_height);
+        _ = try ui.pushTag("hollow");
+        defer _ = ui.popTag();
+        _ = try ui.spacer(.px(if (panel.tab_side == .max) r.tab_bar_height - r.tab_height - 1 else 1, 1));
+        _ = try ui.setNext(.group_key, catchall);
+        _ = try ui.buildBoxFromKey(flag.draw_hot_effects | flag.draw_background | flag.draw_border | flag.clickable, .zero);
     }
     _ = try ui.spacer(.px(@floor(fs * 0.4), 1));
 }
