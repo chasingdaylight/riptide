@@ -2,9 +2,7 @@
 //! interface"; riptide#45)
 
 pub const core = @import("core/__root__.zig");
-pub const draw = @import("draw/__root__.zig");
 
 test {
     _ = core;
-    _ = draw;
 }

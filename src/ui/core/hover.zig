@@ -67,7 +67,7 @@ fn findHovered(self: *State, root: *Box) Allocator.Error!bool {
                     .min = .{ .x = text_pos.x, .y = rect.min.y },
                     .max = .{ .x = @min(text_pos.x + dim.x, rect.max.x), .y = rect.max.y },
                 };
-                if (truncated and base.contains(hover_rect, self.mouse) and !b.has(flag.disable_truncated_hover)) {
+                if (truncated and hover_rect.contains(self.mouse) and !b.has(flag.disable_truncated_hover)) {
                     const display = b.displayString();
                     // the reference compares the size of the walk's box, not the text's
                     if (!std.mem.eql(u8, display, self.string_hover_string) or box.font_size != self.string_hover_size) {
@@ -83,7 +83,7 @@ fn findHovered(self: *State, root: *Box) Allocator.Error!bool {
                 }
             }
             if (b != box and b.key.eql(self.hot_box_key)) return false;
-            if (b != box and base.contains(b.rect, self.mouse) and b.has(flag.draw_text)) return false;
+            if (b != box and b.rect.contains(self.mouse) and b.has(flag.draw_text)) return false;
         }
         it = rec.next;
     }

@@ -60,11 +60,11 @@ pub fn defaultNavigation(self: *State, scratch: Allocator) Allocator.Error!void 
         // the nearest across the locked axis, or the first
         var next_focus = focus_box;
         var best: f32 = 1000000;
-        const from = base.center(if (focus_box) |f| f.rect else .{});
+        const from = (if (focus_box) |f| f.rect else base.Bounds{}).center();
         for (candidates.items) |cand| {
             var distance: f32 = 0;
             if (axis_lock) |lock| {
-                const at = base.center(if (cand) |c| c.rect else .{});
+                const at = (if (cand) |c| c.rect else base.Bounds{}).center();
                 distance = @abs(base.get(at, lock.flip()) - base.get(from, lock.flip()));
             }
             if (distance < best and cand != focus_box) {

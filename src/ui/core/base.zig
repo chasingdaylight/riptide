@@ -1,9 +1,8 @@
 //! The few pieces of the reference's base layer the interface core uses:
-//! axes, sides, ranges, and the rectangle arithmetic on rgl's `Bounds`.
+//! axes, sides and ranges; its rectangle arithmetic is rgl's `Bounds`.
 //!
-//! After `Axis2`, `Side`, `Rng1U64`, `FuzzyMatchRangeList`,
-//! `contains_2f32`, `intersect_2f32`, `center_2f32` and `shift_2f32`
-//! (`src/base/base_math.h`, `base_math.c`, `base_strings.h`), commit
+//! After `Axis2`, `Side`, `Rng1U64` and `FuzzyMatchRangeList`
+//! (`src/base/base_math.h`, `base_strings.h`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const rstd = @import("rstd");
@@ -70,37 +69,9 @@ pub fn ptr(p: *PointF32, axis: Axis2) *f32 {
     };
 }
 
-/// The minimum inclusive, the maximum exclusive (`contains_2f32`).
-pub fn contains(r: Bounds, p: PointF32) bool {
-    return r.min.x <= p.x and p.x < r.max.x and r.min.y <= p.y and p.y < r.max.y;
-}
-
 /// `contains` of an optional rectangle; nothing is in none.
 pub fn containsOpt(r: ?Bounds, p: PointF32) bool {
-    return if (r) |b| contains(b, p) else false;
-}
-
-/// `intersect_2f32`
-pub fn intersect(a: Bounds, b: Bounds) Bounds {
-    return .{
-        .min = .{ .x = @max(a.min.x, b.min.x), .y = @max(a.min.y, b.min.y) },
-        .max = .{ .x = @min(a.max.x, b.max.x), .y = @min(a.max.y, b.max.y) },
-    };
-}
-
-/// `center_2f32`
-pub fn center(r: Bounds) PointF32 {
-    return .{ .x = (r.min.x + r.max.x) / 2, .y = (r.min.y + r.max.y) / 2 };
-}
-
-/// `shift_2f32`
-pub fn shift(r: Bounds, by: PointF32) Bounds {
-    return .{ .min = r.min.add(by), .max = r.max.add(by) };
-}
-
-/// `r` from its corner and size.
-pub fn fromPosSize(p: PointF32, size: PointF32) Bounds {
-    return .{ .min = p, .max = p.add(size) };
+    return if (r) |b| b.contains(p) else false;
 }
 
 /// The color's channels, for animating them one by one.
