@@ -7,7 +7,7 @@ const App = @import("App.zig");
 const Session = @import("../designer/Session.zig");
 const kinds = @import("../form/kinds.zig");
 const surface = @import("surface.zig");
-const win32 = @import("../win32/api.zig");
+const win32 = @import("rstd").win32.everything;
 
 const L = win32.L;
 const app = &App.app;
@@ -30,34 +30,36 @@ const row = 28;
 const first_check_id = 100;
 
 pub fn register(instance: ?win32.HINSTANCE) void {
-    _ = win32.RegisterClassExW(&.{
+    _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
+        .cbSize = @sizeOf(win32.WNDCLASSEXW),
         .lpfnWndProc = proc,
         .hInstance = instance,
         .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
         .hbrBackground = win32.GetSysColorBrush(win32.COLOR_BTNFACE),
         .lpszClassName = class_name,
-    });
+    }));
 }
 
 /// Makes the panel as a child of the frame
 pub fn create(parent: ?win32.HWND) void {
-    const panel = win32.CreateWindowExW(win32.WS_EX_CONTROLPARENT, class_name, null, win32.WS_CHILD | win32.WS_VISIBLE | win32.WS_CLIPCHILDREN, 0, 0, 0, 0, parent, null, app.instance, null);
+    const panel = win32.CreateWindowExW(win32.WS_EX_CONTROLPARENT, class_name, null, .{ .CHILD = 1, .VISIBLE = 1, .CLIPCHILDREN = 1 }, 0, 0, 0, 0, parent, null, app.instance, null);
     app.properties = panel;
-    const child = win32.WS_CHILD | win32.WS_VISIBLE;
-    heading = make(L("STATIC"), null, child, 0, 8, 8, 224, 20, 0);
+    const child: u32 = @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1 });
+    const tabstop: u32 = @bitCast(win32.WS_TABSTOP);
+    heading = make(L("STATIC"), null, child, .{}, 8, 8, 224, 20, 0);
     for (field_labels, 0..) |label, i| {
         const y: i32 = @intCast(36 + i * row);
-        labels[i] = make(L("STATIC"), label, child, 0, 8, y + 3, 56, 20, 0);
-        edits[i] = make(L("EDIT"), null, child | win32.WS_TABSTOP | win32.ES_AUTOHSCROLL, win32.WS_EX_CLIENTEDGE, 68, y, 164, 23, i + 1);
+        labels[i] = make(L("STATIC"), label, child, .{}, 8, y + 3, 56, 20, 0);
+        edits[i] = make(L("EDIT"), null, child | tabstop | win32.ES_AUTOHSCROLL, win32.WS_EX_CLIENTEDGE, 68, y, 164, 23, i + 1);
     }
     for (event_labels, 0..) |label, i| {
         const y: i32 = @intCast(36 + field_labels.len * row + 8 + i * 24);
-        checks[i] = make(L("BUTTON"), label, child | win32.WS_TABSTOP | win32.BS_AUTOCHECKBOX, 0, 68, y, 164, 20, first_check_id + i);
+        checks[i] = make(L("BUTTON"), label, child | tabstop | win32.BS_AUTOCHECKBOX, .{}, 68, y, 164, 20, first_check_id + i);
     }
 }
 
-fn make(class: [*:0]const u16, text: ?[*:0]const u16, style: u32, ex_style: u32, x: i32, y: i32, w: i32, h: i32, id: usize) ?win32.HWND {
-    const hwnd = win32.CreateWindowExW(ex_style, class, text, style, app.scale(x), app.scale(y), app.scale(w), app.scale(h), app.properties, @ptrFromInt(id), app.instance, null);
+fn make(class: [*:0]const u16, text: ?[*:0]const u16, style: u32, ex_style: win32.WINDOW_EX_STYLE, x: i32, y: i32, w: i32, h: i32, id: usize) ?win32.HWND {
+    const hwnd = win32.CreateWindowExW(ex_style, class, text, @bitCast(style), app.scale(x), app.scale(y), app.scale(w), app.scale(h), app.properties, @ptrFromInt(id), app.instance, null);
     _ = win32.SendMessageW(hwnd, win32.WM_SETFONT, @intFromPtr(app.font), 1);
     return hwnd;
 }
@@ -92,7 +94,7 @@ pub fn refresh() void {
         for (checks) |check| _ = win32.ShowWindow(check, win32.SW_HIDE);
     }
     // a form has no place of its own
-    const show: c_int = if (session.primary() != null) win32.SW_SHOW else win32.SW_HIDE;
+    const show: win32.SHOW_WINDOW_CMD = if (session.primary() != null) win32.SW_SHOW else win32.SW_HIDE;
     for ([_]Field{ .x, .y }) |field| {
         _ = win32.ShowWindow(labels[@backingInt(field)], show);
         _ = win32.ShowWindow(edits[@backingInt(field)], show);
@@ -105,7 +107,7 @@ fn setNumber(field: Field, value: i32) void {
 }
 
 fn number(field: Field, fallback: i32) i32 {
-    var buf: [16]u16 = undefined;
+    var buf: [16:0]u16 = undefined;
     const len: usize = @intCast(win32.GetWindowTextW(edits[@backingInt(field)], &buf, buf.len));
     var ascii: [16]u8 = undefined;
     for (buf[0..len], ascii[0..len]) |wide, *narrow| narrow.* = if (wide < 0x80) @intCast(wide) else '?';
@@ -170,7 +172,7 @@ pub fn owns(hwnd: ?win32.HWND) bool {
     return hwnd != null and win32.GetParent(hwnd) == app.properties;
 }
 
-fn proc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     if (message == win32.WM_COMMAND) {
         const code: u16 = @truncate(wparam >> 16);
         const id: u16 = @truncate(wparam);

@@ -13,7 +13,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 ## Rules
 
 - Zig 0.17.1, for the program, its build steps and its tools. No Python, Node or Java in the repository; scripts are bash or batch. The plan is to rewrite RIPTIDE in Cesium, so prefer plain data and functions to `comptime` machinery.
-- Windows x64 is the target. Code that is not about Windows (`src/form`, `src/codegen`, `src/designer`) uses no Windows call and is tested without a window; Windows calls live in `src/win32` and `src/gui`.
+- Windows x64 is the target. Code that is not about Windows (`src/form`, `src/codegen`, `src/designer`) uses no Windows call and is tested without a window; Windows calls live in `src/gui`, through rstd's zigwin32 (`rstd.win32`).
 - A form's generated code is part of the product: it compiles with `-Wall -Wextra -Werror` as C11 and as Zig 0.17.1, links only Windows, and says the same thing in both languages. A change to a generator changes `docs/forms.md` and the examples' generated files in the same pull request (`riptide gen --lang c` and `--lang zig` on each example's form; a test compares them).
 - No dependency is added without asking emanspeaks (the design's open question on dependencies).
 - rstd is the submodule `vendor/rstd` (randyos-org/rstd), as in zfls: clone with `--recurse-submodules`, since rstd has a submodule of its own. Its `rgl` draws the interface. A change RIPTIDE needs in rstd is made there, under rstd's own `CLAUDE.md` (its issues and IDs, the `randyos-agent` app), on rstd's branch `riptide`, which was made from its `dev` for this (emanspeaks, 2026-12-21); the pointer here moves to a commit that is pushed there.

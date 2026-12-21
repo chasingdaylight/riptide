@@ -1,10 +1,12 @@
 //! What the design surface draws over the form: the marks of the selected
 //! controls and the rubber band
 
+const std = @import("std");
+
 const App = @import("App.zig");
 const Session = @import("../designer/Session.zig");
 const geometry = @import("../designer/geometry.zig");
-const win32 = @import("../win32/api.zig");
+const win32 = @import("rstd").win32.everything;
 
 const app = &App.app;
 
@@ -18,12 +20,12 @@ var edges: [4]?win32.HWND = @splat(null);
 pub fn paint(dc: ?win32.HDC) void {
     const session = &app.session;
     const lead = session.primary() orelse return;
-    const blue = win32.rgb(0x00, 0x78, 0xd4);
+    const blue: win32.COLORREF = .rgb(0x00, 0x78, 0xd4);
     const pen = win32.CreatePen(win32.PS_SOLID, 1, blue);
     defer _ = win32.DeleteObject(pen);
     const solid = win32.CreateSolidBrush(blue);
     defer _ = win32.DeleteObject(solid);
-    const hollow = win32.CreateSolidBrush(win32.rgb(0xff, 0xff, 0xff));
+    const hollow = win32.CreateSolidBrush(.rgb(0xff, 0xff, 0xff));
     defer _ = win32.DeleteObject(hollow);
     const old_pen = win32.SelectObject(dc, pen);
     defer _ = win32.SelectObject(dc, old_pen);
@@ -46,17 +48,18 @@ pub fn paint(dc: ?win32.HDC) void {
 }
 
 pub fn register(instance: ?win32.HINSTANCE) void {
-    _ = win32.RegisterClassExW(&.{
+    _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
+        .cbSize = @sizeOf(win32.WNDCLASSEXW),
         .lpfnWndProc = edgeProc,
         .hInstance = instance,
         .hbrBackground = win32.GetStockObject(win32.DKGRAY_BRUSH),
         .lpszClassName = edge_class,
-    });
+    }));
 }
 
 /// Makes the band's edges, hidden, on the form's client area
 pub fn create() void {
-    for (&edges) |*edge| edge.* = win32.CreateWindowExW(0, edge_class, null, win32.WS_CHILD | win32.WS_CLIPSIBLINGS, 0, 0, 0, 0, app.host, null, app.instance, null);
+    for (&edges) |*edge| edge.* = win32.CreateWindowExW(.{}, edge_class, null, .{ .CHILD = 1, .CLIPSIBLINGS = 1 }, 0, 0, 0, 0, app.host, null, app.instance, null);
 }
 
 /// Shows the rubber band at `r`, in the form's pixels, over the form and its controls
@@ -76,11 +79,11 @@ pub fn hideBand() void {
 }
 
 fn showEdge(i: usize, x: c_int, y: c_int, width: c_int, height: c_int) void {
-    _ = win32.SetWindowPos(edges[i], null, x, y, width, height, win32.SWP_SHOWWINDOW | win32.SWP_NOACTIVATE);
+    _ = win32.SetWindowPos(edges[i], null, x, y, width, height, .{ .SHOWWINDOW = 1, .NOACTIVATE = 1 });
 }
 
 // the band lets the mouse through to the form
-fn edgeProc(hwnd: win32.HWND, message: c_uint, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+fn edgeProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     if (message == win32.WM_NCHITTEST) return win32.HTTRANSPARENT;
     return win32.DefWindowProcW(hwnd, message, wparam, lparam);
 }
