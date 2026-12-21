@@ -6,12 +6,14 @@ pub const dark_theme = @import("dark_theme.zig");
 pub const Demo = @import("demo.zig");
 pub const Input = @import("Input.zig");
 pub const paint = @import("paint/__root__.zig");
+pub const panels = @import("panels/__root__.zig");
 pub const widgets = @import("widgets/__root__.zig");
 
 test {
     _ = core;
     _ = dark_theme;
     _ = paint;
+    _ = panels;
     _ = widgets;
     _ = @import("_test/dark_theme.zig");
     _ = @import("_test/demo.zig");

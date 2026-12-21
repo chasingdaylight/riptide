@@ -31,7 +31,42 @@ pub const Axis2 = enum(u1) {
 };
 
 /// `Side`
-pub const Side = enum { min, max };
+pub const Side = enum {
+    min,
+    max,
+
+    /// `side_flip`
+    pub fn flip(self: Side) Side {
+        return switch (self) {
+            .min => .max,
+            .max => .min,
+        };
+    }
+};
+
+/// `Dir2`; the reference's invalid direction is `null` where one is optional.
+pub const Dir2 = enum {
+    left,
+    up,
+    right,
+    down,
+
+    /// `axis2_from_dir2`
+    pub fn axis(self: Dir2) Axis2 {
+        return switch (self) {
+            .left, .right => .x,
+            .up, .down => .y,
+        };
+    }
+
+    /// `side_from_dir2`
+    pub fn side(self: Dir2) Side {
+        return switch (self) {
+            .left, .up => .min,
+            .right, .down => .max,
+        };
+    }
+};
 
 /// `Rng1U64`
 pub const RangeU64 = rstd.rgl.drawlist.RangeU64;

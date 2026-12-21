@@ -22,6 +22,7 @@ pub const wm = @import("wm.zig");
 
 pub const Axis2 = base.Axis2;
 pub const Side = base.Side;
+pub const Dir2 = base.Dir2;
 pub const RangeU64 = base.RangeU64;
 pub const RangeI64 = base.RangeI64;
 pub const FuzzyMatchRanges = base.FuzzyMatchRanges;
@@ -30,6 +31,7 @@ pub const PointF32 = base.PointF32;
 pub const RGBAf32 = base.RGBAf32;
 pub const clamp = base.clamp;
 pub const axisComponent = base.get;
+pub const axisPtr = base.ptr;
 
 pub const Key = key.Key;
 pub const hashPart = key.hashPart;
