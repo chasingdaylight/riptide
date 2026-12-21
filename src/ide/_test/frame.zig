@@ -22,7 +22,7 @@ const Fixture = struct {
         errdefer self.cache.deinit();
         const main = try fonts.open(&self.cache, fonts.segoe);
         const code = try fonts.open(&self.cache, fonts.consolas);
-        try self.frame.init(testing.allocator, .{ .main = main, .code = code });
+        try self.frame.init(testing.allocator, .{ .main = main, .code = code }, null);
         self.h = .init(&self.cache);
         self.h.theme = dark_theme.theme;
     }
@@ -86,7 +86,7 @@ test "ide: the default layout has four panels, the code focused" {
     var it: ?*@import("../../ui/panels/Panel.zig") = tree.root;
     while (it) |p| : (it = p.nextPre(tree.root)) leaves += @intFromBool(p.isLeaf());
     try testing.expectEqual(@as(usize, 4), leaves);
-    try testing.expectEqualStrings("hello_zig", tree.focused.selected_tab.?.view);
+    try testing.expectEqualStrings("hello_zig", (tree.focused.selected_tab orelse return error.TestUnexpectedResult).view);
 }
 
 test "ide: the View menu opens a view in the focused panel" {
@@ -99,7 +99,7 @@ test "ide: the View menu opens a view in the focused panel" {
     try f.click(.left, "###cmd_Watch");
     const focused = f.frame.tree.focused;
     try testing.expectEqual(@as(usize, 3), focused.tabs.items.len);
-    try testing.expectEqualStrings("watch", focused.selected_tab.?.view);
+    try testing.expectEqualStrings("watch", (focused.selected_tab orelse return error.TestUnexpectedResult).view);
     try testing.expectEqualStrings("Watch", f.frame.status);
 }
 

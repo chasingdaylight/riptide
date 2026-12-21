@@ -49,12 +49,16 @@ panel_frame: panels.Frame,
 /// What was last chosen, for the status bar.
 status: []const u8 = "Ready",
 
-/// The frame with the default layout. `self` must not move afterward:
-/// the views are given it.
-pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts) Allocator.Error!void {
+/// The frame with the panels of `layout`, config text, or the default
+/// layout without one or when it has no panels. `self` must not move
+/// afterward: the views are given it.
+pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, layout: ?[]const u8) Allocator.Error!void {
     const tree = try gpa.create(panels.Tree);
     errdefer gpa.destroy(tree);
-    tree.* = try default_layout.build(gpa);
+    tree.* = if (layout) |text| panels.config.read(gpa, text) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NoPanels => try default_layout.build(gpa),
+    } else try default_layout.build(gpa);
     self.* = .{ .fonts = fonts, .tree = tree, .panel_frame = .init(gpa, tree, &views.rules) };
     self.panel_frame.user = self;
 }

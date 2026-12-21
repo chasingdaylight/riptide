@@ -5,6 +5,7 @@ const sysinfo = @import("builtin");
 
 const check = @import("commands/check.zig");
 const files = @import("code/files.zig");
+const ide = @import("ide/__root__.zig");
 const init_command = @import("commands/init.zig");
 const ui_window = @import("gui/ui_window.zig");
 const window = @import("gui/window.zig");
@@ -15,14 +16,15 @@ const usage =
     \\Usage: riptide [NAME.form.zig | NAME.form.c]
     \\       riptide check FORM...
     \\       riptide init --lang c|zig [DIR]
-    \\       riptide ui
+    \\       riptide ui [--user FILE]
     \\       riptide version | help
     \\
     \\Without a command, riptide opens its window, with the form if one is named.
     \\"check" reads forms as the designer does and says what keeps one from being
     \\read. "init" writes the standard files that forms use into DIR (or here); a
     \\file that exists is left as it is. "ui" opens a window drawn whole by the
-    \\interface layer RIPTIDE is moving to, with panels of sample views.
+    \\interface layer RIPTIDE is moving to, with panels of sample views; their
+    \\layout is kept in FILE, by default %APPDATA%\riptide\default.riptide_user.
     \\
 ;
 
@@ -52,7 +54,11 @@ pub fn main(init: std.process.Init) !u8 {
             try out.writeAll("riptide: the window is for Windows only so far; see \"riptide help\"\n");
             return 1;
         }
-        return ui_window.run(init.gpa, io, out);
+        const user_path = if (args.len >= 3 and std.mem.eql(u8, args[1], "--user"))
+            args[2]
+        else
+            try ide.user_file.defaultPath(arena, init.environ_map);
+        return ui_window.run(init.gpa, io, out, user_path);
     }
     if (std.mem.eql(u8, command, "version") or std.mem.eql(u8, command, "--version")) {
         try out.print("riptide {s}\n", .{version});

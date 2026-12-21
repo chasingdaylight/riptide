@@ -47,8 +47,10 @@ const Window = struct {
 var window: Window = undefined;
 
 /// Opens the window and returns the program's exit code when it is
-/// closed; says on `out` which font is missing, if one is.
-pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer) !u8 {
+/// closed; says on `out` which font is missing, if one is. The layout is
+/// read from the user's file at `user_path` and written back to it at the
+/// end.
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     var fonts: ide.Frame.Fonts = undefined;
@@ -61,8 +63,11 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer) !u8 {
             else => return err,
         };
     }
+    var layout_arena: std.heap.ArenaAllocator = .init(gpa);
+    defer layout_arena.deinit();
+    const layout = if (user_path) |p| try ide.user_file.load(layout_arena.allocator(), io, p) else null;
     var frame_ui: ide.Frame = undefined;
-    try frame_ui.init(gpa, fonts);
+    try frame_ui.init(gpa, fonts, layout);
     defer frame_ui.deinit();
     var qpc_per_s: win32.LARGE_INTEGER = undefined;
     _ = win32.QueryPerformanceFrequency(&qpc_per_s);
@@ -104,6 +109,11 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer) !u8 {
     while (win32.GetMessageW(&msg, null, 0, 0) > 0) {
         _ = win32.TranslateMessage(&msg);
         _ = win32.DispatchMessageW(&msg);
+    }
+    if (user_path) |p| {
+        const text = try ui.panels.config.write(gpa, frame_ui.tree);
+        defer gpa.free(text);
+        ide.user_file.save(io, p, text) catch |err| try out.print("riptide ui: the layout was not saved to {s}: {s}\n", .{ p, @errorName(err) });
     }
     if (window.failure) |err| return err;
     return @intCast(msg.wParam & 0xff);

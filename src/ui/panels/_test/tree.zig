@@ -64,7 +64,7 @@ test "panels: a split across the parent's axis makes a parent; along it, a sibli
     // across: `c` and a new panel above it share its place
     const d = try tree.split(c, .up);
     try testing.expectEqual(d, c.prev);
-    try testing.expectEqual(core.Axis2.y, d.parent.?.split_axis);
+    try testing.expectEqual(core.Axis2.y, (d.parent orelse return error.TestUnexpectedResult).split_axis);
     try expectRect(.{ 333, 0, 667, 500 }, &tree, d);
     try expectRect(.{ 333, 500, 667, 1000 }, &tree, c);
 }
@@ -143,7 +143,7 @@ test "panels: a tab moved out of its panel's last place closes the panel" {
     try expectViews(&.{ "watch", "targets", "output" }, l.middle);
     try testing.expectEqual(targets, l.middle.selected_tab);
     try testing.expectEqual(l.middle, tree.focused);
-    try testing.expectEqual(@as(u64, 2), tree.root.last.?.child_count);
+    try testing.expectEqual(@as(u64, 2), (tree.root.last orelse return error.TestUnexpectedResult).child_count);
     try expectRect(.{ 700, 0, 1000, 667 }, &tree, l.middle);
 
     // moved within its panel, to the front
@@ -236,11 +236,11 @@ test "panels: the next and previous tab and panel, around the ends" {
     const watch = l.middle.tabs.items[0];
     tree.focusTab(l.middle, watch);
     tree.cycleTab(.next);
-    try testing.expectEqualStrings("output", l.middle.selected_tab.?.view);
+    try testing.expectEqualStrings("output", (l.middle.selected_tab orelse return error.TestUnexpectedResult).view);
     tree.cycleTab(.next);
     try testing.expectEqual(watch, l.middle.selected_tab);
     tree.cycleTab(.prev);
-    try testing.expectEqualStrings("output", l.middle.selected_tab.?.view);
+    try testing.expectEqualStrings("output", (l.middle.selected_tab orelse return error.TestUnexpectedResult).view);
 }
 
 test "panels: tabs on the bottom pass to a panel split beside" {
@@ -257,8 +257,8 @@ test "panels: panels and tabs are found by ID" {
     var tree: Tree = try .init(testing.allocator, .x);
     defer tree.deinit();
     const l = try defaultLayout(&tree);
-    try testing.expectEqual(l.middle, tree.panelFromId(l.middle.id).?);
+    try testing.expectEqual(l.middle, (tree.panelFromId(l.middle.id) orelse return error.TestUnexpectedResult));
     const output = l.middle.tabs.items[1];
-    try testing.expectEqual(output, tree.tabFromId(output.id).?);
+    try testing.expectEqual(output, (tree.tabFromId(output.id) orelse return error.TestUnexpectedResult));
     try testing.expectEqual(@as(?*Panel, null), tree.panelFromId(output.id));
 }
