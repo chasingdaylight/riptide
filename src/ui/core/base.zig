@@ -117,3 +117,9 @@ pub fn fromChannels(v: [4]f32) RGBAf32 {
 pub fn isSpace(c: u8) bool {
     return c == ' ' or c == '\t' or c == '\n' or c == '\r' or c == 0x0c or c == 0x0b;
 }
+
+/// The reference's `Clamp(a, x, b)`: `a` below it, then `b` above it,
+/// without asserting `a <= b`.
+pub fn clamp(a: f32, x: f32, b: f32) f32 {
+    return if (x < a) a else if (x > b) b else x;
+}

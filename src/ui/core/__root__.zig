@@ -7,10 +7,15 @@
 //! on, and what the reference asks the window manager is the frame's input
 //! (`FrameInput`) and output (`FrameOutput`).
 
+const anim = @import("anim.zig");
 const base = @import("base.zig");
 const event = @import("event.zig");
+const frame = @import("frame.zig");
 const key = @import("key.zig");
+const signal = @import("signal.zig");
 const size = @import("size.zig");
+const stacks = @import("stacks.zig");
+const theme = @import("theme.zig");
 const txt_op = @import("txt_op.zig");
 
 pub const wm = @import("wm.zig");
@@ -20,6 +25,9 @@ pub const Side = base.Side;
 pub const RangeU64 = base.RangeU64;
 pub const RangeI64 = base.RangeI64;
 pub const FuzzyMatchRanges = base.FuzzyMatchRanges;
+pub const Bounds = base.Bounds;
+pub const PointF32 = base.PointF32;
+pub const RGBAf32 = base.RGBAf32;
 
 pub const Key = key.Key;
 pub const hashPart = key.hashPart;
@@ -48,7 +56,43 @@ pub const scannedColumnFromColumn = txt_op.scannedColumnFromColumn;
 pub const singleLineTxtOpFromEvent = txt_op.singleLineTxtOpFromEvent;
 pub const pushStringReplaceRange = txt_op.pushStringReplaceRange;
 
+pub const State = @import("State.zig");
+pub const Box = @import("Box.zig");
+pub const BoxFlags = Box.Flags;
+pub const box_flag = Box.flag;
+pub const BoxRec = Box.Rec;
+pub const TextAlign = Box.TextAlign;
+pub const CustomDraw = Box.CustomDraw;
+pub const CustomDrawFn = Box.CustomDrawFn;
+
+pub const Signal = signal.Signal;
+pub const SignalFlags = signal.SignalFlags;
+pub const signal_flag = signal.signal_flag;
+pub const Nav = signal.Nav;
+
+pub const IconKind = theme.IconKind;
+pub const IconInfo = theme.IconInfo;
+pub const ThemePattern = theme.ThemePattern;
+pub const Theme = theme.Theme;
+pub const AnimationInfo = theme.AnimationInfo;
+pub const FocusKind = theme.FocusKind;
+
+pub const Stack = stacks.Stack;
+pub const Stacks = stacks.Stacks;
+pub const StackId = stacks.Id;
+pub const StackValue = stacks.Value;
+
+pub const FrameInput = frame.FrameInput;
+pub const FrameOutput = frame.FrameOutput;
+pub const Error = frame.Error;
+
+pub const AnimParams = anim.AnimParams;
+pub const AnimOptions = anim.AnimOptions;
+
+pub const layout = @import("layout.zig");
+
 test {
     _ = @import("_test/types.zig");
     _ = @import("_test/txt_op.zig");
+    _ = @import("_test/build.zig");
 }
