@@ -13,13 +13,13 @@ const std = @import("std");
 const rgl = @import("rstd").rgl;
 const color_tooltip = @import("color_tooltip.zig");
 const core = @import("../core/__root__.zig");
-const hsv = @import("hsv.zig");
 
 const Allocator = std.mem.Allocator;
 const Bounds = core.Bounds;
 const Box = core.Box;
 const Bucket = rgl.drawlist.Bucket;
 const Corner = rgl.rect.Corner;
+const HSVAf32 = rgl.color.HSVAf32;
 const PointF32 = core.PointF32;
 const RGBAf32 = core.RGBAf32;
 const Signal = core.Signal;
@@ -47,12 +47,17 @@ fn setColors(inst: *rgl.rect.Instance, corners: []const Corner, c: RGBAf32) void
     for (corners) |k| inst.colors[@backingInt(k)] = c;
 }
 
+/// Hue `h` at full saturation and value, in linear light.
+fn hueColor(h: f32) RGBAf32 {
+    return (HSVAf32{ .h = h, .s = 1, .v = 1, .a = 1 }).toRGBAf32().toLinear(srgb);
+}
+
 /// `ui_sat_val_picker_draw`
 fn drawSatVal(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fnt.Error!void {
     const d = data(user_data) orelse return;
-    var hue = hsv.rgbaFromHsva(d.hue, 1, 1, 1).toLinear(srgb);
-    // a pixel inside the box (`pad_2f32` by -1)
-    const r: Bounds = .{ .min = box.rect.min.add(.{ .x = 1, .y = 1 }), .max = box.rect.max.sub(.{ .x = 1, .y = 1 }) };
+    var hue = hueColor(d.hue);
+    // a pixel inside the box
+    const r = box.rect.pad(-1);
     _ = try bucket.rect(arena, r, hue, 4, 0, 1);
     // white from the left, then black from the bottom, three times as the reference
     hue.a = 0;
@@ -99,8 +104,8 @@ fn drawHue(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque)
         const h0: f32 = @as(f32, @floatFromInt(seg)) / 6;
         const h1: f32 = @as(f32, @floatFromInt(seg + 1)) / 6;
         const inst = try bucket.rect(arena, r, .blank, 0, 0, 0);
-        setColors(inst, &.{ .top_left, .top_right }, hsv.rgbaFromHsva(h0, 1, 1, 1).toLinear(srgb));
-        setColors(inst, &.{ .bottom_left, .bottom_right }, hsv.rgbaFromHsva(h1, 1, 1, 1).toLinear(srgb));
+        setColors(inst, &.{ .top_left, .top_right }, hueColor(h0));
+        setColors(inst, &.{ .bottom_left, .bottom_right }, hueColor(h1));
         r = r.shift(.{ .x = 0, .y = segment });
     }
     try drawBarIndicator(box, bucket, arena, d.hue);

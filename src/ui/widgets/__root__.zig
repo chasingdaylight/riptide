@@ -11,7 +11,6 @@
 const basic = @import("basic.zig");
 const color_picker = @import("color_picker.zig");
 const color_tooltip = @import("color_tooltip.zig");
-const hsv = @import("hsv.zig");
 const image_mod = @import("image.zig");
 const line_edit = @import("line_edit.zig");
 const pane = @import("pane.zig");
@@ -55,7 +54,6 @@ pub const colorTooltip = color_tooltip.colorTooltip;
 pub const satValPicker = color_picker.satValPicker;
 pub const huePicker = color_picker.huePicker;
 pub const alphaPicker = color_picker.alphaPicker;
-pub const rgbaFromHsva = hsv.rgbaFromHsva;
 
 test {
     _ = @import("_test/basic.zig");

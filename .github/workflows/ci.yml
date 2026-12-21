@@ -1,8 +1,8 @@
 name: CI
 
 # Modeled on Skein's ci.yml. Every pull request into main and every push to
-# main builds RIPTIDE, runs its unit tests and compiles the examples'
-# generated code on Windows, and checks zig fmt and the Markdown. Pushes to
+# main builds RIPTIDE, runs its unit tests and compiles the examples
+# on Windows, and checks zig fmt and the Markdown. Pushes to
 # dev and pull requests into it are not run: dev is checked as a whole by the
 # pull request that releases it (to main), which each merge into dev restarts;
 # start the workflow by hand on a branch to check it alone
@@ -55,19 +55,12 @@ jobs:
       - name: Unit tests
         run: zig build test --summary line
 
-      # the generated code compiles as C11 with -Werror and as Zig
+      # the examples' forms and the standard files compile as C11 with -Werror and as Zig
       - name: Examples
         run: zig build examples
 
       - name: The binary runs
         run: ./zig-out/bin/riptide version
-
-      # the generators say what the examples' kept files say
-      - name: riptide gen, on the example
-        run: |
-          ./zig-out/bin/riptide gen --lang c examples/hello/hello.rform
-          ./zig-out/bin/riptide gen --lang zig examples/hello/hello.rform
-          git diff --exit-code examples
 
   lint:
     name: Lint
@@ -89,7 +82,7 @@ jobs:
       # reports only, until emanspeaks has a first word list (#23)
       - name: Spelling
         continue-on-error: true
-        run: source .github/workflows/linters.sh && npx --yes "cspell@$CSPELL_VERSION" --no-progress "**/*.md" "src/**" "build/**" build.zig "examples/**" ".github/**"
+        run: bash .github/workflows/spelling.sh
 
   ci:
     name: CI

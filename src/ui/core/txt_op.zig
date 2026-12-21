@@ -149,11 +149,7 @@ pub fn pushStringReplaceRange(arena: Allocator, string: []const u8, range: Range
     if (r.max > string.len) r.max = string.len;
     const min: usize = @intCast(r.min);
     const max: usize = @intCast(@max(r.max, r.min));
-    const out = try arena.alloc(u8, string.len - (max - min) + replace.len);
-    @memcpy(out[0..min], string[0..min]);
-    @memcpy(out[min..][0..replace.len], replace);
-    @memcpy(out[min + replace.len ..], string[max..]);
-    return out;
+    return std.mem.concat(arena, u8, &.{ string[0..min], replace, string[max..] });
 }
 
 /// `str8_substr`: the part of `s` in `r`, clamped to its end.

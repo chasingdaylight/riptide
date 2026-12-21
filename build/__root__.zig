@@ -3,6 +3,7 @@ const std = @import("std");
 pub const zon = @import("../build.zig.zon");
 pub const rstd = @import("rstd");
 const examples = @import("examples.zig");
+const tree_sitter = @import("tree_sitter.zig");
 
 const rstdbuild = rstd.buildutils;
 
@@ -25,6 +26,8 @@ pub fn build(b: *std.Build) !void {
     // rstd (vendor/rstd): rgl draws the interface; no Vulkan back end yet
     const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none });
     rstd_mod.addImportToModule(mod);
+    // reads forms (src/code)
+    mod.addImport("tree_sitter", tree_sitter.module(b, target, optimize));
 
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
     b.installArtifact(exe);

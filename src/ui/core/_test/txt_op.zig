@@ -55,6 +55,7 @@ test "core: typing inserts at the cursor and replaces a selection" {
 
     var l: Line = .init("abcd", 2, 2);
     try l.apply(arena, .{ .kind = .text, .string = "xy" });
+    // cspell:ignore abxycd
     try testing.expectEqualStrings("abxycd", l.text());
     try testing.expectEqual(@as(u64, 4), l.cursor);
     try testing.expectEqual(@as(u64, 4), l.mark);

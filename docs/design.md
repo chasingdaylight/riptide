@@ -21,7 +21,7 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 
 ## Principles
 
-1. **The generated code is ordinary code.** A form in C compiles with any Windows C compiler and links only Windows; a form in Zig declares the Win32 it uses and imports nothing but `std`. Nobody needs RIPTIDE to build a project that was designed in it.
+1. **The generated code is ordinary code.** A form in C compiles with any Windows C compiler and links only Windows; a form in Zig imports `std` and zigwin32, the Win32 bindings a Zig program for Windows has anyway, and declares no Win32 of its own (emanspeaks, 2026-12-21; #87). Nobody needs RIPTIDE to build a project that was designed in it.
 2. **The form is code, and the code is the truth** (emanspeaks, 2026-12-21). A form is a table in the project's own language, in a file the designer owns and reads back; there is no second file that the code is made from. The project's other code lives in its own files and is never touched. There are no marked regions to keep intact.
 3. **Text files, in git.** A form is source code that diffs and merges line by line. Settings and layouts are text too.
 4. **Fast and direct.** Starts at once, draws every frame itself, never waits on a language server or a debugger to stay responsive: those run beside the interface, not in it.
@@ -87,9 +87,9 @@ const RiptideControl hello_controls[HELLO_COUNT] = {
 const RiptideFormDesc hello_form = { .title = L"Hello from RIPTIDE", .width = 340, .height = 150, .controls = hello_controls, .count = HELLO_COUNT };
 ```
 
-**What the designer reads.** Only that file, and in it only the enumeration, the table and the description. A field's value is a literal (a string, a whole number, `true` or `false`), a name from the standard file's enumerations, or, for an event, the name of a function. Zig's own parser (`std.zig.Ast`) reads the Zig file; a small reader of this subset of C reads the C file, until tree-sitter is there to do it. The designer never guesses: a row it cannot read (an expression, a macro, a field it does not know) is reported with its line, the form does not open, and the file is left as it is. A file it can read is written back whole on save, in one fixed layout, so a hand edit that keeps to the shape survives and its spacing and comments inside the table do not.
+**What the designer reads, and how it writes.** Only that file, and in it only the enumeration, the table and the description. A field's value is a literal (a string, a whole number, `true` or `false`), a name from the standard file's enumerations, or, for an event, the name of a function. Both languages are read with tree-sitter (its C and Zig grammars; emanspeaks, 2026-12-21), which gives the designer the file's syntax tree with every node's place in the text. The designer never guesses: a row it cannot read (an expression, a macro, a field it does not know) is reported with its line, the form does not open, and the file is left as it is. It writes by editing the text at the nodes it changed, not by writing the file anew: a changed value replaces that value alone, a new control adds a row and a name, a removed one takes its row out, and everything else in the file stays byte for byte, comments included (emanspeaks, 2026-12-21). A comment belongs to the row it stands on or directly above and moves or goes with it.
 
-**Events.** An event handled is a function named in the control's row, so a handler that is missing is an error when the project is built, in both languages: C declares the function in `hello.form.h` and the linker wants it; Zig's file imports the project's file of handlers by a name the form's description gives. The designer writes a handler's name into the row; writing the handler's stub into the project's code is the editor's work (#38).
+**Events.** Handlers are optional (emanspeaks, 2026-12-21): a control whose row names no function for an event does nothing when it happens, and a row that names one has that function called for that event. C declares the functions named in `hello.form.h`; Zig's file imports the project's file of handlers by a name the form's description gives. The designer writes a handler's name into the row; writing the handler's stub into the project's code is the editor's work (#38).
 
 **What this replaces.** The first version kept each form in a file of its own (`NAME.rform`, in ZON) and wrote `NAME.gen.*` from it, with a `create` and a window procedure per form; [the form file](forms.md) describes that, and it is what the code does until the table lands. The form model in memory (`src/form`) and the designer above it stay as they are: the readers and writers of the two languages take the place of the form file's reader and of the generators.
 
@@ -102,7 +102,7 @@ What `riptide_form.*` gives, the same in both languages:
 - `create`, which makes the window and loops over the table to make the controls, scaled to the window's DPI, and `run`, the message loop;
 - the window procedure, which turns `WM_COMMAND` and the like into a call of the handler in the control's row.
 
-In C it is a header and a source file that include only `windows.h`; in Zig one file that declares the Win32 it calls and imports only `std`, and makes the handle types public for the project's own declarations. A new language is a reader, a writer and a standard file.
+In C it is a header and a source file that include only `windows.h`; in Zig one file that imports `std` and zigwin32 (`@import("win32")`), so the project's own Win32 code shares its types; a Zig project designed in RIPTIDE has zigwin32 among its dependencies. A new language is a reader, a writer and a standard file.
 
 ### Selecting, aligning and spacing
 
@@ -168,7 +168,7 @@ RIPTIDE opens a folder. What it knows of the project comes from the project's ow
 
 ## Dependencies and licenses
 
-RIPTIDE is MIT-licensed. It depends on Zig's standard library and on rstd (MIT; the submodule `vendor/rstd`, with rstd's own zigwin32 submodule, and the packages rstd's build fetches when its Vulkan back end is asked for). What is planned to come in: tree-sitter and its grammars (MIT). The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
+RIPTIDE is MIT-licensed. It depends on Zig's standard library and on rstd (MIT; the submodule `vendor/rstd`, with rstd's own zigwin32 submodule, and the packages rstd's build fetches when its Vulkan back end is asked for). tree-sitter and its C and Zig grammars (MIT; `tree-sitter/tree-sitter`, `tree-sitter/tree-sitter-c`, `tree-sitter-grammars/tree-sitter-zig`) come in through `build.zig.zon`, approved by emanspeaks on 2026-12-21, first for reading forms and then for the editor. The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
 
 Code ported from the RAD Debugger (`src/ui`; its font cache and draw layer are in rstd) names its source files and commit in each file's doc comment; its license is in [`licenses/raddebugger.txt`](../licenses/raddebugger.txt).
 

@@ -1,5 +1,5 @@
-//! Tests: colors from hue, saturation and value; the color tooltip; and the
-//! pickers dragged, clamped and canceled.
+//! Tests: the color tooltip, and the pickers dragged, clamped and
+//! canceled.
 
 const std = @import("std");
 const core = @import("../../core/__root__.zig");
@@ -9,24 +9,12 @@ const w = @import("../__root__.zig");
 const testing = std.testing;
 const Harness = harness.Harness;
 
-fn expectRgba(expected: [4]f32, c: core.RGBAf32) !void {
-    for (expected, [4]f32{ c.r, c.g, c.b, c.a }) |e, a| try testing.expectApproxEqAbs(e, a, 0.0001);
-}
-
 fn expectLabel(ui: *core.State, string: []const u8) !void {
     const tip = ui.tooltip_root orelse return error.TestUnexpectedResult;
     _ = harness.findString(tip, string) orelse {
         std.debug.print("no label {s}\n", .{string});
         return error.TestUnexpectedResult;
     };
-}
-
-test "widgets: colors from hue, saturation and value" {
-    try expectRgba(.{ 1, 0, 0, 1 }, w.rgbaFromHsva(0, 1, 1, 1));
-    try expectRgba(.{ 0, 1, 0, 0.5 }, w.rgbaFromHsva(1.0 / 3.0, 1, 1, 0.5));
-    try expectRgba(.{ 0, 0, 1, 1 }, w.rgbaFromHsva(2.0 / 3.0, 1, 1, 1));
-    try expectRgba(.{ 1, 0, 0, 1 }, w.rgbaFromHsva(1, 1, 1, 1));
-    try expectRgba(.{ 0.5, 0.5, 0.5, 1 }, w.rgbaFromHsva(0.7, 0, 0.5, 1));
 }
 
 test "widgets: the color tooltip, with alpha" {
