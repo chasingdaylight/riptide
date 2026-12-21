@@ -1,0 +1,36 @@
+const std = @import("std");
+
+pub const zon = @import("../build.zig.zon");
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", zon.version);
+    // for the tests that compare the examples' generated code with their forms
+    options.addOptionPathUntracked("examples_dir", b.path("examples"));
+
+    const mod = b.createModule(.{
+        .root_source_file = b.path("src/__root__.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    mod.addOptions("build_options", options);
+
+    const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod });
+    b.installArtifact(exe);
+
+    const run_cmd = b.addRunArtifact(exe);
+    run_cmd.step.dependOn(b.getInstallStep());
+    run_cmd.addPassthruArgs();
+    b.step("run", "Run riptide").dependOn(&run_cmd.step);
+
+    const tests = b.addTest(.{ .name = "riptide-test", .root_module = mod });
+    const run_tests = b.addRunArtifact(tests);
+    // the tests read the examples, which are not inputs of the step
+    run_tests.has_side_effects = true;
+    b.step("test", "Run riptide's unit tests").dependOn(&run_tests.step);
+
+    @import("examples.zig").add(b, optimize);
+}
