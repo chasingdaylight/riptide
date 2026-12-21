@@ -5,6 +5,7 @@ const std = @import("std");
 
 const App = @import("App.zig");
 const Session = @import("../designer/Session.zig");
+const clipboard = @import("clipboard.zig");
 const files = @import("../code/files.zig");
 const kinds = @import("../form/kinds.zig");
 const menus = @import("rstd").windows.menu;
@@ -37,6 +38,10 @@ const Command = enum(u16) {
     align_bottoms,
     space_across,
     space_down,
+    cut,
+    copy,
+    paste,
+    duplicate,
 };
 const toolbox_id = 50;
 
@@ -94,6 +99,10 @@ fn menu() menus.AppendError!win32.HMENU {
     try menus.appendItem(edit, @backingInt(Command.undo), "Undo\tCtrl+Z", 'u');
     try menus.appendItem(edit, @backingInt(Command.redo), "Redo\tCtrl+Y", 'r');
     try menus.appendSeparator(edit);
+    try menus.appendItem(edit, @backingInt(Command.cut), "Cut\tCtrl+X", 't');
+    try menus.appendItem(edit, @backingInt(Command.copy), "Copy\tCtrl+C", 'c');
+    try menus.appendItem(edit, @backingInt(Command.paste), "Paste\tCtrl+V", 'p');
+    try menus.appendItem(edit, @backingInt(Command.duplicate), "Duplicate\tCtrl+D", 'l');
     try menus.appendItem(edit, @backingInt(Command.delete), "Delete\tDel", 'd');
     try menus.appendItem(edit, @backingInt(Command.select_all), "Select all\tCtrl+A", 'a');
     try menus.appendSubmenu(bar, file, "File", 'f');
@@ -147,6 +156,20 @@ fn key(msg: *const win32.MSG) error{OutOfMemory}!bool {
         try command(.select_all);
         return true;
     }
+    // and has its own clipboard
+    if (ctrl and !properties.owns(msg.hwnd)) {
+        const what: ?Command = switch (msg.wParam) {
+            'X' => .cut,
+            'C' => .copy,
+            'V' => .paste,
+            'D' => .duplicate,
+            else => null,
+        };
+        if (what) |w| {
+            try command(w);
+            return true;
+        }
+    }
     if (properties.owns(msg.hwnd)) {
         if (msg.wParam != @backingInt(win32.VK_RETURN)) return false;
         properties.apply();
@@ -198,6 +221,10 @@ fn command(what: Command) error{OutOfMemory}!void {
         .align_bottoms => try surface.alignSelected(.bottoms),
         .space_across => try surface.spaceSelected(.across),
         .space_down => try surface.spaceSelected(.down),
+        .cut => try clipboard.cut(),
+        .copy => _ = try clipboard.copy(),
+        .paste => try clipboard.paste(),
+        .duplicate => try clipboard.duplicate(),
     }
 }
 
@@ -209,6 +236,8 @@ fn enableCommands(popup: ?win32.HMENU) void {
     enable(popup, .undo, session.canUndo());
     enable(popup, .redo, session.canRedo());
     enable(popup, .delete, session.selection.count() > 0);
+    for ([_]Command{ .cut, .copy, .duplicate }) |what| enable(popup, what, session.selection.count() > 0);
+    enable(popup, .paste, clipboard.hasText());
     enable(popup, .select_all, session.controls.items.len > 0);
     for (align_commands) |what| enable(popup, what, session.canAlign());
     enable(popup, .space_across, session.canSpace());
