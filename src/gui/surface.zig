@@ -13,6 +13,7 @@ const kinds = @import("../form/kinds.zig");
 const marks = @import("marks.zig");
 const order = @import("../designer/order.zig");
 const properties = @import("properties.zig");
+const sizing = @import("sizing.zig");
 const taborder = @import("taborder.zig");
 const win32 = @import("rstd").win32.everything;
 
@@ -83,6 +84,7 @@ pub fn create(parent: ?win32.HWND) void {
 /// Shows the form as the session has it now: its size, title and controls
 pub fn rebuild() error{OutOfMemory}!void {
     const form = &app.session.form;
+    sizing.place(app.scale(margin), app.scale(margin + caption));
     _ = win32.MoveWindow(app.host, app.scale(margin), app.scale(margin + caption), app.scale(form.width), app.scale(form.height), 1);
     try controls.sync();
     invalidate();
@@ -98,7 +100,7 @@ pub fn invalidate() void {
 /// Whether the mouse is moving or sizing controls, or drawing a band;
 /// commands on the selection wait until it is done
 pub fn busy() bool {
-    return drag != null or band != null;
+    return drag != null or band != null or sizing.busy();
 }
 
 /// Ends a drag, as one step, and drops a band, before the form is replaced
@@ -106,6 +108,7 @@ pub fn finish() void {
     endDrag();
     endBand(false);
     if (win32.GetCapture() == app.host) _ = win32.ReleaseCapture();
+    if (sizing.end()) _ = win32.ReleaseCapture();
 }
 
 /// Removes the selected controls
@@ -238,6 +241,13 @@ fn paintSurface(hwnd: win32.HWND, dc: ?win32.HDC) void {
     defer _ = win32.SelectObject(dc, old);
     _ = win32.SetBkMode(dc, win32.TRANSPARENT);
     _ = win32.DrawTextW(dc, title.ptr, @intCast(title.len), &title_rect, .{ .SINGLELINE = 1, .VCENTER = 1, .END_ELLIPSIS = 1 });
+    sizing.paint(dc);
+}
+
+// the form's size after a drag of a handle, in the properties and the title
+fn sized() void {
+    properties.refresh();
+    app.showTitle();
 }
 
 fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
@@ -260,12 +270,45 @@ fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win
             return 0;
         },
         win32.WM_LBUTTONDOWN => {
+            // a handle of the form's size
+            if (sizing.press(hwnd, win32.pointFromLparam(lparam)) catch false) return 0;
             // beside the form: nothing is selected, and the properties are the form's
             app.session.selectNone();
             _ = win32.SetFocus(app.host);
             invalidate();
             properties.refresh();
             return 0;
+        },
+        win32.WM_MOUSEMOVE => {
+            // as on the form, only moves made with the button held
+            const keys: win32.MODIFIERKEYS_FLAGS = @bitCast(@as(u32, @truncate(wparam)));
+            if (keys.LBUTTON == 0) return 0;
+            if (sizing.follow(win32.pointFromLparam(lparam))) rebuild() catch {};
+            return 0;
+        },
+        win32.WM_LBUTTONUP => {
+            if (sizing.end()) {
+                _ = win32.ReleaseCapture();
+                sized();
+            }
+            return 0;
+        },
+        win32.WM_CAPTURECHANGED => {
+            if (sizing.end()) sized();
+            return 0;
+        },
+        win32.WM_SETCURSOR => {
+            // the form's handles show which way they size it
+            if (@as(u16, @truncate(@as(usize, @bitCast(lparam)))) == win32.HTCLIENT) {
+                var p: win32.POINT = undefined;
+                if (win32.GetCursorPos(&p) != 0 and win32.ScreenToClient(hwnd, &p) != 0) {
+                    if (sizing.at(p)) |part| {
+                        _ = win32.SetCursor(win32.LoadCursorW(null, sizing.cursor(part)));
+                        return 1;
+                    }
+                }
+            }
+            return win32.DefWindowProcW(hwnd, message, wparam, lparam);
         },
         else => return win32.DefWindowProcW(hwnd, message, wparam, lparam),
     }
