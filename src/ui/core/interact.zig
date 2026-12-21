@@ -162,9 +162,13 @@ fn takeEvent(self: *State, box: *Box, sig: *Signal, evt: event.Event, rect: base
         {
             sig.f |= sf.of(sf.left_triple_clicked, b);
         }
-        keys.* = .{ box.key, keys[0], keys[1] };
-        times.* = .{ evt.timestamp_us, times[0], times[1] };
-        poss.* = .{ evt.pos, poss[0], poss[1] };
+        // through copies: a literal assigned in place would read what it wrote
+        const k0 = keys.*;
+        const t0 = times.*;
+        const p0 = poss.*;
+        keys.* = .{ box.key, k0[0], k0[1] };
+        times.* = .{ evt.timestamp_us, t0[0], t0[1] };
+        poss.* = .{ evt.pos, p0[0], p0[1] };
         taken = true;
     }
 
@@ -201,8 +205,9 @@ fn takeEvent(self: *State, box: *Box, sig: *Signal, evt: event.Event, rect: base
 
     const plain_or_shift = evt.modifiers == 0 or evt.modifiers == wm.modifier.shift;
     if (evt.kind == .scroll and plain_or_shift and in_bounds) {
-        var delta = evt.delta_2f32;
-        if (evt.modifiers & wm.modifier.shift != 0) delta = .{ .x = delta.y, .y = delta.x };
+        const d = evt.delta_2f32;
+        var delta = d;
+        if (evt.modifiers & wm.modifier.shift != 0) delta = .{ .x = d.y, .y = d.x };
         if (box.has(flag.scroll)) {
             sig.scroll.x +%= scrollSteps(delta.x);
             sig.scroll.y +%= scrollSteps(delta.y);
