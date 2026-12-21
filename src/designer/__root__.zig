@@ -4,15 +4,19 @@ pub const History = @import("History.zig");
 pub const Selection = @import("Selection.zig");
 pub const Session = @import("Session.zig");
 pub const arrange = @import("arrange.zig");
+pub const form_handles = @import("form_handles.zig");
 pub const geometry = @import("geometry.zig");
 pub const marks = @import("marks.zig");
+pub const order = @import("order.zig");
 
 test {
     _ = geometry;
     _ = @import("_test/arrange.zig");
+    _ = @import("_test/form_handles.zig");
     _ = @import("_test/group.zig");
     _ = @import("_test/history.zig");
     _ = @import("_test/marks.zig");
+    _ = @import("_test/order.zig");
     _ = @import("_test/paste.zig");
     _ = @import("_test/selection.zig");
     _ = @import("_test/session.zig");

@@ -1,13 +1,16 @@
 //! What the design surface draws over the form: the marks of the selected
-//! controls and the rubber band. Both are windows above the controls, which
-//! a drawing on the form would pass under.
+//! controls, or their numbers in tab-order mode, and the rubber band. Both
+//! are windows above the controls, which a drawing on the form would pass
+//! under.
 
 const std = @import("std");
 
 const App = @import("App.zig");
 const Session = @import("../designer/Session.zig");
 const geometry = @import("../designer/geometry.zig");
+const order = @import("../designer/order.zig");
 const selection_marks = @import("../designer/marks.zig");
+const taborder = @import("taborder.zig");
 const win32 = @import("rstd").win32.everything;
 
 const app = &App.app;
@@ -20,14 +23,18 @@ var edges: [4]?win32.HWND = @splat(null);
 var overlay: ?win32.HWND = null;
 
 /// Shows the marks of the selected controls as they are now: a frame and
-/// handles around each; the primary's handles are filled, the others' hollow
+/// handles around each; the primary's handles are filled, the others' hollow.
+/// In tab-order mode, the controls' numbers instead.
 pub fn update() void {
     const session = &app.session;
-    if (session.selection.count() == 0) {
+    if (session.selection.count() == 0 and !(taborder.on and session.controls.items.len > 0)) {
         _ = win32.ShowWindow(overlay, win32.SW_HIDE);
         return;
     }
     const shape = win32.CreateRectRgn(0, 0, 0, 0) orelse return;
+    if (taborder.on) {
+        for (session.controls.items, 1..) |*control, n| addBox(shape, scaled(order.numberBox(control, n)));
+    }
     for (session.selection.items.items) |index| {
         const m = selection_marks.of(Session.rect(&session.controls.items[index]), app.dpi);
         for (selection_marks.edges(m.frame)) |line| addBox(shape, line);
@@ -42,6 +49,13 @@ pub fn update() void {
     _ = win32.InvalidateRect(overlay, null, 0);
 }
 
+// a box of the form in the window's pixels
+fn scaled(r: geometry.Rect) geometry.Rect {
+    const x = app.scale(r.x);
+    const y = app.scale(r.y);
+    return .{ .x = x, .y = y, .width = app.scale(r.x + r.width) - x, .height = app.scale(r.y + r.height) - y };
+}
+
 fn addBox(shape: win32.HRGN, r: geometry.Rect) void {
     const piece = win32.CreateRectRgn(r.x, r.y, r.x + r.width, r.y + r.height) orelse return;
     defer _ = win32.DeleteObject(piece);
@@ -49,6 +63,7 @@ fn addBox(shape: win32.HRGN, r: geometry.Rect) void {
 }
 
 fn paint(dc: ?win32.HDC) void {
+    if (taborder.on) return paintNumbers(dc);
     const session = &app.session;
     const lead = session.primary() orelse return;
     const blue: win32.COLORREF = .rgb(0x00, 0x78, 0xd4);
@@ -68,6 +83,39 @@ fn paint(dc: ?win32.HDC) void {
         _ = win32.Rectangle(dc, m.frame.x, m.frame.y, m.frame.x + m.frame.width, m.frame.y + m.frame.height);
         _ = win32.SelectObject(dc, if (index == lead) solid else hollow);
         for (m.handles) |h| _ = win32.Rectangle(dc, h.x, h.y, h.x + h.width, h.y + h.height);
+    }
+}
+
+// each control's number in the tab order, those given a new place in this
+// round filled
+fn paintNumbers(dc: ?win32.HDC) void {
+    const blue: win32.COLORREF = .rgb(0x00, 0x78, 0xd4);
+    const white: win32.COLORREF = .rgb(0xff, 0xff, 0xff);
+    const pen = win32.CreatePen(win32.PS_SOLID, 1, blue);
+    defer _ = win32.DeleteObject(pen);
+    const solid = win32.CreateSolidBrush(blue);
+    defer _ = win32.DeleteObject(solid);
+    const hollow = win32.CreateSolidBrush(white);
+    defer _ = win32.DeleteObject(hollow);
+    const old_pen = win32.SelectObject(dc, pen);
+    defer _ = win32.SelectObject(dc, old_pen);
+    const old_brush = win32.SelectObject(dc, hollow);
+    defer _ = win32.SelectObject(dc, old_brush);
+    const old_font = win32.SelectObject(dc, app.font);
+    defer _ = win32.SelectObject(dc, old_font);
+    _ = win32.SetBkMode(dc, win32.TRANSPARENT);
+    var digits: [20]u16 = undefined;
+    for (app.session.controls.items, 0..) |*control, i| {
+        const r = scaled(order.numberBox(control, i + 1));
+        const done = i < taborder.next;
+        _ = win32.SelectObject(dc, if (done) solid else hollow);
+        _ = win32.SetTextColor(dc, if (done) white else blue);
+        _ = win32.Rectangle(dc, r.x, r.y, r.x + r.width, r.y + r.height);
+        var text: [20]u8 = undefined;
+        const number = std.fmt.bufPrint(&text, "{d}", .{i + 1}) catch continue;
+        for (number, digits[0..number.len]) |ch, *wide| wide.* = ch;
+        var box: win32.RECT = .{ .left = r.x, .top = r.y, .right = r.x + r.width, .bottom = r.y + r.height };
+        _ = win32.DrawTextW(dc, @ptrCast(&digits), @intCast(number.len), &box, .{ .SINGLELINE = 1, .VCENTER = 1, .CENTER = 1 });
     }
 }
 
