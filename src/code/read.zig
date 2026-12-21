@@ -73,6 +73,9 @@ pub const Found = struct {
     prototype_anchor: u32 = 0,
 };
 
+/// A tab order's list as each language's finder gives it
+pub const TabList = struct { list: Layout.List, names: []const Node };
+
 /// What the language finders share: the text, the arena, and the errors
 pub const Reader = struct {
     arena: std.mem.Allocator,
@@ -237,12 +240,45 @@ pub const Reader = struct {
             .click => c.handlers.set(.click, try self.handler(value)),
             .change => c.handlers.set(.change, try self.handler(value)),
             .select => c.handlers.set(.select, try self.handler(value)),
-            .title, .controls, .count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            .title, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
         if (Form.controlProblem(&c)) |p| return self.fail(node, "{f}", .{p});
         return c;
+    }
+
+    /// The IDs of the controls the tab order names, each of them once
+    fn tabOrder(self: *Reader, names: []const Node, controls: []const Form.Control, at: Node) Error![]const u32 {
+        const ids = try self.arena.alloc(u32, names.len);
+        for (names, ids, 0..) |node, *id, k| {
+            const name = self.text(node);
+            const index = for (controls, 0..) |*c, i| {
+                if (std.mem.eql(u8, c.name, name)) break i;
+            } else return self.fail(node, "the tab order names {s}, which is no control", .{name});
+            id.* = controls[index].id;
+            for (ids[0..k]) |earlier| {
+                if (earlier == id.*) return self.fail(node, "the tab order names {s} twice", .{name});
+            }
+        }
+        for (controls) |*c| {
+            if (std.mem.findScalar(u32, ids, c.id) == null) return self.fail(at, "the tab order leaves out {s}; it names each control once", .{c.name});
+        }
+        return ids;
+    }
+
+    /// C: the tab order's count is the number of its names
+    fn tabCount(self: *Reader, ids: ?[]const u32, count: ?Node, at: Node) Error!void {
+        if (self.language != .c) {
+            if (count) |node| return self.fail(node, "Zig's form has no field \"tab_count\"", .{});
+            return;
+        }
+        const order = ids orelse {
+            if (count) |node| return self.fail(node, "the form has no tab order for .tab_count to count", .{});
+            return;
+        };
+        const node = count orelse return self.fail(at, "the form's tab order has its count, .tab_count = {d}", .{order.len});
+        if (try self.number(u32, node) != order.len) return self.fail(node, "the tab order names {d} controls, so .tab_count = {d}", .{ order.len, order.len });
     }
 
     /// Reads the rows and the description into the form
@@ -274,14 +310,32 @@ pub const Reader = struct {
         var values: []const Node = undefined;
         const description = try self.init(found.description, "the form's description", &values);
         var form: Form = .{ .controls = controls, .prefix = found.prefix };
+        var tab_value: ?Node = null;
+        var tab_count: ?Node = null;
         for (description.entries, values) |entry, value| switch (entry.field) {
             .title => form.title = try self.string(value),
             .width => form.width = try self.number(u16, value),
             .height => form.height = try self.number(u16, value),
             // the finders checked them
             .controls, .count => {},
+            .tab_order => tab_value = value,
+            .tab_count => tab_count = value,
             else => return self.fail(value, "the form's description has no field \"{t}\"", .{entry.field}),
         };
+        var tab_list: ?Layout.List = null;
+        var tab_names: []const Layout.Span = &.{};
+        if (tab_value) |value| {
+            const found_list = switch (self.language) {
+                .zig => try read_zig.tabList(self, value),
+                .c => try read_c.tabList(self, value),
+            };
+            form.tab_order = try self.tabOrder(found_list.names, controls, value);
+            tab_list = found_list.list;
+            const spans = try self.arena.alloc(Layout.Span, found_list.names.len);
+            for (found_list.names, spans) |node, *s| s.* = span(node);
+            tab_names = spans;
+        }
+        try self.tabCount(form.tab_order, tab_count, found.description);
         return .{
             .language = self.language,
             .texts = self.texts,
@@ -292,6 +346,8 @@ pub const Reader = struct {
                 .row_inits = inits,
                 .designators = found.designators,
                 .description = description,
+                .tab_order = tab_list,
+                .tab_names = tab_names,
                 .prototypes = found.prototypes,
                 .prototype_anchor = found.prototype_anchor,
             },

@@ -34,7 +34,21 @@ pub const Form = struct {
     width: i32 = 480,
     height: i32 = 320,
     controls: []const Control = &.{},
+    /// The order the Tab key takes the controls in, by their places in the
+    /// table (see `tabOrder`); empty for the table's order
+    tab_order: []const u16 = &.{},
 };
+
+/// A form's tab order from the tags of its enumeration of its controls:
+/// `tabOrder(Control, &.{ .name, .close })`
+pub fn tabOrder(comptime E: type, comptime tags: []const E) []const u16 {
+    comptime {
+        var places: [tags.len]u16 = undefined;
+        for (tags, &places) |tag, *place| place.* = @backingInt(tag);
+        const result = places;
+        return &result;
+    }
+}
 
 /// A form being shown. It must stay where it is once `create` was called:
 /// the window keeps a pointer to it.
@@ -76,19 +90,61 @@ pub const Instance = struct {
         if (made == null) return error.CreateFailed;
         _ = win32.ShowWindow(self.hwnd, show);
         _ = win32.UpdateWindow(self.hwnd);
-        _ = win32.SetFocus(win32.GetNextDlgTabItem(self.hwnd, null, 0));
+        _ = win32.SetFocus(if (self.desc.tab_order.len == 0) win32.GetNextDlgTabItem(self.hwnd, null, 0) else self.tabStop(null, false));
     }
 
     /// Runs the message loop until it is told to quit, and returns the exit code
     pub fn run(self: *Instance) u8 {
         var msg: win32.MSG = undefined;
         while (win32.GetMessageW(&msg, null, 0, 0) > 0) {
+            if (self.tab(&msg)) continue;
             // the Tab key and the other keys of a dialog
             if (self.hwnd != null and win32.IsDialogMessageW(self.hwnd, &msg) != 0) continue;
             _ = win32.TranslateMessage(&msg);
             _ = win32.DispatchMessageW(&msg);
         }
         return @truncate(msg.wParam);
+    }
+
+    /// On Tab or Shift+Tab in the form, when it has a tab order of its own,
+    /// moves the focus by it. Returns whether it took the message.
+    fn tab(self: *Instance, msg: *const win32.MSG) bool {
+        if (self.desc.tab_order.len == 0 or msg.message != win32.WM_KEYDOWN or msg.wParam != @backingInt(win32.VK_TAB)) return false;
+        const form = self.hwnd orelse return false;
+        if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
+        if (win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0) return false;
+        const next = self.tabStop(win32.GetFocus(), win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0) orelse return true;
+        _ = win32.SetFocus(next);
+        // as a dialog selects the text of the edit control it tabs to
+        const code: usize = @bitCast(win32.SendMessageW(next, win32.WM_GETDLGCODE, 0, 0));
+        if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(next, win32.EM_SETSEL, 0, -1);
+        return true;
+    }
+
+    /// The control the tab order takes the focus to from `from`, forward or
+    /// `back`: the next that is a tab stop, visible and enabled; from none, the first
+    fn tabStop(self: *const Instance, from: ?win32.HWND, back: bool) ?win32.HWND {
+        const order = self.desc.tab_order;
+        var at: usize = if (back) 0 else order.len - 1;
+        for (order, 0..) |place, k| {
+            const window = self.controlAt(place) orelse continue;
+            if (from) |f| {
+                if (window == f or win32.IsChild(window, f) != 0) at = k;
+            }
+        }
+        for (0..order.len) |_| {
+            at = if (back) (at + order.len - 1) % order.len else (at + 1) % order.len;
+            const window = self.controlAt(order[at]) orelse continue;
+            const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+            if (style & bits(win32.WS_TABSTOP) != 0 and win32.IsWindowVisible(window) != 0 and win32.IsWindowEnabled(window) != 0) return window;
+        }
+        return null;
+    }
+
+    // the window of the control at `place` in the table, if it has one
+    fn controlAt(self: *const Instance, place: usize) ?win32.HWND {
+        if (place >= self.desc.controls.len) return null;
+        return self.controls[place];
     }
 
     /// The window of the control `which`, a tag of the form's enumeration

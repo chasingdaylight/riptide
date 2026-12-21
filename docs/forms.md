@@ -4,7 +4,7 @@ A form is a window and the controls on it. RIPTIDE keeps a form as a table in th
 
 ## The form's file
 
-The file holds the enumeration of the form's controls, in their drawing order (the one drawn on top last), which is also their tab order, the table, with one row per control, and the form's description. It holds no statements, and the designer reads nothing else in it.
+The file holds the enumeration of the form's controls, in their drawing order (the one drawn on top last), the table, with one row per control, and the form's description, which may give the tab order. It holds no statements, and the designer reads nothing else in it.
 
 ### The file in Zig
 
@@ -23,6 +23,7 @@ pub const form: riptide_form.Form = .{
         .{ .kind = .textbox, .x = 100, .y = 17, .width = 224, .height = 23, .change = handlers.greet },
         .{ .kind = .button, .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = handlers.close },
     },
+    .tab_order = riptide_form.tabOrder(Control, &.{ .name, .close, .prompt }),
 };
 ```
 
@@ -68,6 +69,8 @@ const RiptideFormDesc hello_form = {
     .height = 150,
     .controls = hello_controls,
     .count = HELLO_COUNT,
+    .tab_order = (const int[]){HELLO_NAME, HELLO_CLOSE, HELLO_PROMPT},
+    .tab_count = 3,
 };
 ```
 
@@ -83,6 +86,10 @@ The description's fields:
 | `width`, `height` | The size of the window's client area | 480 by 320 |
 | `controls` | The table | required |
 | `count` | C only: the enumeration's last name | required in C |
+| `tab_order` | The order the Tab key takes the controls in: each control's name once, `riptide_form.tabOrder(Control, &.{ .name, ... })` in Zig, `(const int[]){HELLO_NAME, ...}` in C | the rows' order |
+| `tab_count` | C only: how many names `tab_order` holds | required in C with `tab_order` |
+
+The rows' order is always the drawing order; the tab order is the rows' order unless the description gives its own. A tab order names each control once: a name that is no control, a name given twice, or a control left out is an error, and so is a C count that is not the number of names.
 
 A row's fields:
 
@@ -117,7 +124,8 @@ It saves by editing the text where the form changed, and leaves everything else 
 
 - a changed value replaces that value alone; a handler set where there was none adds its field after the row's last field that comes before it in the tables above, and one cleared takes its field out;
 - a renamed control changes its name in the enumeration, and in C its row's name;
-- a new control adds a name to the enumeration and a row to the table, after the others; a removed one takes its name and row out; a control moved in the drawing order or the tab order moves its name and row;
+- a new control adds a name to the enumeration and a row to the table, after the others; a removed one takes its name and row out; a control moved in the drawing order moves its name and row;
+- the tab order's list is edited as the enumeration is: a renamed control changes its name in it, a new one is added at its end, a removed one taken out, a reordered list moves its names with their comments, and C's count follows; the designer adds the list, after the last field before it, the first time a change needs one (a new tab order, or a control moved in the drawing order of a form whose tab order was its rows'), and takes it out when the form loses its last control;
 - in C, a function the table names for the first time is declared in the header, after the last declaration, and the declaration of one the table no longer names is taken out.
 
 A comment belongs to the name or the row it stands on or directly above, and moves or goes with it. A list written on one line (Zig's `enum { prompt, name, close }`) is kept on one line; when a comment stands between two of its items, its items can be renamed but none added, removed or moved, and the designer says so and saves nothing. Before it writes, the designer reads what it would write and compares it with the form; when they differ, it saves nothing. A new form is written from a template, in the layout of the examples above.
@@ -131,6 +139,7 @@ They give, the same in both languages:
 - the types a table is made of: the kinds of control, a row, a form's description;
 - a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
 - `create`, which makes the window and its controls, scaled to the window's DPI, and shows it, and `run`, the message loop, which returns the exit code;
+- with a tab order of its own, `run` moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does, and `create` gives the focus to the first such; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in;
 - the window procedure, which calls the function a control's row names for the event that happened.
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
@@ -177,6 +186,8 @@ pub fn main() u8 {
 ```
 
 A handler takes the instance, `fn close(form: *riptide_form.Instance) void`, and finds a control's window with `form.control(hello.Control.name)`.
+
+Zig cannot type `&.{ .name, .close }` by each form's own enumeration in a description that every form shares, so a tab order is given through `riptide_form.tabOrder(Control, ...)`, which turns the enumeration's tags into the places of their rows at compile time.
 
 A Zig project designed in RIPTIDE therefore has zigwin32 among its dependencies, under the name `win32`. From [marlersoft/zigwin32](https://github.com/marlersoft/zigwin32), at a commit that builds with the project's Zig, `zig fetch --save=win32 git+https://github.com/marlersoft/zigwin32#COMMIT` adds it to `build.zig.zon`:
 

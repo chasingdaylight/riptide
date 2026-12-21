@@ -84,3 +84,34 @@ fn child(node: Node, name: []const u8) ?Node {
     }
     return null;
 }
+
+/// What Zig's description says its tab order with
+pub const tab_order_function = "riptide_form.tabOrder";
+
+/// The tab order's list, `riptide_form.tabOrder(Control, &.{ .name, ... })`,
+/// and its names' nodes
+pub fn tabList(reader: *Reader, value: Node) read.Error!read.TabList {
+    const usage = "the tab order is " ++ tab_order_function ++ "(Control, &.{{ .NAME, ... }})";
+    if (!syntax.is(value, "call_expression")) return reader.fail(value, usage ++ ", not {s}", .{reader.text(value)});
+    const function = syntax.field(value, "function") orelse return reader.fail(value, usage, .{});
+    if (!std.mem.eql(u8, reader.text(function), tab_order_function)) return reader.fail(value, usage ++ ", not {s}", .{reader.text(value)});
+    var args: [2]Node = undefined;
+    var n: usize = 0;
+    for (0..ts.ts_node_named_child_count(value)) |i| {
+        const arg = ts.ts_node_named_child(value, @intCast(i));
+        if (ts.ts_node_eq(arg, function) or syntax.is(arg, "comment")) continue;
+        if (n == args.len) return reader.fail(arg, usage, .{});
+        args[n] = arg;
+        n += 1;
+    }
+    if (n != 2 or !std.mem.eql(u8, reader.text(args[0]), "Control")) return reader.fail(value, usage, .{});
+    const names_literal = rowsLiteral(args[1]) orelse return reader.fail(args[1], usage ++ ", not {s}", .{reader.text(value)});
+    var items: []const Node = undefined;
+    const list = try reader.list(names_literal, "field_expression", "the tab order", &items);
+    const names = try reader.arena.alloc(Node, items.len);
+    for (items, names) |item, *name| {
+        if (syntax.field(item, "object") != null) return reader.fail(item, "the tab order names controls, .NAME, not {s}", .{reader.text(item)});
+        name.* = syntax.field(item, "member") orelse return reader.fail(item, "the tab order names controls, .NAME", .{});
+    }
+    return .{ .list = list, .names = names };
+}

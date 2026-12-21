@@ -64,6 +64,46 @@ static RiptideHandler riptide_handler(const RiptideForm *form, int index, int co
     return NULL;
 }
 
+// The window of the control at `place` in the table, or NULL
+static HWND riptide_window(const RiptideForm *form, int place) {
+    if (place < 0 || place >= form->desc->count) return NULL;
+    return form->controls[place];
+}
+
+// The control the tab order takes the focus to from `from`, forward or
+// `back`: the next that is a tab stop, visible and enabled; from NULL, the first
+static HWND riptide_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
+    const int *order = form->desc->tab_order;
+    int n = form->desc->tab_count;
+    int at = back ? 0 : n - 1;
+    for (int k = 0; k < n; k++) {
+        HWND window = riptide_window(form, order[k]);
+        if (window != NULL && from != NULL && (window == from || IsChild(window, from))) at = k;
+    }
+    for (int i = 0; i < n; i++) {
+        at = back ? (at + n - 1) % n : (at + 1) % n;
+        HWND window = riptide_window(form, order[at]);
+        if (window == NULL) continue;
+        LONG style = GetWindowLongW(window, GWL_STYLE);
+        if ((style & WS_TABSTOP) != 0 && IsWindowVisible(window) && IsWindowEnabled(window)) return window;
+    }
+    return NULL;
+}
+
+// On Tab or Shift+Tab in the form, when it has a tab order of its own,
+// moves the focus by it. Returns whether it took the message.
+static BOOL riptide_tab(RiptideForm *form, const MSG *msg) {
+    if (form->desc->tab_order == NULL || form->desc->tab_count <= 0 || msg->message != WM_KEYDOWN || msg->wParam != VK_TAB) return FALSE;
+    if (form->hwnd == NULL || (msg->hwnd != form->hwnd && !IsChild(form->hwnd, msg->hwnd))) return FALSE;
+    if (GetKeyState(VK_CONTROL) < 0) return FALSE;
+    HWND next = riptide_tab_stop(form, GetFocus(), GetKeyState(VK_SHIFT) < 0);
+    if (next == NULL) return TRUE;
+    SetFocus(next);
+    // as a dialog selects the text of the edit control it tabs to
+    if ((SendMessageW(next, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL) != 0) SendMessageW(next, EM_SETSEL, 0, -1);
+    return TRUE;
+}
+
 static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     RiptideForm *form = (RiptideForm *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (message == WM_NCCREATE) {
@@ -115,13 +155,15 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
     }
     ShowWindow(form->hwnd, show);
     UpdateWindow(form->hwnd);
-    SetFocus(GetNextDlgTabItem(form->hwnd, NULL, FALSE));
+    BOOL own_order = form->desc->tab_order != NULL && form->desc->tab_count > 0;
+    SetFocus(own_order ? riptide_tab_stop(form, NULL, FALSE) : GetNextDlgTabItem(form->hwnd, NULL, FALSE));
     return TRUE;
 }
 
 int riptide_run(RiptideForm *form) {
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        if (riptide_tab(form, &msg)) continue;
         // the Tab key and the other keys of a dialog
         if (form->hwnd != NULL && IsDialogMessageW(form->hwnd, &msg)) continue;
         TranslateMessage(&msg);

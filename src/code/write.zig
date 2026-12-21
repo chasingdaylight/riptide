@@ -14,6 +14,7 @@ const list = @import("list.zig");
 const literal = @import("literal.zig");
 const read = @import("read.zig");
 const read_c = @import("read_c.zig");
+const read_zig = @import("read_zig.zig");
 
 const Edit = edit.Edit;
 const Field = Layout.Field;
@@ -121,7 +122,7 @@ const Writing = struct {
             .click => literal.handler(w, language, c.handlers.get(.click)),
             .change => literal.handler(w, language, c.handlers.get(.change)),
             .select => literal.handler(w, language, c.handlers.get(.select)),
-            .title, .controls, .count => unreachable,
+            .title, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }
@@ -230,7 +231,7 @@ const Writing = struct {
     }
 
     /// The edits of the form's own fields
-    fn description(self: *Writing, old: *const Form, new: *const Form) error{OutOfMemory}!void {
+    fn description(self: *Writing, old: *const Form, new: *const Form) Error!void {
         const init = &self.source.layout.description;
         if (!std.mem.eql(u8, old.title, new.title)) {
             var out: Writer.Allocating = .init(self.arena);
@@ -239,6 +240,59 @@ const Writing = struct {
         }
         if (old.width != new.width) try self.set(init, .width, try self.print("{d}", .{new.width}));
         if (old.height != new.height) try self.set(init, .height, try self.print("{d}", .{new.height}));
+        try self.tabOrder(old, new);
+    }
+
+    /// The edits of the tab order: its list, in place, and C's count
+    fn tabOrder(self: *Writing, old: *const Form, new: *const Form) Error!void {
+        const layout = &self.source.layout;
+        const init = &layout.description;
+        const c = self.source.language == .c;
+        const order = new.tab_order orelse {
+            if (old.tab_order == null) return;
+            try self.set(init, .tab_order, null);
+            if (c) try self.set(init, .tab_count, null);
+            return;
+        };
+        const was = old.tab_order orelse return self.newTabOrder(new, order);
+        const names = layout.tab_order orelse return self.newTabOrder(new, order);
+        for (was, layout.tab_names) |id, name| {
+            const before = old.byId(id) orelse continue;
+            const now = new.byId(id) orelse continue;
+            if (!std.mem.eql(u8, before.name, now.name)) try self.add(names.part, .{ .start = name.start, .end = name.end, .text = now.name });
+        }
+        if (std.mem.eql(u32, was, order)) return;
+        const items = try self.arena.alloc(list.Item, order.len);
+        for (order, items) |id, *item| {
+            item.* = if (std.mem.findScalar(u32, was, id)) |k| .{ .old = k } else .{ .new = try self.tabItem(new, id) };
+        }
+        try self.replace(names, items);
+        if (c and was.len != order.len) try self.set(init, .tab_count, try self.print("{d}", .{order.len}));
+    }
+
+    /// Writes the tab order whole, as a field the description did not have
+    fn newTabOrder(self: *Writing, new: *const Form, order: []const u32) Error!void {
+        const init = &self.source.layout.description;
+        var out: Writer.Allocating = .init(self.arena);
+        const w = &out.writer;
+        (switch (self.source.language) {
+            .zig => w.writeAll(read_zig.tab_order_function ++ "(Control, &.{ "),
+            .c => w.writeAll("(const int[]){"),
+        }) catch return error.OutOfMemory;
+        for (order, 0..) |id, k| w.print("{s}{s}", .{ if (k == 0) "" else ", ", try self.tabItem(new, id) }) catch return error.OutOfMemory;
+        w.writeAll(if (self.source.language == .zig) " })" else "}") catch return error.OutOfMemory;
+        try self.set(init, .tab_order, out.written());
+        if (self.source.language == .c) try self.set(init, .tab_count, try self.print("{d}", .{order.len}));
+    }
+
+    /// A control's name as the tab order lists it: Zig's `.name`, C's `NAME`
+    fn tabItem(self: *Writing, form: *const Form, id: u32) error{OutOfMemory}![]const u8 {
+        // the form has no Form.problem, so its tab order names its controls
+        const name = if (form.byId(id)) |control| control.name else "";
+        return switch (self.source.language) {
+            .zig => self.print(".{s}", .{name}),
+            .c => name,
+        };
     }
 
     /// C: declares in the header each handler the form now names, and takes

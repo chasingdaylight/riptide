@@ -171,3 +171,20 @@ const Scan = struct {
         }
     }
 };
+
+/// The tab order's list, `(const int[]){NAME, ...}`, and its names' nodes
+pub fn tabList(reader: *Reader, value: Node) read.Error!read.TabList {
+    const usage = "the tab order is (const int[]){{NAME, ...}}";
+    if (!syntax.is(value, "compound_literal_expression")) return reader.fail(value, usage ++ ", not {s}", .{reader.text(value)});
+    const t = syntax.field(value, "type") orelse return reader.fail(value, usage, .{});
+    var words = std.mem.tokenizeAny(u8, reader.text(t), " \t\r\n");
+    for ([_][]const u8{ "const", "int[]" }) |want| {
+        const got = words.next() orelse return reader.fail(t, usage, .{});
+        if (!std.mem.eql(u8, got, want)) return reader.fail(t, usage ++ ", not ({s})", .{reader.text(t)});
+    }
+    if (words.next() != null) return reader.fail(t, usage ++ ", not ({s})", .{reader.text(t)});
+    const braces = syntax.field(value, "value") orelse return reader.fail(value, usage, .{});
+    var items: []const Node = undefined;
+    const list = try reader.list(braces, "identifier", "the tab order", &items);
+    return .{ .list = list, .names = items };
+}

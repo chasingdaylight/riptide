@@ -44,6 +44,7 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
     session.form.title = try arena.dupe(u8, form.title);
     session.form.prefix = try arena.dupe(u8, form.prefix);
     session.form.controls = &.{};
+    if (form.tab_order) |ids| session.form.tab_order = try arena.dupe(u32, ids);
     for (form.controls) |control| {
         var copy = control;
         copy.name = try arena.dupe(u8, control.name);
@@ -218,6 +219,7 @@ pub fn add(session: *Session, kind: kinds.Kind, x: i32, y: i32) error{OutOfMemor
     session.next_id += 1;
     const index = session.controls.items.len - 1;
     try session.selection.only(session.gpa, index);
+    try session.keepTabOrder();
     try session.commit();
     return index;
 }
@@ -283,6 +285,7 @@ pub fn paste(session: *Session, controls: []const Form.Control) error{OutOfMemor
         session.next_id += 1;
         session.selection.items.appendAssumeCapacity(session.controls.items.len - 1);
     }
+    try session.keepTabOrder();
     try session.commit();
 }
 
@@ -302,6 +305,28 @@ pub fn duplicateSelected(session: *Session) error{OutOfMemory}!void {
     const picked = try session.selected(session.gpa);
     defer session.gpa.free(picked);
     try session.paste(picked);
+}
+
+/// The tab order, the controls' IDs, allocated with `gpa`
+pub fn tabOrder(session: *const Session, gpa: std.mem.Allocator) error{OutOfMemory}![]u32 {
+    return order.tabIds(gpa, session.controls.items, session.form.tab_order);
+}
+
+/// Makes `ids`, each control's ID once, the tab order, as one step; a form
+/// without one of its own gets one unless `ids` is the rows' order
+pub fn setTabOrder(session: *Session, ids: []const u32) error{OutOfMemory}!void {
+    const now = try session.tabOrder(session.gpa);
+    defer session.gpa.free(now);
+    if (std.mem.eql(u32, now, ids)) return;
+    session.form.tab_order = try session.arena.allocator().dupe(u32, ids);
+    try session.commitKept();
+}
+
+// keeps a tab order of the form's own in step with its controls after
+// some were added or removed; none is left when no control is
+fn keepTabOrder(session: *Session) error{OutOfMemory}!void {
+    const ids = session.form.tab_order orelse return;
+    session.form.tab_order = if (session.controls.items.len == 0) null else try order.keptInStep(session.arena.allocator(), session.controls.items, ids);
 }
 
 /// Puts the control at `index` where `r` says
@@ -352,6 +377,7 @@ pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
     std.mem.sort(usize, doomed, {}, std.sort.desc(usize));
     for (doomed) |i| _ = session.controls.orderedRemove(i);
     session.selection.clear();
+    try session.keepTabOrder();
     try session.commit();
 }
 
@@ -367,11 +393,18 @@ pub fn moveSelected(session: *Session, dx: i32, dy: i32) error{OutOfMemory}!void
     try session.commit();
 }
 
-/// Moves the selected controls in the drawing order, which is also the
-/// tab order (see `order.Move`), as one step
+/// Moves the selected controls in the drawing order (see `order.Move`), as
+/// one step; the tab order stays as it was
 pub fn restack(session: *Session, how: order.Move) error{OutOfMemory}!void {
     const new = try order.moved(session.gpa, session.controls.items.len, session.selection.items.items, how);
     defer session.gpa.free(new);
+    // the rows' order was the tab order until now
+    if (session.form.tab_order == null) {
+        for (new, 0..) |from, to| {
+            if (from != to) break;
+        } else return;
+        session.form.tab_order = try order.tabIds(session.arena.allocator(), session.controls.items, null);
+    }
     try session.reorder(new);
 }
 

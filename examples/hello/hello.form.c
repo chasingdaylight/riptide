@@ -17,4 +17,6 @@ const RiptideFormDesc hello_form = {
     .height = 150,
     .controls = hello_controls,
     .count = HELLO_COUNT,
+    .tab_order = (const int[]){HELLO_PROMPT, HELLO_NAME, HELLO_LOUD, HELLO_GREETING, HELLO_CLOSE},
+    .tab_count = 5,
 };

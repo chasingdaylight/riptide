@@ -1,6 +1,7 @@
-//! The order of a form's controls, which is the order of its rows: the
-//! drawing order (each drawn over those before it) and the tab order. A
-//! new order is given as the old indices in their new places.
+//! The orders of a form's controls: the drawing order, which is the order
+//! of its rows (each drawn over those before it), given as the old indices
+//! in their new places; and the tab order, which is the rows' order unless
+//! the form has one of its own, given as the controls' IDs.
 
 const std = @import("std");
 
@@ -92,13 +93,14 @@ pub fn numberBox(control: *const Form.Control, number: usize) geometry.Rect {
 }
 
 /// The control that a click at a point of the form renumbers in tab-order
-/// mode: the one whose number is there, or else the topmost one there,
-/// each searched from the last, which is drawn over the others
-pub fn numberAt(controls: []const Form.Control, x: i32, y: i32) ?usize {
+/// mode: the one whose number (`places`, see `tabPlaces`) is there, or else
+/// the topmost one there, each searched from the last, which is drawn over
+/// the others
+pub fn numberAt(controls: []const Form.Control, places: []const usize, x: i32, y: i32) ?usize {
     var i = controls.len;
     while (i > 0) {
         i -= 1;
-        if (numberBox(&controls[i], i + 1).contains(x, y)) return i;
+        if (numberBox(&controls[i], places[i]).contains(x, y)) return i;
     }
     i = controls.len;
     while (i > 0) {
@@ -115,4 +117,41 @@ pub fn numberAt(controls: []const Form.Control, x: i32, y: i32) ?usize {
 pub fn nextAfter(len: usize, index: usize, next: usize) usize {
     const after = if (index < next) next else next + 1;
     return if (after >= len) 0 else after;
+}
+
+/// The tab order of `controls` by their IDs: `tab_order`, or the controls'
+/// own order when it is null; allocated with `gpa`
+pub fn tabIds(gpa: std.mem.Allocator, controls: []const Form.Control, tab_order: ?[]const u32) error{OutOfMemory}![]u32 {
+    if (tab_order) |ids| return gpa.dupe(u32, ids);
+    const ids = try gpa.alloc(u32, controls.len);
+    for (controls, ids) |*c, *id| id.* = c.id;
+    return ids;
+}
+
+/// Each control's place in the tab order `ids`, from 1; 0 for one it does
+/// not name. Allocated with `gpa`.
+pub fn tabPlaces(gpa: std.mem.Allocator, controls: []const Form.Control, ids: []const u32) error{OutOfMemory}![]usize {
+    const places = try gpa.alloc(usize, controls.len);
+    for (controls, places) |*c, *place| {
+        place.* = if (std.mem.findScalar(u32, ids, c.id)) |k| k + 1 else 0;
+    }
+    return places;
+}
+
+/// The tab order `ids` kept in step with `controls`: without the IDs of
+/// controls that are gone, and with those of new ones after the others, in
+/// their order. Allocated with `gpa`.
+pub fn keptInStep(gpa: std.mem.Allocator, controls: []const Form.Control, ids: []const u32) error{OutOfMemory}![]u32 {
+    var kept: std.ArrayList(u32) = try .initCapacity(gpa, controls.len);
+    errdefer kept.deinit(gpa);
+    for (ids) |id| {
+        for (controls) |*c| {
+            if (c.id == id) break;
+        } else continue;
+        try kept.append(gpa, id);
+    }
+    for (controls) |*c| {
+        if (std.mem.findScalar(u32, ids, c.id) == null) try kept.append(gpa, c.id);
+    }
+    return kept.toOwnedSlice(gpa);
 }
