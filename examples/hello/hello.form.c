@@ -1,0 +1,20 @@
+// The form of the hello example, made with RIPTIDE: the designer reads and
+// edits this file and hello.form.h.
+#include "hello.form.h"
+
+static const RiptideControl hello_controls[HELLO_COUNT] = {
+    [HELLO_PROMPT] = { .kind = RIPTIDE_LABEL, .text = L"Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
+    [HELLO_NAME] = { .kind = RIPTIDE_TEXTBOX, .x = 100, .y = 17, .width = 224, .height = 23, .change = hello_greet },
+    // read when the name changes; a click alone does nothing
+    [HELLO_LOUD] = { .kind = RIPTIDE_CHECKBOX, .text = L"In capitals", .x = 100, .y = 50, .width = 120, .height = 20 },
+    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L"Hello!", .x = 16, .y = 84, .width = 308, .height = 20 },
+    [HELLO_CLOSE] = { .kind = RIPTIDE_BUTTON, .text = L"Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = hello_close },
+};
+
+const RiptideFormDesc hello_form = {
+    .title = L"Hello from RIPTIDE",
+    .width = 340,
+    .height = 150,
+    .controls = hello_controls,
+    .count = HELLO_COUNT,
+};

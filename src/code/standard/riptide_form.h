@@ -1,0 +1,70 @@
+// RIPTIDE's standard form code: makes a form's window and its controls from
+// the form's table, runs the message loop, and calls the handlers the table's
+// rows name. RIPTIDE writes this file and riptide_form.c into a project once;
+// they are the project's own from then on.
+#ifndef RIPTIDE_FORM_H
+#define RIPTIDE_FORM_H
+
+#include <windows.h>
+
+// The kinds of control a form's table holds
+typedef enum RiptideKind {
+    RIPTIDE_LABEL,
+    RIPTIDE_BUTTON,
+    RIPTIDE_CHECKBOX,
+    RIPTIDE_RADIO,
+    RIPTIDE_GROUPBOX,
+    RIPTIDE_TEXTBOX,
+    RIPTIDE_LISTBOX,
+    RIPTIDE_COMBOBOX,
+} RiptideKind;
+
+typedef struct RiptideForm RiptideForm;
+
+// A function that handles an event of a form's control
+typedef void (*RiptideHandler)(RiptideForm *form);
+
+// A row of a form's table: one control. Positions and sizes are pixels at
+// 96 DPI; riptide_create scales them by the window's DPI.
+typedef struct RiptideControl {
+    RiptideKind kind;
+    const WCHAR *text;
+    int x;
+    int y;
+    int width;
+    int height;
+    // the events' handlers; a row that names none does nothing for the event
+    RiptideHandler click;
+    RiptideHandler change;
+    RiptideHandler select;
+} RiptideControl;
+
+// A form's description: its window and its table
+typedef struct RiptideFormDesc {
+    const WCHAR *title;
+    int width;
+    int height;
+    const RiptideControl *controls;
+    int count;
+} RiptideFormDesc;
+
+// A form being shown. It must stay where it is once riptide_create was
+// called: the window keeps a pointer to it.
+struct RiptideForm {
+    const RiptideFormDesc *desc;
+    // one per row of the table, indexed by the form's enumeration of its controls
+    HWND *controls;
+    HWND hwnd;
+    HFONT font;
+    // for the project's own use
+    void *user;
+};
+
+// Makes the form's window and its controls and shows it as `show` says
+// (SW_SHOWDEFAULT and the like). Returns FALSE when Windows refuses.
+BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show);
+
+// Runs the message loop until it is told to quit, and returns the exit code
+int riptide_run(RiptideForm *form);
+
+#endif // RIPTIDE_FORM_H

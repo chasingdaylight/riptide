@@ -1,0 +1,21 @@
+//! The form of the hello example, made with RIPTIDE: the designer reads and
+//! edits this file.
+
+const riptide_form = @import("riptide_form.zig");
+const handlers = @import("hello.zig");
+
+pub const Control = enum { prompt, name, loud, greeting, close };
+
+pub const form: riptide_form.Form = .{
+    .title = "Hello from RIPTIDE",
+    .width = 340,
+    .height = 150,
+    .controls = &.{
+        .{ .kind = .label, .text = "Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
+        .{ .kind = .textbox, .x = 100, .y = 17, .width = 224, .height = 23, .change = handlers.greet },
+        // read when the name changes; a click alone does nothing
+        .{ .kind = .checkbox, .text = "In capitals", .x = 100, .y = 50, .width = 120, .height = 20 },
+        .{ .kind = .label, .text = "Hello!", .x = 16, .y = 84, .width = 308, .height = 20 },
+        .{ .kind = .button, .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = handlers.close },
+    },
+};
