@@ -11,6 +11,7 @@ const kinds = @import("../form/kinds.zig");
 const menus = @import("rstd").windows.menu;
 const properties = @import("properties.zig");
 const surface = @import("surface.zig");
+const taborder = @import("taborder.zig");
 const win32 = @import("rstd").win32.everything;
 
 const L = win32.L;
@@ -42,6 +43,11 @@ const Command = enum(u16) {
     copy,
     paste,
     duplicate,
+    bring_to_front,
+    send_to_back,
+    bring_forward,
+    send_backward,
+    tab_order,
 };
 const toolbox_id = 50;
 
@@ -111,7 +117,7 @@ fn menu() menus.AppendError!win32.HMENU {
     return bar;
 }
 
-// aligning and spacing the selected controls
+// aligning, spacing and ordering the selected controls, and the tab order
 fn formatMenu() menus.AppendError!win32.HMENU {
     const format = win32.CreatePopupMenu() orelse return error.AppendFailed;
     try menus.appendItem(format, @backingInt(Command.align_lefts), "Align lefts", 'l');
@@ -124,6 +130,13 @@ fn formatMenu() menus.AppendError!win32.HMENU {
     try menus.appendSeparator(format);
     try menus.appendItem(format, @backingInt(Command.space_across), "Space evenly across", 'a');
     try menus.appendItem(format, @backingInt(Command.space_down), "Space evenly down", 'd');
+    try menus.appendSeparator(format);
+    try menus.appendItem(format, @backingInt(Command.bring_to_front), "Bring to front", 'f');
+    try menus.appendItem(format, @backingInt(Command.send_to_back), "Send to back", 's');
+    try menus.appendItem(format, @backingInt(Command.bring_forward), "Bring forward", 'w');
+    try menus.appendItem(format, @backingInt(Command.send_backward), "Send backward", 'k');
+    try menus.appendSeparator(format);
+    try menus.appendItem(format, @backingInt(Command.tab_order), "Tab order", 'o');
     return format;
 }
 
@@ -183,6 +196,7 @@ fn key(msg: *const win32.MSG) error{OutOfMemory}!bool {
         @backingInt(win32.VK_UP) => try surface.nudge(0, -1),
         @backingInt(win32.VK_DOWN) => try surface.nudge(0, 1),
         @backingInt(win32.VK_ESCAPE) => {
+            taborder.leave();
             app.tool = null;
             _ = win32.SendMessageW(app.toolbox, win32.LB_SETCURSEL, 0, 0);
         },
@@ -192,15 +206,20 @@ fn key(msg: *const win32.MSG) error{OutOfMemory}!bool {
 }
 
 fn command(what: Command) error{OutOfMemory}!void {
+    if (taborder.on and !inTabOrder(what)) return;
     switch (what) {
         .new => if (try settled()) {
+            taborder.leave();
             try app.reset();
             try shown();
         },
         .open => if (try settled()) {
             const path = (try askPath(.open)) orelse return;
             defer app.gpa.free(path);
-            if (try app.open(path)) try shown();
+            if (try app.open(path)) {
+                taborder.leave();
+                try shown();
+            }
         },
         .save => _ = try save(false),
         .save_as => _ = try save(true),
@@ -210,6 +229,8 @@ fn command(what: Command) error{OutOfMemory}!void {
             // a field being typed in counts as a change
             properties.apply();
             const done = if (what == .undo) try app.session.undo() else try app.session.redo();
+            // the step's selection would not show in tab-order mode
+            if (taborder.on) app.session.selectNone();
             if (done) try shown();
         },
         .select_all => try surface.selectAll(),
@@ -225,9 +246,23 @@ fn command(what: Command) error{OutOfMemory}!void {
         .copy => _ = try clipboard.copy(),
         .paste => try clipboard.paste(),
         .duplicate => try clipboard.duplicate(),
+        .bring_to_front => try surface.restack(.front),
+        .send_to_back => try surface.restack(.back),
+        .bring_forward => try surface.restack(.forward),
+        .send_backward => try surface.restack(.backward),
+        .tab_order => taborder.toggle(),
     }
 }
 
+// what tab-order mode leaves to do: it shows no selection
+fn inTabOrder(what: Command) bool {
+    return switch (what) {
+        .new, .open, .save, .save_as, .exit, .undo, .redo, .tab_order => true,
+        else => false,
+    };
+}
+
+const order_commands = [_]Command{ .bring_to_front, .send_to_back, .bring_forward, .send_backward };
 const align_commands = [_]Command{ .align_lefts, .align_centers, .align_rights, .align_tops, .align_middles, .align_bottoms };
 
 // grays the entries that have nothing to work on
@@ -242,6 +277,14 @@ fn enableCommands(popup: ?win32.HMENU) void {
     for (align_commands) |what| enable(popup, what, session.canAlign());
     enable(popup, .space_across, session.canSpace());
     enable(popup, .space_down, session.canSpace());
+    for (order_commands) |what| enable(popup, what, session.selection.count() > 0);
+    // a mode of its own leaves the rest gray
+    if (taborder.on) {
+        for (std.enums.values(Command)) |what| {
+            if (!inTabOrder(what)) enable(popup, what, false);
+        }
+    }
+    _ = win32.CheckMenuItem(popup, @backingInt(Command.tab_order), if (taborder.on) @bitCast(win32.MF_CHECKED) else 0);
 }
 
 fn enable(popup: ?win32.HMENU, what: Command, on: bool) void {

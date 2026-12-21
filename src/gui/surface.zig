@@ -11,7 +11,9 @@ const controls = @import("controls.zig");
 const geometry = @import("../designer/geometry.zig");
 const kinds = @import("../form/kinds.zig");
 const marks = @import("marks.zig");
+const order = @import("../designer/order.zig");
 const properties = @import("properties.zig");
+const taborder = @import("taborder.zig");
 const win32 = @import("rstd").win32.everything;
 
 const L = win32.L;
@@ -133,6 +135,14 @@ pub fn spaceSelected(axis: arrange.Axis) error{OutOfMemory}!void {
     if (busy()) return;
     properties.apply();
     try app.session.spaceSelected(axis);
+    try changed();
+}
+
+/// Moves the selected controls in the drawing order and the tab order
+pub fn restack(how: order.Move) error{OutOfMemory}!void {
+    if (busy()) return;
+    properties.apply();
+    try app.session.restack(how);
     try changed();
 }
 
@@ -279,6 +289,10 @@ fn hostProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.
             const p = win32.pointFromLparam(lparam);
             const x = app.unscale(p.x);
             const y = app.unscale(p.y);
+            if (taborder.on) {
+                taborder.click(x, y) catch app.alert("Out of memory.");
+                return 0;
+            }
             if (app.tool) |kind| {
                 _ = app.session.add(kind, x, y) catch return 0;
                 app.tool = null;
@@ -310,6 +324,8 @@ fn hostProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.
                 b.to_x = x;
                 b.to_y = y;
                 marks.showBand(b.rect());
+            } else if (taborder.on) {
+                _ = win32.SetCursor(win32.LoadCursorW(null, win32.IDC_ARROW));
             } else if (app.tool != null) {
                 _ = win32.SetCursor(win32.LoadCursorW(null, win32.IDC_CROSS));
             } else {
