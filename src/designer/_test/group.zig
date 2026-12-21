@@ -7,7 +7,7 @@ const arrange = @import("../arrange.zig");
 const gpa = std.testing.allocator;
 
 // three buttons of different sizes, not in a line
-const three: Form = .{ .name = "Main", .title = "Main", .controls = &.{
+const three: Form = .{ .title = "Main", .controls = &.{
     .{ .kind = .button, .name = "a", .x = 8, .y = 8, .width = 80, .height = 24 },
     .{ .kind = .button, .name = "b", .x = 120, .y = 40, .width = 40, .height = 32 },
     .{ .kind = .button, .name = "c", .x = 60, .y = 100, .width = 60, .height = 20 },
