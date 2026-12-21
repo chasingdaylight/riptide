@@ -66,8 +66,11 @@ pub fn containsOpt(r: ?Bounds, p: PointF32) bool {
     return if (r) |b| b.contains(p) else false;
 }
 
-/// The reference's `Clamp(a, x, b)`: `a` below it, then `b` above it,
-/// without asserting `a <= b`.
-pub fn clamp(a: f32, x: f32, b: f32) f32 {
-    return if (x < a) a else if (x > b) b else x;
+/// The reference's `Clamp(a, x, b)` (and `clamp_1s64`): `a` below it, then
+/// `b` above it, without asserting `a <= b`.
+pub fn clamp(a: anytype, x: anytype, b: anytype) @TypeOf(a, x, b) {
+    const T = @TypeOf(a, x, b);
+    const lo: T = a;
+    const hi: T = b;
+    return if (x < lo) lo else if (x > hi) hi else x;
 }

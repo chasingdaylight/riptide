@@ -83,12 +83,7 @@ fn draw(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fn
     const cursor_rect: Bounds = .{ .min = .{ .x = tp.x + cursor_px, .y = y0 }, .max = .{ .x = tp.x + cursor_px + thickness, .y = y1 } };
     const trail_rect: Bounds = .{ .min = .{ .x = tp.x + @min(cursor_px, animated), .y = y0 }, .max = .{ .x = tp.x + @max(cursor_px, animated), .y = y1 } };
     const mark_rect: Bounds = .{ .min = .{ .x = tp.x + mark_px - thickness, .y = y0 }, .max = .{ .x = tp.x + mark_px + thickness, .y = y1 } };
-    // the union of the cursor and the mark
-    const select_rect: Bounds = .{
-        .min = .{ .x = @min(cursor_rect.min.x, mark_rect.min.x), .y = @min(cursor_rect.min.y, mark_rect.min.y) },
-        .max = .{ .x = @max(cursor_rect.max.x, mark_rect.max.x), .y = @max(cursor_rect.max.y, mark_rect.max.y) },
-    };
-    _ = try bucket.rect(arena, select_rect, select_color, box.font_size / 2, 0, 1);
+    _ = try bucket.rect(arena, cursor_rect.unite(mark_rect), select_color, box.font_size / 2, 0, 1);
     _ = try bucket.rect(arena, cursor_rect, cursor_color, 0, 0, 0);
     if (d.trail) {
         const inst = try bucket.rect(arena, trail_rect, trail_color, top_size * 0.2, 0, 1);
