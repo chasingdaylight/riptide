@@ -76,7 +76,7 @@ pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 0, 't', 'c', 'p', 'i', 'd', '
 
 /// The letters of the Format menu's commands.
 pub const format_menu_codepoints = [_]u21{
-    'l', 'c', 'r', 0, 't', 'm', 'b', 0,
+    'l', 'c', 'r', 0,   't', 'm', 'b', 0,
     'a', 'd', 0,   'f', 'k', 'w', 's', 0,
     'o',
 };
