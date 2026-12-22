@@ -12,8 +12,13 @@ const Allocator = std.mem.Allocator;
 const Configuration = std.Build.Configuration;
 const Dir = std.Io.Dir;
 
+/// The build's cache under the project's folder, as `Build.start` gives it
+/// with `--cache-dir`.
+pub const cache_dir = ".zig-cache";
+
 pub const Launch = struct {
-    /// What comes after the binary's path, before `--listen=-`.
+    /// What comes after the binary's path, before what the build gives a
+    /// test runner (`--cache-dir`, `--seed`, `--listen=-`).
     args: []const []const u8 = &.{},
     /// The folder it runs in; empty for the project's.
     cwd: []const u8 = "",
@@ -75,12 +80,23 @@ fn resolve(arena: Allocator, c: *const Configuration, lp: Configuration.LazyPath
             try Dir.path.resolveAlloc(arena, &.{ root, sp.sub_path.slice(c) }),
         .relative => |r| switch (r.flags.base) {
             .cwd, .build_root => try Dir.path.resolveAlloc(arena, &.{ root, r.sub_path.slice(c) }),
-            // `Build.start` gives the build `--cache-dir .zig-cache`
-            .local_cache => try Dir.path.resolveAlloc(arena, &.{ root, ".zig-cache", r.sub_path.slice(c) }),
+            .local_cache => try Dir.path.resolveAlloc(arena, &.{ root, cache_dir, r.sub_path.slice(c) }),
             else => null,
         },
         .generated => null,
     };
+}
+
+/// The seed that `--seed=` gives in `argv`, as the build reads it
+/// (`--seed=42`, `--seed=0x2a`; Zig 0.17.1 refuses `--seed 42`); null for
+/// none, or for one that is not a 32-bit number.
+pub fn seed(argv: []const []const u8) ?u32 {
+    var found: ?[]const u8 = null;
+    for (argv) |a| {
+        if (std.mem.eql(u8, a, "--")) break;
+        if (std.mem.cutPrefix(u8, a, "--seed=")) |rest| found = rest;
+    }
+    return std.fmt.parseUnsigned(u32, found orelse return null, 0) catch null;
 }
 
 /// The time limit of each test that `--test-timeout` gives in `argv`, as

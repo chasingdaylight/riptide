@@ -8,7 +8,8 @@
 //! binary that ends while a test runs is started again for the tests after
 //! it, and so is one whose test runs past the time limit `--test-timeout`
 //! gives (#341). Each binary runs as its run step starts it, with its
-//! arguments, folder and environment (`test_launch.zig`). Each process is
+//! arguments, folder and environment (`test_launch.zig`), and is given the
+//! cache folder and the seed as the build gives them. Each process is
 //! a `Process`, in the window's job. The thread shares
 //! `results`, `log` and `end` under `mutex`; the interface takes them with
 //! `snapshot` and `takeLog`.
@@ -75,6 +76,9 @@ thread: std.Thread = undefined,
 stop_asked: std.atomic.Value(bool) = .init(false),
 /// Each test's time limit, from `--test-timeout` in `argv`; null for none.
 limit_ns: ?u64 = null,
+/// What the binaries are given with `--seed`: the one `argv` gives, or a
+/// random one for each run, as the build's.
+seed: u32 = 0,
 /// The binaries the configuration names, as `binaries`; the run's thread's.
 plan: []const test_plan.Binary = &.{},
 mutex: Io.Mutex = .init,
@@ -91,6 +95,8 @@ end: ?Process.End = null,
 outcome: Outcome = .done,
 /// Counts the changes to the results, for the interface to see one.
 changes: u64 = 0,
+/// The tests that failed so far in this run, as the log says; under `mutex`.
+failures: u32 = 0,
 
 /// Starts the run on a thread of its own; it copies what it is given.
 pub fn start(gpa: Allocator, io: Io, options: Options) (Allocator.Error || std.Thread.SpawnError)!*TestRun {
@@ -112,6 +118,11 @@ pub fn start(gpa: Allocator, io: Io, options: Options) (Allocator.Error || std.T
         self.options.previous = try results_mod.dupe(a, options.previous);
     }
     self.limit_ns = test_launch.timeout(argv);
+    self.seed = test_launch.seed(argv) orelse seed: {
+        var s: u32 = undefined;
+        io.random(std.mem.asBytes(&s));
+        break :seed s;
+    };
     self.thread = try std.Thread.spawn(.{}, run, .{self});
     return self;
 }
@@ -227,12 +238,17 @@ pub fn note(self: *TestRun, comptime fmt: []const u8, args: anytype) Allocator.E
 /// standard error apart.
 pub fn startProcess(self: *TestRun, argv: []const []const u8, launch: test_launch.Launch) (Allocator.Error || std.Thread.SpawnError)!*Process {
     var o = self.options.process;
-    o.cwd = if (launch.cwd.len == 0) self.options.root else launch.cwd;
+    o.cwd = self.cwdOf(launch);
     if (launch.env) |env| o.env = env;
     o.wake = .{ .ctx = self, .func = processWoke };
     o.input = true;
     o.split_errors = true;
     return Process.start(self.gpa, self.io, argv, o);
+}
+
+/// The folder a process runs in: the project's, or the one `launch` names.
+pub fn cwdOf(self: *const TestRun, launch: test_launch.Launch) []const u8 {
+    return if (launch.cwd.len == 0) self.options.root else launch.cwd;
 }
 
 fn runAll(self: *TestRun) Allocator.Error!Process.End {

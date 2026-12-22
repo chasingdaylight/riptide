@@ -172,10 +172,13 @@ const c_zig =
     \\    try (std.Io.Clock.Duration{ .raw = .fromSeconds(60), .clock = .awake }).sleep(std.testing.io);
     \\}
     \\test "after the time limit" {}
+    \\test "seed" {
+    \\    try std.testing.expectEqual(@as(u32, 42), std.testing.random_seed);
+    \\}
     \\
 ;
 
-test "test run: the run step's folder and environment, and the time limit" {
+test "test run: the run step's folder and environment, the time limit and the seed" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const io = testing.io;
@@ -186,7 +189,7 @@ test "test run: the run step's folder and environment, and the time limit" {
     try tmp.dir.writeFile(io, .{ .sub_path = "c.zig", .data = c_zig });
     try tmp.dir.createDirPath(io, "data");
     try tmp.dir.writeFile(io, .{ .sub_path = "data/marker.txt", .data = "" });
-    const settings = try a.print("zig: \"{f}\"\ncurrent_configuration: limit\nconfiguration: {{name: limit, options: \"--test-timeout 3s\"}}\n", .{std.zig.fmtString(build_options.zig_exe)});
+    const settings = try a.print("zig: \"{f}\"\ncurrent_configuration: limit\nconfiguration: {{name: limit, options: \"--test-timeout 3s --seed=42\"}}\n", .{std.zig.fmtString(build_options.zig_exe)});
     try tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = settings });
     const root = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
     var p = try Project.open(testing.allocator, io, root);
@@ -201,9 +204,21 @@ test "test run: the run step's folder and environment, and the time limit" {
     // ended at the limit, and the binary started again for the test after it
     try testing.expectEqual(test_results.Status.timeout, (try find(r, "never ends")).status);
     try testing.expectEqual(test_results.Status.pass, (try find(r, "after the time limit")).status);
-    try testing.expectEqualStrings("3 passed, 1 timed out", try test_results.line(a, r.counts()));
+    try testing.expectEqualStrings("4 passed, 1 timed out", try test_results.line(a, r.counts()));
     try testing.expect(from.durationTo(.now(io, .awake)).raw.toSeconds() < 50);
     try testing.expect(std.mem.find(u8, p.build.output.items, "error: 'c.test.never ends' timed out:") != null);
+    // the seed given, in the failed command as the build writes it
+    try testing.expect(std.mem.find(u8, p.build.output.items, "failed command: cd ") != null);
+    try testing.expect(std.mem.find(u8, p.build.output.items, " --seed=0x2a --listen=-") != null);
+    try testing.expect(std.mem.find(u8, p.build.output.items, "--cache-dir=") != null);
+}
+
+test "test launch: the seed as the build reads it" {
+    try testing.expectEqual(@as(?u32, 42), test_launch.seed(&.{ "zig", "build", "--seed=42" }));
+    try testing.expectEqual(@as(?u32, 42), test_launch.seed(&.{"--seed=0x2a"}));
+    try testing.expectEqual(@as(?u32, null), test_launch.seed(&.{"--seed=-1"}));
+    try testing.expectEqual(@as(?u32, null), test_launch.seed(&.{ "--", "--seed=42" }));
+    try testing.expectEqual(@as(?u32, null), test_launch.seed(&.{ "--seed", "42" }));
 }
 
 test "test launch: the time limit as the build reads it" {
