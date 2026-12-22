@@ -68,7 +68,7 @@ static const RiptideInfo riptide_infos[] = {
     {DATETIMEPICK_CLASSW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {WC_TREEVIEWW, WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
-    // it places itself along the bottom (see riptide_status_bars)
+    // it places itself along the bottom (see riptide_lay_out)
     {STATUSCLASSNAMEW, 0, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
 };
 
@@ -141,10 +141,91 @@ static BOOL riptide_controls(RiptideForm *form) {
     return TRUE;
 }
 
-// Has each status bar place itself along the bottom of the form, across it
-static void riptide_status_bars(const RiptideForm *form) {
+// One axis of riptide_anchored: 0 across, 1 down
+static void riptide_along(int r[4], int axis, BOOL start, BOOL end, int delta) {
+    if (start && end) {
+        r[axis + 2] = r[axis + 2] + delta > 0 ? r[axis + 2] + delta : 0;
+    } else if (end) {
+        r[axis] += delta;
+    } else if (!start) {
+        r[axis] += delta / 2;
+    }
+}
+
+// Moves or stretches `r` (x, y, width, height), designed for a client area
+// `dx` narrower and `dy` shorter, as `anchor` keeps it
+static void riptide_anchored(int r[4], unsigned anchor, int dx, int dy) {
+    BOOL none = (anchor & RIPTIDE_ANCHOR_NONE) != 0;
+    BOOL right = (anchor & RIPTIDE_ANCHOR_RIGHT) != 0;
+    BOOL bottom = (anchor & RIPTIDE_ANCHOR_BOTTOM) != 0;
+    riptide_along(r, 0, (anchor & RIPTIDE_ANCHOR_LEFT) != 0 || (!right && !none), right, dx);
+    riptide_along(r, 1, (anchor & RIPTIDE_ANCHOR_TOP) != 0 || (!bottom && !none), bottom, dy);
+}
+
+// Puts `r` (x, y, width, height) at `dock` in `room`, which gives up that place
+static void riptide_docked(int room[4], int r[4], RiptideDock dock) {
+    switch (dock) {
+    case RIPTIDE_DOCK_NONE:
+        break;
+    case RIPTIDE_DOCK_FILL:
+        for (int k = 0; k < 4; k++) r[k] = room[k];
+        room[2] = 0;
+        room[3] = 0;
+        break;
+    case RIPTIDE_DOCK_TOP:
+    case RIPTIDE_DOCK_BOTTOM: {
+        int h = r[3] < room[3] ? r[3] : room[3];
+        r[0] = room[0];
+        r[1] = dock == RIPTIDE_DOCK_TOP ? room[1] : room[1] + room[3] - h;
+        r[2] = room[2];
+        r[3] = h;
+        if (dock == RIPTIDE_DOCK_TOP) room[1] += h;
+        room[3] -= h;
+        break;
+    }
+    case RIPTIDE_DOCK_LEFT:
+    case RIPTIDE_DOCK_RIGHT: {
+        int w = r[2] < room[2] ? r[2] : room[2];
+        r[0] = dock == RIPTIDE_DOCK_LEFT ? room[0] : room[0] + room[2] - w;
+        r[1] = room[1];
+        r[2] = w;
+        r[3] = room[3];
+        if (dock == RIPTIDE_DOCK_LEFT) room[0] += w;
+        room[2] -= w;
+        break;
+    }
+    }
+}
+
+// Has each status bar place itself along the bottom of the form, across it,
+// and puts the anchored and docked controls where the client area's size has them
+static void riptide_lay_out(const RiptideForm *form) {
+    if (form->hwnd == NULL) return;
+    int bottom = 0;
     for (int i = 0; i < form->desc->count; i++) {
-        if (form->desc->controls[i].kind == RIPTIDE_STATUSBAR) SendMessageW(form->controls[i], WM_SIZE, 0, 0);
+        const RiptideControl *row = &form->desc->controls[i];
+        if (row->kind != RIPTIDE_STATUSBAR) continue;
+        SendMessageW(form->controls[i], WM_SIZE, 0, 0);
+        RECT r;
+        if (!row->hidden && GetWindowRect(form->controls[i], &r)) bottom += r.bottom - r.top;
+    }
+    RECT client;
+    if (!GetClientRect(form->hwnd, &client)) return;
+    UINT dpi = GetDpiForWindow(form->hwnd);
+    int dx = client.right - riptide_scale(form->desc->width, dpi);
+    int dy = client.bottom - riptide_scale(form->desc->height, dpi);
+    // x, y, width and height
+    int room[4] = {0, 0, client.right, client.bottom - bottom > 0 ? client.bottom - bottom : 0};
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        if (row->kind == RIPTIDE_STATUSBAR || (row->dock == RIPTIDE_DOCK_NONE && row->anchor == 0)) continue;
+        int r[4] = {riptide_scale(row->x, dpi), riptide_scale(row->y, dpi), riptide_scale(row->width, dpi), riptide_scale(row->height, dpi)};
+        if (row->dock != RIPTIDE_DOCK_NONE) {
+            riptide_docked(room, r, row->dock);
+        } else {
+            riptide_anchored(r, row->anchor, dx, dy);
+        }
+        SetWindowPos(form->controls[i], NULL, r[0], r[1], r[2], r[3], SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
@@ -162,7 +243,7 @@ static void riptide_rescale(RiptideForm *form, UINT dpi, const RECT *suggested) 
     form->font = font;
     SetWindowPos(form->hwnd, NULL, suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top,
         SWP_NOZORDER | SWP_NOACTIVATE);
-    riptide_status_bars(form);
+    riptide_lay_out(form);
 }
 
 // Keeps the window no smaller than the form's minimum client area
@@ -425,7 +506,10 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     if (form == NULL) return DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
     case WM_CREATE:
-        return riptide_controls(form) ? 0 : -1;
+        if (!riptide_controls(form)) return -1;
+        // a window made hidden has no WM_SIZE until it is shown
+        riptide_lay_out(form);
+        return 0;
     case WM_COMMAND: {
         // Escape in a modal form, as in a dialog box
         if (form->modal && lparam == 0 && LOWORD(wparam) == IDCANCEL) {
@@ -472,7 +556,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         break;
     }
     case WM_SIZE:
-        riptide_status_bars(form);
+        riptide_lay_out(form);
         if (form->desc->resize != NULL && IsWindowVisible(hwnd)) form->desc->resize(form);
         break;
     case WM_GETMINMAXINFO:

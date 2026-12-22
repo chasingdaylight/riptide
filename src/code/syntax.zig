@@ -73,3 +73,12 @@ pub fn isEmptyField(node: ts.TSNode) bool {
     const name = field(node, "name") orelse return false;
     return ts.ts_node_start_byte(name) == ts.ts_node_end_byte(name);
 }
+
+/// The first named child of `node` of the grammar's type `name`
+pub fn childOf(node: ts.TSNode, name: []const u8) ?ts.TSNode {
+    for (0..ts.ts_node_named_child_count(node)) |i| {
+        const c = ts.ts_node_named_child(node, @intCast(i));
+        if (is(c, name)) return c;
+    }
+    return null;
+}

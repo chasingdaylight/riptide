@@ -49,6 +49,9 @@ pub const Control = struct {
     flags: kinds.Flags = .empty,
     /// How it lines up its text, for a kind that does
     alignment: kinds.Alignment = .left,
+    /// How it follows the form's edges when the form is resized
+    anchor: kinds.Anchor = .{},
+    dock: kinds.Dock = .none,
     handlers: Handlers = .initFill(""),
 };
 
@@ -67,6 +70,8 @@ pub const Problem = union(enum) {
     no_such_flag: struct { control: []const u8, flag: kinds.Flag },
     /// A control that lines up its text, of a kind that does not
     no_alignment: []const u8,
+    /// An anchor or a dock on a control that places itself (a status bar)
+    places_itself: []const u8,
     /// Text that is not UTF-8, in the control named (or the title, when empty)
     bad_text: []const u8,
     too_many_controls,
@@ -83,6 +88,7 @@ pub const Problem = union(enum) {
             .no_such_event => |e| try writer.print("control \"{s}\" has no event \"{t}\"", .{ e.control, e.event }),
             .no_such_flag => |f| try writer.print("control \"{s}\" cannot be \"{t}\"", .{ f.control, f.flag }),
             .no_alignment => |name| try writer.print("control \"{s}\" has no alignment", .{name}),
+            .places_itself => |name| try writer.print("control \"{s}\" places itself, with no anchor or dock", .{name}),
             .bad_text => |name| if (name.len == 0)
                 try writer.writeAll("the title is not UTF-8")
             else
@@ -211,6 +217,7 @@ pub fn controlProblem(control: *const Control) ?Problem {
         if (!info.hasFlag(flag)) return .{ .no_such_flag = .{ .control = control.name, .flag = flag } };
     }
     if (control.alignment != .left and !info.aligns) return .{ .no_alignment = control.name };
+    if (info.bottom and (!control.anchor.isDefault() or control.dock != .none)) return .{ .places_itself = control.name };
     return null;
 }
 
@@ -277,6 +284,7 @@ pub fn sameControl(a: *const Control, b: *const Control) bool {
     if (a.kind != b.kind or a.x != b.x or a.y != b.y or a.width != b.width or a.height != b.height) return false;
     if (!std.mem.eql(u8, a.name, b.name) or !std.mem.eql(u8, a.text, b.text)) return false;
     if (!a.flags.eql(b.flags) or a.alignment != b.alignment) return false;
+    if (!std.meta.eql(a.anchor, b.anchor) or a.dock != b.dock) return false;
     for (std.enums.values(kinds.Event)) |event| {
         if (!std.mem.eql(u8, a.handlers.get(event), b.handlers.get(event))) return false;
     }

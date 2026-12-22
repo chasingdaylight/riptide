@@ -40,6 +40,9 @@ const Row = union(enum) {
     heading,
     field: Field,
     alignment,
+    anchor,
+    /// The first or second row of the dock's buttons
+    dock: u1,
     flag: kinds.Flag,
     menu_heading,
     menu_item: usize,
@@ -66,6 +69,8 @@ pub fn build(ctx: Context) core.Error!void {
     try rows.append(arena, .heading);
     for (std.enums.values(Field)) |f| if (properties.shown(session, f)) try rows.append(arena, .{ .field = f });
     if (properties.alignment(session) != null) try rows.append(arena, .alignment);
+    if (properties.anchorSides(session) != null) try rows.append(arena, .anchor);
+    if (properties.dock(session) != null) try rows.appendSlice(arena, &.{ .{ .dock = 0 }, .{ .dock = 1 } });
     for (std.enums.values(kinds.Flag)) |f| if (properties.hasFlag(session, f)) try rows.append(arena, .{ .flag = f });
     if (session.primary() == null) {
         if (st.menu_at) |at| {
@@ -160,6 +165,44 @@ fn row(fr: *Frame, s: *core.State, d: *Design, st: *TabState, r: Row) core.Error
                 out.pressed = out.pressed or sig.pressed();
                 if (sig.clicked()) {
                     try properties.setAlignment(session, a);
+                    d.changed();
+                }
+            }
+            return out;
+        },
+        .anchor => {
+            try nameCell(s, "Anchor");
+            const sides = properties.anchorSides(session) orelse return .{};
+            var out: Outcome = .{};
+            _ = try s.push(.pref_width, s.em(5, 1));
+            defer _ = s.pop(.pref_width);
+            for (std.enums.values(properties.Side), properties.side_labels) |side, label| {
+                const on = switch (side) {
+                    inline else => |t| @field(sides, @tagName(t)),
+                };
+                if (on) _ = try s.setNextTag("pop");
+                const sig = try widgets.button(s, try arena.print("{s}###anchor_{t}", .{ label, side }));
+                out.pressed = out.pressed or sig.pressed();
+                if (sig.clicked()) {
+                    try properties.setAnchorSide(session, side, !on);
+                    d.changed();
+                }
+            }
+            return out;
+        },
+        .dock => |half| {
+            try nameCell(s, if (half == 0) "Dock" else "");
+            const now = properties.dock(session) orelse return .{};
+            var out: Outcome = .{};
+            _ = try s.push(.pref_width, s.em(5, 1));
+            defer _ = s.pop(.pref_width);
+            const first: usize = if (half == 0) 0 else 3;
+            for (std.enums.values(kinds.Dock)[first..][0..3], properties.dock_labels[first..][0..3]) |to, label| {
+                if (to == now) _ = try s.setNextTag("pop");
+                const sig = try widgets.button(s, try arena.print("{s}###dock_{t}", .{ label, to }));
+                out.pressed = out.pressed or sig.pressed();
+                if (sig.clicked()) {
+                    try properties.setDock(session, to);
                     d.changed();
                 }
             }

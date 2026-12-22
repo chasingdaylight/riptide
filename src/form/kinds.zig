@@ -73,6 +73,50 @@ pub const Flags = std.EnumSet(Flag);
 /// How a label lines up its text
 pub const Alignment = enum { left, center, right };
 
+/// The sides of the form a control keeps its distance to as the form is
+/// resized, as Windows Forms has them. An axis with no side named keeps its
+/// start (left, top), or with `none` its place in proportion; both sides
+/// of an axis stretch the control along it.
+pub const Anchor = struct {
+    left: bool = false,
+    top: bool = false,
+    right: bool = false,
+    bottom: bool = false,
+    none: bool = false,
+
+    /// The sides it keeps to
+    pub const Sides = struct { left: bool, top: bool, right: bool, bottom: bool };
+
+    pub fn sides(self: Anchor) Sides {
+        return .{
+            .left = self.left or (!self.right and !self.none),
+            .top = self.top or (!self.bottom and !self.none),
+            .right = self.right,
+            .bottom = self.bottom,
+        };
+    }
+
+    /// The shortest anchor that keeps to `s`: none named for left and top
+    pub fn of(s: Sides) Anchor {
+        const none = (!s.left and !s.right) or (!s.top and !s.bottom);
+        return .{
+            .left = s.left and (s.right or none),
+            .top = s.top and (s.bottom or none),
+            .right = s.right,
+            .bottom = s.bottom,
+            .none = none,
+        };
+    }
+
+    pub fn isDefault(self: Anchor) bool {
+        return std.meta.eql(self, Anchor{});
+    }
+};
+
+/// The edge of the form a control sticks to, across it, or the room it
+/// fills; docked controls take their room in the table's order
+pub const Dock = enum { none, top, bottom, left, right, fill };
+
 /// What a kind of control is
 pub const Info = struct {
     /// Its name in the toolbox

@@ -215,3 +215,54 @@ pub fn setAlignment(session: *Session, to: kinds.Alignment) Allocator.Error!void
         error.NoAlignment => {},
     };
 }
+
+/// A side of the form a control can keep to
+pub const Side = enum { left, top, right, bottom };
+/// In `Side`'s order
+pub const side_labels = [_][]const u8{ "Left", "Top", "Right", "Bottom" };
+/// In `kinds.Dock`'s order
+pub const dock_labels = [_][]const u8{ "None", "Top", "Bottom", "Left", "Right", "Fill" };
+
+comptime {
+    std.debug.assert(side_labels.len == @typeInfo(Side).@"enum".field_names.len);
+    std.debug.assert(dock_labels.len == @typeInfo(kinds.Dock).@"enum".field_names.len);
+}
+
+/// The sides the primary control keeps to, if it can be anchored and docked
+pub fn anchorSides(session: *const Session) ?kinds.Anchor.Sides {
+    const index = session.primary() orelse return null;
+    const control = &session.controls.items[index];
+    if (control.kind.info().bottom) return null;
+    return control.anchor.sides();
+}
+
+/// Has the primary control keep to `side` or not, as one step.
+pub fn setAnchorSide(session: *Session, side: Side, on: bool) Allocator.Error!void {
+    var sides = anchorSides(session) orelse return;
+    switch (side) {
+        inline else => |s| @field(sides, @tagName(s)) = on,
+    }
+    const index = session.primary() orelse return;
+    session.setAnchor(index, .of(sides)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // not shown then
+        error.PlacesItself => {},
+    };
+}
+
+/// The edge the primary control is docked at, if it can be docked
+pub fn dock(session: *const Session) ?kinds.Dock {
+    const index = session.primary() orelse return null;
+    const control = &session.controls.items[index];
+    return if (control.kind.info().bottom) null else control.dock;
+}
+
+/// Docks the primary control at `to`, as one step.
+pub fn setDock(session: *Session, to: kinds.Dock) Allocator.Error!void {
+    const index = session.primary() orelse return;
+    session.setDock(index, to) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // not shown then
+        error.PlacesItself => {},
+    };
+}

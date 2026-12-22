@@ -17,6 +17,13 @@ pub const handlers_name = "handlers";
 pub const kind_prefix = "RIPTIDE_";
 /// What its C enumeration of keys begins with
 pub const key_prefix = "RIPTIDE_KEY_";
+/// What its C flags of an anchor's sides begin with
+pub const anchor_prefix = "RIPTIDE_ANCHOR_";
+/// What its C enumeration of docks begins with
+pub const dock_prefix = "RIPTIDE_DOCK_";
+
+/// A flag of an anchor: a side, or `none`
+pub const AnchorFlag = std.meta.FieldEnum(kinds.Anchor);
 
 /// Writes valid UTF-8 `text` as a string literal of `language`
 pub fn string(writer: *Writer, language: Language, text: []const u8) Writer.Error!void {
@@ -68,6 +75,34 @@ fn prefixed(writer: *Writer, language: Language, prefix: []const u8, value: anyt
     }
 }
 
+/// An anchor: `.{ .right = true, .bottom = true }`; `RIPTIDE_ANCHOR_RIGHT | RIPTIDE_ANCHOR_BOTTOM`
+pub fn anchor(writer: *Writer, language: Language, a: kinds.Anchor) Writer.Error!void {
+    var first = true;
+    if (language == .zig) try writer.writeAll(".{");
+    inline for (comptime std.enums.values(AnchorFlag)) |f| {
+        if (@field(a, @tagName(f))) {
+            // no trailing comma in Zig, so that zig fmt keeps it on one line
+            switch (language) {
+                .zig => try writer.print("{s} .{s} = true", .{ if (first) "" else ",", @tagName(f) }),
+                .c => {
+                    if (!first) try writer.writeAll(" | ");
+                    try prefixed(writer, language, anchor_prefix, f);
+                },
+            }
+            first = false;
+        }
+    }
+    switch (language) {
+        .zig => try writer.writeAll(if (first) "}" else " }"),
+        .c => if (first) try writer.writeByte('0'),
+    }
+}
+
+/// A dock: `.top`; `RIPTIDE_DOCK_TOP`
+pub fn dock(writer: *Writer, language: Language, d: kinds.Dock) Writer.Error!void {
+    return prefixed(writer, language, dock_prefix, d);
+}
+
 pub fn kind(writer: *Writer, language: Language, k: kinds.Kind) Writer.Error!void {
     return tag(writer, language, k);
 }
@@ -89,7 +124,7 @@ pub fn letter(writer: *Writer, c: u8) Writer.Error!void {
     try writer.print("'{c}'", .{c});
 }
 
-pub const ValueError = error{ NotAString, NotAWideString, BadEscape, NotUtf8, NotAWholeNumber, OutOfRange, NotAKind, NotAName, NotABoolean, NotAHandler, NotALetter, NotAKey, OutOfMemory };
+pub const ValueError = error{ NotAString, NotAWideString, BadEscape, NotUtf8, NotAWholeNumber, OutOfRange, NotAKind, NotAName, NotABoolean, NotAHandler, NotALetter, NotAKey, NotADock, NotAnAnchor, OutOfMemory };
 
 /// The text of a string literal of `language`, `literal` as written, in UTF-8
 pub fn readString(arena: std.mem.Allocator, language: Language, literal: []const u8) ValueError![]const u8 {
@@ -186,6 +221,16 @@ pub fn readTag(comptime E: type, language: Language, text: []const u8) ValueErro
 /// The key `text` names (see `key`)
 pub fn readKey(language: Language, text: []const u8) ValueError!keys.Key {
     return readPrefixed(keys.Key, language, key_prefix, text) catch error.NotAKey;
+}
+
+/// The dock `text` names (see `dock`)
+pub fn readDock(language: Language, text: []const u8) ValueError!kinds.Dock {
+    return readPrefixed(kinds.Dock, language, dock_prefix, text) catch error.NotADock;
+}
+
+/// C: the flag of an anchor `text` names, `RIPTIDE_ANCHOR_RIGHT`
+pub fn readAnchorFlag(text: []const u8) ValueError!AnchorFlag {
+    return readPrefixed(AnchorFlag, .c, anchor_prefix, text) catch error.NotAnAnchor;
 }
 
 fn readPrefixed(comptime E: type, language: Language, prefix: []const u8, text: []const u8) ValueError!E {
