@@ -16,6 +16,7 @@ const format_mod = @import("format.zig");
 const navigate = @import("navigate.zig");
 const outline_mod = @import("outline.zig");
 const semantic_mod = @import("semantic.zig");
+const server_edits = @import("server_edits.zig");
 const lsp = @import("../../lsp/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const Frame = @import("../Frame.zig");
@@ -185,6 +186,7 @@ pub fn poll(self: *Assist, fr: *Frame, arena: Allocator) Allocator.Error!void {
     try outline_mod.poll(fr);
     try format_mod.poll(fr, arena);
     try actions_mod.poll(fr);
+    try server_edits.poll(fr, arena);
 }
 
 fn takeCompletion(self: *Assist, fr: *Frame, a: Answer) Allocator.Error!void {
