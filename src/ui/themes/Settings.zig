@@ -3,11 +3,14 @@
 //! preset's patterns and so win over theirs. With neither, the theme is
 //! the default preset. A name that is no preset's names a theme file, whose
 //! text the caller reads (from the themes folder beside the user file).
+//! A project's settings file has a theme and colors of its own, which a
+//! window builds on before the user's (`buildWindow`).
 //!
 //! After "compute window's theme" of `rd_window_frame`,
 //! `rd_theme_tree_from_name`, the cases of `RD_CmdKind_AddThemeColor`,
 //! `ForkTheme` and `SaveTheme` in `rd_frame`, and the `theme` and
-//! `theme_colors` settings of the user's schema (`src/raddbg/
+//! `theme_colors` settings of the user's and the project's schemas, and
+//! `use_project_theme` of the window's (`src/raddbg/
 //! raddbg_core.c`, `raddbg.mdesk`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
@@ -31,6 +34,9 @@ gpa: Allocator,
 theme: []const u8 = "",
 /// The strings are the settings'.
 colors: std.ArrayList(Color) = .empty,
+/// The window's `use_project_theme`, kept in the user's file: whether the
+/// project's theme, when it names one, is the window's; on when unset.
+use_project_theme: ?bool = null,
 
 pub fn init(gpa: Allocator) Settings {
     return .{ .gpa = gpa };
@@ -56,6 +62,9 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     errdefer self.deinit();
     if (parsed.root.childFromString("theme")) |t| if (t.first) |name| {
         try self.setTheme(try metadesk.escape.raw(arena, name.string));
+    };
+    if (parsed.root.childFromString("use_project_theme")) |u| if (u.first) |v| {
+        self.use_project_theme = !(std.mem.eql(u8, v.string, "0") or std.mem.eql(u8, v.string, "false"));
     };
     var it = parsed.root.first;
     while (it) |c| : (it = c.next) {
@@ -125,9 +134,27 @@ fn themeText(self: *const Settings, file: ?[]const u8) ?[]const u8 {
 /// preset or from `file`, the text of the theme file it names; the
 /// default preset when there are neither.
 pub fn build(self: *const Settings, arena: Allocator, file: ?[]const u8) Allocator.Error!core.Theme {
+    return buildWindow(arena, self, null, file);
+}
+
+/// Whose theme a window takes: the project's when the user's
+/// `use_project_theme` is on and the project names one, else the user's.
+pub fn chosen(user: *const Settings, project: ?*const Settings) *const Settings {
+    const p = project orelse return user;
+    return if ((user.use_project_theme orelse true) and p.theme.len != 0) p else user;
+}
+
+/// The window's theme, in `arena`: the project's colors, then the user's,
+/// which the earlier win over, then the theme `chosen` names, with `file`
+/// as for `build`; the default preset when it names none and has no
+/// colors of its own, as the user's theme row shows.
+pub fn buildWindow(arena: Allocator, user: *const Settings, project: ?*const Settings, file: ?[]const u8) Allocator.Error!core.Theme {
     var out: std.ArrayList(core.ThemePattern) = .empty;
-    for (self.colors.items) |c| try out.append(arena, try patterns.of(arena, try arena.dupe(u8, c.tags), c.value));
-    const text = self.themeText(file) orelse if (self.colors.items.len == 0) presets.default.cfg else null;
+    for ([_]?*const Settings{ project, user }) |layer| if (layer) |l| for (l.colors.items) |c| {
+        try out.append(arena, try patterns.of(arena, try arena.dupe(u8, c.tags), c.value));
+    };
+    const c = chosen(user, project);
+    const text = c.themeText(file) orelse if (c.colors.items.len == 0) presets.default.cfg else null;
     if (text) |t| {
         const parsed = try metadesk.parseText(arena, "", try arena.dupe(u8, t));
         try patterns.appendTree(arena, &out, parsed.root);
@@ -198,6 +225,11 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
         const t = try node(arena, null, "theme");
         _ = try node(arena, t, self.theme);
         try parts.append(arena, try metadesk.text(arena, t));
+    }
+    if (self.use_project_theme) |b| {
+        const u = try node(arena, null, "use_project_theme");
+        _ = try node(arena, u, if (b) "1" else "0");
+        try parts.append(arena, try metadesk.text(arena, u));
     }
     for (self.colors.items) |c| try parts.append(arena, try colorText(arena, c));
     return std.mem.concat(gpa, u8, parts.items);

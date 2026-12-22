@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const commands = @import("../commands.zig");
+const core = @import("../../core/__root__.zig");
 const presets = @import("../presets.zig");
 const Settings = @import("../Settings.zig");
 
@@ -125,4 +126,49 @@ test "themes: a preset's command names it the theme, and the editing commands" {
         if (spec.hasFilterTag(commands.themes)) presets_listed += 1;
     }
     try testing.expectEqual(presets.table.len, presets_listed);
+}
+
+test "themes: a window takes the project's colors first, and its theme unless the user says not" {
+    var user = try Settings.read(testing.allocator,
+        \\theme: "Default (Light)"
+        \\theme_color: { tags: text, value: 0xff }
+        \\
+    );
+    defer user.deinit();
+    var project = try Settings.read(testing.allocator,
+        \\theme: "VS (Dark)"
+        \\theme_color: { tags: border, value: 0xff00ff }
+        \\
+    );
+    defer project.deinit();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqual(&project, Settings.chosen(&user, &project));
+    const t = try Settings.buildWindow(a, &user, &project, null);
+    try testing.expectEqualStrings("border", t.patterns[0].tags[0]);
+    try testing.expectEqualStrings("text", t.patterns[1].tags[0]);
+
+    // off, kept in the user's settings: the user's theme, still after both colors
+    user.use_project_theme = false;
+    try testing.expectEqual(&user, Settings.chosen(&user, &project));
+    const text = try user.write(testing.allocator);
+    defer testing.allocator.free(text);
+    var back = try Settings.read(testing.allocator, text);
+    defer back.deinit();
+    try testing.expectEqual(@as(?bool, false), back.use_project_theme);
+    const off = try Settings.buildWindow(a, &user, &project, null);
+    try testing.expect((try background(t)).r < 0.2);
+    try testing.expect((try background(off)).r > 0.8);
+
+    // a project that names no theme leaves the user's
+    var bare: Settings = .init(testing.allocator);
+    defer bare.deinit();
+    user.use_project_theme = null;
+    try testing.expectEqual(&user, Settings.chosen(&user, &bare));
+}
+
+fn background(t: core.Theme) !core.RGBAf32 {
+    for (t.patterns) |p| if (p.tags.len == 1 and std.mem.eql(u8, p.tags[0], "background")) return p.linear;
+    return error.TestUnexpectedResult;
 }
