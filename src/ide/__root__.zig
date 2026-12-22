@@ -1,6 +1,7 @@
 //! What `riptide ui` shows: its window frame, its views and its default
 //! layout, on the interface layer (`src/ui`).
 
+pub const build_commands = @import("build_commands.zig");
 pub const commands = @import("commands.zig");
 pub const default_bindings = @import("default_bindings.zig");
 pub const default_layout = @import("default_layout.zig");
@@ -8,6 +9,7 @@ pub const views = @import("views.zig");
 pub const font_settings = @import("font_settings.zig");
 pub const Frame = @import("Frame.zig");
 pub const project_commands = @import("project_commands.zig");
+pub const problems = @import("problems.zig");
 pub const projects = @import("projects.zig");
 pub const unsaved = @import("unsaved.zig");
 pub const user_file = @import("user_file.zig");
@@ -33,4 +35,5 @@ test {
     _ = @import("_test/availability.zig");
     _ = @import("_test/files.zig");
     _ = @import("_test/palette_items.zig");
+    _ = @import("_test/build.zig");
 }
