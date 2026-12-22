@@ -12,12 +12,12 @@ const font = @import("rstd").rgl.font.cache;
 const testing = std.testing;
 const Harness = harness.Harness;
 
-const Fixture = struct {
+pub const Fixture = struct {
     cache: font.Cache,
     h: Harness,
     frame: Frame,
 
-    fn init(self: *Fixture) !void {
+    pub fn init(self: *Fixture) !void {
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
         const main = try fonts.open(&self.cache, fonts.segoe);
@@ -27,32 +27,34 @@ const Fixture = struct {
         self.h.theme = dark_theme.theme;
     }
 
-    fn deinit(self: *Fixture) void {
+    pub fn deinit(self: *Fixture) void {
         self.frame.deinit();
         self.h.deinit();
         self.cache.deinit();
     }
 
-    fn step(self: *Fixture) !void {
+    pub fn step(self: *Fixture) !void {
+        try self.frame.beginFrame(&self.h.events, self.h.events_arena.allocator());
         const ui = try self.h.begin();
         try self.frame.build(ui, 96);
         try self.h.end();
-        try self.frame.runCommands();
     }
 
-    fn center(self: *Fixture, string: []const u8) !core.PointF32 {
+    pub fn center(self: *Fixture, string: []const u8) !core.PointF32 {
         const root = self.h.state.rootBox() orelse return error.TestUnexpectedResult;
         const b = harness.findKey(root, string) orelse return error.TestUnexpectedResult;
         return b.rect.center();
     }
 
-    fn click(self: *Fixture, button: core.MouseButton, string: []const u8) !void {
+    pub fn click(self: *Fixture, button: core.MouseButton, string: []const u8) !void {
         const p = try self.center(string);
         try self.h.moveMouse(p.x, p.y);
         try self.step();
         try self.h.press(button);
         try self.step();
         try self.h.release(button);
+        try self.step();
+        // what the click asked for runs at the start of the next frame
         try self.step();
     }
 };
