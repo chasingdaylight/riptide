@@ -93,88 +93,7 @@ pub const Control = struct {
 
 /// The keys a menu item's shortcut can be: letters, digits (`d0`), function
 /// keys and the others below; `none` for no shortcut
-pub const Key = enum {
-    none,
-    a,
-    b,
-    c,
-    d,
-    e,
-    f,
-    g,
-    h,
-    i,
-    j,
-    k,
-    l,
-    m,
-    n,
-    o,
-    p,
-    q,
-    r,
-    s,
-    t,
-    u,
-    v,
-    w,
-    x,
-    y,
-    z,
-    d0,
-    d1,
-    d2,
-    d3,
-    d4,
-    d5,
-    d6,
-    d7,
-    d8,
-    d9,
-    f1,
-    f2,
-    f3,
-    f4,
-    f5,
-    f6,
-    f7,
-    f8,
-    f9,
-    f10,
-    f11,
-    f12,
-    f13,
-    f14,
-    f15,
-    f16,
-    f17,
-    f18,
-    f19,
-    f20,
-    f21,
-    f22,
-    f23,
-    f24,
-    insert,
-    delete,
-    home,
-    end,
-    page_up,
-    page_down,
-    left,
-    up,
-    right,
-    down,
-    space,
-    enter,
-    escape,
-    backspace,
-    tab,
-    plus,
-    minus,
-    comma,
-    period,
-};
+pub const Key = enum { none, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z, d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21, f22, f23, f24, insert, delete, home, end, page_up, page_down, left, up, right, down, space, enter, escape, backspace, tab, plus, minus, comma, period };
 
 /// A menu item's shortcut: its key, with any of Ctrl, Shift and Alt
 pub const Shortcut = struct {
@@ -561,20 +480,51 @@ fn controls(form: *Instance) bool {
             _ = win32.SendMessageW(hwnd.*, win32.TBM_SETPOS, 1, row.value);
         }
     }
-    // a tab control goes under the last control on its pages
-    for (form.desc.controls, 0..) |*row, i| {
-        if (row.page != 0 and row.tab < i) _ = win32.SetWindowPos(form.controls[row.tab], form.controls[i], 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
+    for (form.desc.controls, 0..) |*row, tab| {
+        if (row.kind != .tabs) continue;
+        // a tab control goes under every control on its pages, at any depth
+        var lowest: ?win32.HWND = null;
+        var next = win32.GetWindow(form.controls[tab], win32.GW_HWNDNEXT);
+        while (next) |w| : (next = win32.GetWindow(w, win32.GW_HWNDNEXT)) {
+            const i = std.math.sub(usize, @intCast(@max(win32.GetDlgCtrlID(w), 0)), first_id) catch continue;
+            if (i < form.desc.controls.len and within(form.desc, i, tab)) lowest = w;
+        }
+        if (lowest) |w| _ = win32.SetWindowPos(form.controls[tab], w, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
+        // and shows its first page, within the first pages of those it is on
+        showPage(form, tab);
     }
     return true;
 }
 
-/// Shows the controls on the selected page of the tab control at `place`
-/// in the table, and hides those on its other pages
+/// Whether the control at `i` is on a page of the tab control at `tab`, or
+/// on a page of a tab control that is, and so on
+fn within(desc: *const Form, i: usize, tab: usize) bool {
+    var at = i;
+    // a loop of pages ends the walk
+    for (desc.controls) |_| {
+        const row = &desc.controls[at];
+        if (row.page == 0 or row.tab >= desc.controls.len) return false;
+        at = row.tab;
+        if (at == tab) return true;
+    }
+    return false;
+}
+
+/// Shows the controls on the selected pages of the tab control at `place` in
+/// the table and of the tab controls on those, and hides the others on its pages
 fn showPage(form: *const Instance, place: usize) void {
-    const page = win32.SendMessageW(form.controls[place], win32.TCM_GETCURSEL, 0, 0) + 1;
-    for (form.desc.controls, form.controls[0..form.desc.controls.len]) |*row, window| {
-        if (row.page == 0 or row.tab != place) continue;
-        _ = win32.ShowWindow(window, if (!row.hidden and row.page == page) win32.SW_SHOWNA else win32.SW_HIDE);
+    for (form.desc.controls, form.controls[0..form.desc.controls.len], 0..) |*row, window, i| {
+        if (!within(form.desc, i, place)) continue;
+        // shown when each page it is on, and each those are on, is selected
+        var shown = !row.hidden;
+        var at = i;
+        for (form.desc.controls) |_| {
+            const r = &form.desc.controls[at];
+            if (r.page == 0 or r.tab >= form.desc.controls.len or !shown) break;
+            shown = win32.SendMessageW(form.controls[r.tab], win32.TCM_GETCURSEL, 0, 0) + 1 == r.page;
+            at = r.tab;
+        }
+        _ = win32.ShowWindow(window, if (shown) win32.SW_SHOWNA else win32.SW_HIDE);
     }
 }
 

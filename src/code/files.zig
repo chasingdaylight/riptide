@@ -94,10 +94,10 @@ pub fn new(arena: std.mem.Allocator, where: *const Paths) error{OutOfMemory}!Sou
     };
 }
 
-pub const SaveError = error{ Unwritable, CommentInTheWay, CommentInMenu, OutOfMemory };
+pub const SaveError = error{ Unwritable, CommentInTheWay, OutOfMemory };
 
 /// `form` written into `source`'s texts and read back, checked to say what
-/// `form` says. The result's controls carry `form`'s IDs, so it is the base
+/// `form` says. The result's controls and menu items carry `form`'s IDs, so it is the base
 /// of the next save, and its tab order names them by those; its texts are in
 /// `arena`, even those that did not change, so `source` may go. `error.Unwritable`
 /// when what was written does not read back as `form`; the files are then left
@@ -127,6 +127,9 @@ pub fn update(arena: std.mem.Allocator, source: *const Source, form: *const Form
         result.form.tab_order = ids;
     }
     result.form.controls = controls;
+    const items = try arena.dupe(Form.menus.Item, result.form.menu);
+    for (items, form.menu) |*item, *f| item.id = f.id;
+    result.form.menu = items;
     return result;
 }
 

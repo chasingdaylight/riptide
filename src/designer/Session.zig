@@ -31,7 +31,7 @@ open: u32 = 0,
 /// What was selected before the change being made: taken when the
 /// outermost step opens, or when a change made outside a step begins
 before: std.ArrayList(usize) = .empty,
-/// The ID of the next control added
+/// The ID of the next control or menu item added
 next_id: u32 = 0,
 /// C: the names besides one another's that the form's controls and handlers
 /// may not have, once its files are known (`Form.cClash`); null for Zig
@@ -85,9 +85,10 @@ pub const showPage = pages.showPage;
 pub const shown = pages.shown;
 pub const setPages = pages.setPages;
 pub const tabOf = pages.tabOf;
+pub const stacking = pages.stacking;
 
 /// A session on a copy of `form`, which is taken as its file holds it. Its
-/// controls keep their IDs, which a new control's never repeat.
+/// controls and menu items keep their IDs, which a new one's never repeat.
 pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Session {
     var session: Session = .{ .gpa = gpa, .arena = .init(gpa), .form = form.* };
     errdefer session.deinit();
@@ -98,6 +99,7 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
     session.form.controls = &.{};
     if (form.tab_order) |ids| session.form.tab_order = try arena.dupe(u32, ids);
     session.form.menu = try menu_editing.copy(arena, form.menu);
+    for (form.menu) |item| session.next_id = @max(session.next_id, item.id + 1);
     for (form.controls) |control| {
         var copy = control;
         copy.name = try arena.dupe(u8, control.name);
@@ -282,12 +284,14 @@ pub fn hit(session: *const Session, x: i32, y: i32) ?Hit {
             if (geometry.handleRect(r, part).contains(x, y)) return .{ .index = picked[k], .part = part };
         }
     }
-    var i = session.controls.items.len;
-    while (i > 0) {
-        i -= 1;
-        if (session.shown(i) and rect(&session.controls.items[i]).contains(x, y)) return .{ .index = i, .part = .body };
+    const controls = session.controls.items;
+    var topmost: ?usize = null;
+    for (controls, 0..) |*control, i| {
+        if (!session.shown(i) or !rect(control).contains(x, y)) continue;
+        if (topmost) |t| if (!Form.pages.over(controls, pages.top, i, t)) continue;
+        topmost = i;
     }
-    return null;
+    return if (topmost) |i| .{ .index = i, .part = .body } else null;
 }
 
 /// The control the properties show and alignment follows: the one picked last

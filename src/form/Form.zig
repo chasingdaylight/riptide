@@ -4,6 +4,7 @@
 const std = @import("std");
 
 const kinds = @import("kinds.zig");
+pub const pages = @import("pages.zig");
 pub const menus = @import("menu.zig");
 
 const Form = @This();
@@ -86,10 +87,12 @@ pub const Problem = union(enum) {
     mixed_handler: []const u8,
     /// Pages on a control that is not a tab control
     no_pages: []const u8,
-    /// A tab control or a status bar on a page
+    /// A status bar on a page
     on_page: []const u8,
     /// A page that is not one of a tab control's
     bad_page: []const u8,
+    /// A tab control on a page of itself, or of a tab control on its pages
+    page_loop: []const u8,
     /// A range or value on a control that holds none
     no_range: []const u8,
     /// A range whose maximum is not above its minimum, or a value outside it
@@ -115,6 +118,7 @@ pub const Problem = union(enum) {
             .no_pages => |name| try writer.print("control \"{s}\" is not a tab control and has no pages", .{name}),
             .on_page => |name| try writer.print("control \"{s}\" cannot be on a page of a tab control", .{name}),
             .bad_page => |name| try writer.print("control \"{s}\" is on no page of a tab control", .{name}),
+            .page_loop => |name| try writer.print("tab control \"{s}\" is on a page of itself, or of a tab control on its pages", .{name}),
             .no_range => |name| try writer.print("control \"{s}\" holds no value in a range", .{name}),
             .bad_range => |name| try writer.print("control \"{s}\" needs a maximum above its minimum, and its value between them", .{name}),
             .bad_text => |name| if (name.len == 0)
@@ -311,20 +315,21 @@ pub fn controlProblem(control: *const Control) ?Problem {
     if (info.bottom and (!control.anchor.isDefault() or control.dock != .none)) return .{ .places_itself = control.name };
     if (control.kind != .tabs and control.pages.len != 0) return .{ .no_pages = control.name };
     for (control.pages) |page| if (!std.unicode.utf8ValidateSlice(page)) return .{ .bad_text = control.name };
-    if ((control.kind == .tabs or info.bottom) and (control.page != 0 or control.tab.len != 0)) return .{ .on_page = control.name };
+    if (info.bottom and (control.page != 0 or control.tab.len != 0)) return .{ .on_page = control.name };
     if (!info.ranged and (control.minimum != 0 or control.maximum != 100 or control.value != 0)) return .{ .no_range = control.name };
     if (control.maximum <= control.minimum or control.value < control.minimum or control.value > control.maximum) return .{ .bad_range = control.name };
     return null;
 }
 
 /// What is wrong with the page the control at `index` is on, if anything:
-/// its tab control has that page
+/// its tab control has that page, and is on no page of the control
 pub fn pageProblem(form: *const Form, index: usize) ?Problem {
     const control = &form.controls[index];
     if (control.page == 0 and control.tab.len == 0) return null;
     const at = form.find(control.tab) orelse return .{ .bad_page = control.name };
     const tab = &form.controls[at];
     if (control.page == 0 or tab.kind != .tabs or control.page > tab.pages.len) return .{ .bad_page = control.name };
+    if (control.kind == .tabs and pages.looped(form.controls, index)) return .{ .page_loop = control.name };
     return null;
 }
 

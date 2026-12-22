@@ -2,6 +2,7 @@
 
 const std = @import("std");
 
+const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 const arrange = @import("../arrange.zig");
 const geometry = @import("../geometry.zig");
@@ -50,8 +51,7 @@ pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
     try doomed.appendSlice(session.gpa, session.selection.items.items);
     // a tab control goes with the controls on its pages
     for (session.selection.items.items) |i| {
-        const control = &session.controls.items[i];
-        if (control.kind == .tabs) try pages.onPages(session, control.name, &doomed);
+        if (session.controls.items[i].kind == .tabs) try pages.onPages(session, i, &doomed);
     }
     std.mem.sort(usize, doomed.items, {}, std.sort.desc(usize));
     for (doomed.items, 0..) |i, k| {
@@ -65,19 +65,24 @@ pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
 /// Moves the selected controls together by `dx` and `dy` pixels
 pub fn moveSelected(session: *Session, dx: i32, dy: i32) error{OutOfMemory}!void {
     try session.mark();
+    // a tab control takes the controls on its pages along, at any depth
+    for (0..session.controls.items.len) |k| {
+        if (session.selection.contains(k) or carried(session, k)) moveBy(session, k, dx, dy);
+    }
+    // and they stay on its pages; the others go on the page they are put on
     for (session.selection.items.items) |i| {
-        moveBy(session, i, dx, dy);
-        const control = &session.controls.items[i];
-        if (control.kind != .tabs) {
-            pages.follow(session, i);
-            continue;
-        }
-        // a tab control takes the controls on its pages along
-        for (session.controls.items, 0..) |*c, k| {
-            if (c.page != 0 and std.mem.eql(u8, c.tab, control.name) and !session.selection.contains(k)) moveBy(session, k, dx, dy);
-        }
+        if (!carried(session, i)) pages.follow(session, i);
     }
     try session.commit();
+}
+
+// whether the control at `index` is on a page of a selected tab control, at any depth
+fn carried(session: *const Session, index: usize) bool {
+    const controls = session.controls.items;
+    for (session.selection.items.items) |s| {
+        if (controls[s].kind == .tabs and Form.pages.within(controls, index, s)) return true;
+    }
+    return false;
 }
 
 fn moveBy(session: *Session, index: usize, dx: i32, dy: i32) void {

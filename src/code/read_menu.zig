@@ -5,6 +5,7 @@
 
 const std = @import("std");
 
+const Layout = @import("Layout.zig");
 const keys = @import("../form/keys.zig");
 const literal = @import("literal.zig");
 const menu = @import("../form/menu.zig");
@@ -19,29 +20,32 @@ const Reader = read.Reader;
 /// C's type of a menu's items
 pub const item_type = "RiptideMenuItem";
 
+/// A menu as read: its items, each with its ID, its index, and where they are written
+pub const Read = struct {
+    items: []const menu.Item,
+    list: Layout.List,
+    layout: []const Layout.MenuItem,
+};
+
 /// The menu `value` says, depth first; `count` is C's `.menu_count`
-pub fn readMenu(reader: *Reader, value: Node, count: ?Node, at: Node) read.Error![]const menu.Item {
-    var items: std.ArrayList(menu.Item) = .empty;
-    try level(reader, &items, value, count, at, 0);
-    if (menu.problem(items.items)) |p| {
+pub fn readMenu(reader: *Reader, value: Node, count: ?Node, at: Node) read.Error!Read {
+    var out: Out = .{};
+    const top = try level(reader, &out, value, count, at, 0);
+    if (menu.problem(out.items.items)) |p| {
         var buf: [128]u8 = undefined;
         var w: std.Io.Writer = .fixed(&buf);
         p.fault.say(&w, p.index) catch {};
         return reader.fail(value, "{s}", .{w.buffered()});
     }
-    return items.items;
+    return .{ .items = out.items.items, .list = top, .layout = out.layout.items };
 }
 
-/// Whether there is a comment anywhere in `node`
-pub fn hasComment(node: Node) bool {
-    if (syntax.is(node, "comment")) return true;
-    for (0..ts.ts_node_child_count(node)) |i| {
-        if (hasComment(ts.ts_node_child(node, @intCast(i)))) return true;
-    }
-    return false;
-}
+const Out = struct {
+    items: std.ArrayList(menu.Item) = .empty,
+    layout: std.ArrayList(Layout.MenuItem) = .empty,
+};
 
-fn level(reader: *Reader, out: *std.ArrayList(menu.Item), value: Node, count: ?Node, at: Node, depth: u8) read.Error!void {
+fn level(reader: *Reader, out: *Out, value: Node, count: ?Node, at: Node, depth: u8) read.Error!Layout.List {
     if (depth > menu.max_depth) return reader.fail(value, "the menu is more than {d} levels deep", .{menu.max_depth + 1});
     const braces = try listOf(reader, value);
     const node_type = switch (reader.language) {
@@ -49,37 +53,43 @@ fn level(reader: *Reader, out: *std.ArrayList(menu.Item), value: Node, count: ?N
         .c => "initializer_list",
     };
     var nodes: []const Node = undefined;
-    _ = try reader.list(braces, node_type, "a menu", &nodes);
+    const list = try reader.list(braces, node_type, "a menu", &nodes);
     try countOf(reader, count, nodes.len, at, depth);
     for (nodes) |node| {
         var values: []const Node = undefined;
         const init = try reader.init(try reader.structOf(node, "a menu item"), "a menu item", &values);
-        var item: menu.Item = .{ .depth = depth };
+        const index = out.items.items.len;
+        var item: menu.Item = .{ .id = @intCast(index), .depth = depth };
+        var where: Layout.MenuItem = .{ .init = init };
         var sub: ?Node = null;
         var sub_count: ?Node = null;
         for (init.entries, values) |entry, v| switch (entry.field) {
             .text => item.text = try reader.string(v),
             .letter => item.letter = literal.readLetter(reader.text(v)) catch return reader.fail(v, "a letter is a letter or digit in quotes, 'F', not {s}", .{reader.text(v)}),
-            .shortcut => item.shortcut = try shortcutOf(reader, v),
+            .shortcut => item.shortcut = try shortcutOf(reader, v, &where.shortcut),
             .separator => item.separator = try reader.boolean(v),
             .click => item.click = try reader.handler(v),
             .items => sub = v,
             .count => sub_count = v,
             else => return reader.fail(v, "a menu item has no field \"{t}\"", .{entry.field}),
         };
-        const index = out.items.len;
-        try out.append(reader.arena, item);
+        try out.items.append(reader.arena, item);
+        try out.layout.append(reader.arena, where);
         if (sub) |s| {
-            try level(reader, out, s, sub_count, node, depth + 1);
-            if (out.items.len == index + 1) return reader.fail(s, "a submenu has no items; leave .items out for none", .{});
+            // the list grows as the submenu is read
+            const items = try level(reader, out, s, sub_count, node, depth + 1);
+            out.layout.items[index].items = items;
+            if (out.items.items.len == index + 1) return reader.fail(s, "a submenu has no items; leave .items out for none", .{});
         } else if (sub_count) |c| return reader.fail(c, "a menu item without .items has no .count", .{});
     }
+    return list;
 }
 
-/// A shortcut: its key, and whether Ctrl, Shift and Alt are held
-fn shortcutOf(reader: *Reader, node: Node) read.Error!keys.Shortcut {
+/// A shortcut: its key, and whether Ctrl, Shift and Alt are held; `where` is its struct literal
+fn shortcutOf(reader: *Reader, node: Node, where: *?Layout.Init) read.Error!keys.Shortcut {
     var values: []const Node = undefined;
     const init = try reader.init(try reader.structOf(node, "a shortcut"), "a shortcut", &values);
+    where.* = init;
     var out: keys.Shortcut = .{};
     for (init.entries, values) |entry, v| switch (entry.field) {
         .key => out.key = literal.readKey(reader.language, reader.text(v)) catch return reader.fail(v, "no key is named {s}", .{reader.text(v)}),

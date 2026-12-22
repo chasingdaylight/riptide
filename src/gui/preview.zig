@@ -88,16 +88,21 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
         controls.setRange(w, child.kind, child.range);
     }
-    // a tab control's tabs, and it under the controls on its pages
-    for (p.plan.children, p.children, 0..) |child, window, i| {
+    // a tab control's tabs
+    for (p.plan.children, p.children) |child, window| {
         for (child.pages, 0..) |page, k| {
             var item = std.mem.zeroes(win32.TCITEMW);
             item.mask = win32.TCIF_TEXT;
             item.pszText = (try Host.widen(a, page)).ptr;
             _ = win32.SendMessageW(window, win32.TCM_INSERTITEMW, k, @bitCast(@intFromPtr(&item)));
         }
-        const under = child.tab orelse continue;
-        if (under < i) _ = win32.SetWindowPos(p.children[under], window, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
+    }
+    // each tab control under the controls on its pages (null is HWND_TOP)
+    var above: ?win32.HWND = null;
+    for (p.plan.stacking) |i| {
+        const window = p.children[i] orelse continue;
+        _ = win32.SetWindowPos(window, above, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
+        above = window;
     }
     // a status bar's height is its own; the docked controls take the rest
     layOut(p, hwnd);
@@ -235,14 +240,23 @@ fn free(p: *Open) void {
     p.gpa.destroy(p);
 }
 
-/// Shows the controls on the page chosen of the tab control `tabs`, and hides
-/// those on its other pages, as the standard files do
-fn showPage(p: *const Open, tabs: ?win32.HWND) void {
-    const at = std.mem.findScalar(?win32.HWND, p.children, tabs) orelse return;
-    const page = win32.SendMessageW(tabs, win32.TCM_GETCURSEL, 0, 0) + 1;
-    for (p.plan.children, p.children) |child, window| {
-        if (child.tab != at) continue;
-        _ = win32.ShowWindow(window, if (!child.hidden and child.page == page) win32.SW_SHOWNA else win32.SW_HIDE);
+/// Shows the controls on the pages chosen of the tab controls, and of the
+/// tab controls on those, and hides the others on their pages, as the
+/// standard files do
+fn showPages(p: *const Open) void {
+    for (p.plan.children, p.children, 0..) |child, window, i| {
+        if (child.tab == null) continue;
+        var shown = !child.hidden;
+        var at = i;
+        // a loop of pages ends the walk
+        for (p.plan.children) |_| {
+            const c = p.plan.children[at];
+            const owner = c.tab orelse break;
+            if (!shown) break;
+            shown = win32.SendMessageW(p.children[owner], win32.TCM_GETCURSEL, 0, 0) + 1 == c.page;
+            at = owner;
+        }
+        _ = win32.ShowWindow(window, if (shown) win32.SW_SHOWNA else win32.SW_HIDE);
     }
 }
 
@@ -267,7 +281,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         win32.WM_NOTIFY => {
             const header: *const win32.NMHDR = @ptrFromInt(@as(usize, @bitCast(lparam)));
-            if (header.code == rstd.windows.commctrl.TCN_SELCHANGE) showPage(p, header.hwndFrom);
+            if (header.code == rstd.windows.commctrl.TCN_SELCHANGE) showPages(p);
         },
         win32.WM_NCDESTROY => {
             open = null;

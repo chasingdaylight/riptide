@@ -131,10 +131,11 @@ pub fn set(arena: Allocator, session: *Session, index: usize, field: Field, text
 pub fn apply(session: *Session, selected: ?usize, op: Op) Allocator.Error!Outcome {
     const keep = session.arena.allocator();
     const items = session.form.menu;
+    const id = session.next_id;
     const edited = switch (op) {
-        .item => menu_editing.add(keep, items, selected, .item),
-        .separator => menu_editing.add(keep, items, selected, .separator),
-        .sub_item => menu_editing.add(keep, items, selected, .sub_item),
+        .item => menu_editing.add(keep, items, selected, .item, id),
+        .separator => menu_editing.add(keep, items, selected, .separator, id),
+        .sub_item => menu_editing.add(keep, items, selected, .sub_item, id),
         .remove => menu_editing.remove(keep, items, selected orelse return .{ .index = null }),
         .up => menu_editing.move(keep, items, selected orelse return .{ .index = null }, true),
         .down => menu_editing.move(keep, items, selected orelse return .{ .index = null }, false),
@@ -145,6 +146,7 @@ pub fn apply(session: *Session, selected: ?usize, op: Op) Allocator.Error!Outcom
         error.NothingThere => .{ .index = selected, .why = "Select a menu item first." },
         error.NoRoom => .{ .index = selected, .why = why(op) },
     };
+    if (edited.items.len > items.len) session.next_id += 1;
     try session.setMenu(edited.items);
     return .{ .index = edited.index };
 }
