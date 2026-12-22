@@ -42,6 +42,7 @@ test {
     _ = @import("_test/language_servers.zig");
     _ = @import("_test/assist.zig");
     _ = @import("_test/navigate.zig");
+    _ = @import("_test/rename_form.zig");
     _ = @import("_test/event_handlers.zig");
     _ = @import("_test/server_log.zig");
 }

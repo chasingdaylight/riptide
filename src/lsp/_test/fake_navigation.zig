@@ -1,7 +1,8 @@
 //! The fake server's navigation, from the documents' text: a name is
 //! declared where `fn`, `const` or `var` comes before it, which is its
 //! definition and its declaration; its references are every whole word of
-//! its name in the document, and a rename changes them all; a document's
+//! its name in the document, and a rename changes them all, there and in
+//! the other Zig files of its folder; a document's
 //! symbols are its declarations, and a workspace's those whose name holds
 //! the query.
 
@@ -69,7 +70,7 @@ fn declarations(arena: Allocator, text: []const u8) Allocator.Error![]const Decl
 
 /// The answer to `method` about `p` of the document `uri`, or null for a
 /// method that is not navigation.
-pub fn answer(arena: Allocator, docs: *const Docs, method: []const u8, uri: []const u8, p: ?Position, new_name: []const u8, query: []const u8) Allocator.Error!?[]const u8 {
+pub fn answer(arena: Allocator, io: std.Io, docs: *const Docs, method: []const u8, uri: []const u8, p: ?Position, new_name: []const u8, query: []const u8) Allocator.Error!?[]const u8 {
     const Location = struct { uri: []const u8, range: Range };
     if (std.mem.eql(u8, method, "workspace/symbol")) {
         const Info = struct { name: []const u8, kind: u8, location: Location };
@@ -104,12 +105,45 @@ pub fn answer(arena: Allocator, docs: *const Docs, method: []const u8, uri: []co
         for (found, out) |i, *o| o.* = .{ .uri = uri, .range = rangeOf(text, i, i + word.len) };
         return try std.json.Stringify.valueAlloc(arena, out, .{});
     }
-    if (std.mem.eql(u8, method, "textDocument/rename")) {
-        const Edit = struct { range: Range, newText: []const u8 };
+    if (std.mem.eql(u8, method, "textDocument/rename")) return try rename(arena, io, docs, uri, word, new_name);
+    return null;
+}
+
+/// A rename of `word` to `new_name` in the document `uri` and in the other
+/// Zig files of its folder, from the server's text where it has them open
+/// and else from the disk, as a server renames across its workspace.
+fn rename(arena: Allocator, io: std.Io, docs: *const Docs, uri: []const u8, word: []const u8, new_name: []const u8) Allocator.Error![]const u8 {
+    var uris: std.ArrayList([]const u8) = .empty;
+    try uris.append(arena, uri);
+    const path = (try lsp.types.pathFromUri(arena, uri)) orelse return "null";
+    const dir_path = std.Io.Dir.path.dirname(path) orelse ".";
+    if (std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true })) |d| {
+        var dir = d;
+        defer dir.close(io);
+        var it = dir.iterate();
+        while (it.next(io) catch null) |e| {
+            if (e.kind != .file or !std.mem.endsWith(u8, e.name, ".zig")) continue;
+            const u = try lsp.types.fileUri(arena, try std.Io.Dir.path.join(arena, &.{ dir_path, e.name }));
+            if (!std.mem.eql(u8, u, uri)) try uris.append(arena, u);
+        }
+    } else |_| {}
+    const Edit = struct { range: Range, newText: []const u8 };
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(arena, "{\"changes\":{");
+    var first = true;
+    for (uris.items) |u| {
+        const text = docs.get(u) orelse disk: {
+            const p = (try lsp.types.pathFromUri(arena, u)) orelse continue;
+            break :disk std.Io.Dir.cwd().readFileAlloc(io, p, arena, .limited(1 << 20)) catch continue;
+        };
+        const found = try occurrences(arena, text, word);
+        if (found.len == 0) continue;
         const edits = try arena.alloc(Edit, found.len);
         for (found, edits) |i, *e| e.* = .{ .range = rangeOf(text, i, i + word.len), .newText = new_name };
-        const uri_json = try std.json.Stringify.valueAlloc(arena, uri, .{});
-        return try arena.print("{{\"changes\":{{{s}:{s}}}}}", .{ uri_json, try std.json.Stringify.valueAlloc(arena, edits, .{}) });
+        if (!first) try out.append(arena, ',');
+        first = false;
+        try out.print(arena, "{s}:{s}", .{ try std.json.Stringify.valueAlloc(arena, u, .{}), try std.json.Stringify.valueAlloc(arena, edits, .{}) });
     }
-    return null;
+    try out.appendSlice(arena, "}}");
+    return out.items;
 }

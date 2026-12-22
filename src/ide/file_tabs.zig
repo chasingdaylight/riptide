@@ -6,7 +6,9 @@
 const std = @import("std");
 const designer_view = @import("designer_view.zig");
 const form_files = @import("../code/files.zig");
+const designs = @import("designs.zig");
 const query_bar = @import("query_bar.zig");
+const shown = @import("shown.zig");
 const text_view = @import("text_view.zig");
 const Design = @import("../designer/Design.zig");
 const ui = @import("../ui/__root__.zig");
@@ -119,6 +121,24 @@ pub fn switchView(fr: *Frame, id: panels.Panel.Id, to: enum { code, designer }, 
             try fr.tree.setTabView(t, designer_view.name);
         },
     }
+}
+
+/// The form of `e`, if it has changes not saved or is being dragged.
+pub fn unsavedForm(e: *designs.Entry) ?*Design {
+    const d = e.design() orelse return null;
+    return if (d.busy or d.session.dirty()) d else null;
+}
+
+/// Shows the form of `e` as text in each designer tab that shows it, and
+/// then lets go of it, so that each of its files is a document of its own.
+/// A form with changes not saved (`unsavedForm`) stays as it is.
+pub fn formAsText(fr: *Frame, e: *designs.Entry, arena: Allocator) Allocator.Error!void {
+    if (unsavedForm(e) != null) return;
+    var it: ?*panels.Panel = fr.tree.root;
+    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
+        if (t.expr.len != 0 and std.mem.eql(u8, t.view, designer_view.name) and e.hasFile(t.expr)) try switchView(fr, t.id, .code, arena);
+    };
+    if (shown.designerTabs(fr, e) == 0) fr.designs.release(e);
 }
 
 /// Opens the query for a new form's file in a new designer tab, starting at
