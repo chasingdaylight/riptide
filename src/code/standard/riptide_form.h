@@ -69,6 +69,19 @@ typedef struct RiptideControl {
     RiptideHandler lost_focus;
 } RiptideControl;
 
+// An item of a form's menu bar or of a submenu: a command, a submenu
+// (`items`, `count` of them), or a separator
+typedef struct RiptideMenuItem {
+    const WCHAR *text;
+    // the letter or digit Alt picks it by, which its text has; 0 for none
+    char letter;
+    // a line between items, with nothing else
+    bool separator;
+    RiptideHandler click;
+    const struct RiptideMenuItem *items;
+    int count;
+} RiptideMenuItem;
+
 // A form's description: its window and its table
 typedef struct RiptideFormDesc {
     const WCHAR *title;
@@ -81,6 +94,9 @@ typedef struct RiptideFormDesc {
     // is about to be shown; its client area changed size while shown
     RiptideHandler load;
     RiptideHandler resize;
+    // the menu bar, and how many items it has; NULL and 0 for none
+    const RiptideMenuItem *menu;
+    int menu_count;
     const RiptideControl *controls;
     int count;
     // the order the Tab key takes the controls in, by their places in the

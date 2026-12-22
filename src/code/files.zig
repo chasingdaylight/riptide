@@ -94,7 +94,7 @@ pub fn new(arena: std.mem.Allocator, where: *const Paths) error{OutOfMemory}!Sou
     };
 }
 
-pub const SaveError = error{ Unwritable, CommentInTheWay, OutOfMemory };
+pub const SaveError = error{ Unwritable, CommentInTheWay, CommentInMenu, OutOfMemory };
 
 /// `form` written into `source`'s texts and read back, checked to say what
 /// `form` says. The result's controls carry `form`'s IDs, so it is the base

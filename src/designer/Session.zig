@@ -11,6 +11,7 @@ const Selection = @import("Selection.zig");
 const adding = @import("session/adding.zig");
 const arranging = @import("session/arranging.zig");
 const geometry = @import("geometry.zig");
+const menu_editing = @import("menu_editing.zig");
 const ordering = @import("session/ordering.zig");
 const properties = @import("session/properties.zig");
 
@@ -80,6 +81,7 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
     for (&session.form.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
     session.form.controls = &.{};
     if (form.tab_order) |ids| session.form.tab_order = try arena.dupe(u32, ids);
+    session.form.menu = try menu_editing.copy(arena, form.menu);
     for (form.controls) |control| {
         var copy = control;
         copy.name = try arena.dupe(u8, control.name);
@@ -182,6 +184,14 @@ pub fn commit(session: *Session) error{OutOfMemory}!void {
     if (session.open > 0 or session.recorded()) return;
     const form = session.current();
     try session.history.record(session.gpa, &form, session.before.items, session.selection.items.items);
+}
+
+/// Gives the form the menu `items`, whose strings are the session's (made
+/// in its arena), as one change
+pub fn setMenu(session: *Session, items: []const Form.menus.Item) error{OutOfMemory}!void {
+    try session.mark();
+    session.form.menu = items;
+    try session.commit();
 }
 
 /// Records a change that left the selection as it was

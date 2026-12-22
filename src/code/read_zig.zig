@@ -67,7 +67,7 @@ pub fn find(reader: *Reader, root: Node) read.Error!read.Found {
 }
 
 /// The initializer list of `&.{ ... }`
-fn rowsLiteral(node: Node) ?Node {
+pub fn rowsLiteral(node: Node) ?Node {
     if (!syntax.is(node, "unary_expression")) return null;
     const operand = syntax.field(node, "argument") orelse return null;
     // the operator is the first child: `&`

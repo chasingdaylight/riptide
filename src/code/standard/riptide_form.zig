@@ -47,6 +47,18 @@ pub const Control = struct {
     lost_focus: ?Handler = null,
 };
 
+/// An item of a form's menu bar or of a submenu: a command, a submenu
+/// (`items`), or a separator
+pub const MenuItem = struct {
+    text: []const u8 = "",
+    /// The letter or digit Alt picks it by, which its text has; 0 for none
+    letter: u8 = 0,
+    /// A line between items, with nothing else
+    separator: bool = false,
+    click: ?Handler = null,
+    items: []const MenuItem = &.{},
+};
+
 /// A form's description: its window and its table
 pub const Form = struct {
     title: []const u8 = "",
@@ -59,6 +71,8 @@ pub const Form = struct {
     /// is about to be shown; its client area changed size while shown
     load: ?Handler = null,
     resize: ?Handler = null,
+    /// The menu bar; empty for none
+    menu: []const MenuItem = &.{},
     controls: []const Control = &.{},
     /// The order the Tab key takes the controls in, by their places in the
     /// table (see `tabOrder`); empty for the table's order
@@ -113,10 +127,14 @@ pub const Instance = struct {
 
         var title: [max_text:0]u16 = undefined;
         const dpi = win32.GetDpiForSystem();
+        const bar = try makeMenu(self.desc.menu);
         var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scale(self.desc.width, dpi), .bottom = scale(self.desc.height, dpi) };
-        _ = win32.AdjustWindowRectExForDpi(&rect, window_style, 0, window_ex_style, dpi);
-        const made = win32.CreateWindowExW(window_ex_style, class_name, try wide(&title, self.desc.title), window_style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, null, instance, self);
-        if (made == null) return error.CreateFailed;
+        _ = win32.AdjustWindowRectExForDpi(&rect, window_style, @intFromBool(bar != null), window_ex_style, dpi);
+        const made = win32.CreateWindowExW(window_ex_style, class_name, try wide(&title, self.desc.title), window_style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, bar, instance, self);
+        if (made == null) {
+            if (bar) |m| _ = win32.DestroyMenu(m);
+            return error.CreateFailed;
+        }
         if (self.desc.load) |load| load(self);
         _ = win32.ShowWindow(self.hwnd, show);
         _ = win32.UpdateWindow(self.hwnd);
@@ -192,6 +210,8 @@ const window_style = win32.WS_OVERLAPPEDWINDOW;
 const window_ex_style = win32.WS_EX_CONTROLPARENT;
 /// The ID of a form's first control; the others follow in the table's order
 const first_id = 1001;
+/// The ID of a form's first menu item; the others follow, depth first
+const first_menu_id = 0x4000;
 /// The longest text of a control or title, in UTF-16 units
 const max_text = 1024;
 const font_points = 9;
@@ -351,9 +371,91 @@ fn minimum(form: *const Instance, limits: *win32.MINMAXINFO) void {
     if (desc.min_width <= 0 and desc.min_height <= 0) return;
     const dpi = win32.GetDpiForWindow(form.hwnd);
     var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scale(desc.min_width, dpi), .bottom = scale(desc.min_height, dpi) };
-    _ = win32.AdjustWindowRectExForDpi(&rect, window_style, 0, window_ex_style, dpi);
+    _ = win32.AdjustWindowRectExForDpi(&rect, window_style, @intFromBool(win32.GetMenu(form.hwnd) != null), window_ex_style, dpi);
     if (desc.min_width > 0) limits.ptMinTrackSize.x = rect.right - rect.left;
     if (desc.min_height > 0) limits.ptMinTrackSize.y = rect.bottom - rect.top;
+}
+
+/// The form's menu bar, or null when it has none
+fn makeMenu(items: []const MenuItem) error{ CreateFailed, TextTooLong, InvalidUtf8 }!?win32.HMENU {
+    if (items.len == 0) return null;
+    const bar = win32.CreateMenu() orelse return error.CreateFailed;
+    var next: usize = 0;
+    fillMenu(bar, items, &next) catch |err| {
+        _ = win32.DestroyMenu(bar);
+        return err;
+    };
+    return bar;
+}
+
+/// Adds `items` to `menu`; `next` counts the items, depth first, for their IDs
+fn fillMenu(menu: win32.HMENU, items: []const MenuItem, next: *usize) error{ CreateFailed, TextTooLong, InvalidUtf8 }!void {
+    for (items) |*item| {
+        const id = first_menu_id + next.*;
+        next.* += 1;
+        if (item.separator) {
+            if (win32.AppendMenuW(menu, win32.MF_SEPARATOR, 0, null) == 0) return error.CreateFailed;
+            continue;
+        }
+        var buf: [max_text:0]u16 = undefined;
+        const text = try menuLabel(&buf, item.text, item.letter);
+        if (item.items.len == 0) {
+            if (win32.AppendMenuW(menu, win32.MF_STRING, id, text) == 0) return error.CreateFailed;
+            continue;
+        }
+        const sub = win32.CreatePopupMenu() orelse return error.CreateFailed;
+        fillMenu(sub, item.items, next) catch |err| {
+            _ = win32.DestroyMenu(sub);
+            return err;
+        };
+        if (win32.AppendMenuW(menu, win32.MF_POPUP, @intFromPtr(sub), text) == 0) {
+            _ = win32.DestroyMenu(sub);
+            return error.CreateFailed;
+        }
+    }
+}
+
+/// The item that is `target`th of `items`, depth first, counting from `next`
+fn menuItem(items: []const MenuItem, target: usize, next: *usize) ?*const MenuItem {
+    for (items) |*item| {
+        if (next.* == target) return item;
+        next.* += 1;
+        if (menuItem(item.items, target, next)) |found| return found;
+    }
+    return null;
+}
+
+/// A menu item's text as Windows takes it, in `buf`: `&` before `letter`
+/// where a word begins with it, else at its first place, and each `&` of the
+/// text doubled
+fn menuLabel(buf: *[max_text:0]u16, text: []const u8, letter: u8) error{ TextTooLong, InvalidUtf8 }![*:0]const u16 {
+    const at = markAt(text, letter);
+    var marked: [max_text]u8 = undefined;
+    var len: usize = 0;
+    for (text, 0..) |c, i| {
+        const extra: usize = if (i == at or c == '&') 1 else 0;
+        if (len + extra + 1 > marked.len) return error.TextTooLong;
+        if (extra == 1) {
+            marked[len] = '&';
+            len += 1;
+        }
+        marked[len] = c;
+        len += 1;
+    }
+    return wide(buf, marked[0..len]);
+}
+
+/// Where the `&` before `letter` goes in `text`, before any tab
+fn markAt(text: []const u8, letter: u8) ?usize {
+    if (letter == 0) return null;
+    const end = std.mem.findScalar(u8, text, '\t') orelse text.len;
+    var first: ?usize = null;
+    for (text[0..end], 0..) |c, i| {
+        if (std.ascii.toLower(c) != std.ascii.toLower(letter)) continue;
+        if (i == 0 or text[i - 1] == ' ') return i;
+        if (first == null) first = i;
+    }
+    return first;
 }
 
 /// The handler the row at `index` names for the notification `code`, if any
@@ -423,6 +525,13 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_COMMAND => {
             const id: u16 = @truncate(wparam);
             const code: u16 = @truncate(wparam >> 16);
+            // from the menu
+            if (lparam == 0 and code == 0 and id >= first_menu_id) {
+                var next: usize = 0;
+                const item = menuItem(form.desc.menu, id - first_menu_id, &next) orelse return 0;
+                if (item.click) |click| click(form);
+                return 0;
+            }
             if (id >= first_id) {
                 if (handler(form, id - first_id, code)) |handle| {
                     handle(form);

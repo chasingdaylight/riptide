@@ -3,6 +3,7 @@
 
 const std = @import("std");
 
+const Form = @import("../form/Form.zig");
 const Host = @import("Host.zig");
 const Session = @import("../designer/Session.zig");
 const controls = @import("controls.zig");
@@ -11,7 +12,8 @@ const marks = @import("marks.zig");
 const scroll = @import("scroll.zig");
 const sizing = @import("sizing.zig");
 const tab_order_mode = @import("../designer/tab_order_mode.zig");
-const win32 = @import("rstd").win32.everything;
+const rstd = @import("rstd");
+const win32 = rstd.win32.everything;
 
 const L = win32.L;
 
@@ -21,6 +23,13 @@ const client_class = L("RiptideFormHost");
 // where the form's window is drawn on the surface, and its title bar's height
 const margin = 24;
 const caption = 30;
+// the menu bar's height, under the title bar of a form that has a menu
+const menu_bar = 20;
+
+// the height of the title bar and of the menu bar, if the form has one
+fn chrome(form: *const Form) i32 {
+    return caption + @as(i32, if (form.menu.len != 0) menu_bar else 0);
+}
 
 /// A control being dragged: where it and the mouse were at the start
 pub const Drag = struct { index: usize, part: geometry.Part, start: geometry.Rect, x: i32, y: i32 };
@@ -92,10 +101,10 @@ fn place(h: *Host) void {
     const form = &h.design.session.form;
     // the form's window with its title bar and the handles that size it, and a margin around
     const across = h.scale(margin + form.width + geometry.handle + margin);
-    const down = h.scale(margin + caption + form.height + geometry.handle + margin);
+    const down = h.scale(margin + chrome(form) + form.height + geometry.handle + margin);
     _ = scroll.update(h, across, down);
     const left = h.scale(margin) - h.scroll.x;
-    const top = h.scale(margin + caption) - h.scroll.y;
+    const top = h.scale(margin + chrome(form)) - h.scroll.y;
     sizing.place(h, left, top);
     _ = win32.MoveWindow(h.client, left, top, h.scale(form.width), h.scale(form.height), 1);
 }
@@ -212,7 +221,7 @@ fn paintSurface(h: *Host, hwnd: win32.HWND, dc: ?win32.HDC) void {
     const left = h.scale(margin) - h.scroll.x;
     const top = h.scale(margin) - h.scroll.y;
     const right = left + h.scale(form.width);
-    const bottom = top + h.scale(caption) + h.scale(form.height);
+    const bottom = top + h.scale(chrome(form)) + h.scale(form.height);
     _ = win32.FillRect(dc, &.{ .left = left - 1, .top = top - 1, .right = right + 1, .bottom = bottom + 1 }, border);
     const bar = win32.CreateSolidBrush(.rgb(0xff, 0xff, 0xff));
     defer _ = win32.DeleteObject(bar);
@@ -225,7 +234,27 @@ fn paintSurface(h: *Host, hwnd: win32.HWND, dc: ?win32.HDC) void {
     defer _ = win32.SelectObject(dc, old);
     _ = win32.SetBkMode(dc, win32.TRANSPARENT);
     _ = win32.DrawTextW(dc, title.ptr, @intCast(title.len), &title_rect, .{ .SINGLELINE = 1, .VCENTER = 1, .END_ELLIPSIS = 1 });
+    paintMenuBar(h, dc, .{ .left = left, .top = top + h.scale(caption), .right = right, .bottom = top + h.scale(chrome(form)) });
     sizing.paint(h, dc);
+}
+
+// the menu bar's items, as Windows draws them: their letters underlined
+fn paintMenuBar(h: *Host, dc: ?win32.HDC, bar: win32.RECT) void {
+    const form = &h.design.session.form;
+    if (form.menu.len == 0) return;
+    _ = win32.FillRect(dc, &bar, win32.GetSysColorBrush(win32.COLOR_MENU));
+    var x = bar.left + h.scale(8);
+    for (form.menu) |item| {
+        if (item.depth != 0 or x >= bar.right) continue;
+        var buf: [rstd.windows.menu.max_label + 1]u16 = undefined;
+        const text = rstd.windows.menu.label(&buf, item.text, if (item.letter == 0) null else item.letter) catch continue;
+        var r: win32.RECT = .{ .left = x, .top = bar.top, .right = bar.right, .bottom = bar.bottom };
+        _ = win32.DrawTextW(dc, text.ptr, @intCast(text.len), &r, .{ .SINGLELINE = 1, .VCENTER = 1, .CALCRECT = 1 });
+        r.top = bar.top;
+        r.bottom = bar.bottom;
+        _ = win32.DrawTextW(dc, text.ptr, @intCast(text.len), &r, .{ .SINGLELINE = 1, .VCENTER = 1 });
+        x = r.right + h.scale(14);
+    }
 }
 
 fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
