@@ -12,7 +12,7 @@ test "lsp sync: changes found and applied back" {
     const cases = [_][2][]const u8{
         .{ "one\ntwo\nthree\n", "one\ntwo and more\nthree\n" },
         .{ "one\ntwo\nthree\n", "one\nthree\n" },
-        .{ "abc", "xabcx" },
+        .{ "abc", "xabcx" }, // cspell:ignore xabcx
         .{ "", "new\n" },
         .{ "gone", "" },
         .{ "a\u{e9}b\u{1F600}c\n", "a\u{e8}b\u{1F600}c\nd" },
