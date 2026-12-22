@@ -4,7 +4,9 @@
 //! and read without a process.
 
 const std = @import("std");
+const sysinfo = @import("builtin");
 const build_options = @import("build_options");
+const win32 = @import("rstd").win32.everything;
 const zig_protocol = @import("../zig_protocol.zig");
 const test_results = @import("../test_results.zig");
 const Project = @import("../Project.zig");
@@ -172,10 +174,13 @@ const c_zig =
     \\    try (std.Io.Clock.Duration{ .raw = .fromSeconds(60), .clock = .awake }).sleep(std.testing.io);
     \\}
     \\test "after the time limit" {}
+    \\test "seed" {
+    \\    try std.testing.expectEqual(@as(u32, 42), std.testing.random_seed);
+    \\}
     \\
 ;
 
-test "test run: the run step's folder and environment, and the time limit" {
+test "test run: the run step's folder and environment, the time limit and the seed" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const io = testing.io;
@@ -186,7 +191,7 @@ test "test run: the run step's folder and environment, and the time limit" {
     try tmp.dir.writeFile(io, .{ .sub_path = "c.zig", .data = c_zig });
     try tmp.dir.createDirPath(io, "data");
     try tmp.dir.writeFile(io, .{ .sub_path = "data/marker.txt", .data = "" });
-    const settings = try a.print("zig: \"{f}\"\ncurrent_configuration: limit\nconfiguration: {{name: limit, options: \"--test-timeout 3s\"}}\n", .{std.zig.fmtString(build_options.zig_exe)});
+    const settings = try a.print("zig: \"{f}\"\ncurrent_configuration: limit\nconfiguration: {{name: limit, options: \"--test-timeout 3s --seed=42\"}}\n", .{std.zig.fmtString(build_options.zig_exe)});
     try tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = settings });
     const root = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
     var p = try Project.open(testing.allocator, io, root);
@@ -201,9 +206,80 @@ test "test run: the run step's folder and environment, and the time limit" {
     // ended at the limit, and the binary started again for the test after it
     try testing.expectEqual(test_results.Status.timeout, (try find(r, "never ends")).status);
     try testing.expectEqual(test_results.Status.pass, (try find(r, "after the time limit")).status);
-    try testing.expectEqualStrings("3 passed, 1 timed out", try test_results.line(a, r.counts()));
+    try testing.expectEqualStrings("4 passed, 1 timed out", try test_results.line(a, r.counts()));
     try testing.expect(from.durationTo(.now(io, .awake)).raw.toSeconds() < 50);
     try testing.expect(std.mem.find(u8, p.build.output.items, "error: 'c.test.never ends' timed out:") != null);
+    // the seed given, in the failed command as the build writes it
+    try testing.expect(std.mem.find(u8, p.build.output.items, "failed command: cd ") != null);
+    try testing.expect(std.mem.find(u8, p.build.output.items, " --seed=0x2a --listen=-") != null);
+    try testing.expect(std.mem.find(u8, p.build.output.items, "--cache-dir=") != null);
+}
+
+const dll_build_zig =
+    \\const std = @import("std");
+    \\pub fn build(b: *std.Build) void {
+    \\    const step = b.step("test", "Runs the tests");
+    \\    const lib = b.addLibrary(.{ .name = "twice", .linkage = .dynamic, .root_module = b.createModule(.{
+    \\        .root_source_file = b.path("twice.zig"),
+    \\        .target = b.graph.host,
+    \\    }) });
+    \\    const t = b.addTest(.{ .root_module = b.createModule(.{
+    \\        .root_source_file = b.path("d.zig"),
+    \\        .target = b.graph.host,
+    \\    }) });
+    \\    t.root_module.linkLibrary(lib);
+    \\    step.dependOn(&b.addRunArtifact(t).step);
+    \\}
+    \\
+;
+
+const twice_zig =
+    \\export fn twice(x: i32) i32 {
+    \\    return 2 * x;
+    \\}
+    \\
+;
+
+const d_zig =
+    \\const std = @import("std");
+    \\extern fn twice(x: i32) i32;
+    \\test "calls the DLL" {
+    \\    try std.testing.expectEqual(@as(i32, 84), twice(42));
+    \\}
+    \\
+;
+
+test "test run: a test binary finds the DLL it links" {
+    if (sysinfo.os.tag != .windows) return error.SkipZigTest;
+    // should it not, Windows ends it without a message box
+    _ = win32.SetErrorMode(win32.SEM_FAILCRITICALERRORS);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try tmp.dir.writeFile(io, .{ .sub_path = "build.zig", .data = dll_build_zig });
+    try tmp.dir.writeFile(io, .{ .sub_path = "twice.zig", .data = twice_zig });
+    try tmp.dir.writeFile(io, .{ .sub_path = "d.zig", .data = d_zig });
+    try tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = try a.print("zig: \"{f}\"\n", .{std.zig.fmtString(build_options.zig_exe)}) });
+    const root = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
+    var p = try Project.open(testing.allocator, io, root);
+    defer p.deinit();
+    try p.startBuild(io, .@"test", .{});
+    try waitEnded(io, &p);
+    try testing.expectEqual(test_results.Status.pass, (try find(p.build.tests, "calls the DLL")).status);
+    // not found beside the binary, so through `PATH`
+    const bin_dir = Io.Dir.path.dirname(p.build.tests.binaries[0].path) orelse return error.TestUnexpectedResult;
+    try testing.expectError(error.FileNotFound, Io.Dir.cwd().access(io, try Io.Dir.path.join(a, &.{ bin_dir, "twice.dll" }), .{}));
+}
+
+test "test launch: the seed as the build reads it" {
+    try testing.expectEqual(@as(?u32, 42), test_launch.seed(&.{ "zig", "build", "--seed=42" }));
+    try testing.expectEqual(@as(?u32, 42), test_launch.seed(&.{"--seed=0x2a"}));
+    try testing.expectEqual(@as(?u32, null), test_launch.seed(&.{"--seed=-1"}));
+    try testing.expectEqual(@as(?u32, null), test_launch.seed(&.{ "--", "--seed=42" }));
+    try testing.expectEqual(@as(?u32, null), test_launch.seed(&.{ "--seed", "42" }));
 }
 
 test "test launch: the time limit as the build reads it" {

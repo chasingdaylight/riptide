@@ -2,11 +2,12 @@
 //! build's configuration (`std.Build.Configuration`, which `zig build
 //! --listen=-` names): each run of a test binary through the test runner's
 //! protocol among the step's dependencies, the step that compiles it and
-//! the generated file that is the binary, and how the run starts it
-//! (`test_launch.zig`).
+//! the generated file that is the binary, how the run starts it
+//! (`test_launch.zig`) and the DLLs it links (`test_dlls.zig`).
 
 const std = @import("std");
 const test_launch = @import("test_launch.zig");
+const test_dlls = @import("test_dlls.zig");
 
 const Allocator = std.mem.Allocator;
 const Configuration = std.Build.Configuration;
@@ -20,6 +21,8 @@ pub const Binary = struct {
     /// The generated file that is the binary.
     bin: u32,
     launch: test_launch.Launch,
+    /// The DLLs of the build it links, whose folders go on its `PATH`.
+    dlls: []const test_dlls.Dll = &.{},
 };
 
 pub const Error = error{NoSuchStep} || Allocator.Error;
@@ -75,7 +78,7 @@ fn binaryOf(arena: Allocator, c: *const Configuration, i: u32, root: []const u8)
     const bin = compile.generated_bin.value orelse return null;
     const base = compile.root_name.slice(c);
     const name = if (rootSource(c, compile)) |src| try arena.print("{s} ({s})", .{ base, src }) else try arena.dupe(u8, base);
-    return .{ .name = name, .run_step = i, .compile_step = @backingInt(producer), .bin = @backingInt(bin), .launch = try test_launch.of(arena, c, run, root) };
+    return .{ .name = name, .run_step = i, .compile_step = @backingInt(producer), .bin = @backingInt(bin), .launch = try test_launch.of(arena, c, run, root), .dlls = try test_dlls.of(arena, c, producer) };
 }
 
 /// The root source file of a compile step's module, as the build names it.
