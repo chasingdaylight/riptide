@@ -1,0 +1,208 @@
+//! A project: the folder RIPTIDE opened, and what it knows of it from the
+//! project's own files (design, "Projects"): the folder's tree, the steps
+//! of its `build.zig` as its build lists them, the flags of its C files
+//! from `compile_commands.json`, its forms by their files' names, and
+//! RIPTIDE's settings for it (`Settings.file_name`). Plain data; the build's
+//! steps are listed by a child process on a thread of its own.
+
+const std = @import("std");
+const files_mod = @import("files.zig");
+const steps_mod = @import("steps.zig");
+const CompileCommands = @import("CompileCommands.zig");
+const Process = @import("Process.zig");
+const Settings = @import("Settings.zig");
+const Tree = @import("Tree.zig");
+
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
+const path = Io.Dir.path;
+
+const Project = @This();
+
+/// Where listing the build's steps is.
+pub const Steps = union(enum) {
+    /// The folder has no `build.zig`, or none was asked for.
+    none,
+    listing,
+    listed: []const steps_mod.Step,
+    /// The build said why it could not list them, or the Zig could not be
+    /// started.
+    failed: []const u8,
+};
+
+gpa: Allocator,
+/// The folder, as given; "" or "." for the working folder.
+root: []const u8,
+/// The folder's name.
+name: []const u8,
+settings: Settings,
+tree: Tree,
+compile_commands: ?CompileCommands = null,
+steps: Steps = .none,
+steps_arena: std.heap.ArenaAllocator,
+listing: ?*Process = null,
+listing_output: std.ArrayList(u8) = .empty,
+/// Every file, listed when first asked for.
+files_arena: std.heap.ArenaAllocator,
+all_files: ?[]const []const u8 = null,
+
+/// The project of the folder `root`, which it copies: its settings and
+/// compilation database read; the tree is read as it is shown, and the
+/// steps by `listSteps`.
+pub fn open(gpa: Allocator, io: Io, root: []const u8) Allocator.Error!Project {
+    const own_root = try gpa.dupe(u8, root);
+    errdefer gpa.free(own_root);
+    var tree: Tree = try .init(gpa, root);
+    errdefer tree.deinit();
+    var settings = try readSettings(gpa, io, root);
+    errdefer settings.deinit();
+    const db = CompileCommands.load(gpa, io, root) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NotADatabase => null,
+    };
+    return .{
+        .gpa = gpa,
+        .root = own_root,
+        .name = nameOf(own_root),
+        .settings = settings,
+        .tree = tree,
+        .compile_commands = db,
+        .steps_arena = .init(gpa),
+        .files_arena = .init(gpa),
+    };
+}
+
+pub fn deinit(self: *Project) void {
+    if (self.listing) |p| p.finish();
+    self.listing_output.deinit(self.gpa);
+    self.files_arena.deinit();
+    self.steps_arena.deinit();
+    if (self.compile_commands) |*c| c.deinit();
+    self.tree.deinit();
+    self.settings.deinit();
+    self.gpa.free(self.root);
+}
+
+/// The folder's own name; `.` for the working folder.
+fn nameOf(root: []const u8) []const u8 {
+    const trimmed = std.mem.trimEnd(u8, root, "/\\");
+    const base = path.basename(trimmed);
+    return if (base.len == 0) "." else base;
+}
+
+/// The path of `name` in the folder, in `arena`.
+pub fn pathOf(self: *const Project, arena: Allocator, name: []const u8) Allocator.Error![]const u8 {
+    return Tree.join(arena, self.root, name);
+}
+
+/// The path of the settings file, in `arena`.
+pub fn settingsPath(self: *const Project, arena: Allocator) Allocator.Error![]const u8 {
+    return Tree.join(arena, self.root, Settings.file_name);
+}
+
+/// The settings of the folder's settings file, the defaults without one.
+fn readSettings(gpa: Allocator, io: Io, root: []const u8) Allocator.Error!Settings {
+    var scratch: std.heap.ArenaAllocator = .init(gpa);
+    defer scratch.deinit();
+    const p = try Tree.join(scratch.allocator(), root, Settings.file_name);
+    const text = Io.Dir.cwd().readFileAlloc(io, p, scratch.allocator(), .limited(1 << 20)) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return .init(gpa),
+    };
+    return Settings.read(gpa, text);
+}
+
+/// Reads the settings file again, after it was written.
+pub fn reloadSettings(self: *Project, io: Io) Allocator.Error!void {
+    const fresh = try readSettings(self.gpa, io, self.root);
+    self.settings.deinit();
+    self.settings = fresh;
+}
+
+/// The Zig that builds the project: the settings', or `zig` on `PATH`.
+pub fn zig(self: *const Project) []const u8 {
+    return if (self.settings.zig.len == 0) "zig" else self.settings.zig;
+}
+
+/// Whether the folder has a `build.zig`.
+pub fn hasBuild(self: *const Project, io: Io) bool {
+    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+    var fba: std.heap.FixedBufferAllocator = .init(&buf);
+    const p = Tree.join(fba.allocator(), self.root, "build.zig") catch return false;
+    Io.Dir.cwd().access(io, p, .{}) catch return false;
+    return true;
+}
+
+/// Starts listing the build's steps with `zig build -l`, if the folder has
+/// a `build.zig`; `poll` takes the list when the build has given it.
+pub fn listSteps(self: *Project, io: Io, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
+    if (self.listing) |p| p.finish();
+    self.listing = null;
+    self.listing_output.clearRetainingCapacity();
+    _ = self.steps_arena.reset(.retain_capacity);
+    if (!self.hasBuild(io)) {
+        self.steps = .none;
+        return;
+    }
+    var o = options;
+    o.cwd = self.root;
+    const argv = steps_mod.listArgs(self.zig());
+    self.listing = try Process.start(self.gpa, io, &argv, o);
+    self.steps = .listing;
+}
+
+/// Takes what the listing of the steps gave; true when it ended now.
+pub fn poll(self: *Project) Allocator.Error!bool {
+    const p = self.listing orelse return false;
+    const end = try p.take(self.gpa, &self.listing_output) orelse return false;
+    const a = self.steps_arena.allocator();
+    const out = self.listing_output.items;
+    self.steps = switch (end) {
+        .exited => |code| if (code == 0) .{ .listed = try steps_mod.parse(a, out) } else .{ .failed = try a.dupe(u8, out) },
+        .killed, .stopped => .{ .failed = try a.dupe(u8, out) },
+        .failed => |err| .{ .failed = try a.print("{s} could not be started ({t}); set \"zig\" in {s}.", .{ self.zig(), err, Settings.file_name }) },
+    };
+    p.finish();
+    self.listing = null;
+    self.listing_output.clearRetainingCapacity();
+    return true;
+}
+
+/// The build's default step, if the steps are listed and one is.
+pub fn defaultStep(self: *const Project) ?[]const u8 {
+    const list = switch (self.steps) {
+        .listed => |l| l,
+        else => return null,
+    };
+    for (list) |s| if (s.default) return s.name;
+    return null;
+}
+
+/// Every file of the folder (`files.list`), listed when first asked for.
+pub fn files(self: *Project, io: Io) Allocator.Error![]const []const u8 {
+    if (self.all_files) |f| return f;
+    const f = try files_mod.list(self.files_arena.allocator(), io, self.root);
+    self.all_files = f;
+    return f;
+}
+
+/// The project's forms (`files.forms`), in `arena`.
+pub fn forms(self: *Project, arena: Allocator, io: Io) Allocator.Error![]const []const u8 {
+    return files_mod.forms(arena, try self.files(io));
+}
+
+/// Reads the folder again, its tree and its files, at their next use:
+/// files were written.
+pub fn markStale(self: *Project) void {
+    self.tree.stale = true;
+    self.all_files = null;
+    _ = self.files_arena.reset(.retain_capacity);
+}
+
+/// The flags of the C file `file` from the compilation database, in
+/// `arena`; null when it has no entry.
+pub fn flagsOf(self: *const Project, arena: Allocator, file: []const u8) Allocator.Error!?CompileCommands.Flags {
+    const db = &(self.compile_commands orelse return null);
+    const e = try db.find(arena, file) orelse return null;
+    return try CompileCommands.flags(arena, e);
+}
