@@ -95,7 +95,7 @@ pub fn buildCallStack(ctx: Context) core.Error!void {
         const index: usize = @intCast(i);
         const r = stack.rows[index];
         const box = try rowBegin(s, index == stack.selected, "frame", ctx.tab.id, i);
-        try cell(s, 1.5, "weak", if (index == stack.selected) "\u{25BA}" else "");
+        try cell(s, 2.5, "weak", if (index == stack.selected) "\u{25BA}" else "");
         const name = if (r.place.procedure.len != 0) r.place.procedure else "???";
         try cell(s, 16, if (r.inline_depth != 0) "weak" else null, if (r.inline_depth != 0) try arena.print("{s} [inlined]", .{name}) else name);
         try cell(s, 11, "weak", try arena.print("0x{x}", .{r.vaddr}));
