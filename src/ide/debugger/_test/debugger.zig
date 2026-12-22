@@ -21,6 +21,8 @@ const eval = @import("../../../debug/eval/__root__.zig");
 const watch_views = @import("../watch/views.zig");
 const watch_rows = @import("watch_rows.zig");
 const Engine = @import("../Engine.zig");
+const frames = @import("../frames.zig");
+const Mark = @import("../../../ui/__root__.zig").editor.debug_margins.Mark;
 const Settings = @import("../../../project/Settings.zig");
 const Target = @import("../../../project/debugging.zig").Target;
 
@@ -199,6 +201,27 @@ test "ide debugger: F9 and the margin toggle breakpoints, kept in the project, a
     try testing.expect(ms[0].kind == .breakpoint and ms[0].line == 2);
     try testing.expect(ms[1].kind == .thread and ms[1].line == 3 and ms[1].bad);
     try testing.expectEqual(@as(usize, 0), (try commands.marks(&f.frame, a, "other.c")).len);
+
+    // a frame selected in the call stack: the thread marked at its line,
+    // unwound where the frame is a caller's, not where it is the function
+    // its own frame inlines
+    const regs = std.mem.zeroes(frames.RegBlock);
+    const rows = [_]frames.Row{
+        .{ .place = .{ .file = full, .line = 4 }, .vaddr = 0, .regs = regs, .inline_depth = 1 },
+        .{ .place = .{ .file = full, .line = 3 }, .vaddr = 0, .regs = regs },
+        .{ .place = .{ .file = full, .line = 2 }, .vaddr = 0, .regs = regs, .unwind_count = 1 },
+    };
+    f.frame.debugger.stack.rows = &rows;
+    defer {
+        f.frame.debugger.stack.rows = &.{};
+        f.frame.debugger.stack.selected = 0;
+    }
+    f.frame.debugger.stack.selected = 1;
+    const inner = try commands.marks(&f.frame, a, path);
+    try testing.expect(inner[1].kind == .thread and inner[1].line == 2 and !inner[1].unwound);
+    f.frame.debugger.stack.selected = 2;
+    const caller = try commands.marks(&f.frame, a, path);
+    try testing.expect(caller[1].kind == .thread and caller[1].line == 1 and caller[1].unwound);
     f.frame.debugger.stopped = null;
 }
 
@@ -369,6 +392,16 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
         for (names, table_rows[0..names.len]) |n, tr| try testing.expect(std.mem.find(u8, tr.value, n) != null);
         try testing.expect(std.mem.find(u8, table_rows[0].value, "[inlined]") != null);
     }
+    // a caller's frame selected: the thread marked at its call, unwound
+    f.frame.debugger.stack.selected = 2;
+    var unwound: ?Mark = null;
+    for (try commands.marks(&f.frame, a, t.expr)) |m| if (m.kind == .thread) {
+        unwound = m;
+    };
+    const um = unwound orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(try engine_harness.markedLine(build_options.debuggee_c_src, "middle_call") - 1, um.line);
+    try testing.expect(um.unwound);
+    f.frame.debugger.stack.selected = 0;
 
     try f.frame.queue.push("kill_all", .{});
     try stepUntil(&f, &woke, ended);
