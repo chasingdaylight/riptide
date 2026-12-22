@@ -10,6 +10,7 @@
 const std = @import("std");
 const Assist = @import("assist/Assist.zig");
 const assist_floating = @import("assist/floating.zig");
+const assist_format = @import("assist/format.zig");
 const availability = @import("availability.zig");
 const build_commands = @import("build_commands.zig");
 const code_commands = @import("code_commands.zig");
@@ -375,6 +376,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             .save => if (self.textTab(c.regs.tab)) |t| {
                 const d = self.documents.find(t.expr) orelse continue;
                 const io = self.io orelse continue;
+                // formatted first where the project says, then saved again
+                if (!std.mem.eql(u8, c.regs.string, assist_format.formatted) and (try self.projects.get(io)).settings.format_on_save) {
+                    if (try assist_format.begin(self, arena, d, t, false, true)) continue;
+                }
                 try whitespace.beforeSave(self, d, t);
                 self.documents.save(io, d) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
