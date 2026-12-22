@@ -45,7 +45,7 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 | Analysis | | planned |
 | Project model | `src/project` | a folder opened as the project: its tree, its files and forms, its build's steps, its compilation database, RIPTIDE's settings for it |
 | Build runner | `src/project` (`Build.zig`, `problems.zig`), `src/ide` | the project's build run without a console and without holding up the interface, its output in the Output view as it comes, its errors and warnings in the Problems view and on their lines, gone to by F8 and Shift+F8 |
-| Debugger | | planned |
+| Debugger | rstd (the formats, process control), `src/debug`, `src/ide` | planned: the RAD Debugger's engine ported (see "The debugger") |
 
 Each part that can be tested without a window is: the form model, the reader and writer of forms and the designer core have unit tests, the examples' forms are compiled as C and as Zig by `zig build examples`, and `riptide check` reads them as the designer does. The standard files' window procedures are tested by `zig build test`, in each language, on forms the tests make and never show (`src/code/standard/_test`): the events (the keys and the closing handler among them), the DPI change, the minimum size, the tab order and closing, with the foreground window checked unchanged.
 
@@ -208,11 +208,75 @@ Static analysis beyond the compiler's diagnostics is a second source of the same
 
 ## The debugger
 
-A debugger for native Windows programs: processes started or attached, breakpoints, stepping, call stacks, threads, registers, memory, disassembly, watch expressions with visualizers. Zig and `zig cc` write PDB on Windows, so PDB is the first debug format, with DWARF after it.
+A debugger for native Windows programs: processes started or attached, breakpoints, stepping, call stacks, threads, registers, memory, disassembly, watch expressions with visualizers. The programs it debugs are C and Zig programs built by `zig build` and `zig cc`.
 
-The RAD Debugger (Epic Games Tools, MIT license) is the reference for its architecture as well as for its interface: debug information converted once into a format made for fast lookup, a control thread that owns the debugged processes, and an interface that never waits for either. zfls's debug adapter (`zfls dap`), which drives gdb, lldb-dap and Windows's Debugger Engine, is the nearer reference for what works on this machine today.
+The RAD Debugger (Epic Games Tools, MIT license) is the reference for its architecture as well as for its interface: debug information converted once into a format made for fast lookup, a control thread that owns the debugged processes, and an interface that never waits for either.
 
-**The engine** (emanspeaks, 2026-12-21; #6): the default is the RAD Debugger's own engine, ported to Zig as its interface is, on the Windows debugging API; it is what that program's speed and views rest on. The Debug Adapter Protocol, which is the standard, is supported beside it as an option, for using an external debugger (lldb-dap and the like).
+**The engine** (emanspeaks, 2026-12-21; #6): the default is the RAD Debugger's own engine, ported to Zig as its interface is, on the Windows debugging API; it is what that program's speed and views rest on. The Debug Adapter Protocol, which is the standard, is supported beside it as an option, for using an external debugger (lldb-dap and the like). #39 tracks the engine's tasks and #40 the views'; the reference is that program at d33d0a49, as for the interface.
+
+**What Zig writes.** Zig 0.17.1 builds Windows programs through LLVM and LLD by default, in Debug too, and they write CodeView into a PDB beside the image, for Zig code and for `zig cc`'s C alike; the image has no DWARF sections (checked on 2026-12-22 with the devkit's Zig). Zig's self-hosted backend (`-fno-llvm -fno-lld`, `.use_llvm = false`) writes no debug information for Windows at all, so a program built that way can be debugged by address only. So PDB is the format, and DWARF is not needed for these programs: in a Windows image it comes from MinGW's GCC, or from Clang asked for it. Converting DWARF, as the reference also does, is backlog (#262).
+
+### The layers
+
+The port, in the order it is built. The sizes are the reference's lines of C, headers and generated tables included; about 85,000 in all before the views.
+
+| Layer | Ported from | Lines | Where | Issues |
+| --- | --- | --- | --- | --- |
+| PE images | the readers of `pe` and `coff` (not their writers, which are its linker's) | 6,100 | rstd | #233 |
+| PDB files | the readers of `msf` and `pdb` | 2,800 | rstd | #234 |
+| CodeView | the readers of `codeview` | 9,000 | rstd | #235 |
+| RDI, its reader | `lib_rdi`, `rdi` | 8,200 | rstd | #236 |
+| RDI, its maker | `lib_rdi_make`, `rdi_make` | 7,500 | rstd | #237 |
+| PDB to RDI | `rdi_from_pdb`, `rdi_from_codeview`; run by `riptide rdi` | 6,500 | rstd; the command in `src/debug` | #238 to #240 |
+| Registers and unwinding | `x64`, `arch`, `pe/x64/unwind`, `unwind` | 3,800 | rstd | #241 |
+| Process control | `demon`, `win32/demon` | 4,500 | rstd, Windows only | #242 |
+| Artifact cache | `artifact_cache`, part of `content` | 1,700 | rstd | #243 |
+| Debug-info cache | `dbg_info` | 2,300 | `src/debug/info` | #244 |
+| Engine | `dbg_engine` (what was its `ctrl` layer is now `dbg_engine_ctrl.c`) | 15,500 | `src/debug/engine` | #245, #246, #253 |
+| Evaluation | `eval`, `eval_visualization` | 15,600 | `src/debug/eval` | #247 to #249 |
+| Disassembly | `disasm`, `x64/disasm`, over a disassembler (#230) | 1,100 | rstd | #252 |
+| The IDE's debugger | parts of `raddbg`: its commands, its watch table and views, its code view's margins | | `src/ide` | #250, #251, #253 to #259 |
+| Debug Adapter Protocol | none: the protocol, and a client | | rstd; `src/debug/dap` | #260, #261 |
+
+**Where each lives.** By the rule that code not about this application goes to rstd (`CLAUDE.md`), the formats (PE, PDB, CodeView, RDI, the maker and the converter), the registers and unwinding, process control, the artifact cache, the disassembler and the protocol go there, on its branch `riptide`: they are general, and all but process control are plain data with no OS calls, built and tested on every host rstd checks. Where Zig's standard library already declares a structure (`std.coff`, `std.pdb`), the port uses it rather than declaring it again. **Open** (#231): whether the engine above them (the debug-info cache, the control thread, evaluation) lives in RIPTIDE or in rstd; until emanspeaks answers, it is planned in `src/debug`, and the tasks are written so that the place can change without changing the work. The views and commands are the IDE's, in `src/ide`.
+
+**What is not ported.** The base layer, as for the interface: allocators, slices, `std.Thread` and `std.Io` take the place of its arenas, strings and threads, and its async lanes become a few worker threads. Zig's standard library also has what the reference takes from third-party code besides its disassembler: the hashes of source files' checksums and of keys (MD5, SHA-1, SHA-256, xxHash, BLAKE3), decompression, sorting. What RIPTIDE has already covers its `text` (tree-sitter), `mutable_text` (the Output view), `file_stream` and `config` (the documents, and the user and project files on `rstd.metadesk`), and the code view (`src/ui/editor`). Left out until asked for: remote debugging (`dbg_server`, sockets), crash dumps (`minidump`), ELF and Mach-O, the reference's evaluator rewrite in progress (`eval2`: at d33d0a49 its views still evaluate with `eval`, which is what is ported), its markup header for programs (`lib_raddbg_markup`), and the 3-D geometry view. **Open** (#232): whether the PDBs of Windows's own DLLs are fetched from Microsoft's symbol server, as the reference does (`win32/symbol_server`); without them, a frame in a system DLL shows its nearest exported name.
+
+### Debug information
+
+What the reference does, and RIPTIDE keeps: everything the engine knows about a program comes from RDI, the RAD Debug Info format, made for fast lookup (address maps, name maps, line tables and the type graph, read in place from a mapped file). When a module loads, the engine reads the PDB's path from the image's debug directory, and the debug-info cache (`dbg_info`) looks for `NAME.pdb.rdi` beside the PDB, or in `%LOCALAPPDATA%\riptide\rdis` when that folder cannot be written. An RDI older than its PDB, or of another encoding version, is stale. A missing or stale one is converted in a child process (the reference runs itself with `--bin --rdi`; here, `riptide rdi`), which uses more threads for a larger file, so that a long conversion runs apart and a failure ends only it; the window shows the conversion going on. The RDI is then mapped and parsed, and lookups read its tables directly.
+
+The reasons to keep it: a program converted once starts fast every time after; RDI's lookups are what the engine, the evaluator and the views are written against, so reading PDB directly would mean rewriting all three; and the converter is a separate, testable step (`riptide rdi --dump` prints what it made). The encoding version is the reference's, so the RAD Debugger and RIPTIDE read each other's files.
+
+### Threads
+
+As the reference's:
+
+- **The interface's thread** builds frames and never waits. It sends messages to the control thread (launch, run, step, kill, breakpoints changed) and takes its events at the start of each frame. It reads the caches without waiting and draws what is there, stale or not, asking for another frame until fresh values arrive. The control thread wakes the window when it has events, as the build runner's thread does.
+- **The control thread** owns the debugged processes. Windows wants the thread that starts or attaches to a process to be the one that waits for its debug events, so everything that runs the processes happens there: the messages, running until the next event, and breakpoints resolved into traps as modules load.
+- **Worker threads**, the reference's async lanes: the artifact cache's work (process memory, call stacks, disassembly) and the debug-info cache's loading.
+- **Converter processes**: one `riptide rdi` per file being converted.
+
+What crosses between them is plain data: messages and events are values copied into the receiver's memory, as the reference's lists are.
+
+### The first milestone
+
+A C or a Zig program started under the debugger, stopped at a breakpoint, with its line marked in the editor and its call stack and locals shown: #233 to #251, in that order. It needs no disassembler. The engine then is launch, run, kill and breakpoints (#245), with registers, memory and call stacks (#246); the IDE has targets, F5 and F9, breakpoints in the code view's margin, and the stopped line (#250), and the reference's watch table with Watch, Locals, Registers and Call Stack, which replaces the Watch placeholder (#251). Targets, breakpoints and watches are kept in the project file (`default.riptide_project`), as the reference keeps them in its own. The commands are the reference's, with its bindings.
+
+After it: stepping (#253), which finds the exits of a line's code by disassembling it, so it waits for a disassembler (**Open**, #230: the reference's Zydis as a dependency, a Zig package, or one of our own); then the other views (#40: threads, modules, breakpoints, memory, disassembly, Zig's types, hover values, output and exceptions); then the Debug Adapter Protocol.
+
+### The Debug Adapter Protocol
+
+The optional path (#6). The protocol is general and goes in rstd beside `rstd.lsp`, sharing its framing by `Content-Length` (#260). A project names an adapter in its settings (`debug_adapter`, its command line; empty for RIPTIDE's own engine), started without a console window as the language servers are, and driven by the same commands (#261). Its threads, stack, scopes and variables fill the same views as rows the watch table takes; what the adapter cannot give shows as unavailable. zfls's debug adapter (`zfls dap`), which drives gdb, lldb-dap and Windows's Debugger Engine, is the nearer reference for this path.
+
+### Testing
+
+The engine is tested without starting anything on emanspeaks's desktop. The project's rule stands: never start a program that shows a window or takes the focus while he is at the machine.
+
+- **The formats** are plain data. Their tests read programs that the test build compiles for `x86_64-windows` and never runs, and check what their sources say: functions at their addresses, the lines marked in the sources, locals with their types and places.
+- **Process control and the engine** start console test programs only: small C and Zig programs that `zig build test` builds (as it builds the fake language server), with no window, no message box and nothing that takes the focus. They are started hidden (`CREATE_NO_WINDOW`, `SW_HIDE`) in a job object, so that they end with the test, and they end by themselves after a few seconds should a test fail to. Each test ends what it started. No example program, and no program with a window, is ever started under the debugger by a test.
+- **The views** are tested on made-up engine state without a window, and the window is looked at as every change to it is: RIPTIDE started off screen, debugging a console test program started hidden.
+- **The converter** runs from the command line (`riptide rdi`), and its text dump is compared with what the sources say.
 
 ## Projects
 
@@ -231,7 +295,7 @@ RIPTIDE opens a folder. What it knows of the project comes from the project's ow
 
 ## Dependencies and licenses
 
-RIPTIDE is MIT-licensed. It depends on Zig's standard library and on rstd (MIT; the submodule `vendor/rstd`, with rstd's own zigwin32 submodule, and the packages rstd's build fetches when its Vulkan back end is asked for). tree-sitter and its C and Zig grammars (MIT; `tree-sitter/tree-sitter`, `tree-sitter/tree-sitter-c`, `tree-sitter-grammars/tree-sitter-zig`) come in through `build.zig.zon`, approved by emanspeaks on 2026-12-21, first for reading forms and then for the editor. The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
+RIPTIDE is MIT-licensed. It depends on Zig's standard library and on rstd (MIT; the submodule `vendor/rstd`, with rstd's own zigwin32 submodule, and the packages rstd's build fetches when its Vulkan back end is asked for). tree-sitter and its C and Zig grammars (MIT; `tree-sitter/tree-sitter`, `tree-sitter/tree-sitter-c`, `tree-sitter-grammars/tree-sitter-zig`) come in through `build.zig.zon`, approved by emanspeaks on 2026-12-21, first for reading forms and then for the editor. The debugger's disassembler may be one more (**Open**, #230); the rest of what the RAD Debugger takes from third-party code, Zig's standard library has. The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
 
 Code ported from the RAD Debugger (`src/ui`; its font cache and draw layer are in rstd) names its source files and commit in each file's doc comment; its license is in [`licenses/raddebugger.txt`](../licenses/raddebugger.txt). tree-sitter's and its grammars' licenses are in `licenses/tree-sitter.txt`, `licenses/tree-sitter-c.txt` and `licenses/tree-sitter-zig.txt`.
 
@@ -246,5 +310,5 @@ RIPTIDE is written in Zig 0.17.1 and is meant to be rewritten in Cesium. Until t
 1. **v0.1.0, the designer:** what "The designer" lists, in the window the interface layer draws; forms as tables in the project's code.
 2. **v0.2.0, the interface and the editor:** the interface layer, panels and tabs, the text buffer, tree-sitter highlighting; the designer moves into it as a view.
 3. **v0.3.0, language services:** the LSP client, completion and the rest, diagnostics and analysis, the project model and the build runner.
-4. **v0.4.0, the debugger.**
+4. **v0.4.0, the debugger:** the RAD Debugger's engine ported, reading PDB through RDI (#39), its views (#40), and the Debug Adapter Protocol as an option.
 5. **Cesium:** as a language edited, then designed for, then RIPTIDE's own.
