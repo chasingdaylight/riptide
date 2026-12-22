@@ -12,6 +12,7 @@ const std = @import("std");
 const commands = @import("commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
+const help_menu = @import("help_menu.zig");
 const ui = @import("../ui/__root__.zig");
 const views = @import("views.zig");
 const font = @import("rstd").rgl.font.cache;
@@ -33,12 +34,18 @@ pub const code_font_path = "C:\\Windows\\Fonts\\consola.ttf";
 
 pub const Fonts = struct { main: font.Tag, code: font.Tag };
 
-const Menu = struct { name: []const u8, items: []const []const u8 };
+/// A menu of commands, or one built by `custom`.
+const Menu = struct {
+    name: []const u8,
+    items: []const []const u8 = &.{},
+    custom: ?*const fn (*Frame, *State) core.Error!void = null,
+};
 const menus = [_]Menu{
     .{ .name = "File", .items = &commands.file_menu },
     .{ .name = "Window", .items = &commands.window_menu },
     .{ .name = "Panel", .items = &ui.panels.commands.panel_menu },
     .{ .name = "View", .items = &commands.view_menu },
+    .{ .name = "Help", .custom = help_menu.build },
 };
 
 fonts: Fonts,
@@ -77,6 +84,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.* = .{ .fonts = fonts, .tree = tree, .panel_frame = undefined, .queue = .init(gpa), .key_map = key_map };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
+    self.panel_frame.bindings = self.listerContext().bindings;
 }
 
 pub fn deinit(self: *Frame) void {
@@ -249,6 +257,7 @@ fn menuKey(m: Menu) Key {
 
 /// A menu's buttons, its commands.
 fn menuContents(self: *Frame, s: *State, m: Menu) core.Error!void {
+    if (m.custom) |build_menu| return build_menu(self, s);
     try panels.menus.cmdListButtons(&self.panel_frame, s, m.items);
 }
 

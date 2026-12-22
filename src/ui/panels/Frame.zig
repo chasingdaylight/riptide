@@ -35,6 +35,8 @@ user: ?*anyopaque = null,
 queue: *cmds.Queue,
 /// The program's table of commands, for the names menus show.
 specs: []const cmds.Spec,
+/// What the menus' binding buttons read and change; none without it.
+bindings: ?cmds.binding_buttons.Context = null,
 frames_alive: u64 = 0,
 /// The panels jump to their places instead of moving there once.
 layout_reset: bool = true,
