@@ -22,9 +22,11 @@ const files_view = @import("files_view.zig");
 const help_menu = @import("help_menu.zig");
 const properties_view = @import("properties_view.zig");
 const query_bar = @import("query_bar.zig");
+const shown = @import("shown.zig");
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
 const toolbox_view = @import("toolbox_view.zig");
+const unsaved = @import("unsaved.zig");
 const views = @import("views.zig");
 const font = @import("rstd").rgl.font.cache;
 
@@ -97,6 +99,11 @@ last_text_panel: panels.Panel.Id = 0,
 last_design_tab: panels.Panel.Id = 0,
 /// Set by `exit`; the window closes.
 exit_requested: bool = false,
+/// A tab whose close waits for the window to ask whether to save what it
+/// shows (`unsaved.closeQuestion`), by ID; 0 for none.
+close_asked: panels.Panel.Id = 0,
+/// The answer to that question, for the close to go on.
+close_answer: ?unsaved.CloseAnswer = null,
 /// The command last run that is listed, or what it said, for the status bar.
 status: []const u8 = "Ready",
 status_buf: [512]u8 = undefined,
@@ -207,6 +214,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             self.status = spec.display_name;
         };
         if (self.lister.run(c)) continue;
+        if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.close_tab)) and try unsaved.holdClose(self, c.regs.tab, arena)) continue;
         if (try self.panel_frame.run(c)) continue;
         if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.reset_to_default_panels))) {
             self.panel_frame.resetTree(try default_layout.build(self.panel_frame.gpa));
@@ -280,6 +288,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
     }
     self.panel_frame.pruneStates();
+    shown.release(self);
 }
 
 /// Runs a designer command in tab `id`.

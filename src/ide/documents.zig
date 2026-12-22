@@ -59,6 +59,11 @@ pub const Documents = struct {
     pub fn forgetSaved(self: *Documents, path: []const u8) void {
         const d = self.find(path) orelse return;
         if (d.buf.isModified()) return;
+        self.close(d);
+    }
+
+    /// Lets go of `d`, its changes not saved included.
+    pub fn close(self: *Documents, d: *Document) void {
         const i = std.mem.findScalar(*Document, self.list.items, d) orelse return;
         _ = self.list.orderedRemove(i);
         self.destroy(d);

@@ -10,6 +10,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 
+const Design = @import("../designer/Design.zig");
 const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
@@ -25,6 +26,9 @@ const Allocator = std.mem.Allocator;
 const L = win32.L;
 
 const class = L("RiptideUi");
+/// Asks whether to save what a tab shows before it closes; `wParam` is the
+/// tab's ID. Posted, since a message box is not shown while painting.
+const ask_close = win32.WM_APP + 1;
 
 /// Without blur in the software renderer, floating backgrounds are made
 /// opaque (the reference's `opaque_backgrounds` setting) to stay legible.
@@ -110,6 +114,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     }));
     window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), @bitCast(@as(u32, @bitCast(win32.WS_OVERLAPPEDWINDOW)) | @as(u32, @bitCast(win32.WS_CLIPCHILDREN))), win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
     window.surfaces = .init(gpa, instance, window.hwnd);
+    frame_ui.designs.on_release = forgetDesign;
     _ = win32.ShowWindow(window.hwnd, win32.SW_SHOWDEFAULT);
 
     var msg: win32.MSG = undefined;
@@ -136,6 +141,13 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             return 0;
         },
         win32.WM_ERASEBKGND => return 1,
+        ask_close => {
+            askClose(hwnd, wparam) catch |err| {
+                window.failure = err;
+                _ = win32.DestroyWindow(hwnd);
+            };
+            return 0;
+        },
         win32.WM_CLOSE => {
             const may = settled(hwnd) catch |err| blk: {
                 window.failure = err;
@@ -220,6 +232,10 @@ fn frame(hwnd: win32.HWND) !void {
         w.ide_frame.exit_requested = false;
         _ = win32.PostMessageW(hwnd, win32.WM_CLOSE, 0, 0);
     }
+    if (w.ide_frame.close_asked != 0) {
+        _ = win32.PostMessageW(hwnd, ask_close, w.ide_frame.close_asked, 0);
+        w.ide_frame.close_asked = 0;
+    }
     const hz = win32.GetDeviceCaps(hdc, win32.VREFRESH);
     const dt: f32 = 1 / @as(f32, @floatFromInt(if (hz > 1) hz else 60));
     try w.state.beginBuild(w.input.frame(.{
@@ -264,22 +280,45 @@ fn settled(hwnd: win32.HWND) !bool {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const question = try ide.unsaved.question(window.ide_frame, arena) orelse return true;
+    switch (try ask(hwnd, arena, question) orelse return false) {
+        .save => {
+            if (try ide.unsaved.saveAll(window.ide_frame, arena)) return true;
+            // the status bar says why
+            redraw(hwnd);
+            return false;
+        },
+        .discard => return true,
+    }
+}
+
+/// Asks whether to save what the tab `id` shows before it closes.
+fn askClose(hwnd: win32.HWND, id: u64) !void {
+    var arena_state: std.heap.ArenaAllocator = .init(window.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const question = try ide.unsaved.closeQuestion(window.ide_frame, id, arena) orelse return;
+    try ide.unsaved.answerClose(window.ide_frame, id, try ask(hwnd, arena, question));
+    redraw(hwnd);
+}
+
+/// Asks `question`, with Yes, No and Cancel; null for Cancel.
+fn ask(hwnd: win32.HWND, arena: Allocator, question: []const u8) Allocator.Error!?ide.unsaved.Answer {
     const text: [:0]const u16 = std.unicode.utf8ToUtf16LeAllocZ(arena, question) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.InvalidUtf8 => L("Save the changes?"),
     };
     var style = win32.MB_YESNOCANCEL;
     style.ICONQUESTION = 1;
-    switch (win32.MessageBoxW(hwnd, text, L("RIPTIDE"), style)) {
-        win32.IDYES => {
-            if (try ide.unsaved.saveAll(window.ide_frame, arena)) return true;
-            // the status bar says why
-            redraw(hwnd);
-            return false;
-        },
-        win32.IDNO => return true,
-        else => return false,
-    }
+    return switch (win32.MessageBoxW(hwnd, text, L("RIPTIDE"), style)) {
+        win32.IDYES => .save,
+        win32.IDNO => .discard,
+        else => null,
+    };
+}
+
+/// Lets go of the surface of a form that goes.
+fn forgetDesign(d: *Design) void {
+    if (window.surfaces) |*s| s.forget(d);
 }
 
 /// The clipboard's text when an event pastes, in `arena`; none when it

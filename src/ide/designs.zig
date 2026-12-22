@@ -34,6 +34,8 @@ pub const Entry = struct {
 pub const Designs = struct {
     gpa: Allocator,
     list: std.ArrayList(*Entry) = .empty,
+    /// Called before a form goes, for what shows it to let go of it first.
+    on_release: ?*const fn (*Design) void = null,
 
     pub fn init(gpa: Allocator) Designs {
         return .{ .gpa = gpa };
@@ -45,6 +47,7 @@ pub const Designs = struct {
     }
 
     fn destroy(self: *Designs, e: *Entry) void {
+        if (self.on_release) |call| if (e.design()) |d| call(d);
         switch (e.opened) {
             .design => |*d| d.deinit(),
             .failed => |message| self.gpa.free(message),
@@ -114,6 +117,11 @@ pub const Designs = struct {
     /// Forgets a file that gave no form, for the next `open` to read it again.
     pub fn retry(self: *Designs, e: *Entry) void {
         if (e.opened != .failed) return;
+        self.release(e);
+    }
+
+    /// Lets go of `e`, its form's changes not saved included.
+    pub fn release(self: *Designs, e: *Entry) void {
         const i = std.mem.findScalar(*Entry, self.list.items, e) orelse return;
         _ = self.list.orderedRemove(i);
         self.destroy(e);

@@ -140,6 +140,8 @@ test "ide design commands: a saved form switches to its text and back" {
     try o.run("view_code");
     try testing.expectEqualStrings(text_view.name, o.tab.view);
     for (0..2) |_| try o.f.step();
+    // the form no tab shows is let go
+    try testing.expect(o.f.frame.designs.find(o.path) == null);
     const doc = o.f.frame.documents.find(o.path) orelse return error.TestUnexpectedResult;
     const text = try doc.buf.slice(o.arena.allocator(), .{ .min = 0, .max = doc.buf.len() });
 
@@ -153,8 +155,9 @@ test "ide design commands: a saved form switches to its text and back" {
     try testing.expectEqualStrings(designer_view.name, o.tab.view);
     try o.f.step();
     const d = o.f.frame.targetDesign() orelse return error.TestUnexpectedResult;
-    try testing.expectEqual(o.d, d);
     try testing.expectEqualStrings("go", d.session.controls.items[0].name);
+    // and the text no tab shows
+    try testing.expect(o.f.frame.documents.find(o.path) == null);
 }
 
 test "ide design commands: the Edit menu's select all selects the controls of the designer focused" {
