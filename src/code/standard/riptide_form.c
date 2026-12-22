@@ -35,6 +35,45 @@ static int riptide_scale(int value, UINT dpi) {
     return MulDiv(value, (int)dpi, 96);
 }
 
+// The window styles of the control in `row`
+static DWORD riptide_style_of(const RiptideControl *row) {
+    DWORD style = WS_CHILD | riptide_infos[row->kind].style;
+    if (!row->hidden) style |= WS_VISIBLE;
+    if (row->disabled) style |= WS_DISABLED;
+    switch (row->kind) {
+    case RIPTIDE_LABEL:
+        style |= row->alignment == RIPTIDE_CENTER ? SS_CENTER : row->alignment == RIPTIDE_RIGHT ? SS_RIGHT : SS_LEFT;
+        break;
+    case RIPTIDE_TEXTBOX:
+        if (row->read_only) style |= ES_READONLY;
+        if (row->password) style |= ES_PASSWORD;
+        // scrolls down instead of across
+        if (row->multiline) style = (style & ~(DWORD)ES_AUTOHSCROLL) | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL;
+        break;
+    case RIPTIDE_BUTTON:
+        if (row->default_button) style |= BS_DEFPUSHBUTTON;
+        break;
+    case RIPTIDE_LISTBOX:
+        if (row->sorted) style |= LBS_SORT;
+        break;
+    case RIPTIDE_COMBOBOX:
+        if (row->sorted) style |= CBS_SORT;
+        break;
+    default:
+        break;
+    }
+    return style;
+}
+
+// The place in the table of the button Enter presses, or -1
+static int riptide_default_button(const RiptideForm *form) {
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        if (row->kind == RIPTIDE_BUTTON && row->default_button) return i;
+    }
+    return -1;
+}
+
 // The controls' font at `dpi`
 static HFONT riptide_font(UINT dpi) {
     return CreateFontW(-MulDiv(RIPTIDE_FONT_POINTS, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
@@ -50,7 +89,7 @@ static BOOL riptide_controls(RiptideForm *form) {
         const RiptideControl *row = &form->desc->controls[i];
         const RiptideInfo *info = &riptide_infos[row->kind];
         HWND control = CreateWindowExW(info->ex_style, info->class_name, row->text != NULL ? row->text : L"",
-            WS_CHILD | WS_VISIBLE | info->style, riptide_scale(row->x, dpi), riptide_scale(row->y, dpi),
+            riptide_style_of(row), riptide_scale(row->x, dpi), riptide_scale(row->y, dpi),
             riptide_scale(row->width, dpi), riptide_scale(row->height, dpi), form->hwnd,
             (HMENU)(INT_PTR)(RIPTIDE_FIRST_ID + i), instance, NULL);
         form->controls[i] = control;
@@ -155,6 +194,12 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
             handler(form);
             return 0;
         }
+        break;
+    }
+    // IsDialogMessage asks which button Enter presses
+    case DM_GETDEFID: {
+        int button = riptide_default_button(form);
+        if (button >= 0) return MAKELRESULT(RIPTIDE_FIRST_ID + button, DC_HASDEFID);
         break;
     }
     case WM_DPICHANGED:

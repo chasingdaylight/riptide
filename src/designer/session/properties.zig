@@ -62,3 +62,21 @@ pub fn setHandler(session: *Session, index: usize, event: kinds.Event, function:
     control.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }
+
+/// Turns `flag` of the control at `index` on or off
+pub fn setFlag(session: *Session, index: usize, flag: kinds.Flag, on: bool) error{ NoSuchFlag, OutOfMemory }!void {
+    const control = &session.controls.items[index];
+    if (control.flags.contains(flag) == on) return;
+    if (!control.kind.info().hasFlag(flag)) return error.NoSuchFlag;
+    control.flags.setPresent(flag, on);
+    try session.commitKept();
+}
+
+/// Sets how the control at `index` lines up its text
+pub fn setAlignment(session: *Session, index: usize, alignment: kinds.Alignment) error{ NoAlignment, OutOfMemory }!void {
+    const control = &session.controls.items[index];
+    if (control.alignment == alignment) return;
+    if (!control.kind.info().aligns) return error.NoAlignment;
+    control.alignment = alignment;
+    try session.commitKept();
+}

@@ -156,7 +156,7 @@ test "a control added, removed and moved takes its row, name and comments" {
     form.tab_order = &.{ z[0].id, z[1].id, z[4].id, z[2].id, button.id };
     const rows = zig.texts[0];
     const loud_row = "        // read when the name changes; a click alone does nothing\n        .{ .kind = .checkbox, .text = \"In capitals\", .x = 100, .y = 50, .width = 120, .height = 20 },\n";
-    const greeting_row = "        .{ .kind = .label, .text = \"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20 },\n";
+    const greeting_row = "        .{ .kind = .label, .text = \"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20, .alignment = .center },\n";
     var body = try replace(a, rows, loud_row, "");
     body = try replace(a, body, greeting_row, "");
     body = try replace(a, body, "    .controls = &.{\n", "    .controls = &.{\n" ++ loud_row);
@@ -175,7 +175,7 @@ test "a control added, removed and moved takes its row, name and comments" {
     form.tab_order = &.{ k[0].id, k[1].id, k[4].id, k[2].id, c_button.id };
     const c_loud = "    // read when the name changes; a click alone does nothing\n    [HELLO_LOUD] = { .kind = RIPTIDE_CHECKBOX, .text = L\"In capitals\", .x = 100, .y = 50, .width = 120, .height = 20 },\n";
     body = try replace(a, c.texts[0], c_loud, "");
-    body = try replace(a, body, "    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L\"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20 },\n", "");
+    body = try replace(a, body, "    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L\"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20, .alignment = RIPTIDE_CENTER },\n", "");
     body = try replace(a, body, "[HELLO_COUNT] = {\n", "[HELLO_COUNT] = {\n" ++ c_loud);
     body = try replace(a, body, ".click = hello_close },\n", ".click = hello_close },\n    [HELLO_OK] = { .kind = RIPTIDE_BUTTON, .text = L\"OK\", .x = 1, .y = 2, .width = 88, .height = 26, .click = hello_ok },\n");
     body = try replace(a, body, "HELLO_PROMPT, HELLO_NAME, HELLO_LOUD, HELLO_GREETING, HELLO_CLOSE", "HELLO_PROMPT, HELLO_NAME, HELLO_CLOSE, HELLO_LOUD, HELLO_OK");

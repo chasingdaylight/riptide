@@ -16,6 +16,8 @@ const app = &App.app;
 const Child = struct {
     id: u32,
     kind: kinds.Kind,
+    /// Its window styles, which a change of setting makes anew
+    style: u32,
     /// null when the window could not be made
     window: ?win32.HWND,
     /// A copy of the text it shows, allocated with the app's allocator
@@ -71,7 +73,7 @@ pub fn move(index: usize) void {
 fn same(controls: []const Form.Control) bool {
     if (children.items.len != controls.len) return false;
     for (children.items, controls) |*child, *control| {
-        if (child.id != control.id or child.kind != control.kind or child.window == null) return false;
+        if (child.id != control.id or child.kind != control.kind or child.style != styleOf(control) or child.window == null) return false;
     }
     return true;
 }
@@ -79,14 +81,19 @@ fn same(controls: []const Form.Control) bool {
 // the window made for `control` before, taken out of the list
 fn take(control: *const Form.Control) ?Child {
     for (children.items, 0..) |*child, i| {
-        if (child.id == control.id and child.kind == control.kind and child.window != null) return children.swapRemove(i);
+        if (child.id == control.id and child.kind == control.kind and child.style == styleOf(control) and child.window != null) return children.swapRemove(i);
     }
     return null;
 }
 
+// the designer shows a hidden control all the same
+fn styleOf(control: *const Form.Control) u32 {
+    return kinds.style(control.kind, control.flags, control.alignment);
+}
+
 fn make(control: *const Form.Control) error{OutOfMemory}!Child {
     const info = control.kind.info();
-    const style = @as(u32, @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1, .CLIPSIBLINGS = 1 })) | info.style;
+    const style = @as(u32, @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1, .CLIPSIBLINGS = 1 })) | styleOf(control);
     const class = try app.wide(info.class);
     defer app.gpa.free(class);
     const text = try app.wide(control.text);
@@ -98,7 +105,7 @@ fn make(control: *const Form.Control) error{OutOfMemory}!Child {
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(app.font), 1);
         _ = win32.SetWindowSubclass(w, passThrough, 1, 0);
     }
-    return .{ .id = control.id, .kind = control.kind, .window = window, .text = copy };
+    return .{ .id = control.id, .kind = control.kind, .style = styleOf(control), .window = window, .text = copy };
 }
 
 // moves the window to the control's place and gives it the control's text
