@@ -8,7 +8,7 @@
 //! reference's frames are any thread's, in its space; here they are the
 //! stopped thread's, which the evaluator holds, and `.module` stands in
 //! for the reference's module entity.
-// cspell:ignore irtree
+// cspell:ignore irtree irext
 
 const std = @import("std");
 const eval = @import("../../debug/eval/__root__.zig");

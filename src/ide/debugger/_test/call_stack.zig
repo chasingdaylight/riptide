@@ -123,5 +123,5 @@ test "ide debugger: a frame taken in the Call Stack is selected and marked, Regi
     try f.step();
     // the rows the small window has room for
     try testing.expect(has(&f, "reg:rsp"));
-    try testing.expect(has(&f, "43968"));
+    try testing.expect(has(&f, "0xabc0"));
 }
