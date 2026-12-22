@@ -96,3 +96,15 @@ test "project settings: written, read back, defaults where the file says nothing
     try testing.expectEqual(@as(?whitespace.Indent, .{ .width = 3 }), Settings.parseIndent("3"));
     try testing.expectEqualStrings("8", Settings.indentName(.{ .width = 8 }));
 }
+
+test "project compile commands: a command line joined, and split back" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const args = [_][]const u8{ "clang", "-DQ=\"s\"", "-IC:\\with space", "", "-c" };
+    const line = try CompileCommands.join(a, &args);
+    try testing.expectEqualStrings("clang \"-DQ=\\\"s\\\"\" \"-IC:\\with space\" \"\" -c", line);
+    const back = try CompileCommands.split(a, line);
+    try testing.expectEqual(args.len, back.len);
+    for (args, back) |x, y| try testing.expectEqualStrings(x, y);
+}
