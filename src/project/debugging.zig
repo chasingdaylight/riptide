@@ -196,6 +196,62 @@ pub const Debugging = struct {
         }
     }
 
+    /// `add_target`: a target of `executable` run in `working_directory`,
+    /// then `select_target` on it: the only one enabled.
+    pub fn addTarget(self: *Debugging, executable: []const u8, working_directory: []const u8) Allocator.Error!void {
+        const a = self.arena.allocator();
+        const t: Target = .{ .executable = try a.dupe(u8, executable), .working_directory = try a.dupe(u8, working_directory), .enabled = true };
+        for (self.targets.items) |*o| o.enabled = false;
+        try self.targets.append(a, t);
+    }
+
+    /// Breakpoint or target `i`'s field `name` given `text`, as the
+    /// reference commits a settings value; whether it has that field.
+    pub fn setField(self: *Debugging, entry: Entry, i: usize, name: []const u8, text: []const u8) Allocator.Error!bool {
+        const a = self.arena.allocator();
+        const eql = std.mem.eql;
+        switch (entry) {
+            .target => {
+                if (i >= self.targets.items.len) return false;
+                const t = &self.targets.items[i];
+                const slot = if (eql(u8, name, "label"))
+                    &t.label
+                else if (eql(u8, name, "executable"))
+                    &t.executable
+                else if (eql(u8, name, "arguments"))
+                    &t.arguments
+                else if (eql(u8, name, "working_directory"))
+                    &t.working_directory
+                else if (eql(u8, name, "entry_point"))
+                    &t.entry_point
+                else
+                    return false;
+                slot.* = try a.dupe(u8, text);
+            },
+            .breakpoint => {
+                if (i >= self.breakpoints.items.len) return false;
+                const b = &self.breakpoints.items[i];
+                if (eql(u8, name, "source_location")) {
+                    const loc = parseLocation(try a.dupe(u8, text));
+                    b.file = loc.file;
+                    b.line = loc.line;
+                    b.column = loc.column;
+                    return true;
+                }
+                const slot = if (eql(u8, name, "label"))
+                    &b.label
+                else if (eql(u8, name, "address_location"))
+                    &b.address
+                else if (eql(u8, name, "condition"))
+                    &b.condition
+                else
+                    return false;
+                slot.* = try a.dupe(u8, text);
+            },
+        }
+        return true;
+    }
+
     /// Every breakpoint's hits back to none, as a new launch has them.
     pub fn resetHits(self: *Debugging) void {
         for (self.breakpoints.items) |*b| b.hit_count = 0;
