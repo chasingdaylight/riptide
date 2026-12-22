@@ -25,6 +25,9 @@ process: *Process,
 output: std.ArrayList(u8) = .empty,
 errors: std.ArrayList(u8) = .empty,
 end: ?Process.End = null,
+/// Whether an exit code of 1 is a result, as `diff --no-index` gives it
+/// where the files differ.
+differs_ok: bool = false,
 
 /// The arguments before a command's own.
 pub fn prefix(arena: Allocator, folder: []const u8) Allocator.Error![]const []const u8 {
@@ -52,7 +55,7 @@ pub fn poll(self: *Query) Allocator.Error!?Outcome {
     }
     const e = self.end orelse return null;
     return switch (e) {
-        .exited => |code| if (code == 0) .{ .done = self.output.items } else .{ .failed = self.errors.items },
+        .exited => |code| if (code == 0 or (code == 1 and self.differs_ok)) .{ .done = self.output.items } else .{ .failed = self.errors.items },
         .failed => .no_git,
         .killed, .stopped => .{ .failed = self.errors.items },
     };
