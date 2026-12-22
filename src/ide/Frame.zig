@@ -23,6 +23,7 @@ const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
 const file_tabs = @import("file_tabs.zig");
 const font_settings_mod = @import("font_settings.zig");
+const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
 const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
@@ -99,6 +100,8 @@ servers: language_servers.Servers,
 /// The build's problems and the servers', and the one gone to last.
 problem_list: problems.List,
 problem_cursor: problems.Cursor = .{},
+/// The places gone to, for going back and forward.
+history: history_mod.History,
 /// What the language servers say as code is written: completion, the
 /// call helper and hover.
 assist: Assist,
@@ -172,6 +175,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .output = output,
         .servers = .init(gpa),
         .problem_list = .init(gpa),
+        .history = .init(gpa),
         .assist = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -202,6 +206,7 @@ pub fn deinit(self: *Frame) void {
     self.output.deinit();
     self.assist.deinit();
     self.problem_list.deinit();
+    self.history.deinit();
     self.servers.deinit();
     self.projects.deinit();
     self.placements.deinit(gpa);

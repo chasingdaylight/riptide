@@ -111,6 +111,9 @@ pub const entries = [_]Entry{
     e("find_references", .f12, shift),
     e("rename_symbol", .f2, 0),
     e("goto_symbol", .t, ctrl),
+    // the places gone to, as the reference binds its focus history
+    e("go_back", .left, alt),
+    e("go_forward", .right, alt),
     // code navigation
     e("goto_line", .g, ctrl),
     e("search", .f, ctrl),
