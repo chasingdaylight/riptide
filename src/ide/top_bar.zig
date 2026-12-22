@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const build_commands = @import("build_commands.zig");
+const code_commands = @import("code_commands.zig");
 const commands = @import("commands.zig");
 const design_commands = @import("design_commands.zig");
 const help_menu = @import("help_menu.zig");
@@ -46,6 +47,7 @@ const menus = [_]Menu{
     .{ .name = "Window", .codepoint = 'w', .key = .w, .items = &commands.window_menu, .codepoints = &commands.window_menu_codepoints },
     .{ .name = "Panel", .codepoint = 'p', .key = .p, .items = &panels.commands.panel_menu, .codepoints = &panels.commands.panel_menu_codepoints },
     .{ .name = "View", .codepoint = 'v', .key = .v, .items = &commands.view_menu, .codepoints = &commands.view_menu_codepoints },
+    .{ .name = "Code", .codepoint = 'c', .key = .c, .items = &code_commands.menu, .codepoints = &code_commands.menu_codepoints },
     .{ .name = "Build", .codepoint = 'b', .key = .b, .items = &build_commands.menu, .codepoints = &build_commands.menu_codepoints },
     .{ .name = "Format", .codepoint = 'o', .key = .o, .items = &design_commands.format_menu, .codepoints = &design_commands.format_menu_codepoints },
     .{ .name = "Help", .codepoint = 'h', .key = .h, .custom = help_menu.build },

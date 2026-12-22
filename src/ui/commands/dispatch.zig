@@ -41,6 +41,8 @@ pub fn consume(queue: *Queue, key_map: *const KeyMap, events: *EventList, regs: 
                     r.cmd_name = name;
                     try queue.push(run_command.name, r);
                     _ = eat.text(events, hit);
+                    // Windows types a space for Ctrl+Space too
+                    if (key == .space and n.v.modifiers & core.wm.modifier.alt == 0) _ = eat.text(events, ' ');
                     take = true;
                 }
             }

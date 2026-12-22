@@ -102,6 +102,9 @@ pub const entries = [_]Entry{
     e("stop_build", .pause, ctrl),
     e("next_problem", .f8, 0),
     e("prev_problem", .f8, shift),
+    // the language server's, as Visual Studio binds them
+    e("complete", .space, ctrl),
+    e("signature_help", .space, ctrl | shift),
     // code navigation
     e("goto_line", .g, ctrl),
     e("search", .f, ctrl),
