@@ -99,7 +99,10 @@ fn tabTasks(frame: *Frame, ui: *State, panel: *Panel, changing: bool, close_widt
     const tasks = try arena.alloc(TabTask, panel.tabs.items.len);
     const reset = frame.resetting(changing);
     for (panel.tabs.items, tasks) |t, *task| {
-        const title = if (View.ruleFromName(frame.rules, t.view)) |rule| rule.title else t.view;
+        const title = if (View.ruleFromName(frame.rules, t.view)) |rule|
+            (if (rule.tab_title) |f| try f(arena, t, frame.user) else rule.title)
+        else
+            t.view;
         const target = @min(fs * 20, try textWidth(ui, title) + close_width + fs);
         const key = try core.Key.fromPrint(arena, .zero, "tab_width_{d}", .{t.id});
         const w = try ui.animate(key, target, .{ .initial = if (reset) target else 0, .rate = ui.animation_info.menu_animation_rate });

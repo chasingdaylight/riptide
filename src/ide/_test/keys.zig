@@ -52,6 +52,7 @@ test "ide keys: panel and tab bindings" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
+    try f.openSamples();
     for (0..3) |_| try f.step();
     const code = f.frame.tree.focused;
     try testing.expectEqual(@as(usize, 2), code.tabs.items.len);
@@ -69,6 +70,7 @@ test "ide keys: Escape cancels a tab drag" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
+    try f.openSamples();
     for (0..6) |_| try f.step();
     const code = f.frame.tree.focused;
     const tab = code.tabs.items[0];

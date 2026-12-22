@@ -12,8 +12,11 @@ const std = @import("std");
 const commands = @import("commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
+const documents_mod = @import("documents.zig");
+const files_view = @import("files_view.zig");
 const help_menu = @import("help_menu.zig");
 const ui = @import("../ui/__root__.zig");
+const text_view = @import("text_view.zig");
 const views = @import("views.zig");
 const font = @import("rstd").rgl.font.cache;
 
@@ -62,6 +65,16 @@ lister: ui.commands.Lister = .{},
 rebind: ui.commands.Rebind = .{},
 /// Set while text is edited, for the next frame's keys (`text_edit_mode`).
 text_edit_mode: bool = false,
+/// Set while text of several lines is edited: Return types a new line.
+text_edit_multiline: bool = false,
+/// Where files are read and written; none in tests that read no files.
+io: ?std.Io = null,
+/// The files open.
+documents: documents_mod.Documents,
+/// The folder the Files view shows.
+browser: files_view.Browser,
+/// The panel that last showed a text tab with the focus, by ID.
+last_text_panel: panels.Panel.Id = 0,
 /// Set by `exit`; the window closes.
 exit_requested: bool = false,
 /// The command last run that is listed, for the status bar.
@@ -81,7 +94,15 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         error.OutOfMemory => return error.OutOfMemory,
         error.NoPanels => try default_layout.build(gpa),
     } else try default_layout.build(gpa);
-    self.* = .{ .fonts = fonts, .tree = tree, .panel_frame = undefined, .queue = .init(gpa), .key_map = key_map };
+    self.* = .{
+        .fonts = fonts,
+        .tree = tree,
+        .panel_frame = undefined,
+        .queue = .init(gpa),
+        .key_map = key_map,
+        .documents = .init(gpa),
+        .browser = .init(gpa),
+    };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
     self.panel_frame.bindings = self.listerContext().bindings;
@@ -89,6 +110,8 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
 
 pub fn deinit(self: *Frame) void {
     const gpa = self.panel_frame.gpa;
+    self.browser.deinit();
+    self.documents.deinit();
     self.panel_frame.deinit();
     self.queue.deinit();
     self.key_map.deinit();
@@ -137,9 +160,10 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
 pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Allocator.Error!void {
     var raw = events.*;
     events.* = .empty;
-    // text is edited one line at a time: Return stays bound (`text_edit_mode_multiline`)
-    const hotkeys: ui.commands.dispatch.TextHotkeys = .{ .all = !self.text_edit_mode, .multiline = true };
+    // Return stays bound unless text of several lines is edited
+    const hotkeys: ui.commands.dispatch.TextHotkeys = .{ .all = !self.text_edit_mode, .multiline = !self.text_edit_multiline };
     self.text_edit_mode = false;
+    self.text_edit_multiline = false;
     try self.rebind.consume(&self.key_map, &raw);
     try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);
     try self.runCommands(events, arena);
@@ -162,6 +186,27 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         switch (std.meta.stringToEnum(commands.Kind, c.name) orelse continue) {
             .exit => self.exit_requested = true,
+            .open => try self.openFile(c.regs.string),
+            .save => if (self.textTab(c.regs.tab)) |t| {
+                const d = self.documents.find(t.expr) orelse continue;
+                const io = self.io orelse continue;
+                self.documents.save(io, d) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.InvalidUtf8 => self.status = "Not saved: the text is not valid UTF-8 for a UTF-16 file",
+                    error.CannotWrite => self.status = "Not saved: the file could not be written",
+                };
+            },
+            .undo, .redo => if (self.textTab(c.regs.tab)) |t| {
+                const d = self.documents.find(t.expr) orelse continue;
+                const done = if (std.mem.eql(u8, c.name, "undo")) try d.buf.undo() else try d.buf.redo();
+                if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
+            },
+            .inc_view_font_size, .dec_view_font_size => if (self.textTab(c.regs.tab)) |t| {
+                const st = try self.panel_frame.states.get(text_view.TabState, t.id);
+                const now = if (st.font_size == 0) self.font_size else st.font_size;
+                const step: f32 = if (std.mem.eql(u8, c.name, "inc_view_font_size")) 1 else -1;
+                st.font_size = std.math.clamp(now + step, 6, 72);
+            },
             .inc_window_font_size => self.font_size = @min(self.font_size + 1, 72),
             .dec_window_font_size => self.font_size = @max(self.font_size - 1, 6),
             .reset_to_default_bindings => {
@@ -172,6 +217,44 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
     }
     self.panel_frame.pruneStates();
+}
+
+/// The text tab `id`, if it is one.
+fn textTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
+    const t = self.tree.tabFromId(id) orelse return null;
+    return if (std.mem.eql(u8, t.view, text_view.name)) t else null;
+}
+
+/// Shows the file `path` in a text tab: its tab if it has one, or a new
+/// one in the panel that last showed text, or the largest.
+pub fn openFile(self: *Frame, path: []const u8) Allocator.Error!void {
+    if (path.len == 0) return;
+    var largest: *panels.Panel = self.tree.root.firstLeaf();
+    var largest_share: f32 = 0;
+    var text_panel: ?*panels.Panel = null;
+    var it: ?*panels.Panel = self.tree.root;
+    while (it) |p| : (it = p.nextPre(self.tree.root)) {
+        if (!p.isLeaf()) continue;
+        for (p.tabs.items) |t| if (std.mem.eql(u8, t.view, text_view.name)) {
+            if (std.mem.eql(u8, t.expr, path)) {
+                self.tree.focusTab(p, t);
+                self.tree.focusPanel(p);
+                return;
+            }
+            if (text_panel == null or p.id == self.last_text_panel) text_panel = p;
+        };
+        var share: f32 = 1;
+        var q: ?*panels.Panel = p;
+        while (q) |n| : (q = n.parent) share *= n.pct_of_parent;
+        if (share > largest_share) {
+            largest = p;
+            largest_share = share;
+        }
+    }
+    const panel = text_panel orelse largest;
+    const tab = try self.tree.openTab(panel, text_view.name);
+    try self.tree.setTabExpr(tab, path);
+    self.tree.focusPanel(panel);
 }
 
 /// The user file's config text: the layout, then the key bindings.

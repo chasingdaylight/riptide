@@ -70,6 +70,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     var frame_ui: ide.Frame = undefined;
     try frame_ui.init(gpa, fonts, user);
     defer frame_ui.deinit();
+    frame_ui.io = io;
     var qpc_per_s: win32.LARGE_INTEGER = undefined;
     _ = win32.QueryPerformanceFrequency(&qpc_per_s);
     window = .{

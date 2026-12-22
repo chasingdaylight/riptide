@@ -2,8 +2,8 @@
 //! `rstd.metadesk`): a `window` whose `split_x` says the root splits along
 //! x (else along y) and whose `panels` is the root. A panel's children are
 //! its child panels, named by their share, its tabs, named by their view
-//! (one of them with the child `selected`), `tabs_on_bottom` and, for the
-//! focused panel, `selected`.
+//! (one of them with the child `selected`, any with an `expression`),
+//! `tabs_on_bottom` and, for the focused panel, `selected`.
 //!
 //! Reading after `cfg_panel_tree_from_cfg` (`src/config/config_panels.c`),
 //! writing after the config nodes the reference keeps for its panels
@@ -61,6 +61,7 @@ fn readPanel(arena: Allocator, tree: *Tree, src: *const Node, panel: *Panel, foc
         } else if (kind == .identifier) {
             const tab = try tree.newTab(panel, if (panel.tabs.items.len > 0) panel.tabs.items[panel.tabs.items.len - 1] else null, c.string);
             if (c.childFromString("selected") != null) panel.selected_tab = tab;
+            if (c.childFromString("expression")) |e| if (e.first) |v| try tree.setTabExpr(tab, try metadesk.escape.raw(arena, v.string));
         }
     }
 }
@@ -94,6 +95,7 @@ fn writePanel(arena: Allocator, tree: *const Tree, panel: *const Panel, dst: *No
     }
     for (panel.tabs.items) |t| {
         const n = try node(arena, dst, t.view);
+        if (t.expr.len != 0) _ = try node(arena, try node(arena, n, "expression"), t.expr);
         if (panel.selected_tab == t) _ = try node(arena, n, "selected");
     }
     if (panel.tab_side == .max) _ = try node(arena, dst, "tabs_on_bottom");

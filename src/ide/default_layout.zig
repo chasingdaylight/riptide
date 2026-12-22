@@ -1,8 +1,8 @@
 //! The panels `riptide ui` starts with when the user has no layout saved:
 //! those of the RAD Debugger's default layout, holding RIPTIDE's
-//! views, as config text. A column of 70 percent on the left for the code;
-//! on the right, a quarter, a half and a quarter, for the files, the watch
-//! and output, and the symbols.
+//! views, as config text. A column of 70 percent on the left for the code,
+//! where files open; on the right, a quarter, a half and a quarter, for
+//! the files, the watch and output, and the symbols.
 //!
 //! After the default layout of `ResetToDefaultPanels` in `rd_frame`
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -16,12 +16,7 @@ const Allocator = std.mem.Allocator;
 pub const text =
     \\window: split_x panels:
     \\{
-    \\  0.70:
-    \\  {
-    \\    hello_zig: selected
-    \\    hello_c
-    \\    selected
-    \\  }
+    \\  0.70: selected
     \\  0.30:
     \\  {
     \\    0.25: files: selected

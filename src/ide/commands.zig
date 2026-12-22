@@ -14,6 +14,12 @@ const Spec = ui.commands.Spec;
 /// The IDE's own commands; each is queued by its tag's name.
 pub const Kind = enum {
     exit,
+    open,
+    save,
+    undo,
+    redo,
+    inc_view_font_size,
+    dec_view_font_size,
     inc_window_font_size,
     dec_window_font_size,
     reset_to_default_bindings,
@@ -21,6 +27,12 @@ pub const Kind = enum {
 
 const own_specs = [_]Spec{
     .{ .name = "exit", .display_name = "Exit", .description = "Exits the program.", .search_tags = "quit,close,abort" },
+    .{ .name = "open", .display_name = "Open", .description = "Opens a file.", .search_tags = "code,source,file", .list_in_ui = false },
+    .{ .name = "save", .display_name = "Save", .description = "Saves the current file.", .search_tags = "code,source,file,write" },
+    .{ .name = "undo", .display_name = "Undo", .description = "Undoes the previous action." },
+    .{ .name = "redo", .display_name = "Redo", .description = "Redoes the first previously undone action." },
+    .{ .name = "inc_view_font_size", .display_name = "Increase View Font Size", .description = "Increases the view's font size by one point." },
+    .{ .name = "dec_view_font_size", .display_name = "Decrease View Font Size", .description = "Decreases the view's font size by one point." },
     .{ .name = "inc_window_font_size", .display_name = "Increase Window Font Size", .description = "Increases the window's font size by one point." },
     .{ .name = "dec_window_font_size", .display_name = "Decrease Window Font Size", .description = "Decreases the window's font size by one point." },
     .{ .name = "reset_to_default_bindings", .display_name = "Reset To Default Bindings", .description = "Resets all keybindings to their defaults." },
@@ -47,7 +59,7 @@ const view_specs = specs: {
 pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.panels.commands.specs ++ own_specs ++ view_specs;
 
 /// The File menu's commands.
-pub const file_menu = [_][]const u8{"exit"};
+pub const file_menu = [_][]const u8{ "save", "", "exit" };
 
 /// The View menu's commands: the views'.
 pub const view_menu = names: {
