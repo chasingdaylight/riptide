@@ -2,7 +2,7 @@
 //! the form's events, which hello.form.zig names.
 
 const std = @import("std");
-const win32 = @import("win32").everything;
+const win32 = @import("rstd").win32.everything;
 
 const hello = @import("hello.form.zig");
 const riptide_form = @import("riptide_form.zig");

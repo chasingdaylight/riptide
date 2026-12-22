@@ -232,10 +232,10 @@ The code needs Windows 10 version 1607 or later and links `user32` and `gdi32`.
 
 ### In Zig
 
-`riptide_form.zig` imports `std` and zigwin32 (`@import("win32")`), the Win32 bindings a Zig program for Windows has anyway, and declares no Win32 of its own, so the project's own Win32 code shares its types.
+`riptide_form.zig` imports `std` and rstd (`@import("rstd")`), and takes all its Win32 from rstd: zigwin32's bindings, as `rstd.win32`, and the few values zigwin32 lacks (commctrl.h's notification codes, `rstd.windows.commctrl`). It declares no Win32 of its own, so the project's own Win32 code, taken from `rstd.win32` too, shares its types.
 
 ```zig
-const win32 = @import("win32").everything;
+const win32 = @import("rstd").win32.everything;
 
 const hello = @import("hello.form.zig");
 const riptide_form = @import("riptide_form.zig");
@@ -252,25 +252,28 @@ A handler takes the instance, `fn close(form: *riptide_form.Instance) void`, and
 
 Zig cannot type `&.{ .name, .close }` by each form's own enumeration in a description that every form shares, so a tab order is given through `riptide_form.tabOrder(Control, ...)`, which turns the enumeration's tags into the places of their rows at compile time.
 
-A Zig project designed in RIPTIDE therefore has zigwin32 among its dependencies, under the name `win32`. From [marlersoft/zigwin32](https://github.com/marlersoft/zigwin32), at a commit that builds with the project's Zig, `zig fetch --save=win32 git+https://github.com/marlersoft/zigwin32#COMMIT` adds it to `build.zig.zon`:
+A Zig project designed in RIPTIDE therefore has rstd among its dependencies, under the name `rstd`, and nothing else for its forms: rstd brings zigwin32 with it. From [randyos-org/rstd](https://github.com/randyos-org/rstd), at a commit that builds with the project's Zig, `zig fetch --save=rstd git+https://github.com/randyos-org/rstd#COMMIT` adds it to `build.zig.zon`:
 
 ```zig
 .dependencies = .{
-    .win32 = .{
-        .url = "git+https://github.com/marlersoft/zigwin32#COMMIT",
+    .rstd = .{
+        .url = "git+https://github.com/randyos-org/rstd#COMMIT",
         .hash = "...",
     },
 },
 ```
 
-and `build.zig` gives it to the module that holds the form:
+and `build.zig` imports rstd's build helpers and gives the module to the module that holds the form:
 
 ```zig
-const win32 = b.dependency("win32", .{}).module("win32");
-exe.root_module.addImport("win32", win32);
+const rstd = @import("rstd");
+
+// in build():
+const rstd_mod = try rstd.buildutils.addRstd(b, target, null, false, .{ .optimize = optimize });
+rstd_mod.addImportToModule(exe.root_module);
 ```
 
-RIPTIDE's own examples take the module from the copy of zigwin32 in rstd (`vendor/rstd`).
+RIPTIDE's own examples take it the same way from its copy of rstd (`vendor/rstd`).
 
 ## Visual styles and DPI
 
