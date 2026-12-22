@@ -34,10 +34,19 @@ pub fn build(b: *std.Build) !void {
     const test_options = commonOptions(b);
     test_options.addOptionPath("fake_lsp_exe", fake_lsp.getEmittedBin());
 
+    // `riptide rdi` alone, the converter the debug-info cache's tests start
+    const rdi_command_mod = b.createModule(.{ .root_source_file = b.path("src/debug/rdi_command.zig"), .target = target, .optimize = optimize });
+    rstd_mod.addImportToModule(rdi_command_mod);
+    const converter_mod = b.createModule(.{ .root_source_file = b.path("src/debug/_test/converter.zig"), .target = target, .optimize = optimize });
+    converter_mod.addImport("rdi_command", rdi_command_mod);
+    const converter = b.addExecutable(.{ .name = "test-converter", .root_module = converter_mod });
+    test_options.addOptionPath("converter_exe", converter.getEmittedBin());
+
     const test_mod = module(b, target, optimize, imports, test_options);
     // the C and Zig programs whose PDBs the tests of `riptide rdi` convert (never run)
     if (rstd_mod.dep) |dep| test_mod.addImport("rstd_test_bins", try rstd.buildroot.testbins.module(dep.builder));
-    const tests = b.addTest(.{ .name = "riptide-test", .root_module = test_mod });
+    const filters = b.option([]const []const u8, "test-filter", "Run only the tests whose names hold this") orelse &.{};
+    const tests = b.addTest(.{ .name = "riptide-test", .root_module = test_mod, .filters = filters });
     const run_tests = b.addRunArtifact(tests);
     // the tests read the examples, which are not inputs of the step
     run_tests.has_side_effects = true;

@@ -2,6 +2,7 @@
 
 pub const Form = @import("form/Form.zig");
 pub const code = @import("code/__root__.zig");
+pub const debug = @import("debug/__root__.zig");
 pub const eval = @import("debug/eval/__root__.zig");
 pub const designer = @import("designer/__root__.zig");
 pub const ide = @import("ide/__root__.zig");
@@ -14,6 +15,7 @@ pub const ui = @import("ui/__root__.zig");
 
 test {
     _ = code;
+    _ = debug;
     _ = designer;
     _ = eval;
     _ = ide;
@@ -22,7 +24,6 @@ test {
     _ = syntax;
     _ = ui;
     _ = @import("commands/_test/init.zig");
-    _ = @import("debug/_test/rdi_command.zig");
     _ = @import("form/_test/form.zig");
     _ = @import("form/_test/keys.zig");
     _ = @import("form/_test/layout.zig");
