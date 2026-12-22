@@ -12,6 +12,8 @@ test {
     std.testing.refAllDecls(eval.maps);
     std.testing.refAllDecls(eval.scope_maps);
     std.testing.refAllDecls(eval.scope);
+    std.testing.refAllDecls(eval.lenses);
+    std.testing.refAllDecls(eval.debug_log);
     std.testing.refAllDecls(eval.strings);
     std.testing.refAllDecls(eval.token);
     std.testing.refAllDecls(eval.expr);
@@ -26,6 +28,9 @@ test {
     std.testing.refAllDecls(eval.types.members);
     std.testing.refAllDecls(eval.types.ops);
     std.testing.refAllDecls(eval.types.string);
+    std.testing.refAllDecls(eval.types.expand);
+    std.testing.refAllDecls(eval.types.lens_slice);
+    std.testing.refAllDecls(eval.types.lens_list);
     std.testing.refAllDecls(eval.ir.build);
     std.testing.refAllDecls(eval.ir.lower);
     std.testing.refAllDecls(eval.ir.location);
