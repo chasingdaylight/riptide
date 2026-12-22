@@ -36,6 +36,16 @@ pub fn deinit(self: *Queue) void {
 
 /// Queues `name` with `regs` (`rd_push_cmd`).
 pub fn push(self: *Queue, name: []const u8, regs: Regs) Allocator.Error!void {
+    try self.items.append(self.gpa, try self.copy(name, regs));
+}
+
+/// Queues `name` with `regs` to run next, before those already waiting, so
+/// that a command run in another's place keeps that one's place.
+pub fn pushNext(self: *Queue, name: []const u8, regs: Regs) Allocator.Error!void {
+    try self.items.insert(self.gpa, self.head, try self.copy(name, regs));
+}
+
+fn copy(self: *Queue, name: []const u8, regs: Regs) Allocator.Error!Cmd {
     const a = self.arena.allocator();
     var r = regs;
     r.string = try a.dupe(u8, regs.string);
@@ -46,7 +56,7 @@ pub fn push(self: *Queue, name: []const u8, regs: Regs) Allocator.Error!void {
         e.paths = &.{};
         r.event = e;
     }
-    try self.items.append(self.gpa, .{ .name = try a.dupe(u8, name), .regs = r });
+    return .{ .name = try a.dupe(u8, name), .regs = r };
 }
 
 /// Whether a command waits to be run.

@@ -20,12 +20,14 @@ pub const spec: Spec = .{
     .list_in_ui = false,
 };
 
-/// Queues the command `cmd` names, if `cmd` is `run_command`; false for
+/// Queues the command `cmd` names to run next, if `cmd` is `run_command`,
+/// so that it runs before what was queued after `cmd` (a bound key before
+/// the text typed after it in the same frame; riptide#218); false for
 /// another command.
 pub fn run(queue: *Queue, cmd: Queue.Cmd) std.mem.Allocator.Error!bool {
     if (!std.mem.eql(u8, cmd.name, name)) return false;
     var regs = cmd.regs;
     regs.cmd_name = "";
-    try queue.push(cmd.regs.cmd_name, regs);
+    try queue.pushNext(cmd.regs.cmd_name, regs);
     return true;
 }
