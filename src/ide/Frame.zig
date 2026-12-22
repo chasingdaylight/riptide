@@ -47,6 +47,8 @@ const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
+const terminal = @import("terminal/__root__.zig");
+const terminal_view = @import("terminal_view.zig");
 const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
 const toolbox_view = @import("toolbox_view.zig");
@@ -129,6 +131,8 @@ git: git_status.Git,
 git_diffs: git_diffs_mod.Diffs,
 /// The blames the text tabs show.
 git_blames: git_blame.Blames,
+/// The shells of the Terminal tabs.
+terminals: terminal.Terminals,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -213,6 +217,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .git = .init(gpa),
         .git_diffs = .init(gpa),
         .git_blames = .init(gpa),
+        .terminals = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -249,6 +254,7 @@ pub fn deinit(self: *Frame) void {
     self.git.deinit();
     self.git_diffs.deinit();
     self.git_blames.deinit();
+    self.terminals.deinit();
     self.problem_list.deinit();
     self.history.deinit();
     self.servers.deinit();
@@ -312,6 +318,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);
     try self.bottomBar(s, bottom_bar);
+    // set again by a Terminal tab that has the keyboard
+    self.terminals.keys_tab = 0;
     try self.panel_frame.build(s, content);
     // the evaluator lets go of the engine's caches until the next frame
     self.debugger.tables.evaluator.release();
@@ -340,6 +348,8 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try git_diffs_mod.poll(self);
     try git_blame.poll(self, arena);
     _ = try problems.list(self);
+    try self.terminals.poll(self.tree);
+    try self.terminals.takeKeys(&raw, arena);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
     try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);
@@ -404,6 +414,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, "toggle_blame")) {
             try git_blame.toggle(self, c.regs.tab);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, "restart_terminal")) {
+            try terminal_view.restart(self, c.regs.tab);
             continue;
         }
         if (std.mem.eql(u8, c.name, "refresh_git")) {

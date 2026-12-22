@@ -2,8 +2,8 @@
 //! toolbox and its properties, the build's output, problems and tests,
 //! what Find in Files found, the outline, the language servers' logs,
 //! the project's git status and a file's diff, the debugger's watch,
-//! locals, call stack and registers, the user's settings and the project's
-//! theme.
+//! locals, call stack and registers, a terminal, the user's settings and
+//! the project's theme.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
@@ -18,6 +18,7 @@ const server_log = @import("server_log.zig");
 const symbols_view = @import("symbols_view.zig");
 const tests_view = @import("tests_view.zig");
 const text_settings = @import("text_settings.zig");
+const terminal_view = @import("terminal_view.zig");
 const text_view = @import("text_view.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const user_settings_view = @import("user_settings_view.zig");
@@ -46,4 +47,5 @@ pub const rules = [_]Rule{
     .{ .name = watch_views.registers_name, .title = "Registers", .build = watch_views.buildRegisters },
     .{ .name = user_settings_view.name, .title = "User Settings", .build = user_settings_view.build },
     .{ .name = user_settings_view.project_name, .title = "Project Theme", .build = user_settings_view.buildProject },
+    .{ .name = terminal_view.name, .title = "Terminal", .build = terminal_view.build },
 };

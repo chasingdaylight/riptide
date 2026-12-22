@@ -1,0 +1,170 @@
+//! The shells of the Terminal tabs (#297), one per tab: each a pseudo
+//! console (`Pty`) whose output draws on a screen (`rstd.vt.Screen`). A
+//! shell is started when its tab is first built, keeps running while the
+//! tab is hidden, and ends when the tab is closed.
+const std = @import("std");
+const vt = @import("rstd").vt;
+const Process = @import("../../project/Process.zig");
+const panels = @import("../../ui/panels/__root__.zig");
+const Pty = @import("Pty.zig");
+const input = @import("input.zig");
+const core = @import("../../ui/core/__root__.zig");
+
+const Allocator = std.mem.Allocator;
+const Terminals = @This();
+
+/// The shell started in a terminal whose tab names no command line.
+pub const shell = "cmd.exe";
+/// The lines kept above the screen.
+pub const history_lines = 2000;
+
+pub const Session = struct {
+    tab: panels.Panel.Id,
+    screen: vt.Screen,
+    pty: ?Pty = null,
+    /// The shell's exit code once it ended.
+    exit: ?u32 = null,
+    /// Set when the shell could not be started.
+    failed: bool = false,
+    /// Lines up from the bottom of the history and the screen.
+    scroll: usize = 0,
+    /// The command line started, and the folder it started in.
+    command: []const u8 = "",
+    cwd: []const u8 = "",
+
+    fn deinit(self: *Session, gpa: Allocator) void {
+        if (self.pty) |p| p.close();
+        self.screen.deinit();
+        gpa.free(self.command);
+        gpa.free(self.cwd);
+    }
+
+    /// Writes `bytes` to the shell, and shows the bottom of the screen.
+    pub fn send(self: *Session, bytes: []const u8) void {
+        const p = self.pty orelse return;
+        if (self.exit != null) return;
+        p.write(bytes);
+        self.scroll = 0;
+    }
+
+    pub fn running(self: *const Session) bool {
+        return self.pty != null and self.exit == null;
+    }
+};
+
+gpa: Allocator,
+list: std.ArrayList(*Session) = .empty,
+/// Given by the window; none in tests that start no shell.
+starter: ?Pty.Starter = null,
+wake: ?Process.Wake = null,
+/// The terminal tab that had the keyboard at the last build; 0 for none.
+keys_tab: panels.Panel.Id = 0,
+/// Read output, between polls.
+scratch: std.ArrayList(u8) = .empty,
+
+pub fn init(gpa: Allocator) Terminals {
+    return .{ .gpa = gpa };
+}
+
+pub fn deinit(self: *Terminals) void {
+    for (self.list.items) |s| {
+        s.deinit(self.gpa);
+        self.gpa.destroy(s);
+    }
+    self.list.deinit(self.gpa);
+    self.scratch.deinit(self.gpa);
+}
+
+pub fn of(self: *const Terminals, tab: panels.Panel.Id) ?*Session {
+    for (self.list.items) |s| if (s.tab == tab) return s;
+    return null;
+}
+
+/// The session of `tab`, with `command` (a whole command line) started in
+/// `cwd` on a screen of `size`; `failed` is set if it could not be started.
+pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, command: []const u8, cwd: []const u8) Allocator.Error!*Session {
+    const s = try self.gpa.create(Session);
+    errdefer self.gpa.destroy(s);
+    s.* = .{ .tab = tab, .screen = try .init(self.gpa, size.columns, size.rows, history_lines) };
+    errdefer s.screen.deinit();
+    s.command = try self.gpa.dupe(u8, command);
+    errdefer self.gpa.free(s.command);
+    s.cwd = try self.gpa.dupe(u8, cwd);
+    errdefer self.gpa.free(s.cwd);
+    try self.list.append(self.gpa, s);
+    try self.start(s);
+    return s;
+}
+
+/// Starts the shell of `s` again, on a cleared screen, if it ended.
+pub fn restart(self: *Terminals, s: *Session) Allocator.Error!void {
+    if (s.running()) return;
+    if (s.pty) |p| p.close();
+    s.pty = null;
+    s.exit = null;
+    s.failed = false;
+    s.scroll = 0;
+    s.screen.reset();
+    s.screen.history.clear();
+    s.screen.version +%= 1;
+    try self.start(s);
+}
+
+fn start(self: *Terminals, s: *Session) Allocator.Error!void {
+    const st = self.starter orelse {
+        s.failed = true;
+        return;
+    };
+    const size: Pty.Size = .{ .columns = s.screen.columns, .rows = s.screen.rows };
+    s.pty = st.start(st.ctx, self.gpa, s.command, s.cwd, size, self.wake) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.CannotStart => blk: {
+            s.failed = true;
+            break :blk null;
+        },
+    };
+}
+
+/// Gives the screen of `s`, and its shell, a new size.
+pub fn resize(s: *Session, size: Pty.Size) Allocator.Error!void {
+    if (size.columns == s.screen.columns and size.rows == s.screen.rows) return;
+    try s.screen.resize(size.columns, size.rows);
+    if (s.pty) |p| p.resize(size);
+}
+
+/// Takes what the shells wrote, answers what they asked the screen, and
+/// ends the sessions of tabs that were closed.
+pub fn poll(self: *Terminals, tree: *const panels.Tree) Allocator.Error!void {
+    var i: usize = 0;
+    while (i < self.list.items.len) {
+        const s = self.list.items[i];
+        if (tree.tabFromId(s.tab) == null) {
+            s.deinit(self.gpa);
+            self.gpa.destroy(s);
+            _ = self.list.orderedRemove(i);
+            continue;
+        }
+        i += 1;
+        const p = s.pty orelse continue;
+        if (s.exit != null) continue;
+        self.scratch.clearRetainingCapacity();
+        try p.take(self.gpa, &self.scratch);
+        if (self.scratch.items.len != 0) {
+            s.screen.feed(self.scratch.items);
+            var buf: [vt.Screen.max_replies]u8 = undefined;
+            p.write(s.screen.takeReplies(&buf));
+        }
+        s.exit = p.exitCode();
+    }
+}
+
+/// Gives the keys of `events` to the terminal that had the keyboard at the
+/// last build, eating them, or starts its shell again on Return if it ended.
+pub fn takeKeys(self: *Terminals, events: *core.EventList, arena: Allocator) Allocator.Error!void {
+    if (self.keys_tab == 0) return;
+    const s = self.of(self.keys_tab) orelse return;
+    var bytes: std.ArrayList(u8) = .empty;
+    var enter = false;
+    try input.take(arena, events, s.screen.modes, &bytes, &enter);
+    if (s.running()) s.send(bytes.items) else if (enter and s.pty != null) try self.restart(s);
+}
