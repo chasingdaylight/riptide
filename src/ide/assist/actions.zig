@@ -1,19 +1,24 @@
 //! Code actions: the fixes and refactorings a text tab's language server
 //! offers for its selection and the problems on the lines it covers
 //! (`textDocument/codeAction`), listed under the cursor as the completion's
-//! items are; the one chosen made as a rename's edits are (`navigate.zig`).
+//! items are; the one chosen made as a rename's edits are (`navigate.zig`),
+//! then its command, if it has one, run by the server
+//! (`workspace/executeCommand`), whose edits come as the server asks for
+//! them (`server_edits.zig`; #317).
 
 const std = @import("std");
 const rstd = @import("rstd");
 const ask = @import("ask.zig");
 const navigate = @import("navigate.zig");
 const lsp = @import("../../lsp/__root__.zig");
+const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const Document = @import("../documents.zig").Document;
 const Frame = @import("../Frame.zig");
 
 const Allocator = std.mem.Allocator;
 const Answer = lsp.Server.Answer;
+const Language = project_mod.Settings.Language;
 const code_actions = rstd.lsp.actions;
 const completion_list = ui.editor.completion_list;
 const core = ui.core;
@@ -29,7 +34,11 @@ pub const Actions = struct {
     /// The document's path, and its text's version when asked.
     path: std.ArrayList(u8) = .empty,
     version: u64 = 0,
+    /// The language whose server was asked.
+    lang: ?Language = null,
     list: completion_list.List = .{},
+    /// The command of the action chosen last, while its answer is to come.
+    command: ?ask.Pending = null,
 
     pub fn deinit(self: *Actions, gpa: Allocator) void {
         if (self.answer) |*a| a.deinit();
@@ -42,7 +51,7 @@ pub fn close(fr: *Frame) Allocator.Error!void {
     const x = &fr.assist.actions;
     if (x.pending) |p| try ask.cancel(fr, p);
     if (x.answer) |*a| a.deinit();
-    x.* = .{ .path = x.path };
+    x.* = .{ .path = x.path, .command = x.command };
 }
 
 /// Asks `doc`'s server for the actions at its primary selection, with the
@@ -69,14 +78,24 @@ pub fn begin(fr: *Frame, arena: Allocator, doc: *Document) Allocator.Error!void 
     })) orelse return;
     const x = &fr.assist.actions;
     x.pending = .{ .lang = c.lang, .id = id };
+    x.lang = c.lang;
     x.path.clearRetainingCapacity();
     try x.path.appendSlice(fr.assist.gpa, doc.path);
     x.version = doc.buf.version;
 }
 
-/// Takes the answer, once it came, and lists the actions that make edits.
+/// Takes the answer, once it came, and lists the actions that can be
+/// taken; and says when a command chosen failed.
 pub fn poll(fr: *Frame) Allocator.Error!void {
     const x = &fr.assist.actions;
+    if (x.command) |p| if (ask.take(fr, p)) |a| {
+        var ans = a;
+        defer ans.deinit();
+        x.command = null;
+        if (ans.failed) fr.setStatus("The language server could not run the code action");
+    } else if (!ask.waiting(fr, p)) {
+        x.command = null;
+    };
     const p = x.pending orelse return;
     x.answer = ask.take(fr, p) orelse {
         if (!ask.waiting(fr, p)) x.pending = null;
@@ -92,9 +111,9 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadParams => &.{},
     };
-    // those that only run a command, or cannot be taken now, are left out
+    // those that cannot be taken now are left out
     var kept: std.ArrayList(code_actions.Action) = .empty;
-    for (all) |a| if (a.disabled == null and a.edits.len != 0) try kept.append(arena, a);
+    for (all) |a| if (a.disabled == null and (a.edits.len != 0 or a.command != null)) try kept.append(arena, a);
     if (kept.items.len == 0) return fr.setStatus("No code actions here");
     x.items = kept.items;
     x.open = true;
@@ -117,8 +136,28 @@ pub fn build(fr: *Frame, s: *core.State, doc: *Document, at: core.PointF32, wind
     switch (outcome) {
         .none => return true,
         .canceled => {},
-        .chosen => |i| if ((try navigate.applyEdit(fr, arena, x.items[i].edits, "code action")) == 0) fr.setStatus("The code action changed nothing"),
+        .chosen => |i| try take(fr, arena, x.items[i]),
     }
     try close(fr);
     return false;
+}
+
+/// Makes the edits of `a`, then runs its command; a command does not run
+/// after edits that were not made.
+fn take(fr: *Frame, arena: Allocator, a: code_actions.Action) Allocator.Error!void {
+    if (a.edits.len != 0) {
+        const changed = (try navigate.applyEdit(fr, arena, a.edits, "code action")) orelse return;
+        if (changed == 0) return fr.setStatus("The code action changed nothing");
+    }
+    const c = a.command orelse return;
+    const x = &fr.assist.actions;
+    const lang = x.lang orelse return;
+    const server = fr.servers.get(lang) orelse return;
+    if (x.command) |p| try ask.cancel(fr, p);
+    x.command = null;
+    const id = if (c.arguments == .null)
+        try server.request("workspace/executeCommand", .{ .command = c.command })
+    else
+        try server.request("workspace/executeCommand", .{ .command = c.command, .arguments = c.arguments });
+    x.command = .{ .lang = lang, .id = id orelse return fr.setStatus("No language server runs for this file") };
 }

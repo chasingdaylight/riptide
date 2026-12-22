@@ -7,7 +7,9 @@
 //! asks the client for its configuration once, and exits at `exit`; it
 //! answers completion, hover, signature help, semantic tokens, formatting
 //! and code actions (`fake_features.zig`), and navigation
-//! (`fake_navigation.zig`).
+//! (`fake_navigation.zig`); it runs the code actions' commands by asking the
+//! client to make their edits (`workspace/applyEdit`), and answers the
+//! command once the client said whether they were made.
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
@@ -25,6 +27,8 @@ const Server = struct {
     io: Io,
     out: Io.File,
     docs: std.StringArrayHashMapUnmanaged([]u8) = .empty,
+    /// The command run, while the client makes its edits.
+    command: ?i64 = null,
 
     fn send(self: *Server, body: []const u8) !void {
         defer self.gpa.free(body);
@@ -64,7 +68,13 @@ const Server = struct {
         defer arena.deinit();
         const msg = try jsonrpc.parse(arena.allocator(), body);
         switch (msg) {
-            .response => {},
+            .response => |r| {
+                // the client's answer to the edits of the command run
+                const id = self.command orelse return true;
+                self.command = null;
+                const ok = if (r.result) |v| if (field(v, "applied")) |b| b == .bool and b.bool else false else false;
+                if (ok) try self.send(try jsonrpc.response(self.gpa, .{ .number = id }, null)) else try self.send(try jsonrpc.errorResponse(self.gpa, .{ .number = id }, -32803, "the edits were not made"));
+            },
             .request => |r| {
                 if (std.mem.eql(u8, r.method, "initialize")) {
                     try self.send(try jsonrpc.response(self.gpa, r.id, .{ .capabilities = fake_features.capabilities, .serverInfo = .{ .name = "fake" } }));
@@ -72,6 +82,8 @@ const Server = struct {
                     try self.send(try jsonrpc.request(self.gpa, .{ .string = "config-1" }, "workspace/configuration", .{ .items = &[_]struct { section: []const u8 }{.{ .section = "fake" }} }));
                 } else if (std.mem.eql(u8, r.method, "shutdown")) {
                     try self.send(try jsonrpc.response(self.gpa, r.id, null));
+                } else if (std.mem.eql(u8, r.method, "workspace/executeCommand")) {
+                    try self.execute(r.id, r.params orelse .null);
                 } else if (try self.feature(arena.allocator(), r.method, r.params)) |raw| {
                     try self.respondRaw(r.id, raw);
                 } else {
@@ -148,6 +160,28 @@ const Server = struct {
             return try a[1](arena, text, try lsp.types.position(field(p, "position") orelse return "null"));
         }
         return null;
+    }
+
+    /// Runs the command `params` names: asks the client to make its edit,
+    /// at the start of the document its first argument names; the command
+    /// is answered with the client's answer.
+    fn execute(self: *Server, id: jsonrpc.Id, params: Value) !void {
+        const name = str(field(params, "command") orelse .null) orelse "";
+        const args = field(params, "arguments") orelse .null;
+        const uri = if (args == .array and args.array.items.len != 0) str(args.array.items[0]) orelse "" else "";
+        if (id != .number or uri.len == 0) return self.send(try jsonrpc.errorResponse(self.gpa, id, jsonrpc.method_not_found, name));
+        const Edit = struct { range: lsp.types.Range, newText: []const u8 };
+        const at: lsp.types.Position = .{ .line = 0, .character = 0 };
+        const edits = [_]Edit{.{ .range = .{ .start = at, .end = at }, .newText = "// explained\n" }};
+        if (std.mem.eql(u8, name, "fake.explain")) {
+            const Change = struct { textDocument: struct { uri: []const u8, version: ?i64 = null }, edits: []const Edit };
+            const changes = [_]Change{.{ .textDocument = .{ .uri = uri }, .edits = &edits }};
+            try self.send(try jsonrpc.request(self.gpa, .{ .string = "edit-1" }, "workspace/applyEdit", .{ .label = "Explain", .edit = .{ .documentChanges = &changes } }));
+        } else if (std.mem.eql(u8, name, "fake.broken")) {
+            // edits whose ranges are not ranges
+            try self.send(try jsonrpc.request(self.gpa, .{ .string = "edit-2" }, "workspace/applyEdit", .{ .edit = .{ .changes = .{ .x = 1 } } }));
+        } else return self.send(try jsonrpc.errorResponse(self.gpa, id, jsonrpc.method_not_found, name));
+        self.command = id.number;
     }
 
     /// Answers request `id` with `raw`, a result as JSON text.
