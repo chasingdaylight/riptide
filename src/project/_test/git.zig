@@ -52,8 +52,9 @@ test "git status: the branch and the files by group" {
 }
 
 /// Runs `args` through a query in `root` until it ends.
-pub fn query(a: std.mem.Allocator, io: Io, root: []const u8, args: []const []const u8) !git.Query.Outcome {
+pub fn query(a: std.mem.Allocator, io: Io, root: []const u8, args: []const []const u8, differs_ok: bool) !git.Query.Outcome {
     var q = try git.Query.start(testing.allocator, io, root, args, .{});
+    q.differs_ok = differs_ok;
     defer q.deinit();
     for (0..1000) |_| {
         if (try q.poll()) |o| return switch (o) {
@@ -79,7 +80,7 @@ test "git status: a repository's, through git itself" {
     try tmp.dir.writeFile(io, .{ .sub_path = "c.zig", .data = "const c = 4;\n" });
     try tmp.dir.deleteFile(io, "b.zig");
 
-    const out = switch (try query(a, io, root, &status.args)) {
+    const out = switch (try query(a, io, root, &status.args, false)) {
         .done => |d| d,
         else => return error.TestUnexpectedResult,
     };
@@ -91,4 +92,87 @@ test "git status: a repository's, through git itself" {
     try testing.expectEqual(status.Change.deleted, s.files[1].change);
     try testing.expectEqual(status.Group.untracked, s.files[2].group);
     try testing.expectEqualStrings("c.zig", s.files[2].path);
+}
+
+test "git diff: a hunk's lines and their numbers, and a combined diff's" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const out = "diff --git a/a.zig b/a.zig\nindex 1..2 100644\n--- a/a.zig\n+++ b/a.zig\n" ++
+        "@@ -3,3 +3,3 @@ fn f() void {\n keep\n-old\n+new\n keep\n\\ No newline at end of file\n";
+    const lines = try git.diff.parse(a, out);
+    try testing.expectEqual(@as(usize, 10), lines.len);
+    try testing.expectEqual(git.diff.Kind.header, lines[3].kind);
+    try testing.expectEqual(git.diff.Kind.hunk, lines[4].kind);
+    try testing.expectEqual(git.diff.Kind.context, lines[5].kind);
+    try testing.expectEqual(@as(?u32, 3), lines[5].old);
+    try testing.expectEqual(@as(?u32, 3), lines[5].new);
+    try testing.expectEqual(git.diff.Kind.removed, lines[6].kind);
+    try testing.expectEqualStrings("old", lines[6].text);
+    try testing.expectEqual(@as(?u32, 4), lines[6].old);
+    try testing.expectEqual(@as(?u32, null), lines[6].new);
+    try testing.expectEqual(@as(u32, 4), lines[6].at);
+    try testing.expectEqual(git.diff.Kind.added, lines[7].kind);
+    try testing.expectEqual(@as(?u32, 4), lines[7].new);
+    try testing.expectEqual(@as(?u32, 5), lines[8].old);
+    try testing.expectEqual(git.diff.Kind.note, lines[9].kind);
+
+    // a conflicted file's: a column of marks per parent
+    const cc = try git.diff.parse(a, "diff --cc x\n@@@ -1,2 -1,2 +1,4 @@@\n  a\n++<<<<<<< HEAD\n +ours\n- theirs\n");
+    try testing.expectEqual(git.diff.Kind.hunk, cc[1].kind);
+    try testing.expectEqual(git.diff.Kind.context, cc[2].kind);
+    try testing.expectEqualStrings("a", cc[2].text);
+    try testing.expectEqual(git.diff.Kind.added, cc[3].kind);
+    try testing.expectEqualStrings("<<<<<<< HEAD", cc[3].text);
+    try testing.expectEqual(@as(?u32, 2), cc[3].new);
+    try testing.expectEqual(git.diff.Kind.added, cc[4].kind);
+    try testing.expectEqual(git.diff.Kind.removed, cc[5].kind);
+}
+
+fn diffOf(a: std.mem.Allocator, io: Io, root: []const u8, f: git.status.File) ![]const git.diff.Line {
+    const out = switch (try query(a, io, root, try git.diff.args(a, f), f.group == .untracked)) {
+        .done => |d| d,
+        .failed => |e| {
+            std.debug.print("git diff failed: {s}\n", .{e});
+            return error.TestUnexpectedResult;
+        },
+        .no_git => return error.SkipZigTest,
+    };
+    return git.diff.parse(a, out);
+}
+
+fn count(lines: []const git.diff.Line, kind: git.diff.Kind) usize {
+    var n: usize = 0;
+    for (lines) |l| n += @intFromBool(l.kind == kind);
+    return n;
+}
+
+test "git diff: a changed, a staged and an untracked file's, through git itself" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const root = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
+    try git_repo.init(io, tmp.dir, root, &.{ .{ "a.zig", "one\ntwo\nthree\n" }, .{ "old.txt", "moved\n" } });
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.zig", .data = "one\n2\nthree\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "c.zig", .data = "new\nfile\n" });
+    try git_repo.git(io, root, &.{ "mv", "old.txt", "new.txt" });
+
+    const changed = try diffOf(a, io, root, .{ .group = .changed, .change = .modified, .path = "a.zig" });
+    try testing.expectEqual(@as(usize, 1), count(changed, .removed));
+    try testing.expectEqual(@as(usize, 1), count(changed, .added));
+    for (changed) |l| if (l.kind == .added) {
+        try testing.expectEqualStrings("2", l.text);
+        try testing.expectEqual(@as(?u32, 2), l.new);
+    };
+
+    // a rename, staged, with nothing else changed: no lines
+    const staged = try diffOf(a, io, root, .{ .group = .staged, .change = .renamed, .path = "new.txt", .from = "old.txt" });
+    try testing.expectEqual(@as(usize, 0), count(staged, .added) + count(staged, .removed));
+    try testing.expect(staged.len != 0);
+
+    const untracked = try diffOf(a, io, root, .{ .group = .untracked, .change = .untracked, .path = "c.zig" });
+    try testing.expectEqual(@as(usize, 2), count(untracked, .added));
 }

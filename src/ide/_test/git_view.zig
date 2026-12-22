@@ -1,10 +1,12 @@
 //! Tests: the Git view on a repository the test makes in a temporary
 //! folder: the branch and the changed files, read again by Refresh Git
-//! Status, and Return on a file opening it.
+//! Status, Return on a file opening its diff, and Return on a line of
+//! the diff opening the file there.
 
 const std = @import("std");
 const frame_test = @import("frame.zig");
 const git_repo = @import("../../project/_test/git_repo.zig");
+const git_diff_view = @import("../git_diff_view.zig");
 const git_view = @import("../git_view.zig");
 const view_tabs = @import("../view_tabs.zig");
 
@@ -21,7 +23,7 @@ fn waitReads(f: *Fixture, n: u64) !void {
     return error.TestTimedOut;
 }
 
-test "ide git view: the branch and the changed files, read again, and one opened" {
+test "ide git view: the branch and the changed files, read again, a diff, and a line of it opened" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const io = testing.io;
@@ -61,8 +63,25 @@ test "ide git view: the branch and the changed files, read again, and one opened
     st.cursor[1] = 3;
     try f.step();
     try f.key(.@"return", 0);
+    const diff_tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(git_diff_view.name, diff_tab.view);
+    try testing.expectEqualStrings("changed:a.zig", diff_tab.expr);
+    for (0..1000) |_| {
+        try f.step();
+        if (f.frame.git_diffs.list.items.len != 0 and f.frame.git_diffs.list.items[0].reads != 0) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    const lines = f.frame.git_diffs.list.items[0].lines;
+    // the header's four lines, the hunk's, the removed line and the added one
+    try testing.expectEqual(@as(usize, 7), lines.len);
+    try testing.expectEqualStrings("const a = 2;", lines[6].text);
+
+    const dst = try f.frame.panel_frame.states.get(git_diff_view.TabState, diff_tab.id);
+    dst.cursor[1] = 7;
     try f.step();
+    try f.key(.@"return", 0);
     try f.step();
     const shown = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
     try testing.expect(std.mem.endsWith(u8, shown.expr, "a.zig"));
+    try testing.expectEqualStrings("text", shown.view);
 }
