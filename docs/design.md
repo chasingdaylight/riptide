@@ -222,8 +222,8 @@ The port, in the order it is built. The sizes are the reference's lines of C, he
 
 | Layer | Ported from | Lines | Where | Issues |
 | --- | --- | --- | --- | --- |
-| PE images | the readers of `pe` and `coff` (not their writers, which are its linker's) | 6,100 | rstd | #233 |
-| PDB files | the readers of `msf` and `pdb` | 2,800 | rstd | #234 |
+| PE images | the readers of `pe` and `coff` (not their writers, which are its linker's) | 6,100 | rstd (`rstd.pe`) | #233 |
+| PDB files | the readers of `msf` and `pdb` | 2,800 | rstd (`rstd.pdb`) | #234 |
 | CodeView | the readers of `codeview` | 9,000 | rstd | #235 |
 | RDI, its reader | `lib_rdi`, `rdi` | 8,200 | rstd | #236 |
 | RDI, its maker | `lib_rdi_make`, `rdi_make` | 7,500 | rstd | #237 |
