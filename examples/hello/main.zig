@@ -1,7 +1,7 @@
 //! The hello example in Zig: shows the form of hello.form.zig, whose events
 //! hello.zig handles.
 
-const win32 = @import("win32").everything;
+const win32 = @import("rstd").win32.everything;
 
 const hello = @import("hello.form.zig");
 const riptide_form = @import("riptide_form.zig");

@@ -245,18 +245,32 @@ static void status_bar(void) {
     done(&made);
 }
 
+// Where Windows puts a window asked to take `rect`: at its corner, no larger
+// than the largest window the screen allows (SM_CXMAXTRACK)
+static RECT placed(HWND hwnd, RECT rect) {
+    UINT dpi = GetDpiForWindow(hwnd);
+    int most_x = GetSystemMetricsForDpi(SM_CXMAXTRACK, dpi);
+    int most_y = GetSystemMetricsForDpi(SM_CYMAXTRACK, dpi);
+    int width = rect.right - rect.left < most_x ? rect.right - rect.left : most_x;
+    int height = rect.bottom - rect.top < most_y ? rect.bottom - rect.top : most_y;
+    RECT out = {rect.left, rect.top, rect.left + width, rect.top + height};
+    return out;
+}
+
 static void dpi_change(void) {
     Made made;
     if (!make(&made, &desc)) return;
     const UINT scales[] = {192, 120, 96};
     for (int d = 0; d < 3; d++) {
         UINT dpi = scales[d];
-        // far off any screen, and larger than the form's minimum
-        RECT suggested = {-30000, -30000, -30000 + MulDiv(500, (int)dpi, 96), -30000 + MulDiv(400, (int)dpi, 96)};
+        // far off any screen and larger than the form's minimum; Windows keeps a
+        // window no larger than the screen allows (see `placed`)
+        RECT suggested = {-30000, -30000, -30000 + MulDiv(260, (int)dpi, 96), -30000 + MulDiv(240, (int)dpi, 96)};
         send_form(&made, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&suggested);
         RECT rect;
         GetWindowRect(made.form.hwnd, &rect);
-        CHECK(EqualRect(&rect, &suggested));
+        RECT want = placed(made.form.hwnd, suggested);
+        CHECK(EqualRect(&rect, &want));
         for (int i = 0; i < T_COUNT; i++) {
             if (rows[i].kind == RIPTIDE_STATUSBAR) continue;
             RECT at = place(&made, i);

@@ -45,7 +45,7 @@ pub fn build(b: *std.Build) !void {
     run_tests.has_side_effects = true;
     const test_step = b.step("test", "Run riptide's unit tests and the standard files' tests");
     test_step.dependOn(&run_tests.step);
-    standard_tests.add(b, test_step, target, optimize);
+    standard_tests.add(b, test_step, target, optimize, rstd_mod);
 
-    examples.add(b, optimize);
+    try examples.add(b, optimize);
 }

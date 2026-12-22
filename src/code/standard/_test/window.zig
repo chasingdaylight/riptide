@@ -4,7 +4,7 @@
 //! nothing calls SetFocus, and each test checks the foreground is left alone.
 
 const std = @import("std");
-const win32 = @import("win32").everything;
+const win32 = @import("rstd").win32.everything;
 
 const riptide_form = @import("riptide_form");
 
@@ -221,12 +221,13 @@ test "a DPI change places the controls, makes the font and takes the suggested r
     var made: Made = undefined;
     try made.make(&desc);
     for ([_]u32{ 192, 120, 96 }) |dpi| {
-        // far off any screen, and larger than the form's minimum
-        var suggested: win32.RECT = .{ .left = -30000, .top = -30000, .right = -30000 + scaled(500, dpi), .bottom = -30000 + scaled(400, dpi) };
+        // far off any screen and larger than the form's minimum; Windows keeps a
+        // window no larger than the screen allows (see `placed`)
+        var suggested: win32.RECT = .{ .left = -30000, .top = -30000, .right = -30000 + scaled(260, dpi), .bottom = -30000 + scaled(240, dpi) };
         _ = made.send(win32.WM_DPICHANGED, (@as(usize, dpi) << 16) | dpi, @bitCast(@intFromPtr(&suggested)));
         var rect: win32.RECT = undefined;
         _ = win32.GetWindowRect(made.form.hwnd, &rect);
-        try testing.expectEqual(suggested, rect);
+        try testing.expectEqual(placed(made.form.hwnd, suggested), rect);
         for (desc.controls, std.enums.values(Control)) |*row, which| {
             if (row.kind == .statusbar) continue;
             const at = made.place(which);
@@ -241,6 +242,15 @@ test "a DPI change places the controls, makes the font and takes the suggested r
         try expectAlongBottom(&made);
     }
     _ = try made.done();
+}
+
+/// Where Windows puts a window asked to take `rect`: at its corner, no
+/// larger than the largest window the screen allows (`SM_CXMAXTRACK`)
+fn placed(hwnd: ?win32.HWND, rect: win32.RECT) win32.RECT {
+    const dpi = win32.GetDpiForWindow(hwnd);
+    const most_x = win32.GetSystemMetricsForDpi(win32.SM_CXMAXTRACK, dpi);
+    const most_y = win32.GetSystemMetricsForDpi(win32.SM_CYMAXTRACK, dpi);
+    return .{ .left = rect.left, .top = rect.top, .right = rect.left + @min(rect.right - rect.left, most_x), .bottom = rect.top + @min(rect.bottom - rect.top, most_y) };
 }
 
 /// Expects the status bar along the bottom of the form's client area, across it
