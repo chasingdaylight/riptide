@@ -1,0 +1,305 @@
+// The standard C files at run time, on forms that are made and never shown:
+// the window procedure gets the messages Windows would send, and the test
+// reads back what the form did. No form is shown or activated, nothing calls
+// SetFocus, and each test checks the foreground is left alone. The program
+// returns the number of checks that failed.
+#include "../riptide_form.h"
+
+#include <commctrl.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { T_NAME, T_OK, T_CANCEL, T_SLIDER, T_DATE, T_LIST, T_NOTE, T_COUNT };
+
+// How often each handler was called; the form's `user` points to one
+typedef struct Log {
+    int load, resize, click, change, slid, picked, select, double_click;
+} Log;
+
+static Log *log_of(RiptideForm *form) {
+    return (Log *)form->user;
+}
+static void loaded(RiptideForm *form) {
+    log_of(form)->load++;
+}
+static void resized(RiptideForm *form) {
+    log_of(form)->resize++;
+}
+static void clicked(RiptideForm *form) {
+    log_of(form)->click++;
+}
+static void changed(RiptideForm *form) {
+    log_of(form)->change++;
+}
+static void slid(RiptideForm *form) {
+    log_of(form)->slid++;
+}
+static void picked(RiptideForm *form) {
+    log_of(form)->picked++;
+}
+static void selected(RiptideForm *form) {
+    log_of(form)->select++;
+}
+static void doubled(RiptideForm *form) {
+    log_of(form)->double_click++;
+}
+
+static const RiptideControl rows[T_COUNT] = {
+    [T_NAME] = {.kind = RIPTIDE_TEXTBOX, .x = 10, .y = 12, .width = 120, .height = 23, .change = changed},
+    [T_OK] = {.kind = RIPTIDE_BUTTON, .text = L"OK", .x = 10, .y = 44, .width = 80, .height = 26, .default_button = true, .click = clicked},
+    [T_CANCEL] = {.kind = RIPTIDE_BUTTON, .text = L"Cancel", .x = 100, .y = 44, .width = 80, .height = 26, .disabled = true, .click = clicked},
+    [T_SLIDER] = {.kind = RIPTIDE_SLIDER, .x = 10, .y = 80, .width = 160, .height = 30, .change = slid},
+    [T_DATE] = {.kind = RIPTIDE_DATEPICKER, .x = 10, .y = 120, .width = 160, .height = 23, .change = picked},
+    [T_LIST] = {.kind = RIPTIDE_LISTVIEW, .x = 200, .y = 12, .width = 180, .height = 120, .select = selected, .double_click = doubled},
+    [T_NOTE] = {.kind = RIPTIDE_LABEL, .text = L"hidden", .x = 200, .y = 150, .width = 80, .height = 20, .hidden = true},
+};
+
+static const RiptideFormDesc desc = {
+    .title = L"standard test",
+    .width = 400,
+    .height = 300,
+    .min_width = 200,
+    .min_height = 150,
+    .load = loaded,
+    .resize = resized,
+    .controls = rows,
+    .count = T_COUNT,
+    .tab_order = (const int[]){T_SLIDER, T_OK, T_NAME, T_CANCEL, T_DATE, T_LIST, T_NOTE},
+    .tab_count = 7,
+};
+
+static int failures = 0;
+
+#define CHECK(condition) check((condition), #condition, __LINE__)
+
+static void check(BOOL ok, const char *what, int line) {
+    if (ok) return;
+    fprintf(stderr, "window.c:%d: failed: %s\n", line, what);
+    failures++;
+}
+
+// A form made from a description and never shown, with its log
+typedef struct Made {
+    HWND controls[T_COUNT];
+    RiptideForm form;
+    Log log;
+    HWND foreground;
+} Made;
+
+// Makes it in place, since the window keeps a pointer to the instance
+static BOOL make(Made *made, const RiptideFormDesc *form_desc) {
+    memset(made, 0, sizeof *made);
+    made->foreground = GetForegroundWindow();
+    made->form.desc = form_desc;
+    made->form.controls = made->controls;
+    made->form.user = &made->log;
+    BOOL ok = riptide_create(&made->form, GetModuleHandleW(NULL), SW_HIDE);
+    CHECK(ok);
+    return ok;
+}
+
+// Handles the messages waiting for this thread; returns whether WM_QUIT was
+// among them
+static BOOL drain(void) {
+    BOOL quit = FALSE;
+    MSG msg;
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) {
+            quit = TRUE;
+        } else {
+            DispatchMessageW(&msg);
+        }
+    }
+    return quit;
+}
+
+// Destroys the window, handles what its thread was sent, and checks the
+// foreground window is the one there was. Returns whether it saw the WM_QUIT
+// that closing the form posts.
+static BOOL done(Made *made) {
+    if (made->form.hwnd != NULL) DestroyWindow(made->form.hwnd);
+    BOOL quit = drain();
+    CHECK(GetForegroundWindow() == made->foreground);
+    return quit;
+}
+
+static LRESULT send_form(Made *made, UINT message, WPARAM wparam, LPARAM lparam) {
+    return SendMessageW(made->form.hwnd, message, wparam, lparam);
+}
+
+// Sends WM_COMMAND as the control `which` sends `code`
+static void command(Made *made, int which, int code) {
+    send_form(made, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(made->controls[which]), code), (LPARAM)made->controls[which]);
+}
+
+// Sends WM_NOTIFY as the control `which` sends `header`'s code
+static void notify(Made *made, int which, NMHDR *header) {
+    header->hwndFrom = made->controls[which];
+    header->idFrom = (UINT_PTR)GetDlgCtrlID(made->controls[which]);
+    send_form(made, WM_NOTIFY, header->idFrom, (LPARAM)header);
+}
+
+// The control's rectangle in the form's client area
+static RECT place(Made *made, int which) {
+    RECT rect;
+    GetWindowRect(made->controls[which], &rect);
+    MapWindowPoints(NULL, made->form.hwnd, (POINT *)&rect, 2);
+    return rect;
+}
+
+// The height of the font of a control that keeps the one it is given
+static int font_height(HWND hwnd) {
+    LOGFONTW font;
+    if (GetObjectW((HGDIOBJ)SendMessageW(hwnd, WM_GETFONT, 0, 0), sizeof font, &font) == 0) return 0;
+    return font.lfHeight;
+}
+
+static void made_hidden(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    CHECK(made.log.load == 1);
+    CHECK(made.log.resize == 0);
+    CHECK(!IsWindowVisible(made.form.hwnd));
+    HWND focus = GetFocus();
+    for (int i = 0; i < T_COUNT; i++) {
+        CHECK(focus == NULL || focus != made.controls[i]);
+        DWORD style = (DWORD)GetWindowLongW(made.controls[i], GWL_STYLE);
+        CHECK(((style & WS_VISIBLE) != 0) == !rows[i].hidden);
+        CHECK(((style & WS_DISABLED) != 0) == rows[i].disabled);
+    }
+    // a hidden form is not resized for its handler
+    send_form(&made, WM_SIZE, 0, MAKELPARAM(300, 200));
+    CHECK(made.log.resize == 0);
+    done(&made);
+}
+
+static void events(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    command(&made, T_OK, BN_CLICKED);
+    CHECK(made.log.click == 1);
+    // an event the row has no handler for does nothing
+    command(&made, T_OK, BN_SETFOCUS);
+    command(&made, T_NAME, EN_CHANGE);
+    CHECK(made.log.click == 1);
+    CHECK(made.log.change == 1);
+
+    // a slider's moves, but not the end of one
+    send_form(&made, WM_HSCROLL, TB_THUMBTRACK, (LPARAM)made.controls[T_SLIDER]);
+    send_form(&made, WM_HSCROLL, TB_ENDTRACK, (LPARAM)made.controls[T_SLIDER]);
+    CHECK(made.log.slid == 1);
+
+    // the common controls' notifications
+    NMHDR header = {0};
+    header.code = DTN_DATETIMECHANGE;
+    int picked_before = made.log.picked;
+    notify(&made, T_DATE, &header);
+    CHECK(made.log.picked == picked_before + 1);
+    NMLISTVIEW change = {0};
+    change.hdr.code = LVN_ITEMCHANGED;
+    change.uNewState = LVIS_SELECTED;
+    notify(&made, T_LIST, &change.hdr);
+    CHECK(made.log.select == 1);
+    // a change that is not of the selection
+    change.uNewState = LVIS_FOCUSED;
+    notify(&made, T_LIST, &change.hdr);
+    CHECK(made.log.select == 1);
+    header.code = NM_DBLCLK;
+    notify(&made, T_LIST, &header);
+    CHECK(made.log.double_click == 1);
+
+    // Enter's button
+    CHECK(send_form(&made, DM_GETDEFID, 0, 0) == MAKELRESULT(GetDlgCtrlID(made.controls[T_OK]), DC_HASDEFID));
+    done(&made);
+}
+
+static void dpi_change(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    const UINT scales[] = {192, 120, 96};
+    for (int d = 0; d < 3; d++) {
+        UINT dpi = scales[d];
+        // far off any screen, and larger than the form's minimum
+        RECT suggested = {-30000, -30000, -30000 + MulDiv(500, (int)dpi, 96), -30000 + MulDiv(400, (int)dpi, 96)};
+        send_form(&made, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&suggested);
+        RECT rect;
+        GetWindowRect(made.form.hwnd, &rect);
+        CHECK(EqualRect(&rect, &suggested));
+        for (int i = 0; i < T_COUNT; i++) {
+            RECT at = place(&made, i);
+            CHECK(at.left == MulDiv(rows[i].x, (int)dpi, 96));
+            CHECK(at.top == MulDiv(rows[i].y, (int)dpi, 96));
+            CHECK(at.right - at.left == MulDiv(rows[i].width, (int)dpi, 96));
+            CHECK(at.bottom - at.top == MulDiv(rows[i].height, (int)dpi, 96));
+        }
+        CHECK(font_height(made.controls[T_NAME]) == -MulDiv(9, (int)dpi, 72));
+        CHECK(font_height(made.controls[T_OK]) == -MulDiv(9, (int)dpi, 72));
+    }
+    done(&made);
+}
+
+static void minimum(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    UINT dpi = GetDpiForWindow(made.form.hwnd);
+    MINMAXINFO limits = {0};
+    send_form(&made, WM_GETMINMAXINFO, 0, (LPARAM)&limits);
+    RECT rect = {0, 0, MulDiv(desc.min_width, (int)dpi, 96), MulDiv(desc.min_height, (int)dpi, 96)};
+    AdjustWindowRectExForDpi(&rect, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_CONTROLPARENT, dpi);
+    CHECK(limits.ptMinTrackSize.x == rect.right - rect.left);
+    CHECK(limits.ptMinTrackSize.y == rect.bottom - rect.top);
+    done(&made);
+
+    // a form without one leaves the limits alone
+    RiptideFormDesc free_desc = desc;
+    free_desc.min_width = 0;
+    free_desc.min_height = 0;
+    if (!make(&made, &free_desc)) return;
+    MINMAXINFO kept = {0};
+    kept.ptMinTrackSize.x = 7;
+    kept.ptMinTrackSize.y = 9;
+    send_form(&made, WM_GETMINMAXINFO, 0, (LPARAM)&kept);
+    CHECK(kept.ptMinTrackSize.x == 7 && kept.ptMinTrackSize.y == 9);
+    done(&made);
+}
+
+static void tab_order(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    RiptideForm *f = &made.form;
+    HWND *c = made.controls;
+    // the cancel button is disabled, the label hidden and no tab stop
+    CHECK(riptide_next_tab_stop(f, NULL, FALSE) == c[T_SLIDER]);
+    CHECK(riptide_next_tab_stop(f, c[T_SLIDER], FALSE) == c[T_OK]);
+    CHECK(riptide_next_tab_stop(f, c[T_OK], FALSE) == c[T_NAME]);
+    CHECK(riptide_next_tab_stop(f, c[T_NAME], FALSE) == c[T_DATE]);
+    CHECK(riptide_next_tab_stop(f, c[T_DATE], FALSE) == c[T_LIST]);
+    CHECK(riptide_next_tab_stop(f, c[T_LIST], FALSE) == c[T_SLIDER]);
+    CHECK(riptide_next_tab_stop(f, c[T_SLIDER], TRUE) == c[T_LIST]);
+    CHECK(riptide_next_tab_stop(f, c[T_DATE], TRUE) == c[T_NAME]);
+    CHECK(riptide_next_tab_stop(f, NULL, TRUE) == c[T_LIST]);
+    // from a control that takes no focus, the next after it
+    CHECK(riptide_next_tab_stop(f, c[T_CANCEL], FALSE) == c[T_DATE]);
+    done(&made);
+}
+
+static void closing(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    CHECK(made.form.font != NULL);
+    DestroyWindow(made.form.hwnd);
+    CHECK(made.form.hwnd == NULL);
+    CHECK(made.form.font == NULL);
+    CHECK(done(&made));
+}
+
+int main(void) {
+    made_hidden();
+    events();
+    dpi_change();
+    minimum();
+    tab_order();
+    closing();
+    if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
+    return failures;
+}

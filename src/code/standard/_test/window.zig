@@ -1,0 +1,282 @@
+//! The standard Zig file at run time, on forms that are made and never
+//! shown: the window procedure gets the messages Windows would send, and
+//! the test reads back what the form did. No form is shown or activated,
+//! nothing calls SetFocus, and each test checks the foreground is left alone.
+
+const std = @import("std");
+const win32 = @import("win32").everything;
+
+const riptide_form = @import("riptide_form");
+
+const testing = std.testing;
+const Instance = riptide_form.Instance;
+
+const Control = enum { name, ok, cancel, slider, date, list, note };
+
+/// How often each handler was called; the form's `user` points to one
+const Log = struct { load: u32 = 0, resize: u32 = 0, click: u32 = 0, change: u32 = 0, slid: u32 = 0, picked: u32 = 0, select: u32 = 0, double_click: u32 = 0 };
+
+fn logOf(form: *Instance) *Log {
+    return @ptrCast(@alignCast(form.user orelse @panic("the test's form has no log")));
+}
+fn loaded(form: *Instance) void {
+    logOf(form).load += 1;
+}
+fn resized(form: *Instance) void {
+    logOf(form).resize += 1;
+}
+fn clicked(form: *Instance) void {
+    logOf(form).click += 1;
+}
+fn changed(form: *Instance) void {
+    logOf(form).change += 1;
+}
+fn slid(form: *Instance) void {
+    logOf(form).slid += 1;
+}
+fn picked(form: *Instance) void {
+    logOf(form).picked += 1;
+}
+fn selected(form: *Instance) void {
+    logOf(form).select += 1;
+}
+fn doubled(form: *Instance) void {
+    logOf(form).double_click += 1;
+}
+
+const desc: riptide_form.Form = .{
+    .title = "standard test",
+    .width = 400,
+    .height = 300,
+    .min_width = 200,
+    .min_height = 150,
+    .load = loaded,
+    .resize = resized,
+    .controls = &.{
+        .{ .kind = .textbox, .x = 10, .y = 12, .width = 120, .height = 23, .change = changed },
+        .{ .kind = .button, .text = "OK", .x = 10, .y = 44, .width = 80, .height = 26, .default_button = true, .click = clicked },
+        .{ .kind = .button, .text = "Cancel", .x = 100, .y = 44, .width = 80, .height = 26, .disabled = true, .click = clicked },
+        .{ .kind = .slider, .x = 10, .y = 80, .width = 160, .height = 30, .change = slid },
+        .{ .kind = .datepicker, .x = 10, .y = 120, .width = 160, .height = 23, .change = picked },
+        .{ .kind = .listview, .x = 200, .y = 12, .width = 180, .height = 120, .select = selected, .double_click = doubled },
+        .{ .kind = .label, .text = "hidden", .x = 200, .y = 150, .width = 80, .height = 20, .hidden = true },
+    },
+    .tab_order = riptide_form.tabOrder(Control, &.{ .slider, .ok, .name, .cancel, .date, .list, .note }),
+};
+
+/// A form made from `form_desc` and never shown, with its log
+const Made = struct {
+    controls: [7]?win32.HWND = @splat(null),
+    form: Instance,
+    log: Log = .{},
+    foreground: ?win32.HWND,
+
+    /// Makes it in place, since the window keeps a pointer to the instance
+    fn make(self: *Made, form_desc: *const riptide_form.Form) !void {
+        self.* = .{ .form = .{ .desc = form_desc, .controls = undefined }, .foreground = win32.GetForegroundWindow() };
+        self.form.controls = &self.controls;
+        self.form.user = &self.log;
+        try self.form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
+    }
+
+    /// Destroys the window, handles what its thread was sent, and checks the
+    /// foreground window is the one there was. Returns whether it saw the
+    /// WM_QUIT that closing the form posts.
+    fn done(self: *Made) !bool {
+        if (self.form.hwnd) |hwnd| _ = win32.DestroyWindow(hwnd);
+        const quit = drain();
+        try testing.expectEqual(self.foreground, win32.GetForegroundWindow());
+        return quit;
+    }
+
+    fn window(self: *const Made, which: Control) win32.HWND {
+        return self.form.control(which) orelse @panic("the test's control was not made");
+    }
+
+    fn send(self: *const Made, message: u32, wparam: usize, lparam: isize) isize {
+        return win32.SendMessageW(self.form.hwnd, message, wparam, lparam);
+    }
+
+    /// Sends WM_COMMAND as the control `which` sends `code`
+    fn command(self: *const Made, which: Control, code: u32) void {
+        const id: usize = @intCast(win32.GetDlgCtrlID(self.window(which)));
+        _ = self.send(win32.WM_COMMAND, (@as(usize, code) << 16) | id, @bitCast(@intFromPtr(self.window(which))));
+    }
+
+    /// Sends WM_NOTIFY as the control `which` sends `header`'s code
+    fn notify(self: *const Made, which: Control, header: *win32.NMHDR) void {
+        header.hwndFrom = self.window(which);
+        header.idFrom = @intCast(win32.GetDlgCtrlID(self.window(which)));
+        _ = self.send(win32.WM_NOTIFY, header.idFrom, @bitCast(@intFromPtr(header)));
+    }
+
+    /// The control's rectangle in the form's client area
+    fn place(self: *const Made, which: Control) win32.RECT {
+        var rect: win32.RECT = undefined;
+        _ = win32.GetWindowRect(self.window(which), &rect);
+        _ = win32.MapWindowPoints(null, self.form.hwnd, @ptrCast(&rect), 2);
+        return rect;
+    }
+};
+
+/// Handles the messages waiting for this thread; returns whether WM_QUIT was among them
+fn drain() bool {
+    var quit = false;
+    var msg: win32.MSG = undefined;
+    while (win32.PeekMessageW(&msg, null, 0, 0, win32.PM_REMOVE) != 0) {
+        if (msg.message == win32.WM_QUIT) {
+            quit = true;
+        } else _ = win32.DispatchMessageW(&msg);
+    }
+    return quit;
+}
+
+fn scaled(value: i32, dpi: u32) i32 {
+    return win32.MulDiv(value, @intCast(dpi), 96);
+}
+
+/// The height of the font of a control that keeps the one it is given
+fn fontHeight(hwnd: win32.HWND) i32 {
+    const font: ?win32.HGDIOBJ = @ptrFromInt(@as(usize, @bitCast(win32.SendMessageW(hwnd, win32.WM_GETFONT, 0, 0))));
+    var logfont: win32.LOGFONTW = undefined;
+    if (win32.GetObjectW(font, @sizeOf(win32.LOGFONTW), &logfont) == 0) return 0;
+    return logfont.lfHeight;
+}
+
+test "a form made hidden calls load, takes no focus and is not shown" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    try testing.expectEqual(1, made.log.load);
+    try testing.expectEqual(0, made.log.resize);
+    try testing.expect(win32.IsWindowVisible(made.form.hwnd) == 0);
+    const focus = win32.GetFocus();
+    for (made.controls) |c| try testing.expect(focus == null or focus != c);
+    for (desc.controls, made.controls) |*row, c| {
+        const window = c orelse return error.TestControlNotMade;
+        const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+        try testing.expectEqual(!row.hidden, style & @as(u32, @bitCast(win32.WS_VISIBLE)) != 0);
+        try testing.expectEqual(row.disabled, style & @as(u32, @bitCast(win32.WS_DISABLED)) != 0);
+    }
+    // a hidden form is not resized for its handler
+    _ = made.send(win32.WM_SIZE, 0, (200 << 16) | 300);
+    try testing.expectEqual(0, made.log.resize);
+    _ = try made.done();
+}
+
+test "the controls' events call the handlers their rows name" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    made.command(.ok, win32.BN_CLICKED);
+    try testing.expectEqual(1, made.log.click);
+    // an event the row has no handler for does nothing
+    made.command(.ok, win32.BN_SETFOCUS);
+    made.command(.name, win32.EN_CHANGE);
+    try testing.expectEqual(1, made.log.click);
+    try testing.expectEqual(1, made.log.change);
+
+    // a slider's moves, but not the end of one
+    _ = made.send(win32.WM_HSCROLL, win32.TB_THUMBTRACK, @bitCast(@intFromPtr(made.window(.slider))));
+    _ = made.send(win32.WM_HSCROLL, win32.TB_ENDTRACK, @bitCast(@intFromPtr(made.window(.slider))));
+    try testing.expectEqual(1, made.log.slid);
+
+    // the common controls' notifications
+    var header: win32.NMHDR = .{ .hwndFrom = null, .idFrom = 0, .code = @bitCast(@as(i32, -759)) };
+    const picked_before = made.log.picked;
+    made.notify(.date, &header);
+    try testing.expectEqual(picked_before + 1, made.log.picked);
+    var change: win32.NMLISTVIEW = std.mem.zeroes(win32.NMLISTVIEW);
+    change.hdr.code = @bitCast(@as(i32, -101));
+    change.uNewState = @bitCast(win32.LVIS_SELECTED);
+    made.notify(.list, &change.hdr);
+    try testing.expectEqual(1, made.log.select);
+    // a change that is not of the selection
+    change.uNewState = @bitCast(win32.LVIS_FOCUSED);
+    made.notify(.list, &change.hdr);
+    try testing.expectEqual(1, made.log.select);
+    header.code = @bitCast(@as(i32, -3));
+    made.notify(.list, &header);
+    try testing.expectEqual(1, made.log.double_click);
+
+    // Enter's button
+    const id: u32 = @intCast(win32.GetDlgCtrlID(made.window(.ok)));
+    try testing.expectEqual(@as(isize, @intCast((win32.DC_HASDEFID << 16) | id)), made.send(win32.DM_GETDEFID, 0, 0));
+    _ = try made.done();
+}
+
+test "a DPI change places the controls, makes the font and takes the suggested rectangle" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    for ([_]u32{ 192, 120, 96 }) |dpi| {
+        // far off any screen, and larger than the form's minimum
+        var suggested: win32.RECT = .{ .left = -30000, .top = -30000, .right = -30000 + scaled(500, dpi), .bottom = -30000 + scaled(400, dpi) };
+        _ = made.send(win32.WM_DPICHANGED, (@as(usize, dpi) << 16) | dpi, @bitCast(@intFromPtr(&suggested)));
+        var rect: win32.RECT = undefined;
+        _ = win32.GetWindowRect(made.form.hwnd, &rect);
+        try testing.expectEqual(suggested, rect);
+        for (desc.controls, std.enums.values(Control)) |*row, which| {
+            const at = made.place(which);
+            try testing.expectEqual(scaled(row.x, dpi), at.left);
+            try testing.expectEqual(scaled(row.y, dpi), at.top);
+            // a combo box would size its own height; this form has none
+            try testing.expectEqual(scaled(row.width, dpi), at.right - at.left);
+            try testing.expectEqual(scaled(row.height, dpi), at.bottom - at.top);
+        }
+        try testing.expectEqual(-win32.MulDiv(9, @intCast(dpi), 72), fontHeight(made.window(.name)));
+        try testing.expectEqual(-win32.MulDiv(9, @intCast(dpi), 72), fontHeight(made.window(.ok)));
+    }
+    _ = try made.done();
+}
+
+test "the window is kept no smaller than the form's minimum" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    const dpi = win32.GetDpiForWindow(made.form.hwnd);
+    var limits = std.mem.zeroes(win32.MINMAXINFO);
+    _ = made.send(win32.WM_GETMINMAXINFO, 0, @bitCast(@intFromPtr(&limits)));
+    var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scaled(desc.min_width, dpi), .bottom = scaled(desc.min_height, dpi) };
+    _ = win32.AdjustWindowRectExForDpi(&rect, win32.WS_OVERLAPPEDWINDOW, 0, win32.WS_EX_CONTROLPARENT, dpi);
+    try testing.expectEqual(rect.right - rect.left, limits.ptMinTrackSize.x);
+    try testing.expectEqual(rect.bottom - rect.top, limits.ptMinTrackSize.y);
+    _ = try made.done();
+
+    // a form without one leaves the limits alone
+    var free = desc;
+    free.min_width = 0;
+    free.min_height = 0;
+    try made.make(&free);
+    limits = std.mem.zeroes(win32.MINMAXINFO);
+    limits.ptMinTrackSize = .{ .x = 7, .y = 9 };
+    _ = made.send(win32.WM_GETMINMAXINFO, 0, @bitCast(@intFromPtr(&limits)));
+    try testing.expectEqual(win32.POINT{ .x = 7, .y = 9 }, limits.ptMinTrackSize);
+    _ = try made.done();
+}
+
+test "Tab goes by the tab order, past what takes no focus" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    const f = &made.form;
+    // the cancel button is disabled, the label hidden and no tab stop
+    try testing.expectEqual(made.window(.slider), f.nextTabStop(null, false));
+    try testing.expectEqual(made.window(.ok), f.nextTabStop(made.window(.slider), false));
+    try testing.expectEqual(made.window(.name), f.nextTabStop(made.window(.ok), false));
+    try testing.expectEqual(made.window(.date), f.nextTabStop(made.window(.name), false));
+    try testing.expectEqual(made.window(.list), f.nextTabStop(made.window(.date), false));
+    try testing.expectEqual(made.window(.slider), f.nextTabStop(made.window(.list), false));
+    try testing.expectEqual(made.window(.list), f.nextTabStop(made.window(.slider), true));
+    try testing.expectEqual(made.window(.name), f.nextTabStop(made.window(.date), true));
+    try testing.expectEqual(made.window(.list), f.nextTabStop(null, true));
+    // from a control that takes no focus, the next after it
+    try testing.expectEqual(made.window(.date), f.nextTabStop(made.window(.cancel), false));
+    _ = try made.done();
+}
+
+test "closing the form lets go of its window and font" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    try testing.expect(made.form.font != null);
+    const hwnd = made.form.hwnd orelse return error.TestNoWindow;
+    _ = win32.DestroyWindow(hwnd);
+    try testing.expectEqual(null, made.form.hwnd);
+    try testing.expectEqual(null, made.form.font);
+    try testing.expect(try made.done());
+}

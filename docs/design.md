@@ -46,7 +46,7 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 | Project model and build runner | | planned |
 | Debugger | | planned |
 
-Each part that can be tested without a window is: the form model, the reader and writer of forms and the designer core have unit tests, the examples' forms are compiled as C and as Zig by `zig build examples`, and `riptide check` reads them as the designer does.
+Each part that can be tested without a window is: the form model, the reader and writer of forms and the designer core have unit tests, the examples' forms are compiled as C and as Zig by `zig build examples`, and `riptide check` reads them as the designer does. The standard files' window procedures are tested by `zig build test`, in each language, on forms the tests make and never show (`src/code/standard/_test`): the events, the DPI change, the minimum size, the tab order and closing, with the foreground window checked unchanged.
 
 ## The designer
 
