@@ -27,7 +27,7 @@ pub fn build(ctx: Context) core.Error!void {
     const s = ctx.ui;
     const p = ctx.user orelse return;
     const fr: *Frame = @ptrCast(@alignCast(p));
-    const all = problems.list(fr);
+    const all = try problems.list(fr);
     if (all.len == 0) return text_view.message(ctx, "No problems.");
     const st = try ctx.state(TabState);
     const row_h = @floor(s.top(.font_size) * 2.2);

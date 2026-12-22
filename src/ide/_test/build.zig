@@ -55,7 +55,7 @@ test "ide build: a failing build's output, its problem as a note, and going to i
     try testing.expect(std.mem.find(u8, out, "compile exe broken") != null);
     try testing.expect(std.mem.find(u8, out, "Failed with exit code") != null);
     try testing.expect(std.mem.startsWith(u8, f.frame.status, "Failed with exit code"));
-    const found = problems.list(&f.frame);
+    const found = try problems.list(&f.frame);
     try testing.expect(found.len >= 1);
     try testing.expectEqual(problems.Severity.@"error", found[0].severity);
 
@@ -81,7 +81,7 @@ test "ide build: a failing build's output, its problem as a note, and going to i
     try f.frame.queue.push("clear_output", .{});
     try f.step();
     try testing.expectEqual(@as(u64, 0), f.frame.output.buf.len());
-    try testing.expectEqual(@as(usize, 0), problems.list(&f.frame).len);
+    try testing.expectEqual(@as(usize, 0), (try problems.list(&f.frame)).len);
     try f.frame.queue.push("next_problem", .{});
     try f.step();
     try testing.expectEqualStrings("No problems", f.frame.status);
