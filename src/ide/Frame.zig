@@ -25,6 +25,7 @@ const file_tabs = @import("file_tabs.zig");
 const font_settings_mod = @import("font_settings.zig");
 const language_servers = @import("language_servers.zig");
 const line_commands = @import("line_commands.zig");
+const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
 const problems = @import("problems.zig");
@@ -324,6 +325,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try line_commands.run(self, kind, c.regs.tab);
             continue;
         }
+        if (std.meta.stringToEnum(whitespace.Kind, c.name)) |kind| {
+            try whitespace.run(self, kind, c.regs.tab);
+            continue;
+        }
         if (std.meta.stringToEnum(design_commands.Kind, c.name)) |kind| {
             try self.runDesignCommand(kind, c.regs.tab, c.regs.string, arena);
             continue;
@@ -365,6 +370,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             .save => if (self.textTab(c.regs.tab)) |t| {
                 const d = self.documents.find(t.expr) orelse continue;
                 const io = self.io orelse continue;
+                try whitespace.beforeSave(self, d, t);
                 self.documents.save(io, d) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.InvalidUtf8 => self.status = "Not saved: the text is not valid UTF-8 for a UTF-16 file",

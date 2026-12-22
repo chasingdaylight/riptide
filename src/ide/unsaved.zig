@@ -10,6 +10,7 @@ const Frame = @import("Frame.zig");
 const ui = @import("../ui/__root__.zig");
 const panels = ui.panels;
 const text_view = @import("text_view.zig");
+const whitespace = @import("whitespace.zig");
 
 const Allocator = std.mem.Allocator;
 const basename = std.Io.Dir.path.basename;
@@ -72,12 +73,15 @@ pub fn saveAll(fr: *Frame, arena: Allocator) Allocator.Error!bool {
 fn save(fr: *Frame, c: Changed, arena: Allocator) Allocator.Error!bool {
     const io = fr.io orelse return false;
     switch (c) {
-        .document => |d| fr.documents.save(io, d) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.InvalidUtf8, error.CannotWrite => {
-                fr.setStatus(try arena.print("{s} was not saved: {t}", .{ d.path, err }));
-                return false;
-            },
+        .document => |d| {
+            try whitespace.beforeSave(fr, d, null);
+            fr.documents.save(io, d) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.InvalidUtf8, error.CannotWrite => {
+                    fr.setStatus(try arena.print("{s} was not saved: {t}", .{ d.path, err }));
+                    return false;
+                },
+            };
         },
         .design => |e| if (e.design()) |d| if (try d.save(io, arena)) |why| {
             fr.setStatus(why);

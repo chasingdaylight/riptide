@@ -5,6 +5,7 @@ const std = @import("std");
 const CompileCommands = @import("../CompileCommands.zig");
 const Settings = @import("../Settings.zig");
 const steps = @import("../steps.zig");
+const whitespace = @import("rstd").text.whitespace;
 
 const testing = std.testing;
 
@@ -71,6 +72,9 @@ test "project settings: written, read back, defaults where the file says nothing
     s.form_language = .c;
     s.zig = try testing.allocator.dupe(u8, "C:\\zig\\zig.exe");
     s.run_step = try testing.allocator.dupe(u8, "demo");
+    s.indentation = .{ .tabs = true };
+    s.tab_width = 8;
+    s.trim_trailing_whitespace = false;
     const text = try s.write(testing.allocator);
     defer testing.allocator.free(text);
     var back = try Settings.read(testing.allocator, text);
@@ -79,8 +83,16 @@ test "project settings: written, read back, defaults where the file says nothing
     try testing.expectEqualStrings("C:\\zig\\zig.exe", back.zig);
     try testing.expectEqualStrings("", back.build_step);
     try testing.expectEqualStrings("demo", back.runStep());
+    try testing.expectEqual(@as(?whitespace.Indent, .{ .tabs = true }), back.indentation);
+    try testing.expectEqual(@as(u8, 8), back.tab_width);
+    try testing.expect(!back.trim_trailing_whitespace);
 
-    var none = try Settings.read(testing.allocator, "form_language: cobol\nother: 1\n");
+    var none = try Settings.read(testing.allocator, "form_language: cobol\nother: 1\nindentation: 5\ntab_width: 99\n");
     defer none.deinit();
     try testing.expectEqual(Settings.Language.zig, none.form_language);
+    try testing.expectEqual(@as(?whitespace.Indent, null), none.indentation);
+    try testing.expectEqual(@as(u8, 32), none.tab_width);
+    try testing.expect(none.trim_trailing_whitespace);
+    try testing.expectEqual(@as(?whitespace.Indent, .{ .width = 3 }), Settings.parseIndent("3"));
+    try testing.expectEqualStrings("8", Settings.indentName(.{ .width = 8 }));
 }

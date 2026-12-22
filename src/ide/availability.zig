@@ -3,14 +3,15 @@
 //! have nothing to act on in the focused tab are unavailable, as the old
 //! designer window grayed them (#160), and so are Stop Build while nothing
 //! builds, the problems' commands while there is no error or warning, and
-//! Clear Output while there is none (#204), and the line commands outside
-//! a text tab. Other commands always can.
+//! Clear Output while there is none (#204), and the line and whitespace
+//! commands outside a text tab. Other commands always can.
 
 const std = @import("std");
 const build_commands = @import("build_commands.zig");
 const design_commands = @import("design_commands.zig");
 const designer_view = @import("designer_view.zig");
 const line_commands = @import("line_commands.zig");
+const whitespace = @import("whitespace.zig");
 const properties_view = @import("properties_view.zig");
 const ui = @import("../ui/__root__.zig");
 const Design = @import("../designer/Design.zig");
@@ -36,7 +37,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     const history = std.mem.eql(u8, name, "undo") or std.mem.eql(u8, name, "redo");
     if (std.meta.stringToEnum(build_commands.Kind, name)) |b| return buildStatus(frame, b);
     // the line commands act on a text tab's file
-    if (std.meta.stringToEnum(line_commands.Kind, name) != null) {
+    if (std.meta.stringToEnum(line_commands.Kind, name) != null or std.meta.stringToEnum(whitespace.Kind, name) != null) {
         const t = frame.textTab(id) orelse return .{ .enabled = false };
         return .{ .enabled = frame.documents.find(t.expr) != null };
     }

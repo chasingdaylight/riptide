@@ -9,8 +9,10 @@
 const std = @import("std");
 const text_settings = @import("text_settings.zig");
 const text_view = @import("text_view.zig");
+const whitespace = @import("whitespace.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
+const Settings = @import("../project/Settings.zig");
 
 const Allocator = std.mem.Allocator;
 const Item = ui.commands.Item;
@@ -31,6 +33,10 @@ pub fn tabAndWindow(fr: *Frame, arena: Allocator, out: *std.ArrayList(Item)) All
         try out.append(arena, .{ .name = "Tab Font Size", .detail = size, .command = "tab_settings" });
         if (std.mem.eql(u8, tab.view, text_view.name)) {
             try out.append(arena, .{ .name = "Show Line Numbers", .detail = onOff(text_settings.lineNumbers(tab)), .command = "tab_settings" });
+            try out.appendSlice(arena, &.{
+                .{ .name = "Tab Indentation", .detail = text_settings.indentation(tab), .command = "tab_settings" },
+                .{ .name = "Tab Trim Trailing Whitespace", .detail = onOff(try whitespace.trims(fr, tab)), .command = "tab_settings" },
+            });
         }
     }
     try out.append(arena, .{ .name = "Use Project Theme", .detail = onOff(fr.theme_settings.use_project_theme orelse true), .command = themes.commands.edit_user_theme });
@@ -67,5 +73,8 @@ pub fn userAndProject(fr: *Frame, arena: Allocator, out: *std.ArrayList(Item)) A
         .{ .name = "Run Step", .detail = s.runStep(), .command = file },
         .{ .name = "Zig Language Server", .detail = if (s.zig_server.len == 0) "None" else s.zig_server, .command = file },
         .{ .name = "C Language Server", .detail = if (s.c_server.len == 0) "None" else s.c_server, .command = file },
+        .{ .name = "Project Indentation", .detail = Settings.indentName(s.indentation), .command = file },
+        .{ .name = "Tab Width", .detail = try arena.print("{d}", .{s.tab_width}), .command = file },
+        .{ .name = "Project Trim Trailing Whitespace", .detail = onOff(s.trim_trailing_whitespace), .command = file },
     });
 }
