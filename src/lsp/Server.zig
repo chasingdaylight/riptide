@@ -28,6 +28,9 @@ const Server = @This();
 pub const State = enum { initializing, running, shutting_down, ended };
 pub const End = Process.End;
 
+/// The most of `log` kept; past it, its older half is dropped.
+pub const max_log = 1 << 20;
+
 /// A document the server has open.
 pub const Doc = struct {
     path: []u8,
@@ -62,12 +65,13 @@ docs: std.ArrayList(Doc) = .empty,
 diagnostics: std.ArrayList(FileDiagnostics) = .empty,
 /// Counts the changes of `diagnostics`.
 diagnostics_version: u64 = 0,
-/// What the server wrote to standard error, and the messages it logged.
+/// What the server wrote to standard error, the messages it logged, and
+/// those of its messages passed over; the last `max_log` bytes at most.
 log: std.ArrayList(u8) = .empty,
 /// How the process ended, once it has.
-end: ?Process.End = null,
-/// Why the protocol broke off, when it did.
-broken: ?anyerror = null,
+end: ?End = null,
+/// Why its output could not be read, which ended it.
+broken: ?lsp.base.Reader.Error = null,
 
 /// Starts `argv` in the folder `root`, which is absolute, and asks it to
 /// initialize for that folder, as a server of `language_id`.
@@ -161,22 +165,27 @@ pub fn poll(self: *Server) Allocator.Error!bool {
     if (self.broken == null) {
         try self.reader.feed(self.gpa, self.output.items);
         while (true) {
+            // what is not framed cannot be read past: the server is ended
             const body = (self.reader.next() catch |err| {
                 self.broken = err;
+                self.process.stop();
                 break;
             }) orelse break;
+            // a message that cannot be read is passed over
             self.handle(body) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                else => {
-                    self.broken = err;
-                    break;
-                },
+                else => try self.log.print(self.gpa, "RIPTIDE: a message passed over: {t}\n", .{err}),
             };
         }
     }
     if (end) |e| {
         self.end = e;
         self.state = .ended;
+    }
+    if (self.log.items.len > max_log) {
+        const keep = self.log.items[self.log.items.len - max_log / 2 ..];
+        std.mem.copyForwards(u8, self.log.items[0..keep.len], keep);
+        self.log.shrinkRetainingCapacity(keep.len);
     }
     return before[0] != self.diagnostics_version or before[1] != self.state;
 }
