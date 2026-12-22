@@ -69,7 +69,7 @@ pub const tab_height_em = 3;
 /// Builds `panel`'s part of the frame in `content`.
 pub fn build(frame: *Frame, ui: *State, content: Bounds, panel: *Panel, changing: bool) core.Error!void {
     const tree = frame.tree;
-    const focused = tree.focused == panel and !ui.anyCtxMenuIsOpen() and !frame.query_open;
+    const focused = tree.focused == panel and !ui.anyCtxMenuIsOpen() and !frame.query_open and !frame.menu_bar.focused;
     _ = try ui.push(.focus_hot, if (focused) .none else .off);
     _ = try ui.push(.focus_active, if (focused) .none else .off);
     defer _ = ui.pop(.focus_active);

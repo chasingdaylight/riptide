@@ -71,6 +71,20 @@ pub const format_menu = [_][]const u8{
     "tab_order",
 };
 
+/// The letters of the Edit menu's commands, Visual Studio's.
+pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 0, 't', 'c', 'p', 'i', 'd', 'a' };
+
+/// The letters of the Format menu's commands.
+pub const format_menu_codepoints = [_]u21{
+    'l', 'c', 'r', 0,   't', 'm', 'b', 0,
+    'a', 'd', 0,   'f', 'k', 'w', 's', 0,
+    'o',
+};
+
+comptime {
+    std.debug.assert(edit_menu.len == edit_menu_codepoints.len and format_menu.len == format_menu_codepoints.len);
+}
+
 /// Runs `kind` on `d`, but for the view switches and the commands that take
 /// a path, which are not about one form. Nothing is done while the mouse works on the form, nor in
 /// tab-order mode but leaving it.

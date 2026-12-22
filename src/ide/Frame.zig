@@ -3,10 +3,9 @@
 //! window.
 //!
 //! After `rd_window_frame` (`src/raddbg/raddbg_core.c`: its set-up, its
-//! top-level rectangles, top bar and bottom bar) and `rd_menu_bar_button`
-//! and `rd_cmd_spec_button` (`src/raddbg/raddbg_widgets.c`), commit
-//! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-//! Its menus hold the commands of `commands.zig`.
+//! top-level rectangles and bottom bar), commit d33d0a49 of
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The top bar
+//! is `top_bar.zig`.
 
 const std = @import("std");
 const availability = @import("availability.zig");
@@ -20,12 +19,12 @@ const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
 const file_tabs = @import("file_tabs.zig");
 const files_view = @import("files_view.zig");
-const help_menu = @import("help_menu.zig");
 const properties_view = @import("properties_view.zig");
 const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
+const top_bar_mod = @import("top_bar.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const unsaved = @import("unsaved.zig");
 const views = @import("views.zig");
@@ -33,8 +32,6 @@ const font = @import("rstd").rgl.font.cache;
 
 const Allocator = std.mem.Allocator;
 const Bounds = core.Bounds;
-const Key = core.Key;
-const PointF32 = core.PointF32;
 const State = core.State;
 const core = ui.core;
 const flag = core.box_flag;
@@ -47,22 +44,6 @@ pub const main_font_path = "C:\\Windows\\Fonts\\segoeui.ttf";
 pub const code_font_path = "C:\\Windows\\Fonts\\consola.ttf";
 
 pub const Fonts = struct { main: font.Tag, code: font.Tag };
-
-/// A menu of commands, or one built by `custom`.
-const Menu = struct {
-    name: []const u8,
-    items: []const []const u8 = &.{},
-    custom: ?*const fn (*Frame, *State) core.Error!void = null,
-};
-const menus = [_]Menu{
-    .{ .name = "File", .items = &commands.file_menu },
-    .{ .name = "Edit", .items = &design_commands.edit_menu },
-    .{ .name = "Window", .items = &commands.window_menu },
-    .{ .name = "Panel", .items = &ui.panels.commands.panel_menu },
-    .{ .name = "View", .items = &commands.view_menu },
-    .{ .name = "Format", .items = &design_commands.format_menu },
-    .{ .name = "Help", .custom = help_menu.build },
-};
 
 /// Shows the file `path` in a tab (`file_tabs.openFile`).
 pub const openFile = file_tabs.openFile;
@@ -100,6 +81,9 @@ last_text_panel: panels.Panel.Id = 0,
 last_design_tab: panels.Panel.Id = 0,
 /// Whether the clipboard holds text, for paste; the window sets it each frame.
 clipboard_has_text: bool = true,
+/// Whether the window had the focus, and a menu was open, at the last build.
+window_focused: bool = true,
+menu_open: bool = false,
 /// Set by `exit`; the window closes.
 exit_requested: bool = false,
 /// A close of tabs that waits for the window to ask whether to save what
@@ -188,9 +172,12 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     if (try self.lister.build(s, self.listerContext(), content, window_rect)) |name| try self.panel_frame.pushRun(name);
     if (self.lister.open) self.text_edit_mode = true;
     self.panel_frame.query_open = self.lister.open;
-    try self.topBar(s, top_bar);
+    try top_bar_mod.build(self, s, top_bar);
     try self.bottomBar(s, bottom_bar);
     try self.panel_frame.build(s, content);
+    // for the next frame's events
+    self.window_focused = s.input.window_focused;
+    self.menu_open = s.anyCtxMenuIsOpen();
 }
 
 /// Starts a frame: the window's `events` become commands, which run, and
@@ -204,6 +191,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     self.text_edit_mode = false;
     self.text_edit_multiline = false;
     try self.rebind.consume(&self.key_map, &raw);
+    self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
     try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);
     try self.runCommands(events, arena);
 }
@@ -220,7 +208,11 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         if (ui.commands.Spec.fromName(&commands.table, c.name)) |spec| if (spec.list_in_ui) {
             self.status = spec.display_name;
         };
-        if (self.lister.run(c)) continue;
+        if (self.lister.run(c)) {
+            // a query takes the keyboard from the menu bar
+            self.panel_frame.menu_bar.leave();
+            continue;
+        }
         if (unsaved.closingOf(c)) |closing| if (try unsaved.holdClose(self, closing, arena)) continue;
         if (try self.panel_frame.run(c)) continue;
         if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.reset_to_default_panels))) {
@@ -380,76 +372,8 @@ pub fn listerContext(self: *Frame) ui.commands.Lister.Context {
         .main_font = self.fonts.main,
         .code_font = self.fonts.code,
         .availability = availability.of(self),
+        .menu_bar_focused = self.panel_frame.menu_bar.focused,
     };
-}
-
-/// The top bar: the menu names, each opening its menu below it.
-fn topBar(self: *Frame, s: *State, rect: Bounds) core.Error!void {
-    const fs = s.top(.font_size);
-    _ = try s.setNext(.flags, flag.default_focus_nav | flag.disable_focus_overlay | flag.draw_drop_shadow);
-    _ = try s.pushTag("menu_bar");
-    const pane = try widgets.paneBegin(s, rect, "###top_bar");
-    pane.corner_radii = @splat(0);
-    _ = try s.push(.pref_width, .pct(1, 0));
-    _ = try s.rowBegin();
-    _ = s.pop(.pref_width);
-    {
-        _ = try s.spacer(s.em(0.5, 1));
-        _ = try s.setNext(.flags, flag.draw_background);
-        _ = try s.setNext(.pref_width, .childrenSum(1));
-        _ = try s.rowBegin();
-        _ = try s.push(.pref_width, .textDim(20, 1));
-        _ = try s.pushTag("implicit");
-        _ = try s.push(.visual_margin_x, fs * 0.45);
-        _ = try s.push(.visual_margin_y, fs * 0.5);
-        try s.pushCornerRadius(fs * 0.5);
-        var open: ?usize = null;
-        for (menus, 0..) |m, i| if (s.ctxMenuIsOpen(menuKey(m))) {
-            open = i;
-        };
-        for (menus) |m| {
-            const key = menuKey(m);
-            if (!s.ctxMenuIsOpen(key)) _ = try s.setNextTag("weak");
-            const box = try s.buildBoxFromString(flag.draw_text | flag.draw_border | flag.draw_background | flag.clickable | flag.draw_hot_effects, m.name);
-            const sig = s.signalFromBox(box);
-            const below: PointF32 = .{ .x = 0, .y = box.rect.max.y - box.rect.min.y };
-            if (open != null) {
-                if (sig.hovering() and !s.ctxMenuIsOpen(key)) s.ctxMenuOpen(key, box.key, below);
-            } else if (sig.pressed()) {
-                s.ctxMenuOpen(key, box.key, below);
-            }
-        }
-        s.popCornerRadius();
-        _ = s.pop(.visual_margin_y);
-        _ = s.pop(.visual_margin_x);
-        _ = s.popTag();
-        _ = s.pop(.pref_width);
-        _ = s.rowEnd();
-    }
-    _ = s.rowEnd();
-    _ = widgets.paneEnd(s);
-    _ = s.popTag();
-    for (menus) |m| {
-        const is_open = try s.beginCtxMenu(menuKey(m));
-        if (is_open) {
-            _ = try s.push(.pref_width, s.em(50, 1));
-            _ = try s.pushTag("implicit");
-            try self.menuContents(s, m);
-            _ = s.popTag();
-            _ = s.pop(.pref_width);
-        }
-        try s.endCtxMenu();
-    }
-}
-
-fn menuKey(m: Menu) Key {
-    return .fromString(.zero, m.name);
-}
-
-/// A menu's buttons, its commands.
-fn menuContents(self: *Frame, s: *State, m: Menu) core.Error!void {
-    if (m.custom) |build_menu| return build_menu(self, s);
-    try panels.menus.cmdListButtons(&self.panel_frame, s, m.items);
 }
 
 fn bottomBar(self: *Frame, s: *State, rect: Bounds) core.Error!void {
