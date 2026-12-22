@@ -70,6 +70,8 @@ diagnostics_version: u64 = 0,
 /// What the server wrote to standard error, the messages it logged, and
 /// those of its messages passed over; the last `max_log` bytes at most.
 log: std.ArrayList(u8) = .empty,
+/// How many of the log's first bytes were dropped.
+log_dropped: u64 = 0,
 /// How the process ended, once it has.
 end: ?End = null,
 /// Why its output could not be read, which ended it.
@@ -235,6 +237,7 @@ pub fn poll(self: *Server) Allocator.Error!bool {
     }
     if (self.log.items.len > max_log) {
         const keep = self.log.items[self.log.items.len - max_log / 2 ..];
+        self.log_dropped += self.log.items.len - keep.len;
         std.mem.copyForwards(u8, self.log.items[0..keep.len], keep);
         self.log.shrinkRetainingCapacity(keep.len);
     }

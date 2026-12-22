@@ -1,6 +1,7 @@
 //! The views of `riptide ui`: the files, the text editor, the designer, its
 //! toolbox and its properties, the build's output and problems, the
-//! outline, and placeholders until their parts of RIPTIDE come.
+//! outline, the language servers' logs, and placeholders until their
+//! parts of RIPTIDE come.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
@@ -8,6 +9,7 @@ const files_view = @import("files_view.zig");
 const output_view = @import("output_view.zig");
 const problems_view = @import("problems_view.zig");
 const properties_view = @import("properties_view.zig");
+const server_log = @import("server_log.zig");
 const symbols_view = @import("symbols_view.zig");
 const text_view = @import("text_view.zig");
 const toolbox_view = @import("toolbox_view.zig");
@@ -27,6 +29,8 @@ pub const rules = [_]Rule{
     .{ .name = symbols_view.name, .title = "Symbols", .build = symbols_view.build },
     .{ .name = output_view.name, .title = "Output", .build = output_view.build },
     .{ .name = problems_view.name, .title = "Problems", .build = problems_view.build },
+    .{ .name = server_log.zig_name, .title = "Zig Server Log", .build = server_log.buildZig },
+    .{ .name = server_log.c_name, .title = "C Server Log", .build = server_log.buildC },
     .{ .name = "watch", .title = "Watch", .build = watch },
 };
 
