@@ -41,3 +41,25 @@ test "process group: a process stopped in its job ends at once" {
     try testing.expect(start.durationTo(Io.Clock.awake.now(io)).toSeconds() < 10);
     try testing.expect(std.mem.find(u8, out.items, "done") == null);
 }
+
+test "process group: a process that writes nothing ends at once when stopped" {
+    const io = testing.io;
+    // findstr reads ping's lines for half a minute and matches none
+    const argv = [_][]const u8{ "cmd.exe", "/c", "ping -n 30 127.0.0.1 | findstr NOMATCH" };
+    const p = try project.Process.start(testing.allocator, io, &argv, .{ .group = process_group.group });
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(testing.allocator);
+    try (Io.Clock.Duration{ .raw = .fromMilliseconds(500), .clock = .awake }).sleep(io);
+    const start = Io.Clock.awake.now(io);
+    p.stop();
+    var end: ?project.Process.End = null;
+    for (0..500) |_| {
+        end = try p.take(testing.allocator, &out);
+        if (end != null) break;
+        try (Io.Clock.Duration{ .raw = .fromMilliseconds(20), .clock = .awake }).sleep(io);
+    }
+    p.finish();
+    const e = end orelse return error.TestUnexpectedResult;
+    try testing.expect(e == .stopped);
+    try testing.expect(start.durationTo(Io.Clock.awake.now(io)).toSeconds() < 10);
+}

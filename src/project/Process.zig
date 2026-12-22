@@ -202,11 +202,15 @@ fn runChild(self: *Process) End {
         };
         self.keep(&reader) catch break;
     }
-    self.keep(&reader) catch {};
-    reader.deinit();
+    // ended first: letting go of reads still waiting waits for one of them
+    // to finish (std 0.17.1 on Windows), which a live process may never do
     if (stopped) {
         if (group) |h| if (self.group) |g| g.kill(g.ctx, h);
         child.kill(io);
+    }
+    self.keep(&reader) catch {};
+    reader.deinit();
+    if (stopped) {
         self.endInput(writer);
         return .stopped;
     }
