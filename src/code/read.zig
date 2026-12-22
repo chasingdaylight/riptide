@@ -305,6 +305,10 @@ pub const Reader = struct {
             }
         }
         if (controls.len > Form.max_controls) return self.fail(found.description, "more than {d} controls", .{Form.max_controls});
+        if (self.language == .c) {
+            const named: Form = .{ .controls = controls, .prefix = found.prefix };
+            if (named.cClash()) |clash| return self.fail(found.row_nodes[clash.control], "{f}", .{Form.Problem{ .c_clash = clash }});
+        }
 
         self.part = found.description_part;
         var values: []const Node = undefined;

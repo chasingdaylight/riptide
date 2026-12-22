@@ -54,6 +54,8 @@ pub const Problem = union(enum) {
     too_many_controls,
     /// A tab order that does not name each control once
     bad_tab_order,
+    /// C only: a name that is also another thing's (see `cClash`)
+    c_clash: Clash,
 
     pub fn format(self: Problem, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
@@ -66,9 +68,38 @@ pub const Problem = union(enum) {
                 try writer.print("the text of \"{s}\" is not UTF-8", .{name}),
             .too_many_controls => try writer.print("more than {d} controls", .{max_controls}),
             .bad_tab_order => try writer.writeAll("the tab order does not name each control once"),
+            .c_clash => |c| switch (c.with) {
+                .function => try writer.print("\"{s}\" names both a control and a function, which C does not tell apart", .{c.name}),
+                .count => try writer.print("\"{s}\" is the name of the form's count in C", .{c.name}),
+            },
         }
     }
 };
+
+/// In C, where a control's name and a function's share one namespace, a
+/// name that is two things: the control at `control` has it, as its name or
+/// a handler's
+pub const Clash = struct {
+    control: usize,
+    name: []const u8,
+    with: enum { function, count },
+};
+
+/// What keeps the form from being written as C besides `problem`: a name
+/// of a control that a control's handler also has, or that is the count
+/// (the prefix and `COUNT`). The C compiler reports other clashes, with
+/// the C library's names or Windows's.
+pub fn cClash(form: *const Form) ?Clash {
+    for (form.controls, 0..) |*control, i| {
+        if (form.prefix.len != 0 and std.mem.startsWith(u8, control.name, form.prefix) and std.mem.eql(u8, control.name[form.prefix.len..], "COUNT")) {
+            return .{ .control = i, .name = control.name, .with = .count };
+        }
+        for (control.handlers.values) |function| {
+            if (function.len != 0 and form.find(function) != null) return .{ .control = i, .name = function, .with = .function };
+        }
+    }
+    return null;
+}
 
 /// The first thing that keeps the form from being written as code, or null
 pub fn problem(form: *const Form) ?Problem {

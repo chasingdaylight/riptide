@@ -13,6 +13,7 @@ const kinds = @import("../form/kinds.zig");
 const marks = @import("marks.zig");
 const order = @import("../designer/order.zig");
 const properties = @import("properties.zig");
+const scroll = @import("scroll.zig");
 const sizing = @import("sizing.zig");
 const taborder = @import("taborder.zig");
 const win32 = @import("rstd").win32.everything;
@@ -76,18 +77,44 @@ pub fn deinit() void {
 
 /// Makes the surface and the form on it, as children of the frame
 pub fn create(parent: ?win32.HWND) void {
-    app.surface = win32.CreateWindowExW(win32.WS_EX_CLIENTEDGE, surface_class, null, .{ .CHILD = 1, .VISIBLE = 1, .CLIPCHILDREN = 1 }, 0, 0, 0, 0, parent, null, app.instance, null);
+    app.surface = win32.CreateWindowExW(win32.WS_EX_CLIENTEDGE, surface_class, null, .{ .CHILD = 1, .VISIBLE = 1, .CLIPCHILDREN = 1, .HSCROLL = 1, .VSCROLL = 1 }, 0, 0, 0, 0, parent, null, app.instance, null);
     app.host = win32.CreateWindowExW(.{}, host_class, null, .{ .CHILD = 1, .VISIBLE = 1, .CLIPCHILDREN = 1 }, 0, 0, 0, 0, app.surface, null, app.instance, null);
     marks.create();
 }
 
 /// Shows the form as the session has it now: its size, title and controls
 pub fn rebuild() error{OutOfMemory}!void {
-    const form = &app.session.form;
-    sizing.place(app.scale(margin), app.scale(margin + caption));
-    _ = win32.MoveWindow(app.host, app.scale(margin), app.scale(margin + caption), app.scale(form.width), app.scale(form.height), 1);
+    place();
     try controls.sync();
     invalidate();
+}
+
+// puts the form's window where the surface, scrolled, shows it, and sets
+// the scroll bars for its size
+fn place() void {
+    const form = &app.session.form;
+    // the form's window with its title bar and the handles that size it, and a margin around
+    const across = app.scale(margin + form.width + geometry.handle + margin);
+    const down = app.scale(margin + caption + form.height + geometry.handle + margin);
+    _ = scroll.update(across, down);
+    const left = app.scale(margin) - scroll.x;
+    const top = app.scale(margin + caption) - scroll.y;
+    sizing.place(left, top);
+    _ = win32.MoveWindow(app.host, left, top, app.scale(form.width), app.scale(form.height), 1);
+}
+
+// shows the surface scrolled to where `scroll` has it
+fn scrolled() void {
+    place();
+    invalidate();
+}
+
+// keeps what a drag on the form holds in view as the mouse goes past the
+// surface's edge; `p` is a point of the form's window
+fn reveal(p: win32.POINT) void {
+    var at = p;
+    _ = win32.MapWindowPoints(app.host, app.surface, @ptrCast(&at), 1);
+    if (scroll.follow(at)) scrolled();
 }
 
 /// Has the surface and the form drawn again
@@ -225,8 +252,8 @@ fn paintSurface(hwnd: win32.HWND, dc: ?win32.HDC) void {
     const form = &app.session.form;
     const border = win32.CreateSolidBrush(.rgb(0x70, 0x70, 0x70));
     defer _ = win32.DeleteObject(border);
-    const left = app.scale(margin);
-    const top = app.scale(margin);
+    const left = app.scale(margin) - scroll.x;
+    const top = app.scale(margin) - scroll.y;
     const right = left + app.scale(form.width);
     const bottom = top + app.scale(caption) + app.scale(form.height);
     _ = win32.FillRect(dc, &.{ .left = left - 1, .top = top - 1, .right = right + 1, .bottom = bottom + 1 }, border);
@@ -283,7 +310,11 @@ fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win
             // as on the form, only moves made with the button held
             const keys: win32.MODIFIERKEYS_FLAGS = @bitCast(@as(u32, @truncate(wparam)));
             if (keys.LBUTTON == 0) return 0;
-            if (sizing.follow(win32.pointFromLparam(lparam))) rebuild() catch {};
+            const p = win32.pointFromLparam(lparam);
+            if (sizing.follow(p)) {
+                rebuild() catch {};
+                if (scroll.follow(p)) scrolled();
+            }
             return 0;
         },
         win32.WM_LBUTTONUP => {
@@ -295,6 +326,20 @@ fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win
         },
         win32.WM_CAPTURECHANGED => {
             if (sizing.end()) sized();
+            return 0;
+        },
+        win32.WM_SIZE => {
+            scrolled();
+            return 0;
+        },
+        win32.WM_HSCROLL, win32.WM_VSCROLL => {
+            if (scroll.onBar(message == win32.WM_VSCROLL, wparam)) scrolled();
+            return 0;
+        },
+        // the form's window passes the wheel up to the surface
+        win32.WM_MOUSEWHEEL, win32.WM_MOUSEHWHEEL => {
+            const keys: win32.MODIFIERKEYS_FLAGS = @bitCast(@as(u32, @truncate(wparam)));
+            if (scroll.onWheel(message == win32.WM_MOUSEHWHEEL or keys.SHIFT == 1, wparam)) scrolled();
             return 0;
         },
         win32.WM_SETCURSOR => {
@@ -363,10 +408,12 @@ fn hostProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.
                 follow(d, x, y);
                 marks.update();
                 _ = win32.SetCursor(win32.LoadCursorW(null, cursor(d.part)));
+                reveal(p);
             } else if (band) |*b| {
                 b.to_x = x;
                 b.to_y = y;
                 marks.showBand(b.rect());
+                reveal(p);
             } else if (taborder.on) {
                 _ = win32.SetCursor(win32.LoadCursorW(null, win32.IDC_ARROW));
             } else if (app.tool != null) {
