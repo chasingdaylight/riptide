@@ -11,7 +11,7 @@ const riptide_form = @import("riptide_form");
 const testing = std.testing;
 const Instance = riptide_form.Instance;
 
-const Control = enum { name, ok, cancel, slider, date, list, note };
+const Control = enum { name, ok, cancel, slider, date, list, note, status };
 
 /// How often each handler was called; the form's `user` points to one
 const Log = struct { load: u32 = 0, resize: u32 = 0, click: u32 = 0, change: u32 = 0, slid: u32 = 0, picked: u32 = 0, select: u32 = 0, double_click: u32 = 0 };
@@ -60,13 +60,14 @@ const desc: riptide_form.Form = .{
         .{ .kind = .datepicker, .x = 10, .y = 120, .width = 160, .height = 23, .change = picked },
         .{ .kind = .listview, .x = 200, .y = 12, .width = 180, .height = 120, .select = selected, .double_click = doubled },
         .{ .kind = .label, .text = "hidden", .x = 200, .y = 150, .width = 80, .height = 20, .hidden = true },
+        .{ .kind = .statusbar, .text = "Ready", .x = 0, .y = 278, .width = 400, .height = 22 },
     },
-    .tab_order = riptide_form.tabOrder(Control, &.{ .slider, .ok, .name, .cancel, .date, .list, .note }),
+    .tab_order = riptide_form.tabOrder(Control, &.{ .slider, .ok, .name, .cancel, .date, .list, .note, .status }),
 };
 
 /// A form made from `form_desc` and never shown, with its log
 const Made = struct {
-    controls: [7]?win32.HWND = @splat(null),
+    controls: [8]?win32.HWND = @splat(null),
     form: Instance,
     log: Log = .{},
     foreground: ?win32.HWND,
@@ -214,6 +215,7 @@ test "a DPI change places the controls, makes the font and takes the suggested r
         _ = win32.GetWindowRect(made.form.hwnd, &rect);
         try testing.expectEqual(suggested, rect);
         for (desc.controls, std.enums.values(Control)) |*row, which| {
+            if (row.kind == .statusbar) continue;
             const at = made.place(which);
             try testing.expectEqual(scaled(row.x, dpi), at.left);
             try testing.expectEqual(scaled(row.y, dpi), at.top);
@@ -223,7 +225,27 @@ test "a DPI change places the controls, makes the font and takes the suggested r
         }
         try testing.expectEqual(-win32.MulDiv(9, @intCast(dpi), 72), fontHeight(made.window(.name)));
         try testing.expectEqual(-win32.MulDiv(9, @intCast(dpi), 72), fontHeight(made.window(.ok)));
+        try expectAlongBottom(&made);
     }
+    _ = try made.done();
+}
+
+/// Expects the status bar along the bottom of the form's client area, across it
+fn expectAlongBottom(made: *const Made) !void {
+    var client: win32.RECT = undefined;
+    _ = win32.GetClientRect(made.form.hwnd, &client);
+    const at = made.place(.status);
+    try testing.expectEqual(client.bottom, at.bottom);
+    try testing.expectEqual(client.left, at.left);
+    try testing.expectEqual(client.right, at.right);
+}
+
+test "a status bar keeps along the bottom as the form is sized" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    try expectAlongBottom(&made);
+    _ = win32.SetWindowPos(made.form.hwnd, null, -30000, -30000, 700, 500, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    try expectAlongBottom(&made);
     _ = try made.done();
 }
 

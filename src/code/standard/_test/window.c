@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { T_NAME, T_OK, T_CANCEL, T_SLIDER, T_DATE, T_LIST, T_NOTE, T_COUNT };
+enum { T_NAME, T_OK, T_CANCEL, T_SLIDER, T_DATE, T_LIST, T_NOTE, T_STATUS, T_COUNT };
 
 // How often each handler was called; the form's `user` points to one
 typedef struct Log {
@@ -52,6 +52,7 @@ static const RiptideControl rows[T_COUNT] = {
     [T_DATE] = {.kind = RIPTIDE_DATEPICKER, .x = 10, .y = 120, .width = 160, .height = 23, .change = picked},
     [T_LIST] = {.kind = RIPTIDE_LISTVIEW, .x = 200, .y = 12, .width = 180, .height = 120, .select = selected, .double_click = doubled},
     [T_NOTE] = {.kind = RIPTIDE_LABEL, .text = L"hidden", .x = 200, .y = 150, .width = 80, .height = 20, .hidden = true},
+    [T_STATUS] = {.kind = RIPTIDE_STATUSBAR, .text = L"Ready", .x = 0, .y = 278, .width = 400, .height = 22},
 };
 
 static const RiptideFormDesc desc = {
@@ -64,8 +65,8 @@ static const RiptideFormDesc desc = {
     .resize = resized,
     .controls = rows,
     .count = T_COUNT,
-    .tab_order = (const int[]){T_SLIDER, T_OK, T_NAME, T_CANCEL, T_DATE, T_LIST, T_NOTE},
-    .tab_count = 7,
+    .tab_order = (const int[]){T_SLIDER, T_OK, T_NAME, T_CANCEL, T_DATE, T_LIST, T_NOTE, T_STATUS},
+    .tab_count = 8,
 };
 
 static int failures = 0;
@@ -213,6 +214,23 @@ static void events(void) {
     done(&made);
 }
 
+// Checks the status bar is along the bottom of the form's client area, across it
+static void along_bottom(Made *made) {
+    RECT client;
+    GetClientRect(made->form.hwnd, &client);
+    RECT at = place(made, T_STATUS);
+    CHECK(at.bottom == client.bottom && at.left == client.left && at.right == client.right);
+}
+
+static void status_bar(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    along_bottom(&made);
+    SetWindowPos(made.form.hwnd, NULL, -30000, -30000, 700, 500, SWP_NOZORDER | SWP_NOACTIVATE);
+    along_bottom(&made);
+    done(&made);
+}
+
 static void dpi_change(void) {
     Made made;
     if (!make(&made, &desc)) return;
@@ -226,6 +244,7 @@ static void dpi_change(void) {
         GetWindowRect(made.form.hwnd, &rect);
         CHECK(EqualRect(&rect, &suggested));
         for (int i = 0; i < T_COUNT; i++) {
+            if (rows[i].kind == RIPTIDE_STATUSBAR) continue;
             RECT at = place(&made, i);
             CHECK(at.left == MulDiv(rows[i].x, (int)dpi, 96));
             CHECK(at.top == MulDiv(rows[i].y, (int)dpi, 96));
@@ -234,6 +253,7 @@ static void dpi_change(void) {
         }
         CHECK(font_height(made.controls[T_NAME]) == -MulDiv(9, (int)dpi, 72));
         CHECK(font_height(made.controls[T_OK]) == -MulDiv(9, (int)dpi, 72));
+        along_bottom(&made);
     }
     done(&made);
 }
@@ -297,6 +317,7 @@ int main(void) {
     made_hidden();
     events();
     dpi_change();
+    status_bar();
     minimum();
     tab_order();
     closing();

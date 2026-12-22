@@ -43,6 +43,8 @@ static const RiptideInfo riptide_infos[] = {
     {DATETIMEPICK_CLASSW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {WC_TREEVIEWW, WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    // it places itself along the bottom (see riptide_status_bars)
+    {STATUSCLASSNAMEW, 0, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
 };
 
 static int riptide_scale(int value, UINT dpi) {
@@ -114,6 +116,13 @@ static BOOL riptide_controls(RiptideForm *form) {
     return TRUE;
 }
 
+// Has each status bar place itself along the bottom of the form, across it
+static void riptide_status_bars(const RiptideForm *form) {
+    for (int i = 0; i < form->desc->count; i++) {
+        if (form->desc->controls[i].kind == RIPTIDE_STATUSBAR) SendMessageW(form->controls[i], WM_SIZE, 0, 0);
+    }
+}
+
 // Follows a change of the window's DPI: makes the font again, places the
 // controls for the new DPI and takes the rectangle Windows suggests
 static void riptide_rescale(RiptideForm *form, UINT dpi, const RECT *suggested) {
@@ -128,6 +137,7 @@ static void riptide_rescale(RiptideForm *form, UINT dpi, const RECT *suggested) 
     form->font = font;
     SetWindowPos(form->hwnd, NULL, suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top,
         SWP_NOZORDER | SWP_NOACTIVATE);
+    riptide_status_bars(form);
 }
 
 // Keeps the window no smaller than the form's minimum client area
@@ -275,6 +285,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         break;
     }
     case WM_SIZE:
+        riptide_status_bars(form);
         if (form->desc->resize != NULL && IsWindowVisible(hwnd)) form->desc->resize(form);
         break;
     case WM_GETMINMAXINFO:

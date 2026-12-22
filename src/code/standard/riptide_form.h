@@ -23,6 +23,7 @@ typedef enum RiptideKind {
     RIPTIDE_DATEPICKER,
     RIPTIDE_LISTVIEW,
     RIPTIDE_TREEVIEW,
+    RIPTIDE_STATUSBAR,
 } RiptideKind;
 
 // How a label lines up its text

@@ -178,6 +178,7 @@ pub fn mark(session: *Session) error{OutOfMemory}!void {
 
 /// Records the form as a step, unless a step is open or nothing changed
 pub fn commit(session: *Session) error{OutOfMemory}!void {
+    arranging.keepAtBottom(session);
     if (session.open > 0 or session.recorded()) return;
     const form = session.current();
     try session.history.record(session.gpa, &form, session.before.items, session.selection.items.items);

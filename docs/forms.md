@@ -130,10 +130,13 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 | `.datepicker` | `RIPTIDE_DATEPICKER` | Date picker | `DATETIMEPICK_CLASS` | `change`: another date picked | |
 | `.listview` | `RIPTIDE_LISTVIEW` | List of rows and columns, one selected at a time | `WC_LISTVIEW` | `select`: an item selected or deselected, `double_click` | |
 | `.treeview` | `RIPTIDE_TREEVIEW` | Tree | `WC_TREEVIEW` | `select`, `double_click` | |
+| `.statusbar` | `RIPTIDE_STATUSBAR` | Status bar along the form's bottom edge | `STATUSCLASSNAME` | | |
 
 A label sends `double_click`, and a button, check box or radio button its focus events, only when its row names a handler for one of those: the standard files then give it `SS_NOTIFY` or `BS_NOTIFY`; a label with `SS_NOTIFY` takes the mouse, which otherwise goes to the form.
 
 A progress bar's and a slider's range and position, a list view's columns and items, and a tree view's items are the program's to set (`PBM_SETRANGE32`, `TBM_SETRANGE`, `LVM_INSERTCOLUMNW`, `TVM_INSERTITEMW` and the like), in the form's `load` for one. The common controls tell of their events through `WM_NOTIFY`, the slider through `WM_HSCROLL`.
+
+A status bar keeps along the form's bottom edge, the form's width and its own height: the designer places it there whenever the form changes, so its row's `x` is 0, its `y` the form's height less its own, its `width` the form's; the window procedure sends it `WM_SIZE` when the form is sized, and it places itself. Its text is that of its first part; more parts are the program's to set (`SB_SETPARTS`, `SB_SETTEXTW`).
 
 ## How the designer reads and writes it
 
@@ -159,7 +162,7 @@ They give, the same in both languages:
 - a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
 - `create`, which registers the common controls' window classes (`InitCommonControlsEx`), makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, shows the window as its `show` says, and, when that made the window active, gives the focus to the first control Tab reaches (a form made hidden, `SW_HIDE`, or shown without activating takes no focus), and `run`, the message loop, which returns the exit code;
 - with a tab order of its own, `run` moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in; `nextTabStop` (C's `riptide_next_tab_stop`) says which control Tab or Shift+Tab takes the focus to from a control, by either order;
-- the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
+- the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, places the status bars along the bottom when the window is sized, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
 
