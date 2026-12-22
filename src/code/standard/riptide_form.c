@@ -6,6 +6,8 @@
 static const WCHAR riptide_class[] = L"RiptideForm";
 static const DWORD riptide_style = WS_OVERLAPPEDWINDOW;
 static const DWORD riptide_ex_style = WS_EX_CONTROLPARENT;
+// how many of the thread's forms are open: the last one to close ends the message loop
+static _Thread_local int riptide_open_forms;
 
 // the ID of a form's first control, the others following in the table's
 // order, and of its first menu item, the others following depth first; the
@@ -379,11 +381,45 @@ static BOOL riptide_tab(RiptideForm *form, const MSG *msg) {
     return TRUE;
 }
 
+// The form whose window is `hwnd` or holds it, if it is one of these forms, or NULL
+static RiptideForm *riptide_form_of(HWND hwnd) {
+    if (hwnd == NULL) return NULL;
+    HWND root = GetAncestor(hwnd, GA_ROOT);
+    WCHAR name[16];
+    if (root == NULL || GetClassNameW(root, name, 16) == 0 || lstrcmpW(name, riptide_class) != 0) return NULL;
+    return (RiptideForm *)GetWindowLongPtrW(root, GWLP_USERDATA);
+}
+
+// Hands a message to the form it is for: a menu item's shortcut, the Tab key
+// and the other keys of a dialog; then to its window
+static void riptide_dispatch(MSG *msg) {
+    RiptideForm *form = riptide_form_of(msg->hwnd);
+    if (form != NULL) {
+        if (form->accel != NULL && TranslateAcceleratorW(form->hwnd, form->accel, msg)) return;
+        if (riptide_tab(form, msg)) return;
+        if (IsDialogMessageW(form->hwnd, msg)) return;
+    }
+    TranslateMessage(msg);
+    DispatchMessageW(msg);
+}
+
+static void riptide_enable_owner(const RiptideForm *form) {
+    if (form->owner != NULL) EnableWindow(form->owner->hwnd, TRUE);
+}
+
+void riptide_close(RiptideForm *form, int result) {
+    form->result = result;
+    // a modal form's owner takes input again before the form goes, so it is the one activated
+    if (form->modal) riptide_enable_owner(form);
+    if (form->hwnd != NULL) DestroyWindow(form->hwnd);
+}
+
 static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     RiptideForm *form = (RiptideForm *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     if (message == WM_NCCREATE) {
         form = (RiptideForm *)((CREATESTRUCTW *)lparam)->lpCreateParams;
         form->hwnd = hwnd;
+        riptide_open_forms++;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)form);
     }
     if (form == NULL) return DefWindowProcW(hwnd, message, wparam, lparam);
@@ -391,6 +427,11 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_CREATE:
         return riptide_controls(form) ? 0 : -1;
     case WM_COMMAND: {
+        // Escape in a modal form, as in a dialog box
+        if (form->modal && lparam == 0 && LOWORD(wparam) == IDCANCEL) {
+            riptide_close(form, 0);
+            return 0;
+        }
         // from the menu, or a shortcut (code 1)
         if (lparam == 0 && HIWORD(wparam) <= 1 && LOWORD(wparam) >= RIPTIDE_FIRST_MENU_ID) {
             int next = 0;
@@ -443,8 +484,12 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         if (form->accel != NULL) DestroyAcceleratorTable(form->accel);
         form->accel = NULL;
         form->hwnd = NULL;
-        PostQuitMessage(0);
+        if (--riptide_open_forms == 0) PostQuitMessage(0);
         return 0;
+    // the close box or Alt+F4: a modal form's owner takes input again first (see riptide_close)
+    case WM_CLOSE:
+        if (form->modal) riptide_enable_owner(form);
+        break;
     }
     return DefWindowProcW(hwnd, message, wparam, lparam);
 }
@@ -482,7 +527,8 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
     RECT rect = {0, 0, riptide_scale(form->desc->width, dpi), riptide_scale(form->desc->height, dpi)};
     AdjustWindowRectExForDpi(&rect, riptide_style, bar != NULL, riptide_ex_style, dpi);
     if (CreateWindowExW(riptide_ex_style, riptide_class, form->desc->title != NULL ? form->desc->title : L"", riptide_style,
-            CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, bar, instance, form) == NULL) {
+            CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, form->owner != NULL ? form->owner->hwnd : NULL, bar,
+            instance, form) == NULL) {
         if (bar != NULL) DestroyMenu(bar);
         if (accel != NULL) DestroyAcceleratorTable(accel);
         return FALSE;
@@ -497,15 +543,33 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
 }
 
 int riptide_run(RiptideForm *form) {
+    (void)form;
     MSG msg;
-    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
-        // a menu item's shortcut
-        if (form->hwnd != NULL && form->accel != NULL && TranslateAcceleratorW(form->hwnd, form->accel, &msg)) continue;
-        if (riptide_tab(form, &msg)) continue;
-        // the Tab key and the other keys of a dialog
-        if (form->hwnd != NULL && IsDialogMessageW(form->hwnd, &msg)) continue;
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) riptide_dispatch(&msg);
     return (int)msg.wParam;
+}
+
+BOOL riptide_show_modal(RiptideForm *form, HINSTANCE instance, RiptideForm *owner, int show, int *result) {
+    form->owner = owner;
+    form->result = 0;
+    form->modal = true;
+    if (!riptide_create(form, instance, show)) {
+        form->modal = false;
+        return FALSE;
+    }
+    EnableWindow(owner->hwnd, FALSE);
+    MSG msg;
+    while (form->hwnd != NULL) {
+        BOOL got = GetMessageW(&msg, NULL, 0, 0);
+        if (got <= 0) {
+            // the program is ending: so does the loop of riptide_run
+            if (got == 0) PostQuitMessage((int)msg.wParam);
+            break;
+        }
+        riptide_dispatch(&msg);
+    }
+    EnableWindow(owner->hwnd, TRUE);
+    form->modal = false;
+    *result = form->result;
+    return TRUE;
 }

@@ -18,6 +18,7 @@ enum {
 extern const RiptideFormDesc hello_form;
 
 void hello_greet(RiptideForm *form);
+void hello_ask_clear(RiptideForm *form);
 void hello_close(RiptideForm *form);
 
 #endif // HELLO_FORM_H

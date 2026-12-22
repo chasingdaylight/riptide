@@ -61,7 +61,7 @@ jobs:
 
       # the designer reads the examples' forms
       - name: Forms read
-        run: ./zig-out/bin/riptide check examples/hello/hello.form.zig examples/hello/hello.form.c
+        run: ./zig-out/bin/riptide check examples/hello/hello.form.zig examples/hello/hello.form.c examples/hello/clear.form.zig examples/hello/clear.form.c
 
       - name: The binary runs
         run: ./zig-out/bin/riptide version

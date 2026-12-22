@@ -15,6 +15,7 @@ pub const form: riptide_form.Form = .{
     .load = handlers.greet,
     .menu = &.{
         .{ .text = "File", .letter = 'F', .items = &.{
+            .{ .text = "Clear name", .letter = 'N', .click = handlers.askClear },
             .{ .text = "Close", .letter = 'C', .shortcut = .{ .key = .w, .ctrl = true }, .click = handlers.close },
         } },
     },
