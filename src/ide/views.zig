@@ -7,7 +7,6 @@
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
-const stack_views = @import("debugger/stack_views.zig");
 const files_view = @import("files_view.zig");
 const git_diff_view = @import("git_diff_view.zig");
 const git_view = @import("git_view.zig");
@@ -43,8 +42,8 @@ pub const rules = [_]Rule{
     .{ .name = server_log.c_name, .title = "C Server Log", .build = server_log.buildC },
     .{ .name = watch_views.watch_name, .title = "Watch", .build = watch_views.buildWatch },
     .{ .name = watch_views.locals_name, .title = "Locals", .build = watch_views.buildLocals },
-    .{ .name = stack_views.call_stack_name, .title = "Call Stack", .build = stack_views.buildCallStack },
-    .{ .name = stack_views.registers_name, .title = "Registers", .build = stack_views.buildRegisters },
+    .{ .name = watch_views.call_stack_name, .title = "Call Stack", .build = watch_views.buildCallStack },
+    .{ .name = watch_views.registers_name, .title = "Registers", .build = watch_views.buildRegisters },
     .{ .name = user_settings_view.name, .title = "User Settings", .build = user_settings_view.build },
     .{ .name = user_settings_view.project_name, .title = "Project Theme", .build = user_settings_view.buildProject },
 };

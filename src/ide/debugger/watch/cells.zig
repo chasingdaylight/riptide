@@ -154,7 +154,15 @@ pub fn cellText(c: *eval.Ctx, a: Allocator, row: *const viz.Row, cell: *const Ce
         }
     }
     var value: []const u8 = "";
-    if (!cell.flags.no_eval) value = try eval.viz.string_iter.valueStringFromEval(c, a, params, e, value_cap);
+    if (!cell.flags.no_eval) {
+        // the debugger's own strings, without quotes
+        var p = params.*;
+        const k = e.space.kind;
+        if (k == Evaluator.space_kind.meta_query or k == Evaluator.space_kind.meta_call_stack) p.flags |= viz.StringFlag.disable_string_quotes | viz.StringFlag.disable_addresses;
+        // a thread's registers in hexadecimal
+        if (k == Evaluator.space_kind.registers) p.radix = 16;
+        value = try eval.viz.string_iter.valueStringFromEval(c, a, &p, e, value_cap);
+    }
     if (cell.flags.no_eval) {
         out.value = expr_string;
     } else {

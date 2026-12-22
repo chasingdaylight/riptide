@@ -37,9 +37,10 @@ test "ide debugger watch: the watches' rows, their values and errors, and a new 
     try testing.expectEqual(@as(?u64, 0), rows[0].watch);
     try testing.expectEqualStrings("nothing_here", rows[1].expr);
     try testing.expect(rows[1].is_error);
-    // the selected frame's register, read through the registers' space
+    // the selected frame's register, read through the registers' space, in
+    // hexadecimal
     try testing.expectEqualStrings("rsp", rows[2].expr);
-    try testing.expectEqualStrings("43968", rows[2].value);
+    try testing.expectEqualStrings("0xabc0", rows[2].value);
     try testing.expectEqual(@as(?u64, collections.new_row_id), rows[3].watch);
     try testing.expectEqualStrings("", rows[3].expr);
 
@@ -64,7 +65,7 @@ test "ide debugger watch: the registers' rows are the frame's" {
     const rows = try watch_rows.of(c, a, &view, &ev.rules, "query:registers");
     try testing.expect(rows.len > 16);
     const rip = watch_rows.find(rows, "reg:rip") orelse return error.TestUnexpectedResult;
-    try testing.expectEqualStrings("4660", rip.value);
+    try testing.expectEqualStrings("0x1234", rip.value);
     // with nothing stopped there are none
     _ = try ev.scope(2, .{});
     try testing.expectEqual(@as(usize, 0), (try watch_rows.of(c, a, &view, &ev.rules, "query:registers")).len);
