@@ -14,6 +14,7 @@ const core = @import("core.zig");
 const maps = @import("maps.zig");
 const scope_maps = @import("scope_maps.zig");
 const interpret = @import("interpret.zig");
+const lenses_ = @import("lenses.zig");
 
 const Allocator = std.mem.Allocator;
 const Ctx = @import("Ctx.zig");
@@ -43,6 +44,15 @@ pub const Thread = struct {
     spaces: Ctx.SpaceHooks,
 };
 
+/// What the scope adds to the IR context, as the interface's scope does:
+/// the engine's own scope has neither.
+pub const Options = struct {
+    /// Each a macro of its name.
+    lenses: []const lenses_.Lens = &lenses_.table,
+    /// Each an auto hook.
+    type_views: []const lenses_.TypeView = &.{},
+};
+
 /// `D_EvalScope`: what the selected contexts point at, in its allocator.
 pub const Scope = struct {
     base: Ctx.Base,
@@ -70,7 +80,7 @@ pub fn regsMapFromArch(a: Allocator, arch: core.Arch) Allocator.Error!*maps.NumM
 
 /// `d_ctrl_thread__eval_scope_begin`: the contexts for `thread`, made in
 /// `a` (which must outlive the evaluations) and selected into `c`.
-pub fn begin(c: *Ctx, a: Allocator, thread: Thread) Allocator.Error!*Scope {
+pub fn begin(c: *Ctx, a: Allocator, thread: Thread, options: Options) core.Error!*Scope {
     const scope = try a.create(Scope);
 
     // the modules and their debug information
@@ -128,6 +138,8 @@ pub fn begin(c: *Ctx, a: Allocator, thread: Thread) Allocator.Error!*Scope {
     macro_map.* = .{};
     const auto_hook_map = try a.create(maps.AutoHookMap);
     auto_hook_map.* = .{};
+    try lenses_.insertMacros(c, a, macro_map, options.lenses);
+    try lenses_.insertTypeViews(c, a, auto_hook_map, options.type_views);
     scope.ir = .{
         .regs_map = try regsMapFromArch(a, thread.arch),
         .locals_map = try scope_maps.localsFromRdiVoff(a, primary_dbg_info.rdi, ip_voff),
