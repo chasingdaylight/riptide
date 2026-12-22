@@ -7,6 +7,8 @@ pub const default_layout = @import("default_layout.zig");
 pub const views = @import("views.zig");
 pub const font_settings = @import("font_settings.zig");
 pub const Frame = @import("Frame.zig");
+pub const project_commands = @import("project_commands.zig");
+pub const projects = @import("projects.zig");
 pub const unsaved = @import("unsaved.zig");
 pub const user_file = @import("user_file.zig");
 
@@ -29,4 +31,5 @@ test {
     _ = @import("_test/close_panel.zig");
     _ = @import("_test/folds.zig");
     _ = @import("_test/availability.zig");
+    _ = @import("_test/files.zig");
 }

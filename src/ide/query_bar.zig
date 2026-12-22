@@ -23,6 +23,7 @@ pub const Kind = enum {
     goto_line,
     replace,
     open,
+    open_project,
     save_as,
     new_form,
 
@@ -33,6 +34,7 @@ pub const Kind = enum {
             .goto_line => "Go To Line",
             .replace => "Replace With",
             .open => "Open",
+            .open_project => "Open Project",
             .save_as => "Save As",
             .new_form => "New Form",
         };
@@ -43,7 +45,7 @@ pub const Kind = enum {
     }
 
     pub fn isPath(self: Kind) bool {
-        return self == .open or self == .save_as or self == .new_form;
+        return self == .open or self == .open_project or self == .save_as or self == .new_form;
     }
 };
 

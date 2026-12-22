@@ -85,7 +85,7 @@ fn save(fr: *Frame, c: Changed, arena: Allocator) Allocator.Error!bool {
         },
     }
     // the Files view shows a file written anew
-    try fr.browser.refresh();
+    fr.projects.markStale();
     return true;
 }
 

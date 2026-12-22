@@ -6,6 +6,7 @@
 const std = @import("std");
 const designer_view = @import("designer_view.zig");
 const form_files = @import("../code/files.zig");
+const query_bar = @import("query_bar.zig");
 const text_view = @import("text_view.zig");
 const Design = @import("../designer/Design.zig");
 const ui = @import("../ui/__root__.zig");
@@ -14,9 +15,9 @@ const Frame = @import("Frame.zig");
 const Allocator = std.mem.Allocator;
 const panels = ui.panels;
 
-/// Opens the query for a path in the text tab `id`, or in a new text tab
-/// that shows no file, starting at the Files view's folder.
-pub fn openQuery(fr: *Frame, id: panels.Panel.Id) Allocator.Error!void {
+/// Opens the query `kind` for a path in the text tab `id`, or in a new
+/// text tab that shows no file, starting at the project's folder.
+pub fn openQuery(fr: *Frame, id: panels.Panel.Id, kind: query_bar.Kind) Allocator.Error!void {
     const tab = fr.textTab(id) orelse t: {
         const panel = textPanel(fr);
         const t = try fr.tree.openTab(panel, text_view.name);
@@ -25,7 +26,7 @@ pub fn openQuery(fr: *Frame, id: panels.Panel.Id) Allocator.Error!void {
     };
     const q = &(try fr.panel_frame.states.get(text_view.TabState, tab.id)).query;
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    q.begin(.open, folder(fr, &buf));
+    q.begin(kind, folder(fr, &buf));
 }
 
 /// Shows the file `path`, a form's in a designer tab and any other in a
@@ -175,10 +176,11 @@ fn existing(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error!?[]c
     return null;
 }
 
-/// The Files view's folder with a separator after it, in `buf`, to start
-/// a query for a path; empty without one.
+/// The project.s folder with a separator after it, in `buf`, to start a
+/// query for a path; empty for the working folder.
 fn folder(fr: *Frame, buf: []u8) []const u8 {
-    const dir = fr.browser.dir;
+    const p = fr.projects.current orelse return "";
+    const dir = p.root;
     if (dir.len == 0) return "";
     return std.mem.print(buf, "{s}{s}", .{ dir, std.Io.Dir.path.sep_str }) catch dir;
 }

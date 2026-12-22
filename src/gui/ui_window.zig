@@ -29,6 +29,9 @@ const class = L("RiptideUi");
 /// Asks whether to save what tabs show before they close (`Window.closing`).
 /// Posted, since a message box is not shown while painting.
 const ask_close = win32.WM_APP + 1;
+/// Sent by the threads that run processes for the project when they have
+/// something for the interface.
+const wake_message = win32.WM_APP + 2;
 
 /// Without blur in the software renderer, floating backgrounds are made
 /// opaque (the reference's `opaque_backgrounds` setting) to stay legible.
@@ -60,8 +63,9 @@ var window: Window = undefined;
 /// closed; says on `out` which font is missing, if one is. The layout and
 /// the key bindings are read from the user's file at `user_path` and
 /// written back to it at the end, with the theme and the fonts, which are
-/// read from it too. The file `open` is shown in a tab.
-pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, open: ?[]const u8) !u8 {
+/// read from it too. The folder `project` is opened as the project, and
+/// the file `open` is shown in a tab.
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     var user_arena: std.heap.ArenaAllocator = .init(gpa);
@@ -91,6 +95,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     try frame_ui.init(gpa, fonts, user);
     defer frame_ui.deinit();
     frame_ui.io = io;
+    frame_ui.projects.process_options.wake = .{ .func = wake };
+    if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);
     if (open) |path| try frame_ui.openFile(path);
     var qpc_per_s: win32.LARGE_INTEGER = undefined;
     _ = win32.QueryPerformanceFrequency(&qpc_per_s);
@@ -154,6 +160,10 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             return 0;
         },
         win32.WM_ERASEBKGND => return 1,
+        wake_message => {
+            redraw(hwnd);
+            return 0;
+        },
         ask_close => {
             askClose(hwnd) catch |err| {
                 window.failure = err;
@@ -194,10 +204,7 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         win32.WM_LBUTTONUP, win32.WM_MBUTTONUP, win32.WM_RBUTTONUP, win32.WM_KILLFOCUS => _ = win32.ReleaseCapture(),
         // files written meanwhile by other programs show in the Files view
         win32.WM_ACTIVATE => if (wparam & 0xffff != win32.WA_INACTIVE) {
-            window.ide_frame.browser.refresh() catch |err| {
-                window.failure = err;
-                _ = win32.DestroyWindow(hwnd);
-            };
+            window.ide_frame.projects.markStale();
             redraw(hwnd);
         },
         // Alt with a letter opens the window's own menus, not the system's,
@@ -346,6 +353,11 @@ fn ask(hwnd: win32.HWND, arena: Allocator, question: []const u8) Allocator.Error
         win32.IDNO => .discard,
         else => null,
     };
+}
+
+/// Asks for a frame from another thread, which has something for it.
+fn wake(_: ?*anyopaque) void {
+    _ = win32.PostMessageW(window.hwnd, wake_message, 0, 0);
 }
 
 /// Lets go of the surface of a form that goes.

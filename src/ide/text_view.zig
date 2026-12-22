@@ -151,8 +151,8 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 if (line != 0) st.ed.goto_line = line;
                 q.close();
             },
-            .open => {
-                try fr.queue.push("open", .{ .tab = tab.id, .string = q.text() });
+            .open, .open_project => {
+                try fr.queue.push(@tagName(q.kind), .{ .tab = tab.id, .string = q.text() });
                 q.close();
             },
             // a designer tab's

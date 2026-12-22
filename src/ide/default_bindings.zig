@@ -94,6 +94,8 @@ pub const entries = [_]Entry{
     // files
     e("open", .o, ctrl),
     e("save", .s, ctrl),
+    // projects
+    e("open_project", .o, ctrl | shift),
     // code navigation
     e("goto_line", .g, ctrl),
     e("search", .f, ctrl),

@@ -18,8 +18,9 @@ const designs_mod = @import("designs.zig");
 const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
 const file_tabs = @import("file_tabs.zig");
-const files_view = @import("files_view.zig");
 const font_settings_mod = @import("font_settings.zig");
+const project_commands = @import("project_commands.zig");
+const projects_mod = @import("projects.zig");
 const properties_view = @import("properties_view.zig");
 const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
@@ -74,8 +75,8 @@ designs: designs_mod.Designs,
 /// Where the designer views showed their forms in the last build, for the
 /// window to place the forms' surfaces there.
 placements: std.ArrayList(Placement) = .empty,
-/// The folder the Files view shows.
-browser: files_view.Browser,
+/// The project open, and the recent ones.
+projects: projects_mod.Projects,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -140,11 +141,12 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .key_map = key_map,
         .documents = .init(gpa),
         .designs = .init(gpa),
-        .browser = .init(gpa),
+        .projects = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
     self.panel_frame.bindings = self.listerContext().bindings;
+    if (user) |text| try self.projects.readRecent(text);
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -162,7 +164,7 @@ pub fn deinit(self: *Frame) void {
     for (&self.theme_arenas) |*a| a.deinit();
     self.font_settings.deinit();
     self.theme_settings.deinit();
-    self.browser.deinit();
+    self.projects.deinit();
     self.placements.deinit(gpa);
     self.designs.deinit();
     self.documents.deinit();
@@ -222,6 +224,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     const hotkeys: ui.commands.dispatch.TextHotkeys = .{ .all = !self.text_edit_mode, .multiline = !self.text_edit_multiline };
     self.text_edit_mode = false;
     self.text_edit_multiline = false;
+    try self.projects.poll();
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
     try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);
@@ -268,14 +271,16 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         switch (std.meta.stringToEnum(commands.Kind, c.name) orelse continue) {
             .exit => self.exit_requested = true,
-            .open => if (c.regs.string.len != 0) try file_tabs.openFile(self, c.regs.string) else try file_tabs.openQuery(self, c.regs.tab),
+            .open => if (c.regs.string.len != 0) try file_tabs.openFile(self, c.regs.string) else try file_tabs.openQuery(self, c.regs.tab, .open),
+            .open_project => if (c.regs.string.len != 0) try project_commands.openProject(self, c.regs.string) else try file_tabs.openQuery(self, c.regs.tab, .open_project),
+            .project_settings => try project_commands.openSettings(self),
             .search, .search_backwards, .replace, .goto_line => if (self.textTab(c.regs.tab)) |t| {
                 const q = &(try self.panel_frame.states.get(text_view.TabState, t.id)).query;
                 const kind = std.meta.stringToEnum(query_bar.Kind, c.name) orelse continue;
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .save_as, .new_form => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form => "",
                 });
             },
             .find_next, .find_prev => if (self.textTab(c.regs.tab)) |t| {
@@ -302,6 +307,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                     error.InvalidUtf8 => self.status = "Not saved: the text is not valid UTF-8 for a UTF-16 file",
                     error.CannotWrite => self.status = "Not saved: the file could not be written",
                 };
+                try self.projects.saved(io, d.path);
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 const io = self.io orelse continue;
                 if (d.busy) continue;
@@ -332,12 +338,12 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
     }
     self.panel_frame.pruneStates();
     shown.release(self);
-    if (wrote) try self.browser.refresh();
+    if (wrote) self.projects.markStale();
 }
 
 /// Whether the command `name` may write a file.
 fn writes(name: []const u8) bool {
-    for ([_][]const u8{ "save", "save_as", "new_form" }) |w| if (std.mem.eql(u8, name, w)) return true;
+    for ([_][]const u8{ "save", "save_as", "new_form", "project_settings" }) |w| if (std.mem.eql(u8, name, w)) return true;
     return false;
 }
 
@@ -399,8 +405,8 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
     self.status = self.status_buf[0..n];
 }
 
-/// The user file's config text: the layout, the key bindings, the theme
-/// and the fonts.
+/// The user file's config text: the layout, the key bindings, the theme,
+/// the fonts and the recent projects.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -410,7 +416,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(theme);
     const fonts = try self.font_settings.write(gpa);
     defer gpa.free(fonts);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts });
+    const recent = try self.projects.writeRecent(gpa);
+    defer gpa.free(recent);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, recent });
 }
 
 /// What the lister and binding buttons read and change.
