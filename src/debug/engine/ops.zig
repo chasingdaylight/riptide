@@ -1,0 +1,148 @@
+//! The control thread's target operations other than running: launch,
+//! attach, kill, kill all, detach, and a module's new debug-info path.
+//! Ported from the RAD Debugger's `dbg_engine/dbg_engine_ctrl.c`
+//! (`d_ctrl_thread__launch`, `__attach`, `__kill`, `__kill_all`,
+//! `__detach`, and `D_MsgKind_SetModuleDebugInfoPath` in
+//! `d_ctrl_thread__entry_point`) at d33d0a49 (MIT; Epic Games Tools), on
+//! the local demon only.
+// cspell:ignore dbgi ctrls
+
+const std = @import("std");
+const rstd = @import("rstd");
+const types = @import("types.zig");
+const paths = @import("paths.zig");
+const next_event = @import("next_event.zig");
+const Ctrl = @import("Ctrl.zig");
+
+const Allocator = std.mem.Allocator;
+const demon = rstd.demon;
+const Msg = types.Msg;
+const Handle = types.Handle;
+const EventCause = types.EventCause;
+
+/// `d_ctrl_thread__launch`: starts the program; its first events come
+/// with the next run. The process ID, with the message's ID and entry
+/// points, waits under the root for the process to appear.
+pub fn launch(c: *Ctrl, m: *const Msg) !void {
+    const pid = c.dmn.launch(.{
+        .cmd_line = m.cmd_line,
+        .path = m.path,
+        .env = m.env,
+        .inherit_env = m.env_inherit,
+        .debug_subprocesses = m.debug_subprocesses,
+        .no_window = m.no_window,
+        .job = m.job,
+    }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = @errorName(err) }});
+            return;
+        },
+    };
+    c.launch_or_attach_counter += 1;
+    const store = c.storeWriteBegin();
+    defer c.storeWriteEnd();
+    for (m.entry_points) |name| {
+        const entry = try store.alloc(store.root, .entry_point, .null, .zero, pid);
+        try store.equipString(entry, name);
+    }
+    // the reference makes this one for each entry point, so none without
+    const id = try store.alloc(store.root, .launch_msg_id, .null, .zero, pid);
+    id.src_msg_id = m.msg_id;
+}
+
+/// `d_ctrl_thread__attach`: attaches and runs to the handshake.
+pub fn attach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    const good = c.dmn.attach(m.os_id);
+    if (good) {
+        c.launch_or_attach_counter += 1;
+        var unfrozen: [1]Handle = .{.zero};
+        var ctrls: demon.RunCtrls = .{ .run_entities_are_processes = true, .run_entities_are_unfrozen = true };
+        while (true) {
+            const ev = try next_event.next(c, arena, m, &ctrls);
+            switch (ev.kind) {
+                .create_process => {
+                    unfrozen[0] = ev.process;
+                    ctrls.run_entities = &unfrozen;
+                },
+                .halt, .exception, .@"error", .handshake_complete => break,
+                else => {},
+            }
+        }
+    }
+    try c.pushEvents(&.{.{ .kind = .stopped, .cause = .finished, .msg_id = m.msg_id, .os_id = if (good) m.os_id else 0 }});
+}
+
+/// Runs the process `p` alone until it ends, an error, or a halt; the
+/// cause of the stop.
+fn waitForExit(c: *Ctrl, arena: Allocator, m: *const Msg, p: Handle) !EventCause {
+    const only = [1]Handle{p};
+    var ctrls: demon.RunCtrls = .{ .run_entities = &only, .run_entities_are_processes = true, .run_entities_are_unfrozen = true };
+    while (true) {
+        const ev = try next_event.next(c, arena, m, &ctrls);
+        switch (ev.kind) {
+            .exit_process => if (ev.process.eql(p)) return .finished,
+            .@"error" => return .@"error",
+            .halt => return .interrupted_by_halt,
+            else => {},
+        }
+    }
+}
+
+/// `d_ctrl_thread__kill`.
+pub fn kill(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    var cause: EventCause = .finished;
+    const worked = c.dmn.kill(m.entity, m.exit_code);
+    if (worked) cause = try waitForExit(c, arena, m, m.entity);
+    try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
+}
+
+/// `d_ctrl_thread__kill_all`.
+pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    var tasks: std.ArrayList(Handle) = .empty;
+    for (try c.store.ofKind(arena, .process)) |p| try tasks.append(arena, p.handle);
+    var cause: EventCause = .finished;
+    var ctrls: demon.RunCtrls = .{};
+    if (tasks.items.len != 0) while (true) {
+        var i: usize = 0;
+        while (i < tasks.items.len) {
+            if (c.dmn.kill(tasks.items[i], m.exit_code)) {
+                _ = tasks.swapRemove(i);
+            } else i += 1;
+        }
+        const ev = try next_event.next(c, arena, m, &ctrls);
+        switch (ev.kind) {
+            .create_process => try tasks.append(arena, ev.process),
+            .@"error" => {
+                cause = .@"error";
+                break;
+            },
+            .halt => {
+                cause = .interrupted_by_halt;
+                break;
+            },
+            else => {},
+        }
+        if (c.store.count(.process) == 0) break;
+    };
+    try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id }});
+}
+
+/// `d_ctrl_thread__detach`.
+pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    const worked = try c.dmn.detach(m.entity);
+    const cause = try waitForExit(c, arena, m, m.entity);
+    try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
+}
+
+/// `D_MsgKind_SetModuleDebugInfoPath`: closes the old debug info, opens
+/// the new.
+pub fn setModuleDebugInfoPath(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    const module = c.store.fromHandle(m.entity) orelse return;
+    const old = try c.dbgiKeyFromModule(module);
+    if (!old.isZero()) c.di.close(old, false);
+    const path = try paths.normalized(arena, m.path);
+    const timestamp = paths.props(c.io, path).modified;
+    if (path.len != 0) try c.di.open(try c.di.keyFromPathTimestamp(path, timestamp));
+    try c.pushEvents(&.{.{ .kind = .module_debug_info_path_change, .msg_id = m.msg_id, .entity = m.entity, .string = path, .timestamp = timestamp }});
+}
