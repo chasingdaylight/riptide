@@ -232,7 +232,7 @@ The port, in the order it is built. The sizes are the reference's lines of C, he
 | PDB files | the readers of `msf` and `pdb` | 2,800 | rstd (`rstd.pdb`) | #234 |
 | CodeView | the readers of `codeview` | 9,000 | rstd (`rstd.codeview`) | #235 |
 | RDI, its reader | `lib_rdi`, `rdi` | 8,200 | rstd (`rstd.rdi`) | #236 |
-| RDI, its maker | `lib_rdi_make`, `rdi_make` | 7,500 | rstd | #237 |
+| RDI, its maker | `lib_rdi_make`, `rdi_make` | 7,500 | rstd (`rstd.rdi.make`) | #237 |
 | PDB to RDI | `rdi_from_pdb`, `rdi_from_codeview`; run by `riptide rdi` | 6,500 | rstd; the command in `src/debug` | #238 to #240 |
 | Registers and unwinding | `x64`, `arch`, `pe/x64/unwind`, `unwind` | 3,800 | rstd | #241 |
 | Process control | `demon`, `win32/demon` | 4,500 | rstd, Windows only | #242 |
