@@ -131,4 +131,9 @@ pub const entries = [_]Entry{
     e("duplicate", .d, ctrl),
     e("view_code", .f7, 0),
     e("view_designer", .f7, shift),
+    // the line commands, as Visual Studio binds them
+    e("move_lines_up", .up, alt),
+    e("move_lines_down", .down, alt),
+    e("upper_case", .u, ctrl | shift),
+    e("lower_case", .u, ctrl),
 };

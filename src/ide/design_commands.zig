@@ -63,8 +63,9 @@ comptime {
     for (specs, @typeInfo(Kind).@"enum".field_names) |s, n| std.debug.assert(std.mem.eql(u8, s.name, n));
 }
 
-/// The Edit menu's commands, which act on text or on a form.
-pub const edit_menu = [_][]const u8{ "undo", "redo", "", "cut", "copy", "paste", "duplicate", "delete_single", "select_all" };
+/// The Edit menu's commands, which act on text or on a form, then the
+/// line commands, which act on text.
+pub const edit_menu = [_][]const u8{ "undo", "redo", "", "cut", "copy", "paste", "duplicate", "delete_single", "select_all", "", "toggle_comment", "move_lines_up", "move_lines_down", "duplicate_lines", "sort_lines", "upper_case", "lower_case" };
 
 /// The Format menu's commands.
 pub const format_menu = [_][]const u8{
@@ -73,8 +74,9 @@ pub const format_menu = [_][]const u8{
     "tab_order",    "",              "preview",
 };
 
-/// The letters of the Edit menu's commands, Visual Studio's.
-pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 0, 't', 'c', 'p', 'i', 'd', 'a' };
+/// The letters of the Edit menu's commands: Visual Studio's, then the
+/// first free letter of a word of each line command.
+pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 0, 't', 'c', 'p', 'i', 'd', 'a', 0, 'm', 'v', 'w', 'l', 's', 'e', 'o' };
 
 /// The letters of the Format menu's commands.
 pub const format_menu_codepoints = [_]u21{
