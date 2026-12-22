@@ -105,6 +105,11 @@ pub const entries = [_]Entry{
     // the language server's, as Visual Studio binds them
     e("complete", .space, ctrl),
     e("signature_help", .space, ctrl | shift),
+    e("goto_definition", .f12, 0),
+    e("goto_declaration", .f12, ctrl),
+    e("find_references", .f12, shift),
+    e("rename_symbol", .f2, 0),
+    e("goto_symbol", .t, ctrl),
     // code navigation
     e("goto_line", .g, ctrl),
     e("search", .f, ctrl),

@@ -6,12 +6,13 @@
 //! incremental changes) and `shutdown`, logs a message when it starts,
 //! asks the client for its configuration once, and exits at `exit`; it
 //! answers completion, hover, signature help and semantic tokens
-//! (`fake_features.zig`).
+//! (`fake_features.zig`), and navigation (`fake_navigation.zig`).
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
 const apply = @import("apply.zig").apply;
 const fake_features = @import("fake_features.zig");
+const fake_navigation = @import("fake_navigation.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -114,6 +115,13 @@ const Server = struct {
             .{ "textDocument/hover", fake_features.hover },
             .{ "textDocument/signatureHelp", fake_features.signatureHelp },
         };
+        if (params) |p| {
+            const uri = if (field(p, "textDocument")) |d| str(field(d, "uri") orelse .null) orelse "" else "";
+            const position = if (field(p, "position")) |v| lsp.types.position(v) catch null else null;
+            const new_name = if (field(p, "newName")) |v| str(v) orelse "" else "";
+            const query = if (field(p, "query")) |v| str(v) orelse "" else "";
+            if (try fake_navigation.answer(arena, &self.docs, method, uri, position, new_name, query)) |raw| return raw;
+        }
         if (std.mem.eql(u8, method, "textDocument/semanticTokens/full")) {
             const p = params orelse return "null";
             const uri = str(field(field(p, "textDocument") orelse return "null", "uri") orelse return "null") orelse return "null";

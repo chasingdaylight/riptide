@@ -1,6 +1,6 @@
 //! The views of `riptide ui`: the files, the text editor, the designer, its
-//! toolbox and its properties, the build's output and problems, and
-//! placeholders with sample contents until their parts of RIPTIDE come.
+//! toolbox and its properties, the build's output and problems, the
+//! outline, and placeholders until their parts of RIPTIDE come.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
@@ -8,6 +8,7 @@ const files_view = @import("files_view.zig");
 const output_view = @import("output_view.zig");
 const problems_view = @import("problems_view.zig");
 const properties_view = @import("properties_view.zig");
+const symbols_view = @import("symbols_view.zig");
 const text_view = @import("text_view.zig");
 const toolbox_view = @import("toolbox_view.zig");
 
@@ -23,13 +24,11 @@ pub const rules = [_]Rule{
     .{ .name = designer_view.name, .title = "Designer", .build = designer_view.build, .tab_title = designer_view.title },
     .{ .name = toolbox_view.name, .title = "Toolbox", .build = toolbox_view.build },
     .{ .name = properties_view.name, .title = "Properties", .build = properties_view.build },
-    .{ .name = "symbols", .title = "Symbols", .build = symbols },
+    .{ .name = symbols_view.name, .title = "Symbols", .build = symbols_view.build },
     .{ .name = output_view.name, .title = "Output", .build = output_view.build },
     .{ .name = problems_view.name, .title = "Problems", .build = problems_view.build },
     .{ .name = "watch", .title = "Watch", .build = watch },
 };
-
-const symbol_names = [_][]const u8{ "main", "WinMain", "wndProc", "onClick" };
 
 /// A column of rows of text, an em high, below half an em.
 fn begin(ctx: Context) core.Error!void {
@@ -40,16 +39,6 @@ fn begin(ctx: Context) core.Error!void {
 
 fn end(ctx: Context) void {
     _ = ctx.ui.pop(.pref_height);
-}
-
-fn symbols(ctx: Context) core.Error!void {
-    const s = ctx.ui;
-    try begin(ctx);
-    defer end(ctx);
-    for (symbol_names) |line| {
-        _ = try s.setNext(.text_padding, s.top(.font_size));
-        _ = try widgets.label(s, line);
-    }
 }
 
 fn watch(ctx: Context) core.Error!void {
