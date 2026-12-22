@@ -102,6 +102,31 @@ fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range)
     return out.items;
 }
 
+/// The editor's folder of `d`; null where its grammar has no folds.
+pub fn folder(d: *Document) ?editor.Folder {
+    const s = d.syntax orelse return null;
+    if (s.language != .zig) return null;
+    return .{ .ctx = d, .folds = folds };
+}
+
+/// The folds of the text, read again when it changes; none where the tree
+/// cannot be had.
+fn folds(ctx: *anyopaque, arena: Allocator, buf: *text.Buffer) Allocator.Error![]const editor.Fold {
+    const d = docOf(ctx);
+    if (d.folds_version == buf.version) return d.folds;
+    const s = if (d.syntax) |*s| s else return &.{};
+    s.update(&d.buf) catch return &.{};
+    const q = (try d.queries.get(s.language, .folds)) orelse return &.{};
+    const got = try s.folds(arena, &d.buf, q);
+    const gpa = d.buf.gpa;
+    const own = try gpa.alloc(editor.Fold, got.len);
+    for (own, got) |*o, g| o.* = .{ .row = g.row, .last = g.last };
+    gpa.free(d.folds);
+    d.folds = own;
+    d.folds_version = buf.version;
+    return own;
+}
+
 fn indent(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, at: u64, unit: []const u8) Allocator.Error!?[]const u8 {
     const d = docOf(ctx);
     const s = if (d.syntax) |*s| s else return null;

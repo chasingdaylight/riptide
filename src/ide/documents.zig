@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const text = @import("rstd").text;
+const editor = @import("../ui/__root__.zig").editor;
 const syntax = @import("../syntax/__root__.zig");
 
 const Allocator = std.mem.Allocator;
@@ -16,6 +17,9 @@ pub const Document = struct {
     syntax: ?syntax.Syntax = null,
     /// The documents' queries.
     queries: *syntax.Queries,
+    /// The folds of the text at the buffer's version `folds_version`.
+    folds: []editor.Fold = &.{},
+    folds_version: ?u64 = null,
 };
 
 /// What keeps a file from being read.
@@ -43,6 +47,7 @@ pub const Documents = struct {
 
     fn destroy(self: *Documents, d: *Document) void {
         if (d.syntax) |*s| s.deinit();
+        self.gpa.free(d.folds);
         d.buf.deinit();
         self.gpa.free(d.path);
         self.gpa.destroy(d);

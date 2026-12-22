@@ -12,6 +12,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../core/__root__.zig");
+const folds_mod = @import("folds.zig");
 const highlight = @import("highlight.zig");
 const keys = @import("keys.zig");
 const scroll_bar = @import("../widgets/scroll_bar.zig");
@@ -39,6 +40,7 @@ pub const State = struct {
     goto_line: u64 = 0,
     /// The widest line seen, in pixels, for the horizontal scroll range.
     widest_px: f32 = 0,
+    closed: folds_mod.Closed = .{},
 };
 
 pub const Params = struct {
@@ -49,6 +51,7 @@ pub const Params = struct {
     line_numbers: bool = true,
     highlighter: ?highlight.Highlighter = null,
     indenter: ?highlight.Indenter = null,
+    folder: ?folds_mod.Folder = null,
     /// Text whose matches are marked.
     search: []const u8 = "",
     read_only: bool = false,
@@ -80,7 +83,9 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const bar = @floor(main_font_size * 1.5);
     const area: PointF32 = .{ .x = @max(0, dim.x - bar), .y = @max(0, dim.y - bar) };
     const possible_rows: i64 = @as(i64, @intFromFloat(area.y / line_height)) + 1;
-    const total_rows: i64 = @intCast(buf.lineCount());
+    // where the edits begin, for the closed folds to follow them
+    const before = buf.primarySelection().range();
+    const edit_row: ?u64 = if (buf.selections.items.len == 1) buf.lineOf(before.min) else null;
 
     // the scroll offsets settle toward their indices
     inline for (.{ &st.scroll.x, &st.scroll.y }) |pt| {
@@ -119,11 +124,22 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
 
     // go to a line
     const target_first = st.scroll.y.idx;
+    var goto_row: ?u64 = null;
     if (st.goto_line != 0) {
-        const row: i64 = std.math.clamp(@as(i64, @intCast(st.goto_line - 1)), 0, total_rows - 1);
+        const row = @min(st.goto_line - 1, buf.lineCount() - 1);
         st.goto_line = 0;
-        const at = buf.lineStart(@intCast(row));
-        try buf.setSelections(&.{.at(at)}, 0);
+        try buf.setSelections(&.{.at(buf.lineStart(row))}, 0);
+        goto_row = row;
+    }
+
+    // the folds, those a cursor moved into opened
+    const all_folds = if (params.folder) |fo| try fo.folds(fo.ctx, arena, buf) else &.{};
+    st.closed.follow(buf, if (result.edited) edit_row else null);
+    st.closed.settle(all_folds, buf);
+    const hidden: folds_mod.Hidden = try .init(arena, all_folds, &st.closed);
+    const total_rows: i64 = @intCast(hidden.rows(buf.lineCount()));
+    if (goto_row) |line| {
+        const row: i64 = @intCast(hidden.rowOf(line));
         st.center_cursor = !st.contain_cursor or row < target_first + 4 or target_first + possible_rows - 4 < row;
     }
 
@@ -135,11 +151,17 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const lines = try arena.alloc([]const u8, count);
     const ranges = try arena.alloc(Range, count);
     const fstrs = try arena.alloc(FStrList, count);
-    for (lines, ranges, 0..) |*l, *r, i| {
-        r.* = buf.lineRange(@intCast(first + @as(i64, @intCast(i))));
+    const rows = try arena.alloc(u64, count);
+    const marks = try arena.alloc(slice_mod.Mark, if (params.folder != null) count else 0);
+    for (lines, ranges, rows, 0..) |*l, *r, *line, i| {
+        line.* = hidden.lineOf(@intCast(first + @as(i64, @intCast(i))));
+        r.* = buf.lineRange(line.*);
         l.* = try buf.slice(arena, r.*);
         st.widest_px = @max(st.widest_px, @as(f32, @floatFromInt(r.len())) * big_glyph);
     }
+    if (marks.len != 0) for (marks, rows) |*mk, line| {
+        mk.* = if (folds_mod.find(all_folds, line) == null) .none else if (st.closed.has(line)) .closed else .open;
+    };
     {
         const visible: Range = .{ .min = ranges[0].min, .max = ranges[count - 1].max };
         const spans = if (params.highlighter) |h| try h.spans(h.ctx, arena, buf, visible) else &.{};
@@ -152,8 +174,10 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const line_size_x: i64 = @intFromFloat(@max(@max(st.widest_px * 1.5, big_glyph * 120), area.x));
     const range_x: RangeI64 = .{ .min = 0, .max = line_size_x - @as(i64, @intFromFloat(area.x)) };
     const range_y: RangeI64 = .{ .min = 0, .max = total_rows - 1 };
-    const digits = std.math.log10_int(@as(u64, @intCast(last + 1)));
-    const line_num_width = if (params.line_numbers) @floor(big_glyph * @as(f32, @floatFromInt(digits + 3))) else 0;
+    const digits = std.math.log10_int(rows[count - 1] + 1);
+    // and room for the folds' marks
+    const mark_glyphs: u64 = if (marks.len != 0) 2 else 0;
+    const line_num_width = if (params.line_numbers) @floor(big_glyph * @as(f32, @floatFromInt(digits + 3 + mark_glyphs))) else 0;
 
     // the code area
     _ = try ui.setNext(.pref_width, .px(area.x, 1));
@@ -175,7 +199,9 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .line_num_width = line_num_width,
             .margin_float_off = area_box.view_off.x,
             .text_max_width = @floatFromInt(line_size_x),
-            .first_row = @intCast(first),
+            .rows = rows,
+            .marks = marks,
+            .digits = digits + 1,
             .lines = lines,
             .ranges = ranges,
             .fstrs = fstrs,
@@ -184,7 +210,18 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         _ = try ui.push(.focus_active, .on);
         defer _ = ui.pop(.focus_active);
         const sig = try slice_mod.slice(ui, buf, &sp, "code_slice");
-        result.pressed = sig.base.pressed();
+        if (sig.fold) |row| {
+            st.closed.toggle(row);
+            result.pressed = true;
+            // a fold closed over the cursor takes it to its first line
+            const fold = folds_mod.find(all_folds, row);
+            const cursor_line = buf.lineOf(buf.primarySelection().cursor);
+            if (fold) |fo| if (st.closed.has(row) and row < cursor_line and cursor_line <= fo.last) {
+                try buf.setSelections(&.{.at(buf.lineRange(row).max)}, 0);
+                result.moved = true;
+            };
+        }
+        result.pressed = result.pressed or sig.base.pressed();
         if (sig.base.dragging()) {
             result.moved = true;
             if (!sig.base.box.rect.contains(ui.mouse)) st.contain_cursor = true else snap[0] = true;
@@ -193,7 +230,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
 
     // the view follows the cursor
     const cursor = buf.primarySelection().cursor;
-    const cursor_row: i64 = @intCast(buf.lineOf(cursor));
+    const cursor_row: i64 = @intCast(hidden.rowOf(buf.lineOf(cursor)));
     if (st.contain_cursor) {
         st.contain_cursor = false;
         snap = .{ true, true };

@@ -14,15 +14,18 @@ const testing = std.testing;
 const Buffer = text.Buffer;
 const Harness = harness.Harness;
 
-const Fixture = struct {
+/// An editor in a window of 600 by 400 over a buffer of numbered lines.
+pub const Fixture = struct {
     cache: font.Cache,
     h: Harness,
     buf: Buffer,
     st: editor.State = .{},
     code: font.Tag = undefined,
+    folder: ?editor.Folder = null,
 
-    fn init(self: *Fixture, rows: usize) !void {
+    pub fn init(self: *Fixture, rows: usize) !void {
         self.st = .{};
+        self.folder = null;
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
         self.code = try fonts.open(&self.cache, fonts.consolas);
@@ -34,13 +37,13 @@ const Fixture = struct {
         self.h.size = .{ .x = 600, .y = 400 };
     }
 
-    fn deinit(self: *Fixture) void {
+    pub fn deinit(self: *Fixture) void {
         self.h.deinit();
         self.buf.deinit();
         self.cache.deinit();
     }
 
-    fn frame(self: *Fixture, focused: bool) !editor.Result {
+    pub fn frame(self: *Fixture, focused: bool) !editor.Result {
         const ui = try self.h.begin();
         _ = try ui.push(.font_size, 12);
         defer _ = ui.pop(.font_size);
@@ -51,7 +54,7 @@ const Fixture = struct {
         _ = try ui.setNext(.child_layout_axis, .y);
         const host = try ui.buildBoxFromString(0, "host");
         _ = try ui.push(.parent, host);
-        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12 }, "ed");
+        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder }, "ed");
         _ = ui.pop(.parent);
         try self.h.end();
         return r;

@@ -41,8 +41,12 @@ pub const Params = struct {
     /// horizontal scroll, so that they stay in view.
     margin_float_off: f32,
     text_max_width: f32,
-    /// The first row in view.
-    first_row: u64,
+    /// The line each row shows; with folds closed, not one after another.
+    rows: []const u64,
+    /// Each row's fold mark; none at all without folds.
+    marks: []const Mark = &.{},
+    /// The width of the line numbers, in digits, for the marks to line up.
+    digits: u64 = 1,
     /// Each row's text, without its line ending, and its bytes.
     lines: []const []const u8,
     ranges: []const Range,
@@ -50,10 +54,15 @@ pub const Params = struct {
     search: []const u8 = "",
 };
 
+/// A row's fold: none, one open, or one closed.
+pub const Mark = enum { none, open, closed };
+
 pub const Signal = struct {
     base: core.Signal,
     /// The offset under the mouse.
     mouse_off: u64,
+    /// The line whose fold mark was clicked.
+    fold: ?u64 = null,
 };
 
 /// The width of `s`; 0 without a font cache.
@@ -83,6 +92,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
     defer _ = ui.pop(.focus_active);
 
     // the line numbers, then their background
+    var fold: ?u64 = null;
     if (p.line_num_width > 0) {
         _ = try ui.pushTag("floating");
         defer _ = ui.popTag();
@@ -95,10 +105,23 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         _ = try ui.push(.font, p.font);
         _ = try ui.push(.font_size, p.font_size);
         try ui.pushCornerRadius(0);
-        for (p.ranges, 0..) |r, i| {
+        for (p.ranges, p.rows, 0..) |r, row, i| {
             const selected = touches(buf.selections.items, r);
             if (!selected) _ = try ui.setNextTag("weak");
-            _ = try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{p.first_row + i + 1});
+            if (p.marks.len == 0) {
+                _ = try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1});
+                continue;
+            }
+            // a mark takes its row's clicks before the text does
+            const mark = p.marks[i];
+            const glyph = switch (mark) {
+                .none => " ",
+                .open => "\u{25BC}",
+                .closed => "\u{25BA}",
+            };
+            const clickable = if (mark == .none) 0 else flag.mouse_clickable;
+            const box = try ui.buildBoxFromPrint(flag.draw_text | clickable, "{[0]d: >[1]} {[2]s}##fold_{[0]d}", .{ row + 1, p.digits, glyph });
+            if (mark != .none and ui.signalFromBox(box).pressed()) fold = row;
         }
         ui.popCornerRadius();
         _ = ui.pop(.font_size);
@@ -179,7 +202,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         for (p.lines, p.ranges, p.fstrs, 0..) |line, r, fs, i| {
             _ = try ui.setNext(.text_padding, padding);
             _ = try ui.setNext(.tab_size, p.tab_size);
-            const key = try core.Key.fromPrint(arena, top.key, "ln_{x}", .{p.first_row + i});
+            const key = try core.Key.fromPrint(arena, top.key, "ln_{x}", .{p.rows[i]});
             const box = try ui.buildBoxFromKey(flag.disable_text_trunc | flag.draw_text | flag.disable_id_string, key);
             try ui.equipDisplayFstrs(box, &fs);
             const d = try arena.create(LineDraw);
@@ -204,7 +227,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
             ui.equipCustomDraw(box, drawLine, d);
         }
     }
-    return .{ .base = sig, .mouse_off = mouse_off };
+    return .{ .base = sig, .mouse_off = mouse_off, .fold = fold };
 }
 
 /// Whether a selection or cursor is on the line `r`.
