@@ -49,6 +49,8 @@ build: Build,
 /// Every file, listed when first asked for.
 files_arena: std.heap.ArenaAllocator,
 all_files: ?[]const []const u8 = null,
+/// Counts `markStale`, for what reads the folder in its own way (the Git view).
+stales: u64 = 0,
 
 /// The project of the folder `root`, which it copies: its settings and
 /// compilation database read; the tree is read as it is shown, and the
@@ -237,6 +239,7 @@ pub fn forms(self: *Project, arena: Allocator, io: Io) Allocator.Error![]const [
 /// files were written.
 pub fn markStale(self: *Project) void {
     self.tree.stale = true;
+    self.stales += 1;
     self.all_files = null;
     _ = self.files_arena.reset(.retain_capacity);
 }
