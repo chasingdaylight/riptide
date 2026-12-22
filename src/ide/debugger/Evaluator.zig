@@ -2,13 +2,14 @@
 //! evaluation scope for the selected frame of the stopped thread, its
 //! modules and their debug info as the engine has them, read without
 //! waiting, and its memory and registers read through the engine's
-//! caches. Ported from the RAD Debugger's `rd_frame`
-//! (`src/raddbg/raddbg_core.c`: "unpack basic evaluation context",
-//! "produce all debug infos", "produce all eval modules", "build base
-//! evaluation context") and its space hooks (`rd_eval_space_gen`,
-//! `rd_eval_space_read`), commit d33d0a49 of EpicGames/raddebugger; MIT,
-//! Copyright (c) Epic Games Tools. With nothing stopped, the scope has no
-//! thread and no module, as the reference's.
+//! caches and written through it. Ported from the RAD Debugger's
+//! `rd_frame` (`src/raddbg/raddbg_core.c`: "unpack basic evaluation
+//! context", "produce all debug infos", "produce all eval modules", "build
+//! base evaluation context") and its space hooks (`rd_eval_space_gen`,
+//! `rd_eval_space_read`, `rd_eval_space_write`), commit d33d0a49 of
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. With
+//! nothing stopped, the scope has no thread and no module, as the
+//! reference's.
 // cspell:ignore vaddr dbgi cfgs
 
 const std = @import("std");
@@ -23,6 +24,7 @@ const Engine = @import("Engine.zig");
 const entity_sets = @import("entity_sets.zig");
 const frames = @import("frames.zig");
 const snapshot = @import("snapshot.zig");
+const spaces = @import("spaces.zig");
 
 const Allocator = std.mem.Allocator;
 const artifact = rstd.artifact;
@@ -57,6 +59,8 @@ pub const Input = struct {
     thread: Handle = .zero,
     /// The selected frame's registers; null where nothing is stopped.
     regs: ?RegBlock = null,
+    /// The selected frame's canonical frame address.
+    cfa: u64 = 0,
     /// The project's watch expressions, for the `watches` collection.
     watches: []const []const u8 = &.{},
     /// The stopped thread's call stack, for the `call_stack` collection.
@@ -186,8 +190,9 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
         .reg_space = spaceOf(space_kind.registers, in.thread),
         .process_space = spaceOf(space_kind.memory, in.process),
         .modules = modules,
-        .spaces = .{ .user = self, .gen = genHook, .read = readHook },
+        .spaces = .{ .user = self, .gen = genHook, .read = readHook, .write = writeHook },
         .tls_base = tls_base,
+        .cfa = in.cfa,
     }, .{});
     // zwanzig-disable-next-line optional-unwrap -- `scope.begin` always makes the macro map
     const macro_map = s.ir.macro_map.?;
@@ -243,9 +248,9 @@ fn genHook(user: ?*anyopaque, space: core.Space) u64 {
 }
 
 /// `rd_eval_space_read`: process memory through the engine's cache,
-/// without waiting; registers from the selected frame's.
+/// without waiting; registers from the selected frame's. Memory with bytes
+/// that cannot be read fails, unless `info` is there to say which.
 fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceRangeInfo, range: core.Range) bool {
-    _ = info;
     const self: *Evaluator = @ptrCast(@alignCast(user orelse return false));
     switch (space.kind) {
         space_kind.registers => {
@@ -259,11 +264,22 @@ fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceR
         },
         space_kind.memory => {
             const e = self.input.engine orelse return false;
-            const n: usize = @intCast(range.len());
-            return debug.engine.memory.read(e.ctrl, handleOf(space), range.min, out[0..n], null, 0) catch false;
+            return spaces.readMemory(e, handleOf(space), out, info, range) catch false;
         },
         space_kind.meta_ctrl_entity => return entity_sets.read(self.entities, space, out, range),
         space_kind.meta_cfg => return cfg_sets.read(self.cfgs, space, out, range),
         else => return false,
     }
+}
+
+/// `rd_eval_space_write`: a process's memory or a thread's registers,
+/// through the engine. The settings' entries are written by the views.
+fn writeHook(user: ?*anyopaque, space: core.Space, in: []const u8, range: core.Range) bool {
+    const self: *Evaluator = @ptrCast(@alignCast(user orelse return false));
+    const e = self.input.engine orelse return false;
+    return switch (space.kind) {
+        space_kind.memory => spaces.writeMemory(e, handleOf(space), in, range) catch false,
+        space_kind.registers => spaces.writeRegs(e, handleOf(space), in, range) catch false,
+        else => false,
+    };
 }

@@ -7,13 +7,14 @@
 //! should be implicit", "state -> viz blocks", "build table", "build all
 //! cells") and `rd_cell` (`src/raddbg/raddbg_widgets.c`: the indent and
 //! the expander), commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright
-//! (c) Epic Games Tools; without the reference's drag and drop, column
-//! boundaries, multiple cursors, locks, sliders and visualizer cells.
+//! (c) Epic Games Tools; without the reference's drag and drop, multiple
+//! cursors, locks, sliders and visualizer cells.
 // cspell:ignore vnum
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const ui = @import("../../../ui/__root__.zig");
+const boundaries = @import("boundaries.zig");
 const cells = @import("cells.zig");
 const collections = @import("../collections.zig");
 const debug = @import("../../../debug/__root__.zig");
@@ -179,10 +180,18 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     const vis = sl.visible_row_range;
     const list = try eval.viz.rows.windowedFromBlockRanges(c, a, view, &t.ranges, .{ .min = @intCast(vis.min + 1), .max = @intCast(vis.max + 1) });
     const string_params: viz.StringParams = .{ .flags = viz.StringFlag.read_only_display_rules };
-    for (list.rows, 0..) |*wr, local| {
+    // the rows' cells and their shares, then the boundaries between them
+    const infos = try a.alloc(cells.RowInfo, list.rows.len);
+    const keys = try a.alloc(u64, list.rows.len);
+    for (list.rows, infos, keys) |*wr, *info, *key| {
+        info.* = try cells.rowInfo(c, a, opts.rules, &wr.row);
+        boundaries.apply(info, ctx.tab);
+        key.* = wr.row.key.hash();
+    }
+    try boundaries.build(ctx, infos, keys, row_h, contents_w);
+    for (list.rows, infos, 0..) |*wr, info, local| {
         const row = &wr.row;
         const row_num = list.count_before_semantic + local + 1;
-        const info = try cells.rowInfo(c, a, opts.rules, row);
         const depth = row.block.depth() -| 1;
         const selected = row_num == num;
         const row_hash = row.key.hash();
@@ -196,11 +205,9 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
         if (depth > 0) _ = try s.pushTag("weak");
         var expanded = view.expansionFromKey(row.key);
         const was_expanded = expanded;
-        var fixed_w: f32 = 0;
-        for (info.cells) |cell| fixed_w += @floor(cell.em * fs);
         for (info.cells, 0..) |*cell, x| {
             const cell_selected = selected and @as(i64, @intCast(x)) == st.cursor_cell;
-            const width = if (cell.em != 0) @floor(cell.em * fs) else cell.pct * @max(0, contents_w - fixed_w);
+            const width = if (cell.em != 0) @floor(cell.em * fs) else cell.pct * boundaries.room(&info, contents_w, fs);
             const editing_here = cell_selected and st.editing;
             if (cell_selected) _ = try s.setNextTag("pop");
             _ = try s.setNext(.pref_width, .px(width, 1));
