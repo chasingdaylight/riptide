@@ -1,8 +1,11 @@
 //! The views of watch tables (#251): Watch, the project's expressions,
-//! edited in place, and Locals, the selected frame's; after the `watch`
-//! and `locals` views of the RAD Debugger (`src/raddbg/raddbg.mdesk`,
-//! `rd_view_ui` of `src/raddbg/raddbg_core.c`), commit d33d0a49 of
-//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
+//! edited in place; Locals, the selected frame's; Call Stack, the stopped
+//! thread's frames, a click or Return on one selecting it and going to its
+//! line; and Registers, the selected frame's. After the `watch`, `locals`,
+//! `call_stack` and `registers` views of the RAD Debugger
+//! (`src/raddbg/raddbg.mdesk`, `rd_view_ui` of `src/raddbg/raddbg_core.c`),
+//! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
+//! Tools.
 
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");
@@ -17,6 +20,8 @@ const Context = ui.panels.View.Context;
 
 pub const watch_name = "watch";
 pub const locals_name = "locals";
+pub const call_stack_name = "call_stack";
+pub const registers_name = "registers";
 
 fn frameOf(ctx: Context) ?*Frame {
     const p = ctx.user orelse return null;
@@ -35,6 +40,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     in.process = st.process;
     in.thread = st.thread;
     in.regs = row.regs;
+    in.frames = dbg.stack.rows;
     return in;
 }
 
@@ -87,4 +93,29 @@ pub fn buildLocals(ctx: Context) core.Error!void {
     const fr = frameOf(ctx) orelse return;
     if (try notStopped(ctx, fr)) return;
     _ = try build(ctx, fr, "query:locals");
+}
+
+pub fn buildCallStack(ctx: Context) core.Error!void {
+    const fr = frameOf(ctx) orelse return;
+    if (try notStopped(ctx, fr)) return;
+    const out = try build(ctx, fr, "query:call_stack");
+    const f = out.chosen_frame orelse return;
+    try select(fr, ctx.ui.buildArena(), @intCast(f));
+}
+
+/// Selects frame `i`, going to its line where it has one.
+pub fn select(fr: *Frame, arena: std.mem.Allocator, i: usize) core.Error!void {
+    const stack = &fr.debugger.stack;
+    if (i >= stack.rows.len) return;
+    stack.selected = i;
+    fr.debugger.tables.evaluator.invalidate();
+    const p = stack.rows[i].place;
+    if (p.line == 0) return;
+    try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ p.file, p.line }) });
+}
+
+pub fn buildRegisters(ctx: Context) core.Error!void {
+    const fr = frameOf(ctx) orelse return;
+    if (try notStopped(ctx, fr)) return;
+    _ = try build(ctx, fr, "query:registers");
 }

@@ -1,4 +1,5 @@
-//! For the tests: a watch table's rows as text, every row of the tree.
+//! For the tests: a watch table's rows as text, every row of the tree,
+//! as the table writes them.
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
@@ -14,6 +15,9 @@ pub const Row = struct {
     is_error: bool,
     can_expand: bool,
     watch: ?u64,
+    frame: ?u64,
+    /// A third cell's text: a frame's module.
+    third: []const u8,
 };
 
 /// The rows of `query` with `view`'s expansions, in `a`.
@@ -23,9 +27,10 @@ pub fn of(c: *eval.Ctx, a: Allocator, view: *eval.viz.View, rules: *const eval.v
     const out = try a.alloc(Row, list.rows.len);
     for (list.rows, out) |*wr, *o| {
         const info = try cells.rowInfo(c, a, rules, &wr.row);
-        const params: eval.viz.core.StringParams = .{};
+        const params: eval.viz.core.StringParams = .{ .flags = eval.viz.core.StringFlag.read_only_display_rules };
         const expr = try cells.cellText(c, a, &wr.row, &info.cells[0], &params);
         const value: cells.Text = if (info.cells.len > 1) try cells.cellText(c, a, &wr.row, &info.cells[1], &params) else .{};
+        const third: cells.Text = if (info.cells.len > 2) try cells.cellText(c, a, &wr.row, &info.cells[2], &params) else .{};
         o.* = .{
             .depth = wr.row.block.depth() -| 1,
             .expr = expr.value,
@@ -33,6 +38,8 @@ pub fn of(c: *eval.Ctx, a: Allocator, view: *eval.viz.View, rules: *const eval.v
             .is_error = value.is_error,
             .can_expand = info.can_expand,
             .watch = info.watch,
+            .frame = info.frame,
+            .third = third.value,
         };
     }
     return out;

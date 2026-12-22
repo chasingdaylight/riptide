@@ -358,6 +358,17 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     try (try f.frame.projects.get(io)).setWatch(io, 0, "deb_tls");
     _ = try rowsOf(&f, &woke, a, &view, 0, "query:watches", "deb_tls", "5");
     f.frame.debugger.stack.selected = 0;
+    // the call stack's table: each frame's function, from its address
+    {
+        const ev = &f.frame.debugger.tables.evaluator;
+        defer ev.release();
+        ev.invalidate();
+        const c = try ev.scope(0, watch_views.inputOf(&f.frame));
+        const table_rows = try watch_rows.of(c, a, &view, &ev.rules, "query:call_stack");
+        try testing.expectEqual(rows.len, table_rows.len);
+        for (names, table_rows[0..names.len]) |n, tr| try testing.expect(std.mem.find(u8, tr.value, n) != null);
+        try testing.expect(std.mem.find(u8, table_rows[0].value, "[inlined]") != null);
+    }
 
     try f.frame.queue.push("kill_all", .{});
     try stepUntil(&f, &woke, ended);

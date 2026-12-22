@@ -4,7 +4,7 @@
 pub const commands = @import("commands.zig");
 pub const frames = @import("frames.zig");
 pub const place = @import("place.zig");
-pub const stack_views = @import("stack_views.zig");
+pub const call_stack_sets = @import("call_stack_sets.zig");
 pub const collections = @import("collections.zig");
 pub const Evaluator = @import("Evaluator.zig");
 pub const watch = struct {
@@ -18,6 +18,6 @@ pub const Engine = @import("Engine.zig");
 
 test {
     _ = @import("_test/debugger.zig");
-    _ = @import("_test/stack_views.zig");
+    _ = @import("_test/call_stack.zig");
     _ = @import("_test/watch.zig");
 }

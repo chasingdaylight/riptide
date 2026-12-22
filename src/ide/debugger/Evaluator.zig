@@ -15,8 +15,10 @@ const std = @import("std");
 const rstd = @import("rstd");
 const debug = @import("../../debug/__root__.zig");
 const eval = @import("../../debug/eval/__root__.zig");
+const call_stack_sets = @import("call_stack_sets.zig");
 const collections = @import("collections.zig");
 const Engine = @import("Engine.zig");
+const frames = @import("frames.zig");
 
 const Allocator = std.mem.Allocator;
 const artifact = rstd.artifact;
@@ -32,7 +34,13 @@ pub const space_kind = struct {
     pub const memory: u64 = core.SpaceKind.first_user_defined;
     pub const registers: u64 = core.SpaceKind.first_user_defined + 1;
     pub const meta_query: u64 = core.SpaceKind.first_user_defined + 2;
+    /// A frame of the call stack, by its index (`MetaCallStack`).
+    pub const meta_call_stack: u64 = core.SpaceKind.first_user_defined + 3;
 };
+
+/// A frame of the call stack: its instruction, how deep in inlined
+/// functions, its module's name.
+pub const Frame = struct { ip: u64, inline_depth: u64, module: []const u8 };
 
 /// What the scope is made for.
 pub const Input = struct {
@@ -43,6 +51,8 @@ pub const Input = struct {
     regs: ?RegBlock = null,
     /// The project's watch expressions, for the `watches` collection.
     watches: []const []const u8 = &.{},
+    /// The stopped thread's call stack, for the `call_stack` collection.
+    frames: []const frames.Row = &.{},
 };
 
 gpa: Allocator,
@@ -51,6 +61,8 @@ ctx: eval.Ctx,
 arena: std.heap.ArenaAllocator,
 access: ?artifact.Access = null,
 input: Input = .{},
+/// The call stack of `input`, as the `call_stack` collection reads it.
+call_stack: []const Frame = &.{},
 /// The build the scope was made for.
 stamp: ?u64 = null,
 /// A module's debug info was not there yet.
@@ -120,6 +132,10 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     const watches = try a.alloc([]const u8, in.watches.len);
     for (watches, in.watches) |*d, w| d.* = try a.dupe(u8, w);
     self.input.watches = watches;
+    const fs = try a.alloc(Frame, in.frames.len);
+    for (fs, in.frames) |*d, r| d.* = .{ .ip = r.regs.rip, .inline_depth = r.inline_depth, .module = try a.dupe(u8, r.place.module) };
+    self.call_stack = fs;
+    self.input.frames = &.{};
     const regs = in.regs orelse std.mem.zeroes(RegBlock);
     var modules: []const eval.scope.Module = &.{};
     var tls_base: u64 = 0;
@@ -138,7 +154,9 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
         .tls_base = tls_base,
     }, .{});
     // zwanzig-disable-next-line optional-unwrap -- `scope.begin` always makes the macro map
-    try collections.insert(&self.ctx, a, s.ir.macro_map.?);
+    const macro_map = s.ir.macro_map.?;
+    try collections.insert(&self.ctx, a, macro_map);
+    try call_stack_sets.insert(&self.ctx, a, macro_map);
 }
 
 /// The process's modules, with the debug info `e` has loaded; the
