@@ -50,6 +50,7 @@ io: Io,
 arena: std.heap.ArenaAllocator,
 argv: []const []const u8,
 cwd: []const u8,
+env: ?[]const Variable,
 wake: ?Wake,
 group: ?Group,
 takes_input: bool,
@@ -69,9 +70,14 @@ input: std.ArrayList(u8) = .empty,
 input_closed: bool = false,
 end: ?End = null,
 
+/// An environment variable.
+pub const Variable = struct { name: []const u8, value: []const u8 };
+
 pub const Options = struct {
     /// The folder it runs in; empty for the working folder.
     cwd: []const u8 = "",
+    /// Its whole environment; null for this process's.
+    env: ?[]const Variable = null,
     wake: ?Wake = null,
     group: ?Group = null,
     /// Whether it reads standard input, which `write` gives.
@@ -91,6 +97,7 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, options: Options)
         .arena = .init(gpa),
         .argv = &.{},
         .cwd = "",
+        .env = null,
         .wake = options.wake,
         .group = options.group,
         .takes_input = options.input,
@@ -102,6 +109,11 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, options: Options)
     for (argv, copy) |s, *d| d.* = try a.dupe(u8, s);
     self.argv = copy;
     self.cwd = try a.dupe(u8, options.cwd);
+    if (options.env) |env| {
+        const vars = try a.alloc(Variable, env.len);
+        for (env, vars) |v, *d| d.* = .{ .name = try a.dupe(u8, v.name), .value = try a.dupe(u8, v.value) };
+        self.env = vars;
+    }
     self.thread = try std.Thread.spawn(.{}, run, .{self});
     return self;
 }
@@ -179,9 +191,13 @@ fn callWake(self: *Process) void {
 
 fn runChild(self: *Process) End {
     const io = self.io;
+    var map: std.process.Environ.Map = .init(self.gpa);
+    defer map.deinit();
+    if (self.env) |env| for (env) |v| map.put(v.name, v.value) catch return .{ .failed = error.OutOfMemory };
     var child = std.process.spawn(io, .{
         .argv = self.argv,
         .cwd = if (self.cwd.len == 0) .inherit else .{ .path = self.cwd },
+        .environ_map = if (self.env != null) &map else null,
         .stdin = if (self.takes_input) .pipe else .ignore,
         .stdout = .pipe,
         .stderr = .pipe,

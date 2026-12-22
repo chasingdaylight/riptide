@@ -87,8 +87,9 @@ pub fn args(arena: Allocator, kind: Kind, zig: []const u8, step: []const u8, con
 
 /// Starts `zig build STEP` with the configuration `config` in `root`,
 /// ending a run that is going on and forgetting what it wrote. The test
-/// step runs through the protocols (`TestRun`).
-pub fn start(self: *Build, io: Io, kind: Kind, zig: []const u8, step: []const u8, config: ?configurations.Configuration, root: []const u8, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
+/// step runs through the protocols (`TestRun`), only the tests `only` names
+/// when it names some, the others keeping their results (#341).
+pub fn start(self: *Build, io: Io, kind: Kind, zig: []const u8, step: []const u8, config: ?configurations.Configuration, root: []const u8, options: Process.Options, only: ?[]const TestRun.Pick) (Allocator.Error || std.Thread.SpawnError)!void {
     if (self.process) |p| p.finish();
     self.process = null;
     try self.endTests();
@@ -111,10 +112,11 @@ pub fn start(self: *Build, io: Io, kind: Kind, zig: []const u8, step: []const u8
     try protocol.appendSlice(a, &.{ try a.dupe(u8, zig), "build", "--listen=-", "--cache-dir", ".zig-cache" });
     if (config) |c| try protocol.appendSlice(a, try configurations.args(a, c, false));
     self.argv = protocol.items;
+    // the run copies the results it keeps before they are let go of
+    self.test_run = try TestRun.start(self.gpa, io, .{ .argv = self.argv, .root = root, .step = step, .mode = if (kind == .list_tests) .list else .run, .process = o, .only = only, .previous = self.tests });
     _ = self.tests_arena.reset(.retain_capacity);
     self.tests = .{};
     self.tests_seen = 0;
-    self.test_run = try TestRun.start(self.gpa, io, .{ .argv = self.argv, .root = root, .step = step, .mode = if (kind == .list_tests) .list else .run, .process = o });
     self.tests_running = true;
 }
 

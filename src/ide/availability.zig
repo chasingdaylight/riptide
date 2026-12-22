@@ -22,6 +22,7 @@ const git_blame = @import("git_blame.zig");
 const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
 const properties_view = @import("properties_view.zig");
+const tests_view = @import("tests_view.zig");
 const ui = @import("../ui/__root__.zig");
 const Design = @import("../designer/Design.zig");
 const Frame = @import("Frame.zig");
@@ -109,12 +110,15 @@ fn designStatus(frame: *const Frame, d: *const Design, name: []const u8, kind: ?
 
 /// The Build menu's: Stop Build while a build or run goes on, Next and
 /// Previous Problem while there is an error or a warning, and Clear Output
-/// while there is output; Build and Run Program always, starting again
-/// what runs.
+/// while there is output; Run Selected Test while a row of the Tests view
+/// is selected, Run Failed Tests while a test failed; Build and Run
+/// Program always, starting again what runs.
 fn buildStatus(frame: *const Frame, kind: build_commands.Kind) Status {
     return .{ .enabled = switch (kind) {
         .build, .run_program, .run_tests, .list_tests, .select_configuration, .show_compile_command, .find_code_location => true,
         .stop_build => if (frame.projects.current) |*p| p.build.running() else false,
+        .run_selected_test => tests_view.selectedPick(frame) != null,
+        .run_failed_tests => if (frame.projects.current) |*p| tests_view.anyFailed(p.build.tests) else false,
         .next_problem, .prev_problem => for (frame.problem_list.items) |p| {
             if (p.severity != .note) break true;
         } else false,
