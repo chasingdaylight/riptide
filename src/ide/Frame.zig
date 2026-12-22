@@ -119,7 +119,7 @@ find: find_in_files.Find,
 /// A run of `zig init` for New Project, while it goes on.
 new_project: new_project_mod.Run = .{},
 /// What the last run of the build's test step said.
-tests: tests_view.Results,
+tests: tests_view.History,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
