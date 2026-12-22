@@ -6,6 +6,7 @@
 const std = @import("std");
 const design_commands = @import("design_commands.zig");
 const designer_view = @import("designer_view.zig");
+const properties_view = @import("properties_view.zig");
 const ui = @import("../ui/__root__.zig");
 const Design = @import("../designer/Design.zig");
 const Frame = @import("Frame.zig");
@@ -30,6 +31,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     const history = std.mem.eql(u8, name, "undo") or std.mem.eql(u8, name, "redo");
     const checkable: ?bool = if (kind == .tab_order) false else null;
     if (kind == null and editing == null and !history) return .{};
+    if (history and properties_view.fieldEdited(frame, id)) return .{ .enabled = false };
     if (frame.textTab(id)) |t| {
         const d = frame.documents.find(t.expr) orelse return .{ .enabled = false, .checked = checkable };
         if (history) return .{ .enabled = if (std.mem.eql(u8, name, "undo")) d.buf.history.done() > 0 else d.buf.history.undone > 0 };
