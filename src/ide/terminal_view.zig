@@ -153,7 +153,8 @@ fn editEvents(s: *core.State, session: *Terminals.Session) core.Error!void {
             s.eatEvent(n);
             continue;
         }
-        if (ev.kind != .edit or ev.flags & ef.paste == 0) continue;
+        // as the paste command makes it (`ui.commands.controls`)
+        if (ev.kind != .text or ev.flags & ef.paste == 0) continue;
         var bytes: std.ArrayList(u8) = .empty;
         try input.paste(arena, ev.string, session.screen.modes, &bytes);
         try session.send(bytes.items);

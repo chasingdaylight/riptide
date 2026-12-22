@@ -110,7 +110,15 @@ test "ide terminal view: output, keys, paste, a restart and the end with its tab
     try f.key(.c, core.wm.modifier.ctrl);
     try testing.expectEqualStrings("dir\r\x03", fake.written.items);
     fake.written.clearRetainingCapacity();
-    try f.h.push(.{ .kind = .edit, .flags = core.event_flag.paste, .string = "a\nb" });
+    // the paste keys and Edit, Paste run the paste command
+    f.h.clipboard = "a\nb";
+    try f.key(.v, core.wm.modifier.ctrl);
+    try testing.expectEqualStrings("a\rb", fake.written.items);
+    fake.written.clearRetainingCapacity();
+    try f.key(.insert, core.wm.modifier.shift);
+    try testing.expectEqualStrings("a\rb", fake.written.items);
+    fake.written.clearRetainingCapacity();
+    try f.frame.queue.push("paste", .{});
     try f.step();
     try f.step();
     try testing.expectEqualStrings("a\rb", fake.written.items);
