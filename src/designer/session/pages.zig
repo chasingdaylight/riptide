@@ -1,13 +1,19 @@
 //! The pages of the form's tab controls as the designer shows them: one
 //! page of each at a time, chosen by a click on its tab, and only the
-//! controls on it. A control placed on a tab control goes on the page shown.
+//! controls on it, and on the tab controls shown there. A control placed on
+//! a tab control goes on the page shown.
 
 const std = @import("std");
 
 const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 
+const form_pages = Form.pages;
+
 pub const PagesError = error{ InvalidUtf8, PageInUse, OutOfMemory };
+
+/// Which row the designer stacks on top, tab controls aside
+pub const top: form_pages.Top = .last;
 
 /// The page the designer shows of the tab control at `index`, counted from 1
 pub fn shownPage(session: *const Session, index: usize) u16 {
@@ -16,8 +22,8 @@ pub fn shownPage(session: *const Session, index: usize) u16 {
     return @intCast(@max(1, @min(page, tab.pages.len)));
 }
 
-/// Shows `page` of the tab control at `index`; the controls on its other
-/// pages leave the selection
+/// Shows `page` of the tab control at `index`; the controls no longer shown
+/// leave the selection
 pub fn showPage(session: *Session, index: usize, page: u16) error{OutOfMemory}!void {
     try session.shown_pages.put(session.gpa, session.controls.items[index].id, page);
     var k: usize = 0;
@@ -31,44 +37,44 @@ pub fn showPage(session: *Session, index: usize, page: u16) error{OutOfMemory}!v
 }
 
 /// Whether the designer shows the control at `index`: it is on no page, or
-/// on the page shown of its tab control
+/// on the page shown of its tab control, which the designer shows
 pub fn shown(session: *const Session, index: usize) bool {
-    const control = &session.controls.items[index];
-    const tab = tabOf(session, control) orelse return true;
-    return shownPage(session, tab) == control.page;
-}
-
-/// The index of the tab control `name` names, if one has it
-fn tabNamed(session: *const Session, name: []const u8) ?usize {
-    const at = session.current().find(name) orelse return null;
-    return if (session.controls.items[at].kind == .tabs) at else null;
+    const controls = session.controls.items;
+    var at = index;
+    // a loop of pages, which the designer never makes, ends the walk
+    for (controls) |_| {
+        const tab = form_pages.tabOf(controls, at) orelse return true;
+        if (shownPage(session, tab) != controls[at].page) return false;
+        at = tab;
+    }
+    return false;
 }
 
 /// Puts the control at `index` on the page shown of the topmost tab
-/// control its top left corner is on, or on no page
+/// control shown that its top left corner is on, or on no page. A tab
+/// control never goes on a page of itself or of one on its pages.
 pub fn follow(session: *Session, index: usize) void {
-    const control = &session.controls.items[index];
-    if (control.kind == .tabs or control.kind.info().bottom) return;
-    var name: []const u8 = "";
-    var page: u16 = 0;
-    var i = session.controls.items.len;
-    while (i > 0) {
-        i -= 1;
-        const tab = &session.controls.items[i];
-        if (tab.kind != .tabs or tab.pages.len == 0 or !Session.rect(tab).contains(control.x, control.y)) continue;
-        name = tab.name;
-        page = shownPage(session, i);
-        break;
+    const controls = session.controls.items;
+    const control = &controls[index];
+    if (control.kind.info().bottom) return;
+    var under: ?usize = null;
+    for (controls, 0..) |*tab, i| {
+        if (tab.kind != .tabs or tab.pages.len == 0 or i == index or !shown(session, i)) continue;
+        if (!Session.rect(tab).contains(control.x, control.y) or form_pages.within(controls, i, index)) continue;
+        if (under) |u| if (!form_pages.over(controls, top, i, u)) continue;
+        under = i;
     }
+    const name = if (under) |u| controls[u].name else "";
+    const page = if (under) |u| shownPage(session, u) else 0;
     if (control.page == page and std.mem.eql(u8, control.tab, name)) return;
     control.tab = name;
     control.page = page;
 }
 
-/// The controls on the pages of the tab control named `name`, by index
-pub fn onPages(session: *const Session, name: []const u8, out: *std.ArrayList(usize)) error{OutOfMemory}!void {
-    for (session.controls.items, 0..) |*control, i| {
-        if (control.page != 0 and std.mem.eql(u8, control.tab, name)) try out.append(session.gpa, i);
+/// The controls on the pages of the tab control at `tab`, at any depth, by index
+pub fn onPages(session: *const Session, tab: usize, out: *std.ArrayList(usize)) error{OutOfMemory}!void {
+    for (0..session.controls.items.len) |i| {
+        if (form_pages.within(session.controls.items, i, tab)) try out.append(session.gpa, i);
     }
 }
 
@@ -98,5 +104,14 @@ pub fn setPages(session: *Session, index: usize, titles: []const []const u8) Pag
 /// The index of the tab control whose page `control` is on, if it is on one
 pub fn tabOf(session: *const Session, control: *const Form.Control) ?usize {
     if (control.page == 0) return null;
-    return tabNamed(session, control.tab);
+    for (session.controls.items, 0..) |*tab, i| {
+        if (tab.kind == .tabs and std.mem.eql(u8, tab.name, control.tab)) return i;
+    }
+    return null;
+}
+
+/// The indices of the controls from the topmost down, as the designer
+/// stacks them (`Form.pages.over`); allocated with the session's allocator
+pub fn stacking(session: *const Session) error{OutOfMemory}![]usize {
+    return form_pages.stack(session.gpa, session.controls.items, top);
 }

@@ -32,6 +32,7 @@ pub fn sync(h: *Host) error{OutOfMemory}!void {
     const list = h.design.session.controls.items;
     if (same(h, list)) {
         for (h.children.items, list) |*child, *control| try update(h, child, control);
+        try stack(h, false);
         try pages(h);
         return;
     }
@@ -52,7 +53,7 @@ pub fn sync(h: *Host) error{OutOfMemory}!void {
     destroy(h, h.children.items);
     h.children.deinit(gpa);
     h.children = next;
-    stack(h);
+    try stack(h, true);
     try pages(h);
 }
 
@@ -185,26 +186,20 @@ fn update(h: *Host, child: *Child, control: *const Form.Control) error{OutOfMemo
     child.text = copy;
 }
 
-// puts the windows in the controls' order, each over those before it, as
-// the form's program draws them and `Session.hit` finds them
-fn stack(h: *Host) void {
+// stacks the windows as `Session.stacking` says, which is how `Session.hit`
+// finds them: when the order changed, or always when `made` (new windows)
+fn stack(h: *Host, made: bool) error{OutOfMemory}!void {
+    const order = try h.design.session.stacking();
+    defer h.gpa.free(order);
+    const hash = std.hash_map.hashString(std.mem.sliceAsBytes(order));
+    if (!made and hash == h.stacked) return;
+    h.stacked = hash;
+    // null is HWND_TOP
     var above: ?win32.HWND = null;
-    var i = h.children.items.len;
-    while (i > 0) {
-        i -= 1;
+    for (order) |i| {
         const window = h.children.items[i].window orelse continue;
         _ = win32.SetWindowPos(window, above, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
         above = window;
-    }
-    // a tab control goes under the controls on its pages that come before it
-    const session = &h.design.session;
-    i = h.children.items.len;
-    while (i > 0) {
-        i -= 1;
-        const tab = session.tabOf(&session.controls.items[i]) orelse continue;
-        if (tab < i) continue;
-        const window = h.children.items[tab].window orelse continue;
-        _ = win32.SetWindowPos(window, h.children.items[i].window, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
     }
 }
 

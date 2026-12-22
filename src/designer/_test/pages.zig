@@ -4,6 +4,7 @@
 
 const std = @import("std");
 
+const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 const plans = @import("../preview.zig");
 const properties = @import("../properties.zig");
@@ -88,6 +89,45 @@ test "pages: copies of a tab control and the controls on its pages stay on its c
     try testing.expectEqual(null, session.current().problem());
 }
 
+test "pages: a tab control put on a page of another shows with that page, and goes with it" {
+    var session: Session = try .init(testing.allocator, &.{ .width = 400, .height = 300 });
+    defer session.deinit();
+    const outer = try session.add(.tabs, 0, 0);
+    try session.setPages(outer, &.{ "One", "Two" });
+    session.controls.items[outer].width = 300;
+    session.controls.items[outer].height = 200;
+    try session.showPage(outer, 2);
+    const inner = try session.add(.tabs, 20, 40);
+    try testing.expectEqualStrings(session.controls.items[outer].name, session.controls.items[inner].tab);
+    try testing.expectEqual(2, session.controls.items[inner].page);
+    try session.setPages(inner, &.{ "A", "B" });
+    const deep = try session.add(.label, 30, 70);
+    try testing.expectEqualStrings(session.controls.items[inner].name, session.controls.items[deep].tab);
+    try testing.expectEqual(null, session.current().problem());
+    // stacked over the tab controls, and hit before them
+    try testing.expectEqual(deep, (session.hit(32, 72) orelse return error.TestNothingHit).index);
+    try testing.expectEqual(inner, (session.hit(22, 42) orelse return error.TestNothingHit).index);
+    // the inner page goes when the outer one does
+    try session.showPage(outer, 1);
+    try testing.expect(!session.shown(inner) and !session.shown(deep));
+    try testing.expectEqual(outer, (session.hit(32, 72) orelse return error.TestNothingHit).index);
+    // moved along by the outer tab control, keeping their pages
+    const x = session.controls.items[deep].x;
+    try session.selection.only(testing.allocator, outer);
+    try session.moveSelected(8, 0);
+    try testing.expectEqual(x + 8, session.controls.items[deep].x);
+    try testing.expectEqual(2, session.controls.items[inner].page);
+    // never onto a page of itself: the outer one, its corner under the inner one, stays on none
+    try session.showPage(outer, 2);
+    try session.place(inner, .{ .x = 0, .y = 0, .width = 300, .height = 200 });
+    try session.moveSelected(0, 0);
+    try testing.expectEqual(0, session.controls.items[outer].page);
+    try testing.expectEqual(null, session.current().problem());
+    // removed with it
+    try session.removeSelected();
+    try testing.expectEqual(0, session.controls.items.len);
+}
+
 test "pages: the preview shows a tab control's first page" {
     var session: Session = try .init(testing.allocator, &.{ .width = 400, .height = 300 });
     defer session.deinit();
@@ -104,4 +144,21 @@ test "pages: the preview shows a tab control's first page" {
     try testing.expect(plan.children[2].style & visible == 0);
     try testing.expectEqual(0, plan.children[2].tab);
     try testing.expectEqual(2, plan.children[0].pages.len);
+}
+
+test "pages: the preview shows a tab control on a later page of another hidden, with its pages" {
+    const form: Form = .{ .controls = &.{
+        .{ .kind = .tabs, .name = "inner", .width = 100, .height = 100, .pages = &.{ "A", "B" }, .tab = "outer", .page = 2 },
+        .{ .kind = .label, .name = "deep", .width = 10, .height = 10, .tab = "inner", .page = 1 },
+        .{ .kind = .tabs, .name = "outer", .width = 200, .height = 200, .pages = &.{ "One", "Two" } },
+        .{ .kind = .button, .name = "top", .width = 10, .height = 10, .tab = "outer", .page = 1 },
+    } };
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const plan = try plans.plan(arena.allocator(), &form, 96);
+    const visible = 0x10000000;
+    try testing.expect(plan.children[0].style & visible == 0 and plan.children[1].style & visible == 0);
+    try testing.expect(plan.children[2].style & visible != 0 and plan.children[3].style & visible != 0);
+    // stacked as the standard files stack them
+    try testing.expectEqualSlices(usize, &.{ 1, 0, 3, 2 }, plan.stacking);
 }
