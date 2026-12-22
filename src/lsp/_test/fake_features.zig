@@ -20,6 +20,12 @@ pub const capabilities = .{
         .legend = .{ .tokenTypes = &[_][]const u8{ "type", "function" }, .tokenModifiers = &[_][]const u8{} },
         .full = true,
     },
+    .definitionProvider = true,
+    .declarationProvider = true,
+    .referencesProvider = true,
+    .renameProvider = true,
+    .documentSymbolProvider = true,
+    .workspaceSymbolProvider = true,
 };
 
 fn isWord(c: u8) bool {

@@ -3,11 +3,15 @@
 //! as the text changes, the cursor moves or the mouse rests
 //! (`follow.zig`), taken as their answers come (`poll`), and shown
 //! floating over the text (`floating.zig`); and the semantic tokens of
-//! the documents shown (`semantic.zig`).
+//! the documents shown (`semantic.zig`); going to definitions and
+//! references, renaming, the workspace's symbols (`navigate.zig`) and the
+//! outline (`outline.zig`).
 
 const std = @import("std");
 const rstd = @import("rstd");
 const ask = @import("ask.zig");
+const navigate = @import("navigate.zig");
+const outline_mod = @import("outline.zig");
 const semantic_mod = @import("semantic.zig");
 const lsp = @import("../../lsp/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
@@ -81,6 +85,11 @@ call: Call = .{},
 hover: Hover,
 /// The documents' semantic tokens.
 semantic: semantic_mod.Store = .{},
+/// Going to a definition, the references, a rename; the workspace's symbols.
+nav: navigate.Nav = .{},
+symbols: navigate.Symbols = .{},
+/// The Symbols view's.
+outline: outline_mod.Outline = .{},
 
 pub fn init(gpa: Allocator) Assist {
     return .{ .gpa = gpa, .hover = .{ .arena = .init(gpa) } };
@@ -92,6 +101,8 @@ pub fn deinit(self: *Assist) void {
     drop(&self.hover.answer);
     self.hover.arena.deinit();
     self.semantic.deinit(self.gpa);
+    navigate.deinit(self.gpa, &self.nav, &self.symbols);
+    self.outline.deinit(self.gpa);
 }
 
 fn drop(a: *?Answer) void {
@@ -135,7 +146,7 @@ pub fn closeAll(self: *Assist, fr: *Frame) Allocator.Error!void {
 }
 
 /// Takes the answers come since the last frame.
-pub fn poll(self: *Assist, fr: *Frame) Allocator.Error!void {
+pub fn poll(self: *Assist, fr: *Frame, arena: Allocator) Allocator.Error!void {
     if (self.completion.pending) |p| if (ask.take(fr, p)) |a| {
         self.completion.pending = null;
         try self.takeCompletion(fr, a);
@@ -151,6 +162,8 @@ pub fn poll(self: *Assist, fr: *Frame) Allocator.Error!void {
         self.hover.pending = null;
     };
     try semantic_mod.poll(fr);
+    try navigate.poll(fr, arena);
+    try outline_mod.poll(fr);
 }
 
 fn takeCompletion(self: *Assist, fr: *Frame, a: Answer) Allocator.Error!void {

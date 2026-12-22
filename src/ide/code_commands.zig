@@ -1,21 +1,29 @@
 //! The commands that ask the language server about the code at the cursor
-//! of a text tab, and the Code menu; Ctrl+Space and Ctrl+Shift+Space, as
-//! Visual Studio binds them.
+//! of a text tab, and the Code menu; bound as Visual Studio binds them
+//! (Ctrl+Space, Ctrl+Shift+Space, F12, Ctrl+F12, Shift+F12, F2, Ctrl+T).
 
 const std = @import("std");
 const ask = @import("assist/ask.zig");
 const follow = @import("assist/follow.zig");
+const navigate = @import("assist/navigate.zig");
+const text_view = @import("text_view.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
+const Regs = ui.commands.Regs;
 const Spec = ui.commands.Spec;
 
-pub const Kind = enum { complete, signature_help };
+pub const Kind = enum { complete, signature_help, goto_definition, goto_declaration, find_references, rename_symbol, goto_symbol };
 
 pub const specs = [_]Spec{
     .{ .name = "complete", .display_name = "Complete Word", .description = "Lists what the language server would put at the cursor.", .search_tags = "completion,intellisense,suggest" },
     .{ .name = "signature_help", .display_name = "Parameter Info", .description = "Shows the parameters of the call the cursor is in.", .search_tags = "signature,call,intellisense" },
+    .{ .name = "goto_definition", .display_name = "Go To Definition", .description = "Goes to where the name at the cursor is defined.", .search_tags = "definition,navigate,jump" },
+    .{ .name = "goto_declaration", .display_name = "Go To Declaration", .description = "Goes to where the name at the cursor is declared.", .search_tags = "declaration,navigate,jump" },
+    .{ .name = "find_references", .display_name = "Find All References", .description = "Lists the places that use the name at the cursor.", .search_tags = "references,usages,navigate" },
+    .{ .name = "rename_symbol", .display_name = "Rename", .description = "Renames the name at the cursor wherever it is used.", .search_tags = "rename,refactor" },
+    .{ .name = "goto_symbol", .display_name = "Go To Symbol", .description = "Lists the project's symbols whose names match what is typed.", .search_tags = "symbol,workspace,navigate" },
 };
 
 comptime {
@@ -23,16 +31,20 @@ comptime {
 }
 
 /// The Code menu's commands, and their letters.
-pub const menu = [_][]const u8{ "complete", "signature_help" };
-pub const menu_codepoints = [_]u21{ 'w', 'p' };
+pub const menu = [_][]const u8{ "complete", "signature_help", "goto_definition", "goto_declaration", "find_references", "rename_symbol", "goto_symbol" };
+pub const menu_codepoints = [_]u21{ 'w', 'p', 'd', 'e', 'r', 'n', 's' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
 }
 
-/// Runs `kind` in the text tab `id`.
-pub fn run(fr: *Frame, kind: Kind, id: u64, arena: Allocator) Allocator.Error!void {
-    const t = fr.textTab(id) orelse return;
+/// Runs `kind` with `regs`, in the text tab they name.
+pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error!void {
+    if (kind == .goto_symbol) {
+        fr.lister.openItems(navigate.symbols_tag, regs.ui_key);
+        return fr.panel_frame.menu_bar.leave();
+    }
+    const t = fr.textTab(regs.tab) orelse return;
     const doc = fr.documents.find(t.expr) orelse return;
     if (ask.serverOf(fr, doc) == null) return fr.setStatus("No language server runs for this file");
     const as = &fr.assist;
@@ -46,5 +58,17 @@ pub fn run(fr: *Frame, kind: Kind, id: u64, arena: Allocator) Allocator.Error!vo
             try follow.askCompletion(fr, arena, doc, follow.wordStart(&doc.buf, doc.buf.primarySelection().cursor));
         },
         .signature_help => try follow.askCall(fr, arena, doc),
+        .goto_definition => try navigate.begin(fr, arena, doc, .definition, ""),
+        .goto_declaration => try navigate.begin(fr, arena, doc, .declaration, ""),
+        .find_references => try navigate.begin(fr, arena, doc, .references, ""),
+        // the name typed, or the query's row to type it in, with the word at the cursor
+        .rename_symbol => if (regs.string.len != 0) try navigate.begin(fr, arena, doc, .rename, regs.string) else {
+            const st = try fr.panel_frame.states.get(text_view.TabState, t.id);
+            const cursor = doc.buf.primarySelection().cursor;
+            const word = try doc.buf.slice(arena, .{ .min = follow.wordStart(&doc.buf, cursor), .max = follow.wordEnd(&doc.buf, cursor) });
+            st.query.begin(.rename, word);
+        },
+        // run above, without a tab
+        .goto_symbol => {},
     }
 }

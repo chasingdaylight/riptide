@@ -36,15 +36,20 @@ pub fn wordStart(buf: *const Buffer, off: u64) u64 {
     return a;
 }
 
+/// Where the word that starts at `off` ends.
+pub fn wordEnd(buf: *const Buffer, off: u64) u64 {
+    var b = off;
+    while (b < buf.len() and isWord(buf.byteAt(b))) b += 1;
+    return b;
+}
+
 /// The word around `off`, or the character there that is not a space;
 /// null at a space or a line's end.
 fn wordAround(buf: *const Buffer, off: u64) ?[2]u64 {
     if (off >= buf.len()) return null;
     const c = buf.byteAt(off);
     if (!isWord(c)) return if (std.ascii.isWhitespace(c)) null else .{ off, off + 1 };
-    var b = off;
-    while (b < buf.len() and isWord(buf.byteAt(b))) b += 1;
-    return .{ wordStart(buf, off), b };
+    return .{ wordStart(buf, off), wordEnd(buf, off) };
 }
 
 fn isTrigger(c: u8, triggers: []const []const u8) bool {

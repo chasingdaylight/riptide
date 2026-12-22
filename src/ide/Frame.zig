@@ -260,7 +260,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try self.projects.poll();
     try build_commands.poll(self);
     try language_servers.poll(self, arena);
-    try self.assist.poll(self);
+    try self.assist.poll(self, arena);
     _ = try problems.list(self);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
@@ -307,7 +307,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             continue;
         }
         if (std.meta.stringToEnum(code_commands.Kind, c.name)) |kind| {
-            try code_commands.run(self, kind, c.regs.tab, arena);
+            try code_commands.run(self, kind, c.regs, arena);
             continue;
         }
         if (std.meta.stringToEnum(design_commands.Kind, c.name)) |kind| {
@@ -329,7 +329,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename => "",
                 });
             },
             .find_next, .find_prev => if (self.textTab(c.regs.tab)) |t| {

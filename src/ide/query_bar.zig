@@ -26,6 +26,7 @@ pub const Kind = enum {
     open_project,
     save_as,
     new_form,
+    rename,
 
     pub fn displayName(self: Kind) []const u8 {
         return switch (self) {
@@ -37,6 +38,7 @@ pub const Kind = enum {
             .open_project => "Open Project",
             .save_as => "Save As",
             .new_form => "New Form",
+            .rename => "Rename To",
         };
     }
 

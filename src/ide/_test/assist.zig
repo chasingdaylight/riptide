@@ -2,34 +2,19 @@
 //! fake language server `zig build test` builds; and its semantic tokens.
 
 const std = @import("std");
-const build_options = @import("build_options");
 const core = @import("../../ui/core/__root__.zig");
+const fake_project = @import("fake_project.zig");
 const frame_test = @import("frame.zig");
 const semantic = @import("../assist/semantic.zig");
 const Document = @import("../documents.zig").Document;
-const Settings = @import("../../project/Settings.zig");
 const ui = @import("../../ui/__root__.zig");
 
 const testing = std.testing;
-const Io = std.Io;
 const Fixture = frame_test.Fixture;
 const m = core.wm.modifier;
 const CodeColor = ui.editor.CodeColor;
-
-/// Steps until `cond` holds, for five seconds at most.
-fn waitFor(f: *Fixture, comptime cond: fn (*Fixture) bool) !void {
-    for (0..500) |_| {
-        try f.step();
-        if (cond(f)) return;
-        try testing.io.sleep(.fromMilliseconds(10), .awake);
-    }
-    return error.TestTimedOut;
-}
-
-fn running(f: *Fixture) bool {
-    const s = f.frame.servers.get(.zig) orelse return false;
-    return s.state == .running;
-}
+const textOf = fake_project.textOf;
+const waitFor = fake_project.waitFor;
 
 fn listOpen(f: *Fixture) bool {
     return f.frame.assist.completion.open;
@@ -43,23 +28,6 @@ fn hoverShown(f: *Fixture) bool {
     return f.frame.assist.hoverShown();
 }
 
-/// Writes the project's settings, naming the fake server for Zig.
-fn writeSettings(a: std.mem.Allocator, dir: Io.Dir) !void {
-    const io = testing.io;
-    const cwd = try std.process.currentPathAlloc(io, a);
-    var settings: Settings = .init(testing.allocator);
-    defer settings.deinit();
-    settings.zig_server = try testing.allocator.dupe(u8, try Io.Dir.path.resolveAlloc(a, &.{ cwd, build_options.fake_lsp_exe }));
-    const text = try settings.write(testing.allocator);
-    defer testing.allocator.free(text);
-    try dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = text });
-}
-
-fn textOf(a: std.mem.Allocator, f: *Fixture, path: []const u8) ![]const u8 {
-    const doc = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;
-    return doc.buf.slice(a, .{ .min = 0, .max = doc.buf.len() });
-}
-
 test "ide assist: completion as a word is typed, the call helper and hover" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -67,19 +35,11 @@ test "ide assist: completion as a word is typed, the call helper and hover" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try writeSettings(a, tmp.dir);
-    try tmp.dir.writeFile(io, .{ .sub_path = "a.zig", .data = "" });
 
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
-    f.frame.io = io;
-    const root = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
-    try f.frame.queue.push("open_project", .{ .string = root });
-    try f.step();
-    const path = try a.print("{s}/a.zig", .{root});
-    try f.frame.openFile(path);
-    try waitFor(&f, running);
+    const path = try fake_project.open(&f, a, &tmp, "a.zig", "");
 
     // a word begun opens the list; Return puts in the item selected
     try f.typeText("a");
@@ -154,23 +114,14 @@ fn colorAt(a: std.mem.Allocator, f: *Fixture, doc: *Document, at: u64) !?CodeCol
 test "ide assist: semantic tokens over tree-sitter's colors, moved with the text" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    const io = testing.io;
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try writeSettings(a, tmp.dir);
-    try tmp.dir.writeFile(io, .{ .sub_path = "a.zig", .data = "const x: Thing = make(1);\n" });
 
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
-    f.frame.io = io;
-    const root = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
-    try f.frame.queue.push("open_project", .{ .string = root });
-    try f.step();
-    const path = try a.print("{s}/a.zig", .{root});
-    try f.frame.openFile(path);
-    try waitFor(&f, running);
+    const path = try fake_project.open(&f, a, &tmp, "a.zig", "const x: Thing = make(1);\n");
     try waitFor(&f, tokensCame);
     const doc = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;
     // `Thing` a type and `make` a function, as the server says
