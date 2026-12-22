@@ -72,6 +72,18 @@ pub const Result = struct {
     pressed: bool = false,
     /// Ctrl+Shift and the wheel ask for a larger (1) or smaller (-1) font.
     font_step: i2 = 0,
+    /// Under the primary cursor, at the bottom of its line, in the last
+    /// build's place of the editor, while it is in view: what floats at
+    /// the cursor is put there.
+    cursor_anchor: ?PointF32 = null,
+    /// Where the mouse rests on the text, while no button is held.
+    hover: ?Hover = null,
+};
+
+pub const Hover = struct {
+    off: u64,
+    /// Under the mouse, at the bottom of its line.
+    anchor: PointF32,
 };
 
 /// Builds the editor of `buf` in `dim`, the size of its place, keyed by
@@ -161,6 +173,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const rows = try arena.alloc(u64, count);
     const marks = try arena.alloc(slice_mod.Mark, if (params.folder != null) count else 0);
     const severities = try arena.alloc(?notes_mod.Severity, if (params.notes.len != 0) count else 0);
+    const underlines = try arena.alloc([]const notes_mod.Underline, severities.len);
     for (lines, ranges, rows, 0..) |*l, *r, *line, i| {
         line.* = hidden.lineOf(@intCast(first + @as(i64, @intCast(i))));
         r.* = buf.lineRange(line.*);
@@ -178,9 +191,10 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         for (lines, ranges, fstrs) |l, r, *fs| fs.* = try highlight.lineFstrs(arena, fp, &colors, l, r, spans);
         if (params.notes.len != 0) {
             const palette = try notes_mod.colors(ui);
-            for (fstrs, rows, severities) |*fs, line, *sev| {
+            for (fstrs, rows, severities, underlines, lines) |*fs, line, *sev, *u, l| {
                 try notes_mod.appendMessages(arena, fs, fp, &palette, params.notes, line);
                 sev.* = notes_mod.worst(params.notes, line);
+                u.* = try notes_mod.underlines(arena, params.notes, line, l);
             }
         }
     }
@@ -217,6 +231,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .rows = rows,
             .marks = marks,
             .severities = severities,
+            .underlines = underlines,
             .digits = digits + 1,
             .lines = lines,
             .ranges = ranges,
@@ -238,6 +253,11 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             };
         }
         result.pressed = result.pressed or sig.base.pressed();
+        const held = !ui.activeKey(.left).isZero() or !ui.activeKey(.middle).isZero() or !ui.activeKey(.right).isZero();
+        if (sig.base.hovering() and !held and count > 0) {
+            const row_f = std.math.clamp(@floor((ui.mouse.y - sig.base.box.rect.min.y) / line_height), 0, @as(f32, @floatFromInt(count - 1)));
+            result.hover = .{ .off = sig.mouse_off, .anchor = .{ .x = ui.mouse.x, .y = sig.base.box.rect.min.y + (row_f + 1) * line_height } };
+        }
         if (sig.base.dragging()) {
             result.moved = true;
             if (!sig.base.box.rect.contains(ui.mouse)) st.contain_cursor = true else snap[0] = true;
@@ -279,6 +299,16 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         const top = std.math.clamp(target_first, 0, total_rows - 1);
         const delta = @min(0, want_min - top) + @max(0, want_max - (top + possible_rows));
         st.scroll.y.targetIdx(std.math.clamp(st.scroll.y.idx + delta, range_y.min, range_y.max));
+    }
+
+    // where the cursor is in the window, from the last build's places
+    if (first <= cursor_row and cursor_row <= last) {
+        const adv = try cursorAdvance(ui, buf, cursor, params.font, size, tab_px);
+        const r = area_box.rect;
+        result.cursor_anchor = .{
+            .x = r.min.x + line_num_width + size + adv - area_box.view_off.x,
+            .y = r.min.y + @as(f32, @floatFromInt(cursor_row - first + 1)) * line_height - area_box.view_off.y,
+        };
     }
 
     // the scroll bars

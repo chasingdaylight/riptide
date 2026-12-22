@@ -48,6 +48,8 @@ pub const Params = struct {
     marks: []const Mark = &.{},
     /// Each row's most severe note; none at all without notes.
     severities: []const ?notes_mod.Severity = &.{},
+    /// Each row's underlines; none at all without notes.
+    underlines: []const []const notes_mod.Underline = &.{},
     /// The width of the line numbers, in digits, for the marks to line up.
     digits: u64 = 1,
     /// Each row's text, without its line ending, and its bytes.
@@ -227,6 +229,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 .focused = focused,
                 .trail = !dragging,
                 .tint = if (p.severities.len != 0) if (p.severities[i]) |sev| colors.notes[@backingInt(sev)] else null else null,
+                .underlines = if (p.underlines.len != 0) p.underlines[i] else &.{},
                 .search = if (sig.dragging() or sig.released()) "" else p.search,
                 .font_size = p.font_size,
                 .tab_size = p.tab_size,
@@ -314,6 +317,7 @@ const LineDraw = struct {
     trail: bool,
     /// The color of the line's most severe note.
     tint: ?core.RGBAf32,
+    underlines: []const notes_mod.Underline,
     search: []const u8,
     font_size: f32,
     tab_size: f32,
@@ -341,6 +345,15 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
         var color = t;
         color.a *= 0.12;
         _ = try bucket.rect(arena, box.rect, color, 0, 0, 1);
+    }
+
+    // the notes' underlines
+    for (d.underlines) |u| {
+        const a = try d.px(box, d.range.min + u.min);
+        const b = try d.px(box, d.range.min + u.max);
+        const t = @max(1, @floor(d.font_size * 0.1));
+        const y = box.rect.max.y - d.line_height * 0.2;
+        _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = y }, .max = .{ .x = x0 + @max(b, a + 2), .y = y + t } }, d.colors.notes[@backingInt(u.severity)], 0, 0, 0);
     }
 
     // matches of the search

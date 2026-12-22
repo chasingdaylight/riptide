@@ -33,3 +33,29 @@ test "editor notes: the most severe of a line's, and the messages after its text
     try testing.expectEqual(@as(f32, 1), items[4].params.color.r);
     try testing.expectEqual(@as(f32, 0.5), items[2].params.color.r);
 }
+
+test "editor notes: the bytes underlined, and the notes at a column" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const text = "const xyz = 1;";
+    const list = [_]notes.Note{
+        // a range, the word at a column, the end of the line, and none
+        .{ .line = 0, .severity = .@"error", .message = "range", .start = 6, .end = 9 },
+        .{ .line = 0, .severity = .warning, .message = "word", .start = 0 },
+        .{ .line = 0, .severity = .note, .message = "end", .start = 99 },
+        .{ .line = 0, .severity = .note, .message = "line" },
+        .{ .line = 1, .severity = .note, .message = "other", .start = 0 },
+    };
+    const u = try notes.underlines(a, &list, 0, text);
+    try testing.expectEqual(@as(usize, 3), u.len);
+    try testing.expectEqual(@as(u64, 6), u[0].min);
+    try testing.expectEqual(@as(u64, 9), u[0].max);
+    try testing.expectEqual(@as(u64, 5), u[1].max);
+    try testing.expectEqual(@as(u64, text.len - 1), u[2].min);
+    try testing.expectEqual(notes.Severity.note, u[2].severity);
+    const here = try notes.at(a, &list, 0, 7, text);
+    try testing.expectEqual(@as(usize, 1), here.len);
+    try testing.expectEqualStrings("range", here[0].message);
+    try testing.expectEqual(@as(usize, 0), (try notes.at(a, &list, 0, 10, text)).len);
+}

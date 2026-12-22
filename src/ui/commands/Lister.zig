@@ -143,7 +143,7 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
     const row_h = fs * @as(f32, if (self.big_rows) 5 else 3);
     const search_h = ui.topPxHeight();
     const footer_h = fs * 4;
-    const rect = insideWindow(queryRect(content, row_h * @as(f32, @floatFromInt(count)) + search_h + footer_h), window);
+    const rect = widgets.insideWindow(queryRect(content, row_h * @as(f32, @floatFromInt(count)) + search_h + footer_h), window);
     const slow_rate = 1 - std.math.pow(f32, 2, -50 * ui.dt());
     const open_t = try ui.animate(.fromString(.zero, "floating_view_open_lister"), 1, .{ .rate = slow_rate, .reset = self.reset_open });
     self.reset_open = false;
@@ -233,19 +233,6 @@ fn queryRect(content: Bounds, height: f32) Bounds {
         .min = .{ .x = c.x - w / 2, .y = c.y - max_h / 2 },
         .max = .{ .x = c.x + w / 2, .y = c.y - max_h / 2 + h },
     };
-}
-
-/// `rect` moved inside `window` on each axis.
-fn insideWindow(rect: Bounds, window: Bounds) Bounds {
-    var r = rect;
-    inline for (.{ "x", "y" }) |a| {
-        const max_delta = @field(r.max, a) - @field(window.max, a);
-        const min_delta = @field(window.min, a) - @field(r.min, a);
-        const delta = @max(min_delta, 0) - @max(max_delta, 0);
-        @field(r.min, a) += delta;
-        @field(r.max, a) += delta;
-    }
-    return r;
 }
 
 /// The search row: the find icon and the line edit, which has the focus.

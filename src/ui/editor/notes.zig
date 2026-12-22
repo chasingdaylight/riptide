@@ -28,7 +28,57 @@ pub const Note = struct {
     line: u64,
     severity: Severity,
     message: []const u8,
+    /// The bytes of its line it is about, from the line's start, which are
+    /// underlined: the word at `start` where `end` is not after it; none
+    /// without a `start`.
+    start: ?u64 = null,
+    end: ?u64 = null,
 };
+
+/// A part of a line underlined, in bytes from the line's start.
+pub const Underline = struct { min: u64, max: u64, severity: Severity };
+
+/// The underlines of `line`'s notes, whose text is `text`, in `arena`.
+pub fn underlines(arena: Allocator, notes: []const Note, line: u64, text: []const u8) Allocator.Error![]const Underline {
+    var out: std.ArrayList(Underline) = .empty;
+    for (notes) |n| {
+        if (n.line != line) continue;
+        const r = span(n, text) orelse continue;
+        try out.append(arena, .{ .min = r.min, .max = r.max, .severity = n.severity });
+    }
+    return out.items;
+}
+
+/// The bytes of its line note `n` is about, in a line of text `text`: at
+/// least one character, or the word at its start.
+pub fn span(n: Note, text: []const u8) ?struct { min: u64, max: u64 } {
+    const start = @min(n.start orelse return null, text.len);
+    var end = @min(n.end orelse start, text.len);
+    if (end <= start) {
+        end = start;
+        while (end < text.len and isWord(text[end])) end += 1;
+        if (end == start) end = @min(start + 1, text.len);
+    }
+    // the end of a line underlines its last character
+    if (end == start and start > 0) return .{ .min = start - 1, .max = start };
+    return .{ .min = start, .max = end };
+}
+
+fn isWord(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_' or c >= 0x80;
+}
+
+/// The notes of `line` whose bytes hold column `column` of the line, whose
+/// text is `text`, in `arena`.
+pub fn at(arena: Allocator, notes: []const Note, line: u64, column: u64, text: []const u8) Allocator.Error![]const Note {
+    var out: std.ArrayList(Note) = .empty;
+    for (notes) |n| {
+        if (n.line != line) continue;
+        const r = span(n, text) orelse continue;
+        if (r.min <= column and column < @max(r.max, r.min + 1)) try out.append(arena, n);
+    }
+    return out.items;
+}
 
 /// The text colors of the severities, from the theme on `ui`'s stacks.
 pub fn colors(ui: *core.State) Allocator.Error![3]core.RGBAf32 {
