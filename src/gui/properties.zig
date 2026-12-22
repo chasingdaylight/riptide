@@ -90,7 +90,7 @@ fn make(class: [*:0]const u16, text: ?[*:0]const u16, style: u32, ex_style: win3
 pub fn refresh() void {
     busy = true;
     defer busy = false;
-    const session = &app.session;
+    const session = &app.design.session;
     var buf: [128]u8 = undefined;
     if (session.primary()) |index| {
         const control = &session.controls.items[index];
@@ -196,25 +196,26 @@ pub fn apply() void {
     busy = true;
     applyFields() catch app.alert("Out of memory.");
     busy = false;
-    surface.rebuild() catch {};
+    app.design.changed();
+    if (app.host) |h| surface.show(h) catch {};
     refresh();
     app.showTitle();
 }
 
 // the fields applied together are one step of the history
 fn applyFields() error{OutOfMemory}!void {
-    try app.session.begin();
+    try app.design.session.begin();
     applyEach() catch |err| {
-        app.session.end() catch {};
+        app.design.session.end() catch {};
         return err;
     };
-    try app.session.end();
+    try app.design.session.end();
 }
 
 const bad_name = "a name is letters, digits and underscores, does not begin with a digit, and is no keyword of C or Zig";
 
 fn applyEach() error{OutOfMemory}!void {
-    const session = &app.session;
+    const session = &app.design.session;
     const index = session.primary();
     const text = try app.getText(edits[@backingInt(Field.text)]);
     defer app.gpa.free(text);
@@ -267,22 +268,23 @@ fn applyEach() error{OutOfMemory}!void {
 // takes a check box's or the alignment's change into the form at once, as one step
 fn applySetting(id: usize) void {
     if (busy) return;
-    const index = app.session.primary() orelse return;
+    const index = app.design.session.primary() orelse return;
     const done = if (id == alignment_id) alignment: {
         const at = win32.SendMessageW(alignment_list, win32.CB_GETCURSEL, 0, 0);
         if (at < 0 or at >= alignment_labels.len) return;
-        break :alignment app.session.setAlignment(index, std.enums.values(kinds.Alignment)[@intCast(at)]);
+        break :alignment app.design.session.setAlignment(index, std.enums.values(kinds.Alignment)[@intCast(at)]);
     } else flag: {
         const i = id - first_flag_id;
         const on = win32.SendMessageW(boxes[i], win32.BM_GETCHECK, 0, 0) == @backingInt(win32.BST_CHECKED);
-        break :flag app.session.setFlag(index, std.enums.values(kinds.Flag)[i], on);
+        break :flag app.design.session.setFlag(index, std.enums.values(kinds.Flag)[i], on);
     };
     done catch |err| switch (err) {
         error.OutOfMemory => app.alert("Out of memory."),
         // the box or list is hidden then
         error.NoSuchFlag, error.NoAlignment => {},
     };
-    surface.rebuild() catch {};
+    app.design.changed();
+    if (app.host) |h| surface.show(h) catch {};
     refresh();
     app.showTitle();
 }
