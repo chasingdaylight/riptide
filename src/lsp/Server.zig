@@ -6,9 +6,10 @@
 //! diagnostics it publishes. Its messages are read on the process's thread
 //! and handled by the thread that calls `poll`; what it writes to standard
 //! error, and the messages it logs, are kept in `log`. Requests the server
-//! makes are answered: an empty configuration, and null for the rest a
-//! client may be asked (`window/workDoneProgress/create`,
-//! `client/registerCapability`).
+//! makes are answered (`answers.zig`): an empty configuration, null for the
+//! rest a client may be asked (`window/workDoneProgress/create`,
+//! `client/registerCapability`), and its edits (`workspace/applyEdit`)
+//! wait in `asked` for the caller to make them and answer (`answerEdit`).
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
@@ -17,6 +18,7 @@ const sync = @import("sync.zig");
 const samePath = @import("../project/CompileCommands.zig").samePath;
 const Problem = @import("../project/problems.zig").Problem;
 const Requests = @import("Requests.zig");
+const answers = @import("answers.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -42,6 +44,20 @@ pub const Doc = struct {
     seen: u64,
     /// The text the server has.
     text: []u8,
+};
+
+/// Edits the server asks the client to make (`workspace/applyEdit`), in
+/// their own arena.
+pub const EditAsked = struct {
+    arena: std.heap.ArenaAllocator,
+    id: jsonrpc.Id,
+    /// What the server calls them; empty where it does not say.
+    label: []const u8,
+    edits: []const lsp.navigation.FileEdits,
+
+    pub fn deinit(self: *EditAsked) void {
+        self.arena.deinit();
+    }
 };
 
 /// The diagnostics of one file, in their own arena.
@@ -82,6 +98,8 @@ requests: Requests = .{},
 /// `caps_arena`, once it initialized.
 capabilities: Value = .null,
 caps_arena: ?std.heap.ArenaAllocator = null,
+/// The server's edits not yet taken (`takeEdit`).
+asked: std.ArrayList(EditAsked) = .empty,
 
 /// Starts `argv` in the folder `root`, which is absolute, and asks it to
 /// initialize for that folder, as a server of `language_id`.
@@ -132,7 +150,12 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, root: []const u8,
                     .disabledSupport = true,
                 },
             },
-            .workspace = .{ .symbol = .{ .dynamicRegistration = false }, .workspaceEdit = .{ .documentChanges = true } },
+            .workspace = .{
+                .symbol = .{ .dynamicRegistration = false },
+                .workspaceEdit = .{ .documentChanges = true },
+                .applyEdit = true,
+                .executeCommand = .{ .dynamicRegistration = false },
+            },
             .general = .{ .positionEncodings = &[_][]const u8{"utf-16"} },
         },
     }));
@@ -148,7 +171,7 @@ fn nextId(self: *Server) i64 {
 }
 
 /// Writes the body `body`, which it frees, to the server.
-fn send(self: *Server, body: []u8) Allocator.Error!void {
+pub fn send(self: *Server, body: []u8) Allocator.Error!void {
     defer self.gpa.free(body);
     const framed = try lsp.base.frame(self.gpa, body);
     defer self.gpa.free(framed);
@@ -176,6 +199,8 @@ pub fn finish(self: *Server) void {
     self.log.deinit(gpa);
     self.requests.deinit(gpa);
     if (self.caps_arena) |*a| a.deinit();
+    for (self.asked.items) |*e| e.deinit();
+    self.asked.deinit(gpa);
     gpa.destroy(self);
 }
 
@@ -280,7 +305,7 @@ fn handle(self: *Server, body: []const u8) HandleError!void {
                 kept = self.requests.answer(id.number, .{ .arena = arena_state, .result = result, .failed = r.err != null });
             }
         },
-        .request => |r| try self.answer(r.id, r.method, r.params),
+        .request => |r| kept = try answers.answer(self, &arena_state, r.id, r.method, r.params),
         .notification => |n| {
             if (std.mem.eql(u8, n.method, "textDocument/publishDiagnostics")) {
                 const p = try types.publishDiagnostics(arena, n.params orelse return error.BadParams);
@@ -301,25 +326,18 @@ fn handle(self: *Server, body: []const u8) HandleError!void {
     }
 }
 
-/// Answers a request of the server's.
-fn answer(self: *Server, id: jsonrpc.Id, method: []const u8, params: ?Value) Allocator.Error!void {
-    if (std.mem.eql(u8, method, "workspace/configuration")) {
-        // a null for each item asked for: no settings
-        const n = if (params) |p| switch (p) {
-            .object => |o| if (o.get("items")) |items| switch (items) {
-                .array => |a| a.items.len,
-                else => 0,
-            } else 0,
-            else => 0,
-        } else 0;
-        const nulls = try self.gpa.alloc(?u8, n);
-        defer self.gpa.free(nulls);
-        @memset(nulls, null);
-        return self.send(try std.json.Stringify.valueAlloc(self.gpa, .{ .jsonrpc = "2.0", .id = id, .result = nulls }, .{}));
-    }
-    const known = [_][]const u8{ "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability", "window/showMessageRequest" };
-    for (known) |k| if (std.mem.eql(u8, method, k)) return self.send(try jsonrpc.response(self.gpa, id, null));
-    try self.send(try jsonrpc.errorResponse(self.gpa, id, jsonrpc.method_not_found, method));
+/// The first edits the server asked for and that are not yet taken; the
+/// caller owns them, makes them and answers with `answerEdit`.
+pub fn takeEdit(self: *Server) ?EditAsked {
+    if (self.asked.items.len == 0) return null;
+    return self.asked.orderedRemove(0);
+}
+
+/// Tells the server whether the edits it asked for by request `id` were
+/// made, and if not, why.
+pub fn answerEdit(self: *Server, id: jsonrpc.Id, applied: bool, reason: ?[]const u8) Allocator.Error!void {
+    if (self.state == .ended) return;
+    try self.send(try jsonrpc.response(self.gpa, id, .{ .applied = applied, .failureReason = if (applied) null else reason }));
 }
 
 /// Keeps the diagnostics `p` gives for its file, in place of those before.
