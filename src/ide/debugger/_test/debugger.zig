@@ -2,7 +2,8 @@
 //! state and its events kept; breakpoints toggled from the window by F9 and
 //! the margin, kept in the project, and the margins' marks of a file; and a
 //! C debuggee run to a breakpoint through the window's frame, its line
-//! marked, its call stack found (#251), then killed (#250).
+//! marked, its call stack found and its frames' locals read (#251), then
+//! killed (#250).
 // cspell:ignore debuggee debuggees vaddr rdis
 
 const std = @import("std");
@@ -16,6 +17,9 @@ const frame_test = @import("../../_test/frame.zig");
 const harness = @import("../../../ui/core/_test/harness.zig");
 const Availability = @import("../../../ui/commands/Availability.zig");
 const Debugger = @import("../Debugger.zig");
+const eval = @import("../../../debug/eval/__root__.zig");
+const watch_views = @import("../watch/views.zig");
+const watch_rows = @import("watch_rows.zig");
 const Engine = @import("../Engine.zig");
 const Settings = @import("../../../project/Settings.zig");
 const Target = @import("../../../project/debugging.zig").Target;
@@ -244,6 +248,30 @@ fn ended(f: *Fixture) bool {
     return !f.frame.debugger.active();
 }
 
+/// The rows of `query` at frame `i`, once its debug info and the memory
+/// they read are there: every row of `name` says `want`.
+fn rowsOf(f: *Fixture, woke: *Io.Event, a: std.mem.Allocator, view: *eval.viz.View, i: usize, query: []const u8, name: []const u8, want: []const u8) ![]watch_rows.Row {
+    f.frame.debugger.stack.selected = i;
+    const ev = &f.frame.debugger.tables.evaluator;
+    defer ev.release();
+    for (0..600) |_| {
+        ev.invalidate();
+        const c = try ev.scope(0, watch_views.inputOf(&f.frame));
+        const rows = try watch_rows.of(c, a, view, &ev.rules, query);
+        // memory not yet read reads as zeros
+        var vs: usize = 0;
+        var zeros = false;
+        for (rows) |r| {
+            if (!std.mem.eql(u8, r.expr, name)) continue;
+            if (std.mem.eql(u8, r.value, want)) vs += 1 else zeros = true;
+        }
+        if (!ev.pending and vs != 0 and !zeros) return rows;
+        woke.waitTimeout(testing.io, .{ .duration = .{ .raw = .fromMilliseconds(200), .clock = .awake } }) catch {};
+        woke.reset();
+    }
+    return error.TestTimedOut;
+}
+
 /// A path for the settings: absolute, with forward slashes.
 fn settingsPath(a: std.mem.Allocator, cwd: []const u8, p: []const u8) ![]const u8 {
     const full = try Io.Dir.path.resolveAlloc(a, &.{ cwd, p });
@@ -315,6 +343,21 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     }
     try testing.expect(rows[0].inline_depth != 0 and rows[1].inline_depth == 0);
     try testing.expectEqual(rows[0].regs.rip, rows[1].regs.rip);
+
+    // the locals of the inlined function with those of the one it is in, as
+    // the reference lists them, then of that one
+    var view: eval.viz.View = .init(testing.allocator);
+    defer view.deinit();
+    const twice = try rowsOf(&f, &woke, a, &view, 0, "query:locals", "v", "3");
+    try testing.expect(watch_rows.find(twice, "r") != null);
+    const inner = try rowsOf(&f, &woke, a, &view, 1, "query:locals", "v", "3");
+    try testing.expectEqualStrings("3", (watch_rows.find(inner, "v") orelse return error.TestUnexpectedResult).value);
+    const r = watch_rows.find(inner, "r") orelse return error.TestUnexpectedResult;
+    try testing.expect(!r.is_error);
+    // a thread-local in Watch, read at the thread's storage
+    try (try f.frame.projects.get(io)).setWatch(io, 0, "deb_tls");
+    _ = try rowsOf(&f, &woke, a, &view, 0, "query:watches", "deb_tls", "5");
+    f.frame.debugger.stack.selected = 0;
 
     try f.frame.queue.push("kill_all", .{});
     try stepUntil(&f, &woke, ended);

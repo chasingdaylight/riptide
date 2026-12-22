@@ -144,6 +144,19 @@ pub fn toggleBreakpoint(self: *Project, io: Io, file: []const u8, line: u32, col
     return put;
 }
 
+/// Gives watch `i` the expression `text`, or puts a new one where `i` is
+/// past the others, and writes the settings.
+pub fn setWatch(self: *Project, io: Io, i: usize, text: []const u8) SaveError!void {
+    try self.settings.debugging.setWatch(i, text);
+    try self.saveSettings(io);
+}
+
+/// Takes watch `i` out and writes the settings.
+pub fn removeWatch(self: *Project, io: Io, i: usize) SaveError!void {
+    self.settings.debugging.removeWatch(i);
+    try self.saveSettings(io);
+}
+
 /// Reads the settings file again, after it was written.
 pub fn reloadSettings(self: *Project, io: Io) Allocator.Error!void {
     const fresh = try readSettings(self.gpa, io, self.root);

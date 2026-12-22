@@ -313,6 +313,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     try top_bar_mod.build(self, s, top_bar);
     try self.bottomBar(s, bottom_bar);
     try self.panel_frame.build(s, content);
+    // the evaluator lets go of the engine's caches until the next frame
+    self.debugger.tables.evaluator.release();
     // for the next frame's events
     self.window_focused = s.input.window_focused;
     self.menu_open = s.anyCtxMenuIsOpen();

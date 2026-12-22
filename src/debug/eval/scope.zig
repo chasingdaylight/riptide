@@ -42,6 +42,11 @@ pub const Thread = struct {
     process_space: core.Space,
     modules: []const Module,
     spaces: Ctx.SpaceHooks,
+    /// Its thread-local storage for the module at its address, and its
+    /// frame's canonical frame address; the interface's scope gives them
+    /// (`rd_frame`), the engine's does not.
+    tls_base: u64 = 0,
+    cfa: u64 = 0,
 };
 
 /// What the scope adds to the IR context, as the interface's scope does:
@@ -149,14 +154,13 @@ pub fn begin(c: *Ctx, a: Allocator, thread: Thread, options: Options) core.Error
     };
     try c.selectIr(scope.ir);
 
-    // the reference computes neither the TLS base nor the CFA here
     scope.interp = .{
         .primary_space = primary_module.space,
         .reg_arch = primary_module.arch,
         .reg_space = thread.reg_space,
         .module_base = thread_module.vaddr_range.min,
-        .tls_base = 0,
-        .cfa = 0,
+        .tls_base = thread.tls_base,
+        .cfa = thread.cfa,
     };
     try interpret.selectInterpret(c, scope.interp, primary_dbg_info.rdi, ip_voff);
     return scope;

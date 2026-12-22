@@ -14,6 +14,7 @@ const project = @import("../../project/__root__.zig");
 const Engine = @import("Engine.zig");
 const frames = @import("frames.zig");
 const place_mod = @import("place.zig");
+const Tables = @import("watch/Tables.zig");
 
 const Allocator = std.mem.Allocator;
 const dbg_engine = debug.engine;
@@ -68,16 +69,20 @@ place_new: bool = false,
 stop_arena: std.heap.ArenaAllocator,
 /// The stopped thread's call stack, and the frame selected (#251).
 stack: frames.Stack,
+/// The watch tables' evaluator and expansions.
+tables: Tables,
 /// The hash of the breakpoints the last run was sent with.
 run_hash: u64 = 0,
 /// A launch waits for the build to end well.
 launch_after_build: bool = false,
 
 pub fn init(gpa: Allocator) Debugger {
-    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa) };
+    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa) };
 }
 
 pub fn deinit(self: *Debugger) void {
+    // what the evaluator holds of the engine's caches goes first
+    self.tables.deinit();
     if (self.engine) |*e| e.stop();
     self.cmds.deinit(self.gpa);
     self.msgs.deinit(self.gpa);

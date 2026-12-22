@@ -1,6 +1,7 @@
-//! What the project keeps for the debugger: its targets and its
-//! breakpoints, as the RAD Debugger's project file keeps them (the
-//! `target` and `breakpoint` schemas of `src/raddbg/raddbg.mdesk`, and
+//! What the project keeps for the debugger: its targets, its breakpoints
+//! and its watch expressions, as the RAD Debugger's project file keeps them
+//! (the `target`, `breakpoint` and `watch` schemas of
+//! `src/raddbg/raddbg.mdesk`, and
 //! `RD_CmdKind_ToggleBreakpoint` and `RD_CmdKind_RelocateCfg` of
 //! `src/raddbg/raddbg_core.c`, commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools). Paths are kept as the file gives
@@ -44,6 +45,8 @@ pub const Debugging = struct {
     arena: std.heap.ArenaAllocator,
     targets: std.ArrayList(Target) = .empty,
     breakpoints: std.ArrayList(Breakpoint) = .empty,
+    /// The Watch view's expressions, in order (`watch_expression`).
+    watches: std.ArrayList([]const u8) = .empty,
 
     pub fn init(gpa: Allocator) Debugging {
         return .{ .arena = .init(gpa) };
@@ -53,7 +56,7 @@ pub const Debugging = struct {
         self.arena.deinit();
     }
 
-    /// The targets and breakpoints of config text's `root`.
+    /// The targets, breakpoints and watches of config text's `root`.
     pub fn read(self: *Debugging, root: *const Node) Allocator.Error!void {
         const a = self.arena.allocator();
         var it = root.first;
@@ -78,11 +81,13 @@ pub const Debugging = struct {
                     .condition = try field(a, n, "condition"),
                     .enabled = flag(try field(a, n, "enabled"), true),
                 });
+            } else if (std.mem.eql(u8, n.string, "watch_expression")) {
+                try self.watches.append(a, try field(a, n, "expression"));
             }
         }
     }
 
-    /// The targets and breakpoints as config text.
+    /// The targets, breakpoints and watches as config text.
     pub fn write(self: *const Debugging, arena: Allocator) Allocator.Error![]const u8 {
         var parts: std.ArrayList([]const u8) = .empty;
         for (self.targets.items) |t| {
@@ -104,6 +109,11 @@ pub const Debugging = struct {
             try put(arena, n, "address_location", b.address);
             try put(arena, n, "condition", b.condition);
             if (!b.enabled) try put(arena, n, "enabled", "0");
+            try parts.append(arena, try metadesk.text(arena, n));
+        }
+        for (self.watches.items) |w| {
+            const n = try Node.new(arena, null, "watch_expression");
+            try put(arena, n, "expression", w);
             try parts.append(arena, try metadesk.text(arena, n));
         }
         return std.mem.concat(arena, u8, parts.items);
@@ -143,6 +153,21 @@ pub const Debugging = struct {
         const a = self.arena.allocator();
         try self.breakpoints.append(a, .{ .address = try a.dupe(u8, expr) });
         return true;
+    }
+
+    /// A watch's expression edited: watch `i` given `text`, or a new one
+    /// put after the others where `i` is past them and `text` is not empty,
+    /// as the reference commits an edited watch row.
+    pub fn setWatch(self: *Debugging, i: usize, text: []const u8) Allocator.Error!void {
+        const a = self.arena.allocator();
+        if (i < self.watches.items.len) {
+            self.watches.items[i] = try a.dupe(u8, text);
+        } else if (text.len != 0) try self.watches.append(a, try a.dupe(u8, text));
+    }
+
+    /// Takes watch `i` out, where there is one.
+    pub fn removeWatch(self: *Debugging, i: usize) void {
+        if (i < self.watches.items.len) _ = self.watches.orderedRemove(i);
     }
 };
 
