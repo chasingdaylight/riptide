@@ -2,8 +2,8 @@
 //! debugger: the priority margin, with the selected thread's next line
 //! (in the frame selected in its call stack, colored as unwound when that
 //! is not its own), and the catchall margin, with the other threads and
-//! the breakpoints; each row's empty margin shows what a click would put
-//! there.
+//! the breakpoints; the priority margin also has the line a run goes to,
+//! faint; each row's empty margin shows what a click would put there.
 //!
 //! After the priority and catchall margins of `rd_code_slice`
 //! (`src/raddbg/raddbg_widgets.c`) and its `rd_thread_box_draw_extensions`
@@ -43,7 +43,8 @@ pub const Mark = struct {
     id: u64 = 0,
 };
 
-pub const Kind = enum { breakpoint, thread };
+/// `run_to` is the line a run goes to, faint in the priority margin.
+pub const Kind = enum { breakpoint, thread, run_to };
 
 /// A click in a margin.
 pub const Click = struct {
@@ -118,13 +119,19 @@ pub fn build(ui: *State, top: *Box, p: Params) fnt.Error!?Click {
             if (!first) continue;
             _ = try ui.push(.parent, row);
             var any = false;
+            var run_to = false;
             for (p.marks, 0..) |mk, idx| {
                 if (mk.line != line) continue;
                 const here = switch (mk.kind) {
                     .thread => mk.selected == priority,
                     .breakpoint => !priority,
+                    .run_to => priority,
                 };
                 if (!here) continue;
+                if (mk.kind == .run_to) {
+                    run_to = true;
+                    continue;
+                }
                 any = true;
                 if (try markBox(ui, top, p, mk, colors)) |sig| {
                     if (sig.clicked()) click = .{ .line = line, .priority = priority, .mark = idx, .shift = sig.event_flags & core.wm.modifier.shift != 0 };
@@ -132,7 +139,7 @@ pub fn build(ui: *State, top: *Box, p: Params) fnt.Error!?Click {
             }
             _ = ui.pop(.parent);
             const sig = ui.signalFromBox(row);
-            if (sig.hovering() and !any) {
+            if ((sig.hovering() or run_to) and !any) {
                 var color = if (priority) colors.thread_hint else colors.breakpoint;
                 color.a *= 0.2;
                 if (priority) {
@@ -173,6 +180,7 @@ fn markBox(ui: *State, top: *Box, p: Params, mk: Mark, colors: Colors) fnt.Error
             ui.equipCustomDraw(box, drawMark, d);
             return ui.signalFromBox(box);
         },
+        .run_to => return null,
         .breakpoint => {
             var color = colors.breakpoint;
             if (mk.disabled) color = .{ .r = color.r * 0.45, .g = color.g * 0.45, .b = color.b * 0.45, .a = color.a * 0.45 };

@@ -77,6 +77,10 @@ tables: Tables,
 run_hash: u64 = 0,
 /// What the last launch that failed said; cleared at each launch.
 launch_error: std.ArrayList(u8) = .empty,
+/// `run_to_line`: the file and line the run goes to, with a breakpoint
+/// for the selected thread alone, until the next stop.
+run_to_file: std.ArrayList(u8) = .empty,
+run_to_line: u32 = 0,
 /// A launch waits for the build to end well.
 launch_after_build: bool = false,
 
@@ -94,6 +98,7 @@ pub fn deinit(self: *Debugger) void {
     self.stop_arena.deinit();
     self.stack.deinit();
     self.launch_error.deinit(self.gpa);
+    self.run_to_file.deinit(self.gpa);
 }
 
 pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
@@ -171,19 +176,30 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
         if (need_run) {
             self.run_hash = hashBreakpoints(in.breakpoints);
             // kept until sent, which may be after the caller's arena is gone
-            const bps = try a.alloc(dbg_engine.Breakpoint, in.breakpoints.len);
-            for (bps, in.breakpoints) |*d, b| {
+            const extra: usize = if (self.run_to_line != 0) 1 else 0;
+            const bps = try a.alloc(dbg_engine.Breakpoint, in.breakpoints.len + extra);
+            for (bps[0..in.breakpoints.len], in.breakpoints) |*d, b| {
                 d.* = b;
                 d.file_path = try a.dupe(u8, b.file_path);
                 d.vaddr_expr = try a.dupe(u8, b.vaddr_expr);
                 d.condition = try a.dupe(u8, b.condition);
             }
-            try self.msgs.append(self.gpa, .{ .kind = .run, .msg_id = self.newId(), .user_bps = bps });
+            // `run_extra_bps` of `D_CmdKind_RunToLine`
+            if (extra != 0) bps[bps.len - 1] = .{
+                .flags = .{ .break_selected_thread_only = true },
+                .file_path = try a.dupe(u8, self.run_to_file.items),
+                .line = self.run_to_line,
+            };
+            const thread: dbg_engine.Handle = if (self.stopped) |s| s.thread else .zero;
+            try self.msgs.append(self.gpa, .{ .kind = .run, .msg_id = self.newId(), .user_bps = bps, .entity = thread });
             self.running = true;
         }
     }
     self.cmds.clearRetainingCapacity();
-    if (no_target) return error.NoTarget;
+    if (no_target) {
+        self.endRunTo();
+        return error.NoTarget;
+    }
 }
 
 fn newId(self: *Debugger) dbg_engine.MsgId {
@@ -222,6 +238,21 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
         .no_window = true,
         .job = if (self.engine) |e| e.job else null,
     };
+}
+
+/// `run_to_line`: the next run, or launch and run, goes to line `line` of
+/// `file` (absolute), with a breakpoint there for the selected thread
+/// alone until the next stop.
+pub fn setRunTo(self: *Debugger, file: []const u8, line: u32) Allocator.Error!void {
+    self.run_to_file.clearRetainingCapacity();
+    try self.run_to_file.appendSlice(self.gpa, file);
+    self.run_to_line = line;
+}
+
+/// The run to a line is over.
+fn endRunTo(self: *Debugger) void {
+    self.run_to_file.clearRetainingCapacity();
+    self.run_to_line = 0;
 }
 
 /// `d_halt`: the debuggees stop where they are; nothing without an engine.
@@ -270,7 +301,7 @@ pub fn poll(self: *Debugger, arena: Allocator) Allocator.Error![]const Event {
     const evs = try e.ctrl.popEvents(arena);
     try self.apply(evs);
     try self.resolvePlace();
-    if (self.stopped) |s| if (self.engine) |*eng| try self.stack.resolve(eng, s.process, s.thread);
+    if (self.stopped) |s| if (self.engine) |*eng| if (!self.running) try self.stack.resolve(eng, s.process, s.thread);
     return evs;
 }
 
@@ -293,6 +324,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             self.stopped = null;
             self.place_pending = false;
             self.place_quiet = false;
+            self.endRunTo();
             self.stack.clear();
             if (!ev.entity.isZero() and !ev.parent.isZero()) {
                 self.stopped = .{ .thread = ev.entity, .process = ev.parent, .vaddr = ev.rip_vaddr };
@@ -308,6 +340,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
         .end_proc => {
             self.processes -|= 1;
             if (self.processes == 0) {
+                self.endRunTo();
                 self.stopped = null;
                 self.stack.clear();
             }

@@ -113,6 +113,7 @@ pub const entries = [_]Entry{
     e("step_into", .f11, 0),
     e("step_over", .f10, 0),
     e("toggle_breakpoint", .f9, 0),
+    e("run_to_line", .f10, ctrl),
     // the language server's, as Visual Studio binds them
     e("complete", .space, ctrl),
     e("signature_help", .space, ctrl | shift),
