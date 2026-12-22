@@ -1,12 +1,15 @@
-//! The views of `riptide ui`: the files and the text editor, and
-//! placeholders with sample contents until their parts of RIPTIDE come.
+//! The views of `riptide ui`: the files, the text editor, the designer, its
+//! toolbox and its properties, and placeholders with sample contents until
+//! their parts of RIPTIDE come.
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 const designer_view = @import("designer_view.zig");
 const files_view = @import("files_view.zig");
+const properties_view = @import("properties_view.zig");
 const text_view = @import("text_view.zig");
+const toolbox_view = @import("toolbox_view.zig");
 
 const core = ui.core;
 const flag = core.box_flag;
@@ -18,6 +21,8 @@ pub const rules = [_]Rule{
     .{ .name = "files", .title = "Files", .build = files_view.build },
     .{ .name = text_view.name, .title = "Text", .build = text_view.build, .tab_title = text_view.title },
     .{ .name = designer_view.name, .title = "Designer", .build = designer_view.build, .tab_title = designer_view.title },
+    .{ .name = toolbox_view.name, .title = "Toolbox", .build = toolbox_view.build },
+    .{ .name = properties_view.name, .title = "Properties", .build = properties_view.build },
     .{ .name = "symbols", .title = "Symbols", .build = symbols },
     .{ .name = "output", .title = "Output", .build = output },
     .{ .name = "watch", .title = "Watch", .build = watch },

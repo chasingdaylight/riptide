@@ -19,9 +19,11 @@ const form_files = @import("../code/files.zig");
 const Design = @import("../designer/Design.zig");
 const files_view = @import("files_view.zig");
 const help_menu = @import("help_menu.zig");
+const properties_view = @import("properties_view.zig");
 const query_bar = @import("query_bar.zig");
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
+const toolbox_view = @import("toolbox_view.zig");
 const views = @import("views.zig");
 const font = @import("rstd").rgl.font.cache;
 
@@ -240,7 +242,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                     error.InvalidUtf8 => self.status = "Not saved: the text is not valid UTF-8 for a UTF-16 file",
                     error.CannotWrite => self.status = "Not saved: the file could not be written",
                 };
-            } else if (self.designOfTab(c.regs.tab)) |d| {
+            } else if (self.commandDesign(c.regs.tab)) |d| {
                 const io = self.io orelse continue;
                 if (d.busy) continue;
                 if (try d.save(io, arena)) |why| self.setStatus(why);
@@ -249,7 +251,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 const d = self.documents.find(t.expr) orelse continue;
                 const done = if (std.mem.eql(u8, c.name, "undo")) try d.buf.undo() else try d.buf.redo();
                 if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
-            } else if (self.designOfTab(c.regs.tab)) |d| {
+            } else if (self.commandDesign(c.regs.tab)) |d| {
                 if (d.busy) continue;
                 const done = if (std.mem.eql(u8, c.name, "undo")) try d.session.undo() else try d.session.redo();
                 if (done) d.changed();
@@ -284,6 +286,21 @@ fn designOfTab(self: *Frame, id: panels.Panel.Id) ?*Design {
     if (!std.mem.eql(u8, t.view, designer_view.name)) return null;
     const entry = self.designs.find(t.expr) orelse return null;
     return entry.design();
+}
+
+/// The form a command run in tab `id` acts on: a designer tab's, or for the
+/// toolbox and the properties, the form they show.
+fn commandDesign(self: *Frame, id: panels.Panel.Id) ?*Design {
+    if (self.designOfTab(id)) |d| return d;
+    const t = self.tree.tabFromId(id) orelse return null;
+    const shows_target = std.mem.eql(u8, t.view, toolbox_view.name) or std.mem.eql(u8, t.view, properties_view.name);
+    return if (shows_target) self.targetDesign() else null;
+}
+
+/// The form of the designer tab that last had the focus, which the toolbox
+/// and the properties act on, while it is open.
+pub fn targetDesign(self: *Frame) ?*Design {
+    return self.designOfTab(self.last_design_tab);
 }
 
 /// Shows `text` in the status bar, cut to fit its buffer.

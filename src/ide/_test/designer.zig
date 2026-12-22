@@ -1,13 +1,19 @@
 //! Tests: a form's file opens in a designer tab, which says where its
 //! surface goes; the same form is one tab by any of its files; undo and
-//! save act on the form; a file that gives no form says why.
+//! save act on the form; a file that gives no form says why; the toolbox
+//! and the properties act on the form last focused.
 
 const std = @import("std");
 const designer_view = @import("../designer_view.zig");
 const frame_test = @import("frame.zig");
+const kinds = @import("../../form/kinds.zig");
+const properties_view = @import("../properties_view.zig");
+const toolbox_view = @import("../toolbox_view.zig");
+const Panel = @import("../../ui/panels/Panel.zig");
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
+const Tab = Panel.Tab;
 
 test "ide designer: a form opens in a designer tab, placed, undone and saved" {
     var tmp = testing.tmpDir(.{});
@@ -77,4 +83,54 @@ test "ide designer: a file that gives no form says why, and is read again when o
     try f.frame.queue.push("open", .{ .string = path });
     for (0..2) |_| try f.step();
     try testing.expectEqual(@as(usize, 1), f.frame.placements.items.len);
+}
+
+/// The panel and tab of the view `view`.
+fn tabOf(f: *Fixture, view: []const u8) !struct { *Panel, *Tab } {
+    var it: ?*Panel = f.frame.tree.root;
+    while (it) |p| : (it = p.nextPre(f.frame.tree.root)) for (p.tabs.items) |t| {
+        if (std.mem.eql(u8, t.view, view)) return .{ p, t };
+    };
+    return error.TestUnexpectedResult;
+}
+
+test "ide designer: the toolbox picks the tool of the form focused, and save from the properties writes it" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const path = try arena.allocator().print(".zig-cache/tmp/{s}/t.form.zig", .{tmp.sub_path});
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    // tall enough for the toolbox's first rows
+    f.h.size = .{ .x = 800, .y = 900 };
+    f.frame.io = io;
+    for (0..2) |_| try f.step();
+    try testing.expect(f.frame.targetDesign() == null);
+    try f.frame.queue.push("open", .{ .string = path });
+    for (0..3) |_| try f.step();
+    const d = f.frame.targetDesign() orelse return error.TestUnexpectedResult;
+
+    const toolbox = try tabOf(&f, toolbox_view.name);
+    f.frame.tree.focusTab(toolbox[0], toolbox[1]);
+    for (0..3) |_| try f.step();
+    // Pointer is the first row, then Label and Button
+    try f.click(.left, "###tool_2");
+    try testing.expectEqual(kinds.Kind.label, d.tool orelse return error.TestUnexpectedResult);
+    try testing.expectEqual(toolbox[0], f.frame.tree.focused);
+    try f.key(.down, 0);
+    try testing.expectEqual(kinds.Kind.button, d.tool orelse return error.TestUnexpectedResult);
+    try f.click(.left, "###tool_1");
+    try testing.expect(d.tool == null);
+
+    _ = try d.session.add(.button, 10, 10);
+    const props = try tabOf(&f, properties_view.name);
+    try f.frame.queue.push("save", .{ .tab = props[1].id });
+    try f.step();
+    try testing.expect(!d.session.dirty());
+    const written = try tmp.dir.readFileAlloc(io, "t.form.zig", arena.allocator(), .limited(1 << 16));
+    try testing.expect(std.mem.find(u8, written, "button1") != null);
 }
