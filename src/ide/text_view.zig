@@ -186,7 +186,7 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 if (line != 0) st.ed.goto_line = line;
                 q.close();
             },
-            .open, .open_project, .new_project, .new_minimal_project => {
+            .open, .open_project, .new_project, .new_minimal_project, .add_target => {
                 try fr.queue.push(@tagName(q.kind), .{ .tab = tab.id, .string = q.text() });
                 q.close();
             },
