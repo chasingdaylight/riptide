@@ -1,0 +1,317 @@
+//! The control thread: it owns the demon, takes the interface's messages,
+//! runs the debuggees and sends events back, and keeps the entity store
+//! those events describe. Ported from the RAD Debugger's
+//! `dbg_engine/dbg_engine_ctrl.c` (`D_CtrlState`, the user and control
+//! queues, `d_ctrl_thread__entry_point`) at d33d0a49 (MIT; Epic Games
+//! Tools). The queues hold copies of messages and events in arenas rather
+//! than serialized in ring buffers; one entity store serves both threads,
+//! under a lock, where the reference keeps one for each.
+// cspell:ignore vaddr dbgi Uncancelable
+
+const std = @import("std");
+const rstd = @import("rstd");
+const types = @import("types.zig");
+const entities = @import("entities.zig");
+const module_info = @import("module_info.zig");
+const info = @import("../info/__root__.zig");
+const ops = @import("ops.zig");
+const run = @import("run.zig");
+
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
+const Atomic = std.atomic.Value;
+const demon = rstd.demon;
+const Msg = types.Msg;
+const Event = types.Event;
+const Handle = types.Handle;
+const DebugInfo = info.DebugInfo;
+
+const Ctrl = @This();
+
+pub const Options = struct {
+    /// How long a run waits for a module's debug info before it resolves
+    /// breakpoints without it; the reference waits for as long as it takes.
+    debug_info_wait_us: u64 = 60 * std.time.us_per_s,
+};
+
+gpa: Allocator,
+io: Io,
+di: *DebugInfo,
+opts: Options,
+dmn: demon.Demon,
+thread: std.Thread = undefined,
+modules: module_info.Cache,
+
+/// The messages the control thread has yet to take, in `msg_arena`.
+msg_mutex: Io.Mutex = .init,
+msg_cv: Io.Condition = .init,
+msg_arena: std.heap.ArenaAllocator,
+msgs: std.ArrayList(Msg) = .empty,
+quit: bool = false,
+
+/// The events the interface has yet to take, in `event_arena`.
+event_mutex: Io.Mutex = .init,
+event_cv: Io.Condition = .init,
+event_arena: std.heap.ArenaAllocator,
+events: std.ArrayList(Event) = .empty,
+
+/// Written by the control thread only; read by others under a shared lock.
+store_lock: Io.RwLock = .init,
+store: entities.Store,
+
+run_gen: Atomic(u64) = .init(0),
+mem_gen: Atomic(u64) = .init(0),
+reg_gen: Atomic(u64) = .init(0),
+run_state: Atomic(bool) = .init(false),
+
+/// Called after events are pushed, from the control thread.
+wakeup_hook: ?*const fn (ctx: ?*anyopaque) void = null,
+wakeup_ctx: ?*anyopaque = null,
+
+// The control thread's own state.
+launch_or_attach_counter: u64 = 0,
+process_counter: u64 = 0,
+/// Demon events taken from a run and not yet handled, from `dmn_head` on.
+dmn_arena: std.heap.ArenaAllocator,
+dmn_events: std.ArrayList(demon.Event) = .empty,
+dmn_head: usize = 0,
+user_entry_points_arena: std.heap.ArenaAllocator,
+user_entry_points: []const []const u8 = &.{},
+
+pub const InitError = Allocator.Error || std.Thread.SpawnError;
+
+/// Starts the control thread. `di` must outlive the result.
+pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ctrl {
+    const c = try gpa.create(Ctrl);
+    errdefer gpa.destroy(c);
+    c.* = .{
+        .gpa = gpa,
+        .io = io,
+        .di = di,
+        .opts = opts,
+        .dmn = try .init(gpa),
+        .modules = .init(gpa, io),
+        .msg_arena = .init(gpa),
+        .event_arena = .init(gpa),
+        .store = undefined,
+        .dmn_arena = .init(gpa),
+        .user_entry_points_arena = .init(gpa),
+    };
+    errdefer c.freeState();
+    c.store = try .init(gpa);
+    errdefer c.store.deinit();
+    c.thread = try std.Thread.spawn(.{}, entryPoint, .{c});
+    return c;
+}
+
+/// Kills every process still debugged, waits for that, and ends the
+/// control thread.
+pub fn deinit(c: *Ctrl) void {
+    {
+        c.msg_mutex.lockUncancelable(c.io);
+        defer c.msg_mutex.unlock(c.io);
+        c.msgs.append(c.gpa, .{ .kind = .kill_all }) catch {};
+        c.quit = true;
+        c.msg_cv.broadcast(c.io);
+    }
+    c.thread.join();
+    c.store.deinit();
+    c.freeState();
+    c.gpa.destroy(c);
+}
+
+fn freeState(c: *Ctrl) void {
+    c.dmn.deinit();
+    c.modules.deinit();
+    c.msgs.deinit(c.gpa);
+    c.msg_arena.deinit();
+    c.events.deinit(c.gpa);
+    c.event_arena.deinit();
+    c.dmn_events.deinit(c.gpa);
+    c.dmn_arena.deinit();
+    c.user_entry_points_arena.deinit();
+}
+
+/// `d_u2c_push_msgs`: queues copies of `msgs` for the control thread.
+pub fn pushMsgs(c: *Ctrl, msgs: []const Msg) Allocator.Error!void {
+    c.msg_mutex.lockUncancelable(c.io);
+    defer c.msg_mutex.unlock(c.io);
+    try c.msgs.ensureUnusedCapacity(c.gpa, msgs.len);
+    for (msgs) |m| c.msgs.appendAssumeCapacity(try m.clone(c.msg_arena.allocator()));
+    c.msg_cv.broadcast(c.io);
+}
+
+/// `d_c2u_pop_events`: the events since the last call, copied to `arena`.
+pub fn popEvents(c: *Ctrl, arena: Allocator) Allocator.Error![]Event {
+    c.event_mutex.lockUncancelable(c.io);
+    defer c.event_mutex.unlock(c.io);
+    return c.takeEventsLocked(arena);
+}
+
+/// `popEvents`, waiting up to `timeout_ns` for one to come.
+pub fn waitEvents(c: *Ctrl, arena: Allocator, timeout_ns: u64) Allocator.Error![]Event {
+    c.event_mutex.lockUncancelable(c.io);
+    defer c.event_mutex.unlock(c.io);
+    if (c.events.items.len == 0) {
+        c.event_cv.waitTimeout(c.io, &c.event_mutex, .{ .duration = .{ .raw = .fromNanoseconds(@intCast(timeout_ns)), .clock = .awake } }) catch {};
+    }
+    return c.takeEventsLocked(arena);
+}
+
+fn takeEventsLocked(c: *Ctrl, arena: Allocator) Allocator.Error![]Event {
+    const out = try arena.alloc(Event, c.events.items.len);
+    for (out, c.events.items) |*d, s| {
+        d.* = s;
+        d.string = try arena.dupe(u8, s.string);
+    }
+    c.events.clearRetainingCapacity();
+    _ = c.event_arena.reset(.retain_capacity);
+    return out;
+}
+
+/// The entity store for reading, until `unlockEntities`.
+pub fn lockEntities(c: *Ctrl) *const entities.Store {
+    c.store_lock.lockSharedUncancelable(c.io);
+    return &c.store;
+}
+
+pub fn unlockEntities(c: *Ctrl) void {
+    c.store_lock.unlockShared(c.io);
+}
+
+/// `d_run_gen`, `d_mem_gen`, `d_reg_gen`: bumped as the debuggees run.
+pub fn runGen(c: *Ctrl) u64 {
+    return c.run_gen.load(.acquire);
+}
+
+pub fn memGen(c: *Ctrl) u64 {
+    return c.mem_gen.load(.acquire);
+}
+
+pub fn regGen(c: *Ctrl) u64 {
+    return c.reg_gen.load(.acquire);
+}
+
+/// Whether the control thread is handling messages.
+pub fn isRunning(c: *Ctrl) bool {
+    return c.run_state.load(.acquire);
+}
+
+pub fn bumpGens(c: *Ctrl) void {
+    _ = c.run_gen.fetchAdd(1, .acq_rel);
+    _ = c.mem_gen.fetchAdd(1, .acq_rel);
+    _ = c.reg_gen.fetchAdd(1, .acq_rel);
+}
+
+/// `d_c2u_push_events`, from the control thread: applies the events to
+/// the store, then queues copies for the interface.
+pub fn pushEvents(c: *Ctrl, evs: []const Event) Allocator.Error!void {
+    if (evs.len == 0) return;
+    {
+        c.store_lock.lockUncancelable(c.io);
+        defer c.store_lock.unlock(c.io);
+        try c.store.applyEvents(evs);
+    }
+    {
+        c.event_mutex.lockUncancelable(c.io);
+        defer c.event_mutex.unlock(c.io);
+        try c.events.ensureUnusedCapacity(c.gpa, evs.len);
+        for (evs) |e| {
+            var copy = e;
+            copy.string = try c.event_arena.allocator().dupe(u8, e.string);
+            c.events.appendAssumeCapacity(copy);
+        }
+        c.event_cv.broadcast(c.io);
+    }
+    if (c.wakeup_hook) |hook| hook(c.wakeup_ctx);
+}
+
+/// Changes the store from the control thread, outside of an event.
+pub fn storeWriteBegin(c: *Ctrl) *entities.Store {
+    c.store_lock.lockUncancelable(c.io);
+    return &c.store;
+}
+
+pub fn storeWriteEnd(c: *Ctrl) void {
+    c.store_lock.unlock(c.io);
+}
+
+/// Takes the queued messages, waiting for some; null once told to quit
+/// and none are left.
+fn popMsgs(c: *Ctrl, arena: Allocator) Allocator.Error!?[]Msg {
+    c.msg_mutex.lockUncancelable(c.io);
+    defer c.msg_mutex.unlock(c.io);
+    while (c.msgs.items.len == 0) {
+        if (c.quit) return null;
+        c.msg_cv.waitUncancelable(c.io, &c.msg_mutex);
+    }
+    const out = try arena.alloc(Msg, c.msgs.items.len);
+    for (out, c.msgs.items) |*d, s| d.* = try s.clone(arena);
+    c.msgs.clearRetainingCapacity();
+    _ = c.msg_arena.reset(.retain_capacity);
+    return out;
+}
+
+/// `d_ctrl_thread__entry_point`.
+fn entryPoint(c: *Ctrl) void {
+    c.dmn.ctrlBegin();
+    var scratch_state = std.heap.ArenaAllocator.init(c.gpa);
+    defer scratch_state.deinit();
+    while (true) {
+        _ = scratch_state.reset(.retain_capacity);
+        const scratch = scratch_state.allocator();
+        const msgs = (c.popMsgs(scratch) catch |err| {
+            c.reportError(err);
+            continue;
+        }) orelse break;
+        c.dmn.exclusiveAccessBegin();
+        c.run_state.store(true, .release);
+        for (msgs) |*m| {
+            c.handleMsg(scratch, m) catch |err| c.reportError(err);
+        }
+        c.run_state.store(false, .release);
+        c.dmn.exclusiveAccessEnd();
+        c.bumpGens();
+    }
+}
+
+fn reportError(c: *Ctrl, err: anyerror) void {
+    c.pushEvents(&.{.{ .kind = .@"error", .string = @errorName(err) }}) catch {};
+}
+
+fn handleMsg(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    switch (m.kind) {
+        .null => {},
+        .launch => try ops.launch(c, m),
+        .attach => try ops.attach(c, arena, m),
+        .kill => try ops.kill(c, arena, m),
+        .kill_all => try ops.killAll(c, arena, m),
+        .detach => try ops.detach(c, arena, m),
+        .run => try run.run(c, arena, m),
+        .set_user_entry_points => {
+            _ = c.user_entry_points_arena.reset(.retain_capacity);
+            const a = c.user_entry_points_arena.allocator();
+            const list = try a.alloc([]const u8, m.entry_points.len);
+            for (list, m.entry_points) |*d, s| d.* = try a.dupe(u8, s);
+            c.user_entry_points = list;
+        },
+        .set_module_debug_info_path => try ops.setModuleDebugInfoPath(c, arena, m),
+        .freeze_thread => try c.pushEvents(&.{.{ .kind = .thread_frozen, .entity = m.entity }}),
+        .thaw_thread => try c.pushEvents(&.{.{ .kind = .thread_thawed, .entity = m.entity }}),
+    }
+}
+
+/// The debug-info key of a module: its debug-info path and that file's
+/// time stamp; `d_dbgi_key_from_module`.
+pub fn dbgiKeyFromModule(c: *Ctrl, module: *const entities.Entity) Allocator.Error!info.Key {
+    const path = module.childFromKind(.debug_info_path) orelse return .zero;
+    if (path.string.len == 0) return .zero;
+    return c.di.keyFromPathTimestamp(path.string, path.timestamp);
+}
+
+/// `d_ip_from_thread`.
+pub fn ipFromThread(c: *Ctrl, thread: Handle) u64 {
+    var block: rstd.arch.x64.RegBlock = .{};
+    const got = c.dmn.readRegs(thread, &block) catch return 0;
+    return if (got) block.rip else 0;
+}

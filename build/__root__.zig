@@ -2,6 +2,7 @@ const std = @import("std");
 
 pub const zon = @import("../build.zig.zon");
 pub const rstd = @import("rstd");
+const debuggees = @import("debuggees.zig");
 const examples = @import("examples.zig");
 const standard_tests = @import("standard_tests.zig");
 const tree_sitter = @import("tree_sitter.zig");
@@ -41,6 +42,7 @@ pub fn build(b: *std.Build) !void {
     converter_mod.addImport("rdi_command", rdi_command_mod);
     const converter = b.addExecutable(.{ .name = "test-converter", .root_module = converter_mod });
     test_options.addOptionPath("converter_exe", converter.getEmittedBin());
+    debuggees.add(b, test_options);
 
     const test_mod = module(b, target, optimize, imports, test_options);
     // the C and Zig programs whose PDBs the tests of `riptide rdi` convert (never run)
