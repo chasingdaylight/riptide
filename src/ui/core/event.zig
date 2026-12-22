@@ -113,6 +113,8 @@ pub const Event = struct {
     delta_unit: ?DeltaUnit = null,
     key: ?wm.Key = null,
     modifiers: wm.Modifiers = 0,
+    /// A press repeated while its key is held (`WM_Event.is_repeat`).
+    is_repeat: bool = false,
     /// UTF-8 text typed or pasted.
     string: []const u8 = "",
     /// Dropped files.

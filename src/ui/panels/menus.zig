@@ -50,6 +50,9 @@ pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8, status: cmds
     {
         _ = try ui.push(.pref_width, .textDim(10, 1));
         defer _ = ui.pop(.pref_width);
+        // the letter that picks it, underlined
+        _ = try ui.setNext(.flags, flag.draw_text_fastpath_codepoint);
+        _ = try ui.setNext(.fastpath_codepoint, box.fastpath_codepoint);
         _ = try widgets.label(ui, title);
         _ = try ui.spacer(.pct(1, 0));
         if (frame.bindings) |ctx| {
@@ -58,7 +61,9 @@ pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8, status: cmds
             _ = try ui.push(.pref_width, .childrenSum(1));
             _ = try ui.push(.font_size, ui.top(.font_size) * 0.95);
             _ = try ui.pushTag("weak");
+            _ = try ui.push(.fastpath_codepoint, null);
             defer {
+                _ = ui.pop(.fastpath_codepoint);
                 _ = ui.popTag();
                 _ = ui.pop(.font_size);
                 _ = ui.pop(.pref_width);
@@ -78,12 +83,14 @@ pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8, status: cmds
 /// clicked is queued to run for the focused panel and its selected tab,
 /// and the menu closes (`rd_cmd_list_menu_buttons`); one that cannot run
 /// is not. When one of them can be checked, each has room for the mark.
-pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8) core.Error!void {
+/// `codepoints`, empty or one per name, are the letters that pick them (0 for
+/// none); choosing one leaves the menu bar.
+pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8, codepoints: []const u21) core.Error!void {
     var check_slot = false;
     for (names) |name| {
         if (name.len != 0 and cmds.Availability.of(frame.availability, name).checked != null) check_slot = true;
     }
-    for (names) |name| {
+    for (names, 0..) |name, i| {
         if (name.len == 0) {
             _ = try ui.pushTag("floating");
             defer _ = ui.popTag();
@@ -91,9 +98,11 @@ pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8) core
             continue;
         }
         const status = cmds.Availability.of(frame.availability, name);
+        if (i < codepoints.len and codepoints[i] != 0) _ = try ui.setNext(.fastpath_codepoint, codepoints[i]);
         if ((try cmdButton(frame, ui, name, status, check_slot)).clicked() and status.enabled) {
             try frame.pushRun(name);
             ui.ctxMenuClose();
+            frame.menu_bar.leave();
         }
     }
 }
@@ -113,7 +122,8 @@ pub fn tabMenu(frame: *Frame, ui: *State) core.Error!void {
             _ = ui.popTag();
             _ = ui.pop(.pref_width);
         }
-        try cmdListButtons(frame, ui, &(commands.tab_menu ++ .{""} ++ commands.panel_menu));
+        // the Tab menu's letters alone, as the Panel menu's would repeat them
+        try cmdListButtons(frame, ui, &(commands.tab_menu ++ .{""} ++ commands.panel_menu), &commands.tab_menu_codepoints);
     }
     try ui.endCtxMenu();
 }

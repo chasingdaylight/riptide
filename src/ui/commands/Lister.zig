@@ -53,6 +53,8 @@ pub const Context = struct {
     /// Which commands can run, and are on; a row of one that cannot is
     /// shown so and does not run.
     availability: ?Availability = null,
+    /// The menu bar has the keyboard; the lister has it not meanwhile.
+    menu_bar_focused: bool = false,
 };
 
 open: bool = false,
@@ -122,7 +124,7 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
     const open_t = try ui.animate(.fromString(.zero, "floating_view_open_lister"), 1, .{ .rate = slow_rate, .reset = self.reset_open });
     self.reset_open = false;
 
-    const focus: core.FocusKind = if (ui.anyCtxMenuIsOpen()) .off else .on;
+    const focus: core.FocusKind = if (ui.anyCtxMenuIsOpen() or ctx.menu_bar_focused) .off else .on;
     _ = try ui.push(.font, ctx.code_font orelse ui.top(.font));
     _ = try ui.pushTag("floating");
     _ = try ui.push(.focus_hot, focus);

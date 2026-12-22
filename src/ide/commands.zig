@@ -86,3 +86,19 @@ pub const view_menu = names: {
 
 /// The Window menu's commands.
 pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_size", "", "reset_to_default_bindings" };
+
+/// The letters of the File menu's commands: the reference's for Open and
+/// Exit.
+pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'x' };
+
+/// The letters of the View menu's commands.
+pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 'o', 'w', 0, 'c', 'd' };
+
+/// The letters of the Window menu's commands.
+pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };
+
+comptime {
+    std.debug.assert(file_menu.len == file_menu_codepoints.len and view_menu.len == view_menu_codepoints.len and window_menu.len == window_menu_codepoints.len);
+    // the views the letters were chosen for
+    std.debug.assert(views.rules.len == 8);
+}
