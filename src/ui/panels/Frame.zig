@@ -17,6 +17,7 @@ const core = @import("../core/__root__.zig");
 const leaf = @import("leaf.zig");
 const menus = @import("menus.zig");
 const Panel = @import("Panel.zig");
+const TabSettings = @import("TabSettings.zig");
 const Tree = @import("Tree.zig");
 const View = @import("View.zig");
 
@@ -49,6 +50,8 @@ last_content: Bounds = .{},
 drag: Drag = .{},
 /// A floating view, such as a lister, has the focus; no panel has it.
 query_open: bool = false,
+/// The floating view of a tab's settings.
+tab_settings: TabSettings = .{},
 /// The menu bar's keyboard state; no panel has the focus while it is focused.
 menu_bar: cmds.MenuBar = .{},
 /// The panel a split made since the panels were last built, which grows
@@ -89,6 +92,10 @@ pub fn run(self: *Frame, c: cmds.Cmd) Allocator.Error!bool {
         .focus_panel, .focus_panel_right, .focus_panel_left, .focus_panel_up, .focus_panel_down => self.menu_bar.leave(),
         else => {},
     };
+    if (std.mem.eql(u8, c.name, @tagName(commands.Kind.tab_settings))) {
+        self.tab_settings.run(self.tree, self.rules, c.regs);
+        return true;
+    }
     const next_id = self.tree.next_id;
     if (try commands.run(self.tree, c)) {
         // a split succeeded when it focused a panel it made
@@ -126,6 +133,13 @@ pub fn resetTree(self: *Frame, tree: Tree) void {
 pub fn applyCommands(self: *Frame) Allocator.Error!void {
     while (self.queue.next()) |c| _ = try self.run(c);
     self.pruneStates();
+}
+
+/// Builds the floating view of a tab's settings if it is open, before the
+/// panels and the other floating views, which it covers (`TabSettings`).
+pub fn buildTabSettings(self: *Frame, ui: *State, content: Bounds, window: Bounds) core.Error!void {
+    const ctx: TabSettings.Context = .{ .tree = self.tree, .rules = self.rules, .states = &self.states, .user = self.user, .menu_bar_focused = self.menu_bar.focused };
+    try self.tab_settings.build(ui, ctx, content, window);
 }
 
 /// Builds the panels in `content`, between `beginBuild` and `endBuild`,

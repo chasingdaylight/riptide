@@ -52,7 +52,16 @@ pub const Rule = struct {
     title: []const u8,
     build: BuildFn,
     tab_title: ?TitleFn = null,
+    /// Its tabs' settings; a tab of a view without them has no gear button.
+    settings: ?Settings = null,
 };
+
+/// A view's tab settings, which `tab_settings` shows in a floating view:
+/// `rows` rows of `settings_row_ems` ems each, which `build` lays out in
+/// its context's rectangle.
+pub const Settings = struct { rows: u32, build: BuildFn };
+
+pub const settings_row_ems = 2.4;
 
 /// The rule named `name` (`rd_view_ui_rule_from_string`).
 pub fn ruleFromName(rules: []const Rule, name: []const u8) ?*const Rule {

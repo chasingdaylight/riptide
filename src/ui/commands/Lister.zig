@@ -223,7 +223,7 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
 
 /// The query view's rectangle: 35% of `content`'s width, centered, its top
 /// where a view 80% as tall would start, `height` tall but no taller.
-fn queryRect(content: Bounds, height: f32) Bounds {
+pub fn queryRect(content: Bounds, height: f32) Bounds {
     const c = content.center();
     const dim = content.size();
     const w = @floor(dim.x * 0.35);

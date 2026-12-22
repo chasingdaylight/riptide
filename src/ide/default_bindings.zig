@@ -45,6 +45,7 @@ pub const entries = [_]Entry{
     e("close_tab", .w, ctrl),
     e("tab_bar_top", .up, ctrl | shift | alt),
     e("tab_bar_bottom", .down, ctrl | shift | alt),
+    e("tab_settings", .t, ctrl | alt),
     // meta controls
     e("accept", .@"return", 0),
     e("accept", .space, 0),

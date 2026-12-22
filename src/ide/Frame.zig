@@ -244,7 +244,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         if (c.is_item) try self.queue.push(c.name, .{ .string = c.string }) else try self.panel_frame.pushRun(c.name);
     }
     if (self.lister.open) self.text_edit_mode = true;
-    self.panel_frame.query_open = self.lister.open;
+    try self.panel_frame.buildTabSettings(s, content, window_rect);
+    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open;
     try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);
     try self.bottomBar(s, bottom_bar);
@@ -289,12 +290,16 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         };
         if (try theme_commands.run(self, c, arena)) continue;
         if (self.lister.run(c)) {
-            // a query takes the keyboard from the menu bar
+            // a query takes the keyboard from the menu bar, and cancels the others
             self.panel_frame.menu_bar.leave();
+            self.panel_frame.tab_settings.close();
             continue;
         }
         if (unsaved.closingOf(c)) |closing| if (try unsaved.holdClose(self, closing, arena)) continue;
-        if (try self.panel_frame.run(c)) continue;
+        if (try self.panel_frame.run(c)) {
+            if (self.panel_frame.tab_settings.open) self.lister.open = false;
+            continue;
+        }
         if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.reset_to_default_panels))) {
             self.panel_frame.resetTree(try default_layout.build(self.panel_frame.gpa));
             continue;

@@ -51,6 +51,7 @@ pub const Kind = enum {
     move_view,
     tab_bar_top,
     tab_bar_bottom,
+    tab_settings,
 };
 
 /// Their entries, in the order of the reference's table.
@@ -82,6 +83,7 @@ pub const specs = [_]Spec{
     .{ .name = "move_view", .display_name = "Move View", .description = "Moves a view to a new panel.", .list_in_ui = false },
     .{ .name = "tab_bar_top", .display_name = "Anchor Tab Bar To Top", .description = "Anchors a panel's tab bar to the top of the panel." },
     .{ .name = "tab_bar_bottom", .display_name = "Anchor Tab Bar To Bottom", .description = "Anchors a panel's tab bar to the bottom of the panel." },
+    .{ .name = "tab_settings", .display_name = "Selected Tab Settings", .description = "Opens settings for a tab.", .search_tags = "view,options" },
 };
 
 comptime {
@@ -99,10 +101,10 @@ pub const panel_menu = [_][]const u8{
 pub const panel_menu_codepoints = [_]u21{ 'u', 'd', 'r', 'l', 'o', 0, 'n', 'p', 0, 'z', 'm', 't', 0, 0, 0, 0, 0 };
 
 /// The Tab menu's commands, an empty name a divider.
-pub const tab_menu = [_][]const u8{ "close_tab", "", "move_tab_left", "move_tab_right", "", "next_tab", "prev_tab" };
+pub const tab_menu = [_][]const u8{ "close_tab", "", "move_tab_left", "move_tab_right", "", "next_tab", "prev_tab", "", "tab_settings" };
 
 /// The letters of the Tab menu's commands, the reference's.
-pub const tab_menu_codepoints = [_]u21{ 'c', 0, 'l', 'r', 0, 'n', 'p' };
+pub const tab_menu_codepoints = [_]u21{ 'c', 0, 'l', 'r', 0, 'n', 'p', 0, 's' };
 
 comptime {
     std.debug.assert(panel_menu.len == panel_menu_codepoints.len and tab_menu.len == tab_menu_codepoints.len);
@@ -116,12 +118,13 @@ pub fn regsFromTree(tree: *const Tree) Regs {
 }
 
 /// Runs `cmd` on `tree` if it is a panel or tab command; false otherwise.
-/// `reset_to_default_panels` is the frame's, which has the default layout.
+/// `reset_to_default_panels` and `tab_settings` are the frame's, which has
+/// the default layout and the tab settings.
 pub fn run(tree: *Tree, cmd: Cmd) Allocator.Error!bool {
     const kind = std.meta.stringToEnum(Kind, cmd.name) orelse return false;
     const r = cmd.regs;
     switch (kind) {
-        .reset_to_default_panels => return false,
+        .reset_to_default_panels, .tab_settings => return false,
         .new_panel_left => try newPanel(tree, r.panel, .left),
         .new_panel_up => try newPanel(tree, r.panel, .up),
         .new_panel_right => try newPanel(tree, r.panel, .right),

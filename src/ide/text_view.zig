@@ -15,6 +15,7 @@ const semantic = @import("assist/semantic.zig");
 const documents = @import("documents.zig");
 const problems = @import("problems.zig");
 const query_bar = @import("query_bar.zig");
+const text_settings = @import("text_settings.zig");
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -35,6 +36,7 @@ pub const TabState = struct {
     /// In points; zero for the window's.
     font_size: f32 = 0,
     query: query_bar.Query = .{},
+    settings: text_settings.State = .{},
 };
 
 /// The document of `tab`: its file, read when first shown.
@@ -112,6 +114,7 @@ pub fn build(ctx: Context) core.Error!void {
         const params: editor.Params = .{
             .font = fr.fonts.code,
             .font_size = size,
+            .line_numbers = st.settings.line_numbers,
             .search = if (q.open and q.kind.isSearch()) q.text() else "",
             .highlighter = try semantic.highlighter(fr, s.buildArena(), d),
             .indenter = code_colors.indenter(d),
