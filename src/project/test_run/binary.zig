@@ -1,13 +1,15 @@
 //! The tests of one binary of a run (#336), run with `--listen=-` and asked
 //! for one test at a time, as Zig's build runner asks; the binary is
 //! started again after a test that ended it or ran past the time limit.
-//! It runs as its run step starts it (`test_launch.zig`).
+//! It runs as its run step starts it (`test_launch.zig`), with the cache
+//! folder and the seed the build gives a test runner.
 
 const std = @import("std");
 const results_mod = @import("../test_results.zig");
 const zig_protocol = @import("../zig_protocol.zig");
 const Channel = @import("Channel.zig");
 const picks = @import("picks.zig");
+const test_launch = @import("../test_launch.zig");
 const TestRun = @import("../TestRun.zig");
 
 const Allocator = std.mem.Allocator;
@@ -16,15 +18,38 @@ const Io = std.Io;
 /// Runs binary `b`'s tests, or lists them, starting it again after a test
 /// it ran in ended it or ran past the time limit.
 pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
-    const path = run.binaries.items[b].path;
     const launch = run.plan[b].launch;
     if (launch.unresolved) |why| {
         try run.note("{s} is not run here: {s}; run the step as a build instead\n", .{ run.binaries.items[b].name, why });
         return run.setBinaryState(b, .not_started);
     }
-    const argv = try std.mem.concat(run.arena.allocator(), []const u8, &.{ &.{path}, launch.args, &.{"--listen=-"} });
+    const a = run.arena.allocator();
+    // as the build gives a test runner
+    const cache = try Io.Dir.path.join(a, &.{ run.options.root, test_launch.cache_dir });
+    const argv = try std.mem.concat(a, []const u8, &.{ &.{run.binaries.items[b].path}, launch.args, &.{
+        try a.print("--cache-dir={s}", .{cache}),
+        try a.print("--seed=0x{x}", .{run.seed}),
+        "--listen=-",
+    } });
     run.setBinaryState(b, .running);
     defer run.setBinaryState(b, if (run.binaries.items[b].state == .running) .ran else run.binaries.items[b].state);
+    const failures = failureCount(run);
+    try runTests(run, b, argv, launch);
+    // as the build writes a failed step's command, which has the seed
+    if (failureCount(run) != failures) {
+        try run.note("failed command: {f}\n", .{std.zig.SubprocessCommand{ .argv = argv, .cwd = run.cwdOf(launch) }});
+    }
+}
+
+fn failureCount(run: *TestRun) u32 {
+    run.mutex.lockUncancelable(run.io);
+    defer run.mutex.unlock(run.io);
+    return run.failures;
+}
+
+/// Runs the tests `argv` starts, or lists them.
+fn runTests(run: *TestRun, b: u32, argv: []const []const u8, launch: test_launch.Launch) Allocator.Error!void {
+    const path = argv[0];
     // the tests' indices in `tests`, once listed
     var first: ?usize = null;
     var count: u32 = 0;
@@ -207,6 +232,7 @@ fn closeTest(run: *TestRun, i: usize) Allocator.Error!void {
     defer run.mutex.unlock(run.io);
     const t = run.tests.items[i];
     if (!t.failed()) return;
+    run.failures += 1;
     const what = switch (t.status) {
         .crash => "crashed",
         .timeout => "timed out",

@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const test_plan = @import("../test_plan.zig");
+const test_launch = @import("../test_launch.zig");
 const picks = @import("picks.zig");
 const zig_protocol = @import("../zig_protocol.zig");
 const Channel = @import("Channel.zig");
@@ -177,7 +178,7 @@ fn stepDone(run: *TestRun, plan: []const test_plan.Binary, sc: zig_protocol.Step
 fn pathOf(run: *TestRun, a: Allocator, f: zig_protocol.GeneratedFile) Allocator.Error!?[]const u8 {
     const base: []const u8 = switch (f.prefix) {
         .cwd, .build_root => run.options.root,
-        .local_cache => try Io.Dir.path.join(a, &.{ run.options.root, ".zig-cache" }),
+        .local_cache => try Io.Dir.path.join(a, &.{ run.options.root, test_launch.cache_dir }),
         .global_cache, .zig_lib => return null,
     };
     return try Io.Dir.path.resolveAlloc(a, &.{ base, f.sub_path });
