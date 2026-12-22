@@ -19,6 +19,7 @@ const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
 const file_tabs = @import("file_tabs.zig");
 const font_settings_mod = @import("font_settings.zig");
+const palette_items = @import("palette_items.zig");
 const project_commands = @import("project_commands.zig");
 const projects_mod = @import("projects.zig");
 const properties_view = @import("properties_view.zig");
@@ -203,7 +204,11 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const content = (Bounds{ .min = .{ .x = window_rect.min.x, .y = top_bar.max.y + edge * 1.5 }, .max = .{ .x = window_rect.max.x, .y = bottom_bar.min.y } }).pad(-edge);
 
     // first, as the reference builds its floating views, so it takes the events first
-    if (try self.lister.build(s, self.listerContext(), content, window_rect)) |name| try self.panel_frame.pushRun(name);
+    var lister_ctx = self.listerContext();
+    lister_ctx.items = try palette_items.of(self, s.buildArena());
+    if (try self.lister.build(s, lister_ctx, content, window_rect)) |c| {
+        if (c.is_item) try self.queue.push(c.name, .{ .string = c.string }) else try self.panel_frame.pushRun(c.name);
+    }
     if (self.lister.open) self.text_edit_mode = true;
     self.panel_frame.query_open = self.lister.open;
     try top_bar_mod.build(self, s, top_bar);
@@ -273,6 +278,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             .exit => self.exit_requested = true,
             .open => if (c.regs.string.len != 0) try file_tabs.openFile(self, c.regs.string) else try file_tabs.openQuery(self, c.regs.tab, .open),
             .open_project => if (c.regs.string.len != 0) try project_commands.openProject(self, c.regs.string) else try file_tabs.openQuery(self, c.regs.tab, .open_project),
+            .open_recent_project => if (c.regs.string.len != 0) try project_commands.openProject(self, c.regs.string) else {
+                self.lister.openItems(palette_items.recent_projects, c.regs.ui_key);
+                self.panel_frame.menu_bar.leave();
+            },
             .project_settings => try project_commands.openSettings(self),
             .search, .search_backwards, .replace, .goto_line => if (self.textTab(c.regs.tab)) |t| {
                 const q = &(try self.panel_frame.states.get(text_view.TabState, t.id)).query;

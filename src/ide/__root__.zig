@@ -32,4 +32,5 @@ test {
     _ = @import("_test/folds.zig");
     _ = @import("_test/availability.zig");
     _ = @import("_test/files.zig");
+    _ = @import("_test/palette_items.zig");
 }
