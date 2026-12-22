@@ -49,6 +49,36 @@ test "a tab control's pages and the pages of its controls read in both languages
     }
 }
 
+test "a tab control on a page of another reads in both languages" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diagnostic: read.Diagnostic = .{};
+    const zig = try read.read(a, .zig, .{
+        \\pub const Control = enum { outer, inner };
+        \\pub const form: riptide_form.Form = .{ .controls = &.{
+        \\    .{ .kind = .tabs, .width = 200, .height = 100, .pages = &.{ "A", "B" } },
+        \\    .{ .kind = .tabs, .x = 10, .y = 30, .width = 80, .height = 60, .pages = &.{"C"}, .tab = @backingInt(Control.outer), .page = 2 },
+        \\} };
+        ,
+        "",
+    }, &diagnostic);
+    const c = try read.read(a, .c, .{
+        \\static const RiptideControl f_controls[F_COUNT] = {
+        \\    [F_OUTER] = { .kind = RIPTIDE_TABS, .width = 200, .height = 100, .pages = (const WCHAR *[]){L"A", L"B"}, .page_count = 2 },
+        \\    [F_INNER] = { .kind = RIPTIDE_TABS, .x = 10, .y = 30, .width = 80, .height = 60, .pages = (const WCHAR *[]){L"C"}, .page_count = 1, .tab = F_OUTER, .page = 2 },
+        \\};
+        \\const RiptideFormDesc f_form = { .controls = f_controls, .count = F_COUNT };
+        ,
+        \\enum { F_OUTER, F_INNER, F_COUNT };
+        \\extern const RiptideFormDesc f_form;
+    }, &diagnostic);
+    for ([_]*const Form{ &zig.form, &c.form }) |form| {
+        try testing.expectEqual(2, form.controls[1].page);
+        try testing.expectEqual(null, form.problem());
+    }
+}
+
 test "pages that are not right do not read" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
@@ -61,6 +91,7 @@ test "pages that are not right do not read" {
         .{ .row = ".{ .kind = .label, .width = 8, .height = 8, .tab = @intFromEnum(Control.t), .page = 1 },", .says = "@backingInt(Control.NAME)" },
         .{ .row = ".{ .kind = .statusbar, .width = 8, .height = 8, .tab = @backingInt(Control.t), .page = 1 },", .says = "cannot be on a page" },
         .{ .row = ".{ .kind = .label, .width = 8, .height = 8, .page_count = 1 },", .says = "Zig's row has no field \"page_count\"" },
+        .{ .row = ".{ .kind = .tabs, .width = 8, .height = 8, .pages = &.{\"X\"}, .tab = @backingInt(Control.b), .page = 1 },", .says = "is on a page of itself" },
     };
     for (zig_cases) |case| {
         var diagnostic: read.Diagnostic = .{};

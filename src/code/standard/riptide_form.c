@@ -125,6 +125,38 @@ static HFONT riptide_font(UINT dpi) {
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
 }
 
+// Whether the control at `i` is on a page of the tab control at `tab`, or on
+// a page of a tab control that is, and so on
+static BOOL riptide_within(const RiptideFormDesc *desc, int i, int tab) {
+    int at = i;
+    // a loop of pages ends the walk
+    for (int n = 0; n < desc->count; n++) {
+        const RiptideControl *row = &desc->controls[at];
+        if (row->page == 0 || row->tab < 0 || row->tab >= desc->count) return FALSE;
+        at = row->tab;
+        if (at == tab) return TRUE;
+    }
+    return FALSE;
+}
+
+// Shows the controls on the selected pages of the tab control at `place` in
+// the table and of the tab controls on those, and hides the others on its pages
+static void riptide_show_page(const RiptideForm *form, int place) {
+    for (int i = 0; i < form->desc->count; i++) {
+        if (!riptide_within(form->desc, i, place)) continue;
+        // shown when each page it is on, and each those are on, is selected
+        BOOL shown = !form->desc->controls[i].hidden;
+        int at = i;
+        for (int n = 0; n < form->desc->count && shown; n++) {
+            const RiptideControl *r = &form->desc->controls[at];
+            if (r->page == 0 || r->tab < 0 || r->tab >= form->desc->count) break;
+            shown = SendMessageW(form->controls[r->tab], TCM_GETCURSEL, 0, 0) + 1 == r->page;
+            at = r->tab;
+        }
+        ShowWindow(form->controls[i], shown ? SW_SHOWNA : SW_HIDE);
+    }
+}
+
 // Makes the controls of the table; FALSE when one could not be made
 static BOOL riptide_controls(RiptideForm *form) {
     UINT dpi = GetDpiForWindow(form->hwnd);
@@ -154,25 +186,19 @@ static BOOL riptide_controls(RiptideForm *form) {
             SendMessageW(control, TBM_SETPOS, TRUE, (LPARAM)row->value);
         }
     }
-    // a tab control goes under the last control on its pages
-    for (int i = 0; i < form->desc->count; i++) {
-        const RiptideControl *row = &form->desc->controls[i];
-        if (row->page != 0 && row->tab >= 0 && row->tab < i) {
-            SetWindowPos(form->controls[row->tab], form->controls[i], 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    for (int tab = 0; tab < form->desc->count; tab++) {
+        if (form->desc->controls[tab].kind != RIPTIDE_TABS) continue;
+        // a tab control goes under every control on its pages, at any depth
+        HWND lowest = NULL;
+        for (HWND w = GetWindow(form->controls[tab], GW_HWNDNEXT); w != NULL; w = GetWindow(w, GW_HWNDNEXT)) {
+            int i = GetDlgCtrlID(w) - RIPTIDE_FIRST_ID;
+            if (i >= 0 && i < form->desc->count && riptide_within(form->desc, i, tab)) lowest = w;
         }
+        if (lowest != NULL) SetWindowPos(form->controls[tab], lowest, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // and shows its first page, within the first pages of those it is on
+        riptide_show_page(form, tab);
     }
     return TRUE;
-}
-
-// Shows the controls on the selected page of the tab control at `place` in
-// the table, and hides those on its other pages
-static void riptide_show_page(const RiptideForm *form, int place) {
-    LRESULT page = SendMessageW(form->controls[place], TCM_GETCURSEL, 0, 0) + 1;
-    for (int i = 0; i < form->desc->count; i++) {
-        const RiptideControl *row = &form->desc->controls[i];
-        if (row->page == 0 || row->tab != place) continue;
-        ShowWindow(form->controls[i], !row->hidden && row->page == page ? SW_SHOWNA : SW_HIDE);
-    }
 }
 
 // One axis of riptide_anchored: 0 across, 1 down
