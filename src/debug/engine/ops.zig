@@ -22,8 +22,10 @@ const EventCause = types.EventCause;
 
 /// `d_ctrl_thread__launch`: starts the program; its first events come
 /// with the next run. The process ID, with the message's ID and entry
-/// points, waits under the root for the process to appear.
-pub fn launch(c: *Ctrl, m: *const Msg) !void {
+/// points, waits under the root for the process to appear. A program that
+/// cannot be started is an error event with the message's ID, saying so as
+/// `dmn_ctrl_launch` does.
+pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     const pid = c.dmn.launch(.{
         .cmd_line = m.cmd_line,
         .path = m.path,
@@ -35,7 +37,17 @@ pub fn launch(c: *Ctrl, m: *const Msg) !void {
     }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = @errorName(err) }});
+            const program = if (m.cmd_line.len != 0) m.cmd_line[0] else "";
+            const why = switch (err) {
+                error.StartFailed => "Windows could not start it",
+                error.CannotAssignJob => "it could not be put in the debugger's job",
+                else => @errorName(err),
+            };
+            const text = if (err == error.ThirtyTwoBit)
+                "Only 64-bit applications can be debugged currently."
+            else
+                try arena.print("There was an error starting {s}: {s}", .{ program, why });
+            try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = text }});
             return;
         },
     };

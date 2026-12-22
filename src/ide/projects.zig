@@ -43,11 +43,21 @@ pub const Projects = struct {
         self.recent.deinit(self.gpa);
     }
 
-    /// The project open: the working folder's when none was opened.
+    /// The project open: the working folder's when none was opened, its
+    /// paths resolved against that folder.
     pub fn get(self: *Projects, io: Io) Allocator.Error!*Project {
-        if (self.current == null) self.current = try .open(self.gpa, io, "");
+        if (self.current == null) self.current = try .open(self.gpa, io, try self.workingFolder(io));
         // zwanzig-disable-next-line optional-unwrap -- set just above
         return &self.current.?;
+    }
+
+    /// The working folder, read once; empty if it cannot be read.
+    fn workingFolder(self: *Projects, io: Io) Allocator.Error![]const u8 {
+        if (self.cwd == null) self.cwd = std.process.currentPathAlloc(io, self.gpa) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return "",
+        };
+        return self.cwd orelse "";
     }
 
     /// Opens the folder `folder` as the project, starts listing its build's
@@ -85,11 +95,8 @@ pub const Projects = struct {
     /// compare one path with another; as it is if the folder is not known.
     pub fn absolute(self: *Projects, arena: Allocator, io: Io, path: []const u8) Allocator.Error![]const u8 {
         if (Io.Dir.path.isAbsolute(path)) return Io.Dir.path.resolveAlloc(arena, &.{path});
-        if (self.cwd == null) self.cwd = std.process.currentPathAlloc(io, self.gpa) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => return path,
-        };
-        const cwd = self.cwd orelse return path;
+        const cwd = try self.workingFolder(io);
+        if (cwd.len == 0) return path;
         return Io.Dir.path.resolveAlloc(arena, &.{ cwd, path });
     }
 

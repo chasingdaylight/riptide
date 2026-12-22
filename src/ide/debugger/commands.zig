@@ -14,6 +14,7 @@ const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const unsaved = @import("../unsaved.zig");
 const Debugger = @import("Debugger.zig");
+const target_commands = @import("target_commands.zig");
 const Frame = @import("../Frame.zig");
 const Place = @import("place.zig").Place;
 
@@ -159,7 +160,10 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     if (d.launch_after_build) if (fr.projects.current) |*p| if (!p.build.running()) {
         d.launch_after_build = false;
         const ok = if (p.build.end) |e| e == .exited and e.exited == 0 else false;
-        if (ok) try d.push(.launch_and_run) else fr.setStatus("Not started: the build failed");
+        if (ok) {
+            _ = try target_commands.fromInstall(fr, arena);
+            try d.push(.launch_and_run);
+        } else fr.setStatus("Not started: the build failed");
     };
     if (d.engine) |e| for (try e.di.takeEvents(arena)) |ev| {
         const name = std.Io.Dir.path.basename(ev.string);
@@ -175,7 +179,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     }
     d.tick(try inputs(fr, arena)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.NoTarget => fr.setStatus("No target to run: add one to the project's settings (Project Settings)"),
+        error.NoTarget => fr.setStatus("No target to run: add one (Add Target), or enable one in Targets"),
     };
     try d.flush();
     if (d.place_new) {
@@ -207,10 +211,14 @@ fn resetHits(fr: *Frame) void {
 fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!?[]const u8 {
     return switch (ev.kind) {
         .started => "Running",
-        // the run that ends with the last process: its exit code says it
-        .stopped => if (d.processes == 0 and (ev.cause == .finished or ev.cause == .@"error")) null else stopWhy(ev),
+        // the run that ends with the last process: its exit code says it;
+        // a run with nothing started: the launch's error says it
+        .stopped => if (d.processes == 0 and (ev.cause == .finished or ev.cause == .@"error"))
+            (if (d.launch_error.items.len != 0) d.launch_error.items else null)
+        else
+            stopWhy(ev),
         .end_proc => try arena.print("The program exited with code {d}", .{ev.u64_code}),
-        .@"error" => try arena.print("The debugger: {s}", .{ev.string}),
+        .@"error" => if (ev.msg_id != 0) ev.string else try arena.print("The debugger: {s}", .{ev.string}),
         else => null,
     };
 }

@@ -75,6 +75,8 @@ stack: frames.Stack,
 tables: Tables,
 /// The hash of the breakpoints the last run was sent with.
 run_hash: u64 = 0,
+/// What the last launch that failed said; cleared at each launch.
+launch_error: std.ArrayList(u8) = .empty,
 /// A launch waits for the build to end well.
 launch_after_build: bool = false,
 
@@ -91,6 +93,7 @@ pub fn deinit(self: *Debugger) void {
     self.msg_arena.deinit();
     self.stop_arena.deinit();
     self.stack.deinit();
+    self.launch_error.deinit(self.gpa);
 }
 
 pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
@@ -140,6 +143,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
         var need_run = false;
         switch (cmd) {
             .launch_and_run => {
+                self.launch_error.clearRetainingCapacity();
                 var launched = false;
                 const list = launchable(in.targets);
                 const any_enabled = for (list) |t| {
@@ -296,13 +300,22 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
                 self.stack.reset();
             }
         },
-        .new_proc => self.processes += 1,
+        .new_proc => {
+            self.processes += 1;
+            // something started: its end, not the failure, closes the run
+            self.launch_error.clearRetainingCapacity();
+        },
         .end_proc => {
             self.processes -|= 1;
             if (self.processes == 0) {
                 self.stopped = null;
                 self.stack.clear();
             }
+        },
+        // a launch's error carries its message's ID
+        .@"error" => if (ev.msg_id != 0) {
+            self.launch_error.clearRetainingCapacity();
+            try self.launch_error.appendSlice(self.gpa, ev.string);
         },
         else => {},
     };

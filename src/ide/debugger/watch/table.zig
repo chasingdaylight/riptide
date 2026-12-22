@@ -51,16 +51,16 @@ pub const Options = struct {
     selected_frame: ?u64 = null,
 };
 
-/// An edit of a watch row, ended with `text`.
-pub const Committed = struct { watch: u64, text: []const u8 };
+/// An edit ended with `text`: of a watch row, or of a value.
+pub const Committed = struct { watch: ?u64 = null, value: eval.core.Eval = .nil, text: []const u8 };
 
 /// A switch flipped: the boolean's space, and its new state.
 pub const Toggled = struct { space: eval.core.Space, on: bool };
 
 /// What the table's rows did, for the view to apply.
 pub const Outcome = struct {
-    /// An edit of a watch row ended with `text`: the row's watch, or
-    /// `collections.new_row_id` for a new one.
+    /// An edit ended: of a watch row, its watch or
+    /// `collections.new_row_id` for a new one; or of a value cell.
     committed: ?Committed = null,
     /// A watch row's Delete.
     deleted: ?u64 = null,
@@ -222,7 +222,7 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
             if (editing_here) {
                 out.text_input = true;
                 if (try editCell(s, st)) |done| {
-                    if (done) out.committed = try commit(a, st);
+                    if (done) out.committed = try commit(a, st, cell);
                 }
             } else if (cell.flags.toggle) {
                 const on = try cells.toggled(c, cell);
@@ -234,7 +234,7 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
             if (sig.pressed()) {
                 out.pressed = true;
                 if (!editing_here) {
-                    if (st.editing) out.committed = try commit(a, st);
+                    if (st.editing) out.committed = try commit(a, st, cursor_cell);
                     st.editing = false;
                     st.cursor_key = row.key;
                     st.cursor_cell = @intCast(x);
@@ -320,9 +320,13 @@ fn editCell(s: *core.State, st: *TabState) core.Error!?bool {
     return null;
 }
 
-/// The edit as committed, for a watch's row; an edit left by a click
-/// elsewhere commits, as the reference's does.
-fn commit(a: Allocator, st: *const TabState) Allocator.Error!?Committed {
-    const w = st.edit_watch orelse return null;
-    return .{ .watch = w, .text = try a.dupe(u8, st.edit.text()) };
+/// The edit as committed: of a watch's row, or of the value of `cell`, the
+/// cell edited; an edit left by a click elsewhere commits, as the
+/// reference's does.
+fn commit(a: Allocator, st: *const TabState, cell: ?*const cells.Cell) Allocator.Error!?Committed {
+    const text = try a.dupe(u8, st.edit.text());
+    if (st.edit_watch) |w| return .{ .watch = w, .text = text };
+    const cc = cell orelse return null;
+    if (cc.flags.expr or cc.kind != .eval) return null;
+    return .{ .value = cc.eval, .text = text };
 }

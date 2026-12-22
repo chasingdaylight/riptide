@@ -164,6 +164,26 @@ pub fn setEntryEnabled(self: *Project, io: Io, entry: debugging.Entry, i: usize,
     try self.saveSettings(io);
 }
 
+/// Breakpoint or target `i`'s field `name` given `text`, and the settings
+/// written where it has that field.
+pub fn setEntryField(self: *Project, io: Io, entry: debugging.Entry, i: usize, name: []const u8, text: []const u8) SaveError!void {
+    if (try self.settings.debugging.setField(entry, i, name, text)) try self.saveSettings(io);
+}
+
+/// `add_target` of the program `exe`, an absolute path: run in its folder
+/// (the project's when it is there), the only target enabled, its paths
+/// in the project's folder kept relative to it; the settings written.
+pub fn addTarget(self: *Project, io: Io, exe: []const u8) SaveError!void {
+    var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const dir = Io.Dir.path.dirname(exe) orelse "";
+    const here = dir.len == 0 or std.mem.eql(u8, try debugging.normalized(a, "", dir), try debugging.normalized(a, "", self.root));
+    const wd = if (here) "" else try a.print("{s}/", .{try debugging.relative(a, self.root, dir)});
+    try self.settings.debugging.addTarget(try debugging.relative(a, self.root, exe), wd);
+    try self.saveSettings(io);
+}
+
 /// Takes breakpoint or target `i` out and writes the settings.
 pub fn removeEntry(self: *Project, io: Io, entry: debugging.Entry, i: usize) SaveError!void {
     self.settings.debugging.remove(entry, i);
