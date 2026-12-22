@@ -1,9 +1,9 @@
 //! The commands of a user's theme: one per preset, listed in the palette;
-//! `set_theme`, which names a theme file; `edit_user_theme`, which opens
-//! the user's settings; and those that edit the user's colors and save
-//! them as a theme file.
+//! `set_theme`, which names a theme file; `edit_user_theme` and
+//! `edit_project_theme`, which open the user's or the project's theme; and
+//! those that edit its colors and save them as a theme file.
 //!
-//! After `RD_CmdKind_EditUserTheme`, `AddThemeColor`, `ForkTheme`,
+//! After `RD_CmdKind_EditUserTheme`, `EditProjectTheme`, `AddThemeColor`, `ForkTheme`,
 //! `SaveTheme` and `SaveAndSetTheme` (`src/raddbg/raddbg.mdesk`, and their
 //! cases in `rd_frame`, `src/raddbg/raddbg_core.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The
@@ -17,6 +17,7 @@ const Settings = @import("Settings.zig");
 const Spec = @import("../commands/Spec.zig");
 
 pub const edit_user_theme = "edit_user_theme";
+pub const edit_project_theme = "edit_project_theme";
 pub const set_theme = "set_theme";
 pub const add_theme_color = "add_theme_color";
 pub const fork_theme = "fork_theme";
@@ -31,6 +32,8 @@ pub const Outcome = union(enum) {
     not_theme,
     /// The user's settings are to be shown.
     edit,
+    /// The project's theme is to be shown.
+    edit_project,
     /// The settings changed.
     set,
     /// The user's colors are to be saved as the theme file `name` (empty:
@@ -55,6 +58,7 @@ const preset_specs = specs: {
 
 pub const specs = [_]Spec{
     .{ .name = edit_user_theme, .display_name = "Edit User Theme", .description = "Edits the current user's theme.", .search_tags = "theme,colors" },
+    .{ .name = edit_project_theme, .display_name = "Edit Project Theme", .description = "Edits the current project's theme.", .search_tags = "theme,colors" },
     .{ .name = add_theme_color, .display_name = "Add Theme Color", .description = "Adds a new theme color." },
     .{ .name = fork_theme, .display_name = "Fork Theme", .description = "Imports all colors from the current theme so they can be individually edited." },
     .{ .name = save_theme, .display_name = "Save Theme", .description = "Saves all theme colors to a new theme file." },
@@ -67,6 +71,7 @@ pub const specs = [_]Spec{
 pub fn run(settings: *Settings, cmd: Queue.Cmd, file: ?[]const u8) std.mem.Allocator.Error!Outcome {
     const name = cmd.name;
     if (std.mem.eql(u8, name, edit_user_theme)) return .edit;
+    if (std.mem.eql(u8, name, edit_project_theme)) return .edit_project;
     if (std.mem.eql(u8, name, add_theme_color)) {
         try settings.addNewColor(file);
         return .set;

@@ -179,14 +179,17 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.panel_frame.availability = availability.of(self);
 }
 
-/// Builds `theme` from `theme_settings` and the theme file they name,
-/// keeping the one before for the build that may still read it.
+/// Builds `theme` from `theme_settings`, the project's theme and the
+/// theme file the one chosen names, keeping the one before for the build
+/// that may still read it.
 pub fn applyTheme(self: *Frame) Allocator.Error!void {
     self.theme_arena ^= 1;
     const arena = &self.theme_arenas[self.theme_arena];
     _ = arena.reset(.retain_capacity);
     const a = arena.allocator();
-    self.theme = try self.theme_settings.build(a, try theme_commands.themeFile(self, a));
+    const project = try theme_commands.projectTheme(self);
+    const chosen = ui.themes.Settings.chosen(&self.theme_settings, project);
+    self.theme = try ui.themes.Settings.buildWindow(a, &self.theme_settings, project, try theme_commands.themeFile(self, chosen, a));
 }
 
 pub fn deinit(self: *Frame) void {
@@ -362,7 +365,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                     error.InvalidUtf8 => self.status = "Not saved: the text is not valid UTF-8 for a UTF-16 file",
                     error.CannotWrite => self.status = "Not saved: the file could not be written",
                 };
-                try self.projects.saved(io, d.path);
+                if (try self.projects.saved(io, d.path)) try self.applyTheme();
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 const io = self.io orelse continue;
                 if (d.busy) continue;

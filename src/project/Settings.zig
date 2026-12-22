@@ -2,12 +2,15 @@
 //! config text in the user file's format, in a file named after the RAD
 //! Debugger's project file (`default.raddbg_project`): the language new
 //! forms are written in, the Zig that builds the project, the build's
-//! steps that build and run it, and the language servers. A setting the
-//! file does not give keeps its default.
+//! steps that build and run it, the language servers, and the project's
+//! own theme and colors, as the RAD Debugger's project has (`theme` and
+//! `theme_colors` of its project schema). A setting the file does not give
+//! keeps its default.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
 const settings_text = @import("../ide/settings_text.zig");
+const ThemeSettings = @import("../ui/themes/Settings.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -31,16 +34,19 @@ run_step: []const u8 = "",
 zig_server: []const u8 = "",
 /// The language server of C files: a path, or empty for none.
 c_server: []const u8 = "",
+/// The project's theme and colors; none when the file names none.
+theme: ThemeSettings,
 
 /// The string settings, by name.
 const strings = [_][]const u8{ "zig", "build_step", "run_step", "zig_server", "c_server" };
 
 pub fn init(gpa: Allocator) Settings {
-    return .{ .gpa = gpa };
+    return .{ .gpa = gpa, .theme = .init(gpa) };
 }
 
 pub fn deinit(self: *Settings) void {
     inline for (strings) |name| self.gpa.free(@field(self, name));
+    self.theme.deinit();
 }
 
 /// The language server of `language`'s files; empty for none.
@@ -64,6 +70,11 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     const parsed = try metadesk.parseText(arena, "", text);
     var self: Settings = .init(gpa);
     errdefer self.deinit();
+    const theme: ThemeSettings = try .read(gpa, text);
+    self.theme.deinit();
+    self.theme = theme;
+    // the window's, not the project's
+    self.theme.use_project_theme = null;
     if (try settings_text.value(arena, parsed.root, "form_language")) |v| {
         if (std.meta.stringToEnum(Language, v)) |l| self.form_language = l;
     }
@@ -82,5 +93,6 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
     var parts: std.ArrayList([]const u8) = .empty;
     try parts.append(arena, try settings_text.setting(arena, "form_language", @tagName(self.form_language)));
     inline for (strings) |name| try parts.append(arena, try settings_text.setting(arena, name, @field(self, name)));
+    try parts.append(arena, try self.theme.write(arena));
     return std.mem.concat(gpa, u8, parts.items);
 }
