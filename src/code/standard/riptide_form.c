@@ -39,6 +39,10 @@ static const RiptideInfo riptide_infos[] = {
     {PROGRESS_CLASSW, 0, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     // its changes come as WM_HSCROLL
     {TRACKBAR_CLASSW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    // their events come as WM_NOTIFY (see riptide_notified)
+    {DATETIMEPICK_CLASSW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    {WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    {WC_TREEVIEWW, WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
 };
 
 static int riptide_scale(int value, UINT dpi) {
@@ -151,6 +155,30 @@ static RiptideHandler riptide_handler(const RiptideForm *form, int index, int co
     return NULL;
 }
 
+// The handler that a WM_NOTIFY from a control, whose header is `header`, calls
+// for, or NULL
+static RiptideHandler riptide_notified(const RiptideForm *form, const NMHDR *header) {
+    INT_PTR index = (INT_PTR)header->idFrom - RIPTIDE_FIRST_ID;
+    if (index < 0 || index >= form->desc->count) return NULL;
+    const RiptideControl *row = &form->desc->controls[index];
+    switch (row->kind) {
+    case RIPTIDE_DATEPICKER:
+        return header->code == DTN_DATETIMECHANGE ? row->change : NULL;
+    case RIPTIDE_LISTVIEW: {
+        if (header->code == NM_DBLCLK) return row->double_click;
+        // an item selected or deselected
+        const NMLISTVIEW *change = (const NMLISTVIEW *)header;
+        BOOL selection = header->code == LVN_ITEMCHANGED && ((change->uNewState ^ change->uOldState) & LVIS_SELECTED) != 0;
+        return selection ? row->select : NULL;
+    }
+    case RIPTIDE_TREEVIEW:
+        if (header->code == NM_DBLCLK) return row->double_click;
+        return header->code == TVN_SELCHANGEDW ? row->select : NULL;
+    default:
+        return NULL;
+    }
+}
+
 // The handler of a slider's `change`, when `control`, from WM_HSCROLL, is a
 // slider that moved, or NULL
 static RiptideHandler riptide_slid(const RiptideForm *form, HWND control, int code) {
@@ -230,6 +258,14 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_DPICHANGED:
         riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
         return 0;
+    case WM_NOTIFY: {
+        RiptideHandler handle = riptide_notified(form, (const NMHDR *)lparam);
+        if (handle != NULL) {
+            handle(form);
+            return 0;
+        }
+        break;
+    }
     case WM_HSCROLL: {
         RiptideHandler handle = riptide_slid(form, (HWND)lparam, LOWORD(wparam));
         if (handle != NULL) {
@@ -264,7 +300,7 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     wc.lpszClassName = riptide_class;
     // the window classes of the common controls
-    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_PROGRESS_CLASS | ICC_BAR_CLASSES};
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_PROGRESS_CLASS | ICC_BAR_CLASSES | ICC_DATE_CLASSES | ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES};
     InitCommonControlsEx(&icc);
     if (RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return FALSE;
 

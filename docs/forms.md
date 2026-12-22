@@ -127,10 +127,13 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 | `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select`, `got_focus`, `lost_focus` | `sorted` |
 | `.progressbar` | `RIPTIDE_PROGRESSBAR` | Progress bar, 0 to 100 | `PROGRESS_CLASS` | | |
 | `.slider` | `RIPTIDE_SLIDER` | Slider, 0 to 100 | `TRACKBAR_CLASS` | `change`: the user moved it | |
+| `.datepicker` | `RIPTIDE_DATEPICKER` | Date picker | `DATETIMEPICK_CLASS` | `change`: another date picked | |
+| `.listview` | `RIPTIDE_LISTVIEW` | List of rows and columns, one selected at a time | `WC_LISTVIEW` | `select`: an item selected or deselected, `double_click` | |
+| `.treeview` | `RIPTIDE_TREEVIEW` | Tree | `WC_TREEVIEW` | `select`, `double_click` | |
 
 A label sends `double_click`, and a button, check box or radio button its focus events, only when its row names a handler for one of those: the standard files then give it `SS_NOTIFY` or `BS_NOTIFY`; a label with `SS_NOTIFY` takes the mouse, which otherwise goes to the form.
 
-A progress bar's and a slider's range and position are the program's to set (`PBM_SETRANGE32`, `TBM_SETRANGE` and the like), in the form's `load` for one.
+A progress bar's and a slider's range and position, a list view's columns and items, and a tree view's items are the program's to set (`PBM_SETRANGE32`, `TBM_SETRANGE`, `LVM_INSERTCOLUMNW`, `TVM_INSERTITEMW` and the like), in the form's `load` for one. The common controls tell of their events through `WM_NOTIFY`, the slider through `WM_HSCROLL`.
 
 ## How the designer reads and writes it
 

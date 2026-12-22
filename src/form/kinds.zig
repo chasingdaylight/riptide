@@ -15,6 +15,9 @@ pub const Kind = enum {
     combobox,
     progressbar,
     slider,
+    datepicker,
+    listview,
+    treeview,
 
     pub fn info(kind: Kind) *const Info {
         return &table[@backingInt(kind)];
@@ -158,4 +161,10 @@ const table = [_]Info{
     .{ .label = "Progress bar", .caption = false, .class = "msctls_progress32", .style = 0, .width = 160, .height = 20 },
     // TRACKBAR_CLASS, from the common controls
     .{ .label = "Slider", .caption = false, .class = "msctls_trackbar32", .style = ws_tabstop, .events = &.{.change}, .width = 160, .height = 30 },
+    // DATETIMEPICK_CLASS; its changes come as WM_NOTIFY
+    .{ .label = "Date picker", .caption = false, .class = "SysDateTimePick32", .style = ws_tabstop, .events = &.{.change}, .width = 160, .height = 23 },
+    // WC_LISTVIEW: LVS_REPORT, LVS_SINGLESEL, LVS_SHOWSELALWAYS
+    .{ .label = "List view", .caption = false, .class = "SysListView32", .style = ws_tabstop | 0x0001 | 0x0004 | 0x0008, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click }, .width = 240, .height = 120 },
+    // WC_TREEVIEW: TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT, TVS_SHOWSELALWAYS
+    .{ .label = "Tree view", .caption = false, .class = "SysTreeView32", .style = ws_tabstop | 0x0001 | 0x0002 | 0x0004 | 0x0020, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click }, .width = 160, .height = 160 },
 };
