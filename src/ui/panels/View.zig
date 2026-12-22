@@ -96,6 +96,13 @@ pub const States = struct {
         return @ptrCast(entry.value_ptr.*.ptr);
     }
 
+    /// Tab `id`'s state of type `T` if it has one, without making it.
+    pub fn find(self: *const States, comptime T: type, id: Id) ?*T {
+        const bytes = self.map.get(id) orelse return null;
+        if (bytes.len != @sizeOf(T)) return null;
+        return @ptrCast(bytes.ptr);
+    }
+
     /// Drops the states of tabs no longer in `tree`.
     pub fn prune(self: *States, tree: *const Tree) void {
         var it = self.map.iterator();

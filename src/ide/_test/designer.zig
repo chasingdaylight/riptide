@@ -4,6 +4,7 @@
 //! and the properties act on the form last focused.
 
 const std = @import("std");
+const core = @import("../../ui/core/__root__.zig");
 const designer_view = @import("../designer_view.zig");
 const frame_test = @import("frame.zig");
 const kinds = @import("../../form/kinds.zig");
@@ -133,4 +134,41 @@ test "ide designer: the toolbox picks the tool of the form focused, and save fro
     try testing.expect(!d.session.dirty());
     const written = try tmp.dir.readFileAlloc(io, "t.form.zig", arena.allocator(), .limited(1 << 16));
     try testing.expect(std.mem.find(u8, written, "button1") != null);
+}
+
+test "ide designer: undo while a field of the properties is edited leaves the form alone" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const path = try arena.allocator().print(".zig-cache/tmp/{s}/p.form.zig", .{tmp.sub_path});
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.h.size = .{ .x = 800, .y = 900 };
+    f.frame.io = testing.io;
+    try f.frame.queue.push("open", .{ .string = path });
+    for (0..3) |_| try f.step();
+    const d = f.frame.targetDesign() orelse return error.TestUnexpectedResult;
+    _ = try d.session.add(.button, 10, 10);
+    const props = try tabOf(&f, properties_view.name);
+    f.frame.tree.focusTab(props[0], props[1]);
+    for (0..3) |_| try f.step();
+
+    // a click on the name's field, then Return, edits it
+    try f.click(.left, "###property_name");
+    try f.key(.@"return", 0);
+    try testing.expect(properties_view.fieldEdited(&f.frame, props[1].id));
+    try f.typeText("x");
+    try f.key(.z, core.wm.modifier.ctrl);
+    try testing.expectEqual(@as(usize, 1), d.session.controls.items.len);
+    try testing.expect(properties_view.fieldEdited(&f.frame, props[1].id));
+
+    // once it is set, undo takes the form back
+    try f.key(.@"return", 0);
+    try testing.expect(!properties_view.fieldEdited(&f.frame, props[1].id));
+    try testing.expectEqualStrings("x", d.session.controls.items[0].name);
+    try f.key(.z, core.wm.modifier.ctrl);
+    try testing.expectEqualStrings("button1", d.session.controls.items[0].name);
 }

@@ -18,6 +18,7 @@ const core = @import("../core/__root__.zig");
 const filter = @import("filter.zig");
 const lister_row = @import("lister_row.zig");
 const widgets = @import("../widgets/__root__.zig");
+const Availability = @import("Availability.zig");
 const Queue = @import("Queue.zig");
 const Spec = @import("Spec.zig");
 const fnt = @import("rstd").rgl.font.cache;
@@ -49,6 +50,9 @@ pub const Context = struct {
     main_font: ?fnt.Tag = null,
     /// The rest's, as the reference builds floating views in its code font.
     code_font: ?fnt.Tag = null,
+    /// Which commands can run, and are on; a row of one that cannot is
+    /// shown so and does not run.
+    availability: ?Availability = null,
 };
 
 open: bool = false,
@@ -183,6 +187,9 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
         const sel = self.cursor[1];
         chosen = listed[if (1 <= sel and sel <= n) @intCast(sel - 1) else 0].name;
     }
+    if (chosen) |name| if (!Availability.of(ctx.availability, name).enabled) {
+        chosen = null;
+    };
     if (chosen != null or pressed_outside or ui.slotPress(.cancel)) self.open = false;
     self.closed_by_press = !self.open and pressed_outside;
     return chosen;
@@ -262,7 +269,7 @@ fn rows(self: *Lister, ui: *State, ctx: Context, listed: []const *const Spec, ro
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
         const spec = listed[@intCast(i)];
-        const row_ctx: lister_row.Context = .{ .bindings = ctx.bindings, .main_font = ctx.main_font };
+        const row_ctx: lister_row.Context = .{ .bindings = ctx.bindings, .main_font = ctx.main_font, .status = Availability.of(ctx.availability, spec.name) };
         if (try lister_row.row(ui, row_ctx, spec, self.needle(), self.cursor[1] == i + 1, row_h)) chosen = spec.name;
     }
     sl.end(ui);

@@ -249,6 +249,7 @@ fn frame(hwnd: win32.HWND) !void {
         .animation_info = ui.Input.animationInfo(dt),
         .clipboard_text = try pastedText(events_arena),
     }));
+    w.ide_frame.clipboard_has_text = clipboard.hasText();
     try w.ide_frame.build(&w.state, @floatFromInt(win32.GetDpiForWindow(hwnd)));
     try w.state.endBuild();
     if (w.surfaces) |*s| try s.place(w.ide_frame, &w.state);

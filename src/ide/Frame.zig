@@ -9,6 +9,7 @@
 //! Its menus hold the commands of `commands.zig`.
 
 const std = @import("std");
+const availability = @import("availability.zig");
 const commands = @import("commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
@@ -97,6 +98,8 @@ browser: files_view.Browser,
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
 last_design_tab: panels.Panel.Id = 0,
+/// Whether the clipboard holds text, for paste; the window sets it each frame.
+clipboard_has_text: bool = true,
 /// Set by `exit`; the window closes.
 exit_requested: bool = false,
 /// A tab whose close waits for the window to ask whether to save what it
@@ -138,6 +141,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
     self.panel_frame.bindings = self.listerContext().bindings;
+    self.panel_frame.availability = availability.of(self);
 }
 
 pub fn deinit(self: *Frame) void {
@@ -265,7 +269,8 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 if (d.busy) continue;
                 if (try d.save(io, arena)) |why| self.setStatus(why);
             },
-            .undo, .redo => if (self.textTab(c.regs.tab)) |t| {
+            // a field being edited has no history of its own; the form is left alone
+            .undo, .redo => if (properties_view.fieldEdited(self, c.regs.tab)) {} else if (self.textTab(c.regs.tab)) |t| {
                 const d = self.documents.find(t.expr) orelse continue;
                 const done = if (std.mem.eql(u8, c.name, "undo")) try d.buf.undo() else try d.buf.redo();
                 if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
@@ -318,7 +323,7 @@ fn designOfTab(self: *Frame, id: panels.Panel.Id) ?*Design {
 
 /// The form a command run in tab `id` acts on: a designer tab's, or for the
 /// toolbox and the properties, the form they show.
-fn commandDesign(self: *Frame, id: panels.Panel.Id) ?*Design {
+pub fn commandDesign(self: *Frame, id: panels.Panel.Id) ?*Design {
     const t = self.commandDesignTab(id) orelse return null;
     return self.designOfTab(t.id);
 }
@@ -364,6 +369,7 @@ pub fn listerContext(self: *Frame) ui.commands.Lister.Context {
         .bindings = .{ .key_map = &self.key_map, .specs = &commands.table, .rebind = &self.rebind },
         .main_font = self.fonts.main,
         .code_font = self.fonts.code,
+        .availability = availability.of(self),
     };
 }
 
