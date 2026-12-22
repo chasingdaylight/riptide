@@ -10,6 +10,7 @@ RIPTIDE is at its beginning. [The design](docs/design.md) says where it is going
 - **Its own interface:** `riptide` opens a window that RIPTIDE draws whole, as the RAD Debugger does: menus, a palette of commands, and panels that split, hold tabs (files as text, forms in the designer, the toolbox, the properties), are rearranged by dragging them and keep their layout between runs.
 - **Projects:** `riptide FOLDER` (or File, Open Project) opens a folder as the project: the Files view shows it as a tree, and RIPTIDE reads its build's steps, its `compile_commands.json` and its forms, and keeps its own settings for it in `default.riptide_project`.
 - **Build:** Build (Ctrl+Shift+B) runs the project's `zig build` without holding up the window; its output shows in the Output view as it comes, its errors and warnings in the Problems view and on their lines in the editor, and F8 and Shift+F8 go from one to the next. Run Program (Ctrl+F5) runs the build's run step, and Stop Build (Ctrl+Break) stops either.
+- **Language servers:** the language server a project's settings name for Zig or C (`zig_server`, `c_server`) is started when a file of its language is open and kept in step with the files as they are edited; its diagnostics join the build's problems. RIPTIDE carries no server yet.
 
 ## Building
 
