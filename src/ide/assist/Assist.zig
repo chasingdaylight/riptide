@@ -90,6 +90,8 @@ nav: navigate.Nav = .{},
 symbols: navigate.Symbols = .{},
 /// The Symbols view's.
 outline: outline_mod.Outline = .{},
+/// The servers' starts counted when last polled (`Servers.starts`).
+starts_seen: u64 = 0,
 
 pub fn init(gpa: Allocator) Assist {
     return .{ .gpa = gpa, .hover = .{ .arena = .init(gpa) } };
@@ -161,6 +163,12 @@ pub fn poll(self: *Assist, fr: *Frame, arena: Allocator) Allocator.Error!void {
     } else if (!ask.waiting(fr, p)) {
         self.hover.pending = null;
     };
+    // what was asked of servers since stopped is asked of the new ones
+    if (fr.servers.starts != self.starts_seen) {
+        self.starts_seen = fr.servers.starts;
+        outline_mod.forget(&self.outline);
+        semantic_mod.forget(&self.semantic);
+    }
     try semantic_mod.poll(fr);
     try navigate.poll(fr, arena);
     try outline_mod.poll(fr);

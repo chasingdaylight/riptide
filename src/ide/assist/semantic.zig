@@ -59,6 +59,15 @@ pub const Store = struct {
     }
 };
 
+/// Asks again for every document's tokens, of a server started since; the
+/// colors stay until the answers come.
+pub fn forget(store: *Store) void {
+    for (store.list.items) |*e| {
+        e.asked_version = none;
+        e.pending = null;
+    }
+}
+
 /// The color of a token of type `name` with `modifiers`; null to keep
 /// tree-sitter's.
 pub fn colorOf(legend: tokens.Legend, name: []const u8, modifiers: u32) ?CodeColor {

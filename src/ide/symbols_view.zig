@@ -4,6 +4,7 @@
 //! one, goes to it (`find_code_location`). Rows as the Problems view's.
 
 const std = @import("std");
+const ask = @import("assist/ask.zig");
 const outline = @import("assist/outline.zig");
 const lsp = @import("../lsp/__root__.zig");
 const text_view = @import("text_view.zig");
@@ -30,7 +31,7 @@ pub fn build(ctx: Context) core.Error!void {
     const doc = outline.documentShown(fr) orelse return text_view.message(ctx, "No file is shown.");
     try outline.follow(fr, s.buildArena(), doc);
     const all = fr.assist.outline.symbols;
-    if (all.len == 0) return text_view.message(ctx, "No symbols.");
+    if (all.len == 0) return text_view.message(ctx, if (ask.serverOf(fr, doc) == null) "No language server runs for this file." else "No symbols.");
     const st = try ctx.state(TabState);
     const row_h = @floor(s.top(.font_size) * 2.2);
     const n: i64 = @intCast(all.len);
