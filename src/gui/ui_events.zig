@@ -49,7 +49,8 @@ pub fn translate(message: u32, wparam: usize, lparam: isize, modifiers: Modifier
                 .shift => mods &= ~modifier.shift,
                 else => {},
             };
-            break :ev .{ .kind = if (is_down) .press else .release, .key = key, .modifiers = mods };
+            const repeat = is_down and lparam & (1 << 30) != 0;
+            break :ev .{ .kind = if (is_down) .press else .release, .key = key, .modifiers = mods, .is_repeat = repeat };
         },
         win32.WM_CHAR => ev: {
             var character: u21 = std.math.cast(u21, wparam) orelse return null;

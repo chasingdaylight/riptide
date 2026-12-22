@@ -79,8 +79,18 @@ pub const panel_menu = [_][]const u8{
     "reset_to_default_panels",
 };
 
+/// The letters of the Panel menu's commands, the reference's.
+pub const panel_menu_codepoints = [_]u21{ 'u', 'd', 'r', 'l', 'o', 0, 'n', 'p', 0, 0, 0, 0, 0 };
+
 /// The Tab menu's commands, an empty name a divider.
 pub const tab_menu = [_][]const u8{ "close_tab", "", "move_tab_left", "move_tab_right", "", "next_tab", "prev_tab" };
+
+/// The letters of the Tab menu's commands, the reference's.
+pub const tab_menu_codepoints = [_]u21{ 'c', 0, 'l', 'r', 0, 'n', 'p' };
+
+comptime {
+    std.debug.assert(panel_menu.len == panel_menu_codepoints.len and tab_menu.len == tab_menu_codepoints.len);
+}
 
 /// What a command is run with by default: the focused panel and its
 /// selected tab (`rd_regs`).

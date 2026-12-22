@@ -17,6 +17,7 @@ pub const dispatch = @import("dispatch.zig");
 pub const eat = @import("eat.zig");
 pub const filter = @import("filter.zig");
 pub const KeyMap = @import("KeyMap.zig");
+pub const MenuBar = @import("MenuBar.zig");
 pub const keys = @import("keys.zig");
 pub const Lister = @import("Lister.zig");
 pub const Queue = @import("Queue.zig");

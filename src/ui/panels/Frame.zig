@@ -47,6 +47,8 @@ last_content: Bounds = .{},
 drag: Drag = .{},
 /// A floating view, such as a lister, has the focus; no panel has it.
 query_open: bool = false,
+/// The menu bar's keyboard state; no panel has the focus while it is focused.
+menu_bar: cmds.MenuBar = .{},
 
 pub fn init(gpa: Allocator, tree: *Tree, rules: []const View.Rule, queue: *cmds.Queue, specs: []const cmds.Spec) Frame {
     return .{ .gpa = gpa, .tree = tree, .rules = rules, .states = .init(gpa), .queue = queue, .specs = specs };
@@ -74,6 +76,8 @@ pub fn pushRun(self: *Frame, name: []const u8) Allocator.Error!void {
 /// another. Call `pruneStates` after.
 pub fn run(self: *Frame, c: cmds.Cmd) Allocator.Error!bool {
     if (try cmds.run_command.run(self.queue, c)) return true;
+    // a panel focused takes the keyboard from the menu bar
+    if (std.mem.eql(u8, c.name, @tagName(commands.Kind.focus_panel))) self.menu_bar.leave();
     if (try commands.run(self.tree, c)) return true;
     if (View.ruleFromName(self.rules, c.name)) |rule| {
         var regs = c.regs;

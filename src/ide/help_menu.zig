@@ -60,6 +60,7 @@ pub fn build(frame: *Frame, s: *State) core.Error!void {
         if (sig.clicked()) {
             try frame.panel_frame.pushRun(ui.commands.Lister.open_palette);
             s.ctxMenuClose();
+            frame.panel_frame.menu_bar.leave();
         }
         _ = try s.spacer(.pct(1, 0));
         _ = s.rowEnd();

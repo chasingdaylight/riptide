@@ -189,6 +189,9 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             };
             redraw(hwnd);
         },
+        // Alt with a letter opens the window's own menus, not the system's,
+        // which would beep; Alt+Space still opens the system menu
+        win32.WM_SYSCHAR => if (wparam != ' ') return 0,
         win32.WM_MOUSEMOVE => trackLeave(hwnd),
         win32.WM_MOUSELEAVE => {
             push(.{ .kind = .mouse_move, .pos = ui.Input.nowhere });
