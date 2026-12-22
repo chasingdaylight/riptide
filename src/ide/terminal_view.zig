@@ -2,8 +2,9 @@
 //! expression, or `cmd.exe`) in the project's folder on a pseudo console,
 //! its screen drawn as a grid of cells in the code font, with its colors;
 //! the keys go to the shell while the tab has the focus
-//! (`terminal/input.zig`), pasting writes the clipboard's text to it, a
-//! drag selects text, which Ctrl+Shift+C (or Ctrl+C) copies, and the wheel
+//! (`terminal/input.zig`), pasting writes the clipboard's text to it, the
+//! mouse selects text (`terminal/select.zig`), which Ctrl+Shift+C (or
+//! Ctrl+C) copies, a line that wrapped as one, and the wheel
 //! scrolls through the lines above the screen, which stay in view as more
 //! come. The cursor takes the shape the program asks for, and blinks if it
 //! asks. Return starts a shell that ended again.
@@ -17,6 +18,7 @@ const Frame = @import("Frame.zig");
 const Pty = @import("terminal/Pty.zig");
 const Terminals = @import("terminal/Terminals.zig");
 const RowDraw = @import("terminal/RowDraw.zig");
+const select = @import("terminal/select.zig");
 
 const Allocator = std.mem.Allocator;
 const core = ui.core;
@@ -66,6 +68,8 @@ pub fn build(ctx: Context) core.Error!void {
     _ = s.pop(.focus_active);
     const sig = s.signalFromBox(area);
     if (sig.pressed()) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
+    const rows_top = area.rect.min.y + pad;
+    if (select.dragScroll(session, sig, s.mouse.y, rows_top, rows_top + @as(f32, @floatFromInt(screen.rows)) * line_h, line_h, s.input.now_us)) |us| fr.redrawIn(us);
     const above = screen.history.count;
     if (sig.scroll.y != 0) {
         const step: i64 = @as(i64, sig.scroll.y) * 3;
@@ -80,23 +84,9 @@ pub fn build(ctx: Context) core.Error!void {
         if (rows[1] == screen.rows) rows[0] = 1;
     }
     // the cells of points, in the rows as they were laid out
-    const grid_at: GridAt = .{ .origin = area.rect.min, .pad = pad, .char_w = char_w, .line_h = line_h, .first = first + rows[0], .rows = rows[1] - rows[0], .columns = screen.columns };
-    if (sig.f & core.signal_flag.left_pressed != 0) {
-        // where the press was, though the mouse may have moved on in the same frame
-        const at = grid_at.cell(s.dragStartMouse());
-        session.selection = .{ .anchor = at, .head = at };
-        session.selecting = true;
-    }
-    if (session.selecting and (sig.dragging() or sig.released())) {
-        if (session.selection) |*sel| sel.head = grid_at.cell(s.mouse);
-    }
-    if (session.selecting and sig.released()) {
-        session.selecting = false;
-        // a click selects nothing
-        if (session.selection) |sel| if (sel.empty()) {
-            session.selection = null;
-        };
-    }
+    const grid_at: select.GridAt = .{ .origin = area.rect.min, .pad = pad, .char_w = char_w, .line_h = line_h, .first = first + rows[0], .rows = rows[1] - rows[0], .columns = screen.columns };
+    // where the press was, though the mouse may have moved on in the same frame
+    select.mouse(session, sig, grid_at.cell(s.dragStartMouse()), grid_at.cell(s.mouse));
     if (focused) {
         if (fr.window_focused and !fr.menu_open and !fr.lister.open) fr.terminals.keys_tab = ctx.tab.id;
         try editEvents(s, session);
@@ -144,28 +134,6 @@ pub fn build(ctx: Context) core.Error!void {
         _ = try ui.widgets.label(s, try arena.print("The shell ended with code {d}. Press Return to start it again.", .{code}));
     }
 }
-
-/// The cells of the terminal's grid under points of the window.
-const GridAt = struct {
-    origin: core.PointF32,
-    pad: f32,
-    char_w: f32,
-    line_h: f32,
-    /// The line of the history and the screen shown first, and how many are.
-    first: usize,
-    rows: usize,
-    columns: u16,
-
-    /// The cell under `p`, or the nearest.
-    fn cell(self: GridAt, p: core.PointF32) vt.Selection.Point {
-        const at = p.sub(self.origin);
-        const last_row: f32 = @floatFromInt(self.rows -| 1);
-        const last_column: f32 = @floatFromInt(self.columns -| 1);
-        const r: usize = @intFromFloat(std.math.clamp(@floor((at.y - self.pad) / self.line_h), 0, last_row));
-        const c: u16 = @intFromFloat(std.math.clamp(@floor((at.x - self.pad) / self.char_w), 0, last_column));
-        return .{ .line = self.first + r, .column = c };
-    }
-};
 
 /// Writes what is pasted into the terminal to its shell, and copies the
 /// selection (the copy command, Ctrl+Shift+C), which it then lets go.

@@ -191,6 +191,29 @@ test "ide terminal view: a drag selects, Ctrl+Shift+C and Ctrl+C copy, a key let
     try testing.expect(session.selection == null);
 }
 
+test "ide terminal view: a double click selects the word under it" {
+    var fake: Fakes = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    try fake.open(&f, "hello world\r\n> ");
+    const session = f.frame.terminals.list.items[0];
+    const r = try area(&f);
+    try f.h.moveMouse(r.min.x + 1, r.min.y + 3);
+    try f.step();
+    for (0..2) |_| {
+        try f.h.press(.left);
+        try f.step();
+        try f.h.release(.left);
+        try f.step();
+    }
+    try testing.expectEqual(rstd.vt.Selection.Unit.word, session.unit);
+    const text = try session.selectedText(testing.allocator) orelse return error.TestUnexpectedResult;
+    defer testing.allocator.free(text);
+    try testing.expectEqualStrings("hello", text);
+}
+
 test "ide terminal view: scrolled up, the lines stay in view as output comes; at the bottom it follows" {
     var fake: Fakes = .{};
     defer fake.deinit();
