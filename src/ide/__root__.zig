@@ -43,6 +43,7 @@ test {
     _ = @import("_test/output.zig");
     _ = @import("_test/history.zig");
     _ = @import("_test/format.zig");
+    _ = @import("_test/code_actions.zig");
     _ = @import("_test/language_servers.zig");
     _ = @import("_test/assist.zig");
     _ = @import("_test/navigate.zig");
