@@ -58,7 +58,7 @@ test "ide palette: Return runs the first row, the arrows move the selection" {
     try testing.expectEqual(before.next, f.frame.tree.focused);
 
     try f.key(.p, m.ctrl | m.shift);
-    try f.typeText("font size");
+    try f.typeText("window font size");
     try f.key(.down, 0);
     try f.key(.down, 0);
     try f.key(.@"return", 0);

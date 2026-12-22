@@ -33,6 +33,15 @@ pub const Fixture = struct {
         self.cache.deinit();
     }
 
+    /// Opens two small files, as text tabs of the code panel.
+    pub fn openSamples(self: *Fixture) !void {
+        for ([_][]const u8{ "hello.zig", "hello.c" }, [_][]const u8{ "const std = @import(\"std\");\n", "int main(void) { return 0; }\n" }) |name, body| {
+            _ = try self.frame.documents.adopt(name, try testing.allocator.dupe(u8, body));
+            try self.frame.openFile(name);
+        }
+        self.frame.tree.focusTab(self.frame.tree.focused, self.frame.tree.focused.tabs.items[0]);
+    }
+
     pub fn step(self: *Fixture) !void {
         try self.frame.beginFrame(&self.h.events, self.h.events_arena.allocator());
         const ui = try self.h.begin();
@@ -95,16 +104,21 @@ test "ide: a menu opens on press under its name, and hovering another switches t
     try testing.expect(f.h.state.ctxMenuIsOpen(.fromString(.zero, "Window")));
 }
 
+fn leafCount(tree: *const @import("../../ui/panels/Tree.zig")) usize {
+    var leaves: usize = 0;
+    var it: ?*@import("../../ui/panels/Panel.zig") = tree.root;
+    while (it) |p| : (it = p.nextPre(tree.root)) leaves += @intFromBool(p.isLeaf());
+    return leaves;
+}
+
 test "ide: the default layout has four panels, the code focused" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
     const tree = f.frame.tree;
-    var leaves: usize = 0;
-    var it: ?*@import("../../ui/panels/Panel.zig") = tree.root;
-    while (it) |p| : (it = p.nextPre(tree.root)) leaves += @intFromBool(p.isLeaf());
-    try testing.expectEqual(@as(usize, 4), leaves);
-    try testing.expectEqualStrings("hello_zig", (tree.focused.selected_tab orelse return error.TestUnexpectedResult).view);
+    try testing.expectEqual(@as(usize, 4), leafCount(tree));
+    try testing.expectEqual(@as(usize, 0), tree.focused.tabs.items.len);
+    try testing.expectEqual(tree.root.first, tree.focused);
 }
 
 test "ide: the View menu opens a view in the focused panel" {
@@ -116,7 +130,7 @@ test "ide: the View menu opens a view in the focused panel" {
     for (0..6) |_| try f.step();
     try f.click(.left, "###cmd_watch");
     const focused = f.frame.tree.focused;
-    try testing.expectEqual(@as(usize, 3), focused.tabs.items.len);
+    try testing.expectEqual(@as(usize, 1), focused.tabs.items.len);
     try testing.expectEqualStrings("watch", (focused.selected_tab orelse return error.TestUnexpectedResult).view);
     try testing.expectEqualStrings("Watch", f.frame.status);
 }
@@ -167,8 +181,9 @@ test "ide: reset_to_default_panels brings back the default layout" {
     try f.step();
     try f.frame.queue.push("close_panel", .{ .panel = f.frame.tree.focused.id });
     try f.step();
-    try testing.expect(!std.mem.eql(u8, "hello_zig", if (f.frame.tree.focused.selected_tab) |t| t.view else ""));
+    try testing.expectEqual(@as(usize, 3), leafCount(f.frame.tree));
     try f.frame.queue.push("reset_to_default_panels", .{});
     try f.step();
-    try testing.expectEqualStrings("hello_zig", (f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult).view);
+    try testing.expectEqual(f.frame.tree.root.first, f.frame.tree.focused);
+    try testing.expectEqual(@as(usize, 0), f.frame.tree.focused.tabs.items.len);
 }

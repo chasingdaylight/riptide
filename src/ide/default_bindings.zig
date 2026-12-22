@@ -84,6 +84,11 @@ pub const entries = [_]Entry{
     e("cut", .x, ctrl),
     e("paste", .v, ctrl),
     e("paste", .insert, shift),
+    // undo and redo
+    e("undo", .z, ctrl),
+    e("redo", .y, ctrl),
+    // files
+    e("save", .s, ctrl),
     // secondary navigation
     e("move_next", .tab, 0),
     e("move_prev", .tab, shift),
