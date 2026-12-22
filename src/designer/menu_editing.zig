@@ -33,9 +33,9 @@ pub fn copy(arena: std.mem.Allocator, items: []const Item) error{OutOfMemory}![]
     return out;
 }
 
-/// A new item, after the selected one and its submenu, or at the end of the
-/// menu bar when none is selected
-pub fn add(arena: std.mem.Allocator, items: []const Item, selected: ?usize, what: New) EditError!Edited {
+/// A new item with the ID `id`, after the selected one and its submenu, or
+/// at the end of the menu bar when none is selected
+pub fn add(arena: std.mem.Allocator, items: []const Item, selected: ?usize, what: New, id: u32) EditError!Edited {
     if (items.len >= menu.max_items) return error.NoRoom;
     var at = items.len;
     var depth: u8 = 0;
@@ -49,7 +49,7 @@ pub fn add(arena: std.mem.Allocator, items: []const Item, selected: ?usize, what
             depth += 1;
         }
     } else if (what == .sub_item) return error.NothingThere;
-    const item: Item = if (what == .separator) .{ .depth = depth, .separator = true } else .{ .depth = depth, .text = "Item" };
+    const item: Item = if (what == .separator) .{ .id = id, .depth = depth, .separator = true } else .{ .id = id, .depth = depth, .text = "Item" };
     const out = try arena.alloc(Item, items.len + 1);
     @memcpy(out[0..at], items[0..at]);
     out[at] = item;
@@ -68,11 +68,12 @@ pub fn remove(arena: std.mem.Allocator, items: []const Item, index: usize) EditE
     return .{ .items = out, .index = left };
 }
 
-/// The item at `index` with `item` in its place, keeping its depth
+/// The item at `index` with `item` in its place, keeping its ID and depth
 pub fn replace(arena: std.mem.Allocator, items: []const Item, index: usize, item: Item) EditError!Edited {
     if (index >= items.len) return error.NothingThere;
     const out = try arena.dupe(Item, items);
     out[index] = item;
+    out[index].id = items[index].id;
     out[index].depth = items[index].depth;
     return .{ .items = out, .index = index };
 }

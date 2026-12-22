@@ -104,7 +104,7 @@ test "a C form declares its menu's handlers" {
     try testing.expect(std.mem.find(u8, back.texts[1], "void hello_save(RiptideForm *form);\n") != null);
 }
 
-test "a changed menu with a comment in it is not written" {
+test "a changed menu keeps the comments in it" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -116,12 +116,10 @@ test "a changed menu with a comment in it is not written" {
     const commented = try common.replace(a, source.texts[0], ".{ .text = \"File\" },", ".{ .text = \"File\" }, // the one menu");
     var diagnostic: read.Diagnostic = .{};
     source = try read.read(a, .zig, .{ commented, "" }, &diagnostic);
-    // the rest of the form is still written
     form = source.form;
-    form.title = "Hi";
-    _ = try files.update(a, &source, &form);
     form.menu = &.{.{ .text = "Edit" }};
-    try testing.expectError(error.CommentInMenu, files.update(a, &source, &form));
+    const back = try files.update(a, &source, &form);
+    try testing.expect(std.mem.find(u8, back.texts[0], ".{ .text = \"Edit\" }, // the one menu") != null);
 }
 
 test "what is wrong with a menu" {

@@ -18,8 +18,9 @@ const read = @import("read.zig");
 const Edit = edit.Edit;
 const Writer = std.Io.Writer;
 
-/// An item of the new list: one of the old ones, or new text
-pub const Item = union(enum) { old: usize, new: []const u8 };
+/// An item of the new list: one of the old ones, new text, or whole lines
+/// with their comma, for a list edited by lines (`byLines`)
+pub const Item = union(enum) { old: usize, new: []const u8, lines: []const u8 };
 
 pub const Error = error{ CommentInTheWay, OutOfMemory };
 
@@ -28,7 +29,7 @@ pub const indent_unit = "    ";
 
 /// The edit that makes `list` hold `order`. `inner` are the edits inside its
 /// items, sorted; they are applied within the returned edit, which replaces
-/// them all.
+/// them all. Panics on `.lines` in a list not edited by lines, a bug of the caller.
 pub fn relist(arena: std.mem.Allocator, text: []const u8, list: Layout.List, order: []const Item, inner: []const Edit) Error!Edit {
     var out: Writer.Allocating = .init(arena);
     const w = &out.writer;
@@ -39,7 +40,12 @@ pub fn relist(arena: std.mem.Allocator, text: []const u8, list: Layout.List, ord
         if (std.mem.trim(u8, text[list.open..list.close], " \t\r\n").len != 0) return error.CommentInTheWay;
         const base = indentAt(text, list.open);
         w.writeByte('\n') catch return error.OutOfMemory;
-        for (order) |item| w.print("{s}{s}{s},\n", .{ base, indent_unit, item.new }) catch return error.OutOfMemory;
+        for (order) |item| (switch (item) {
+            .new => |t| w.print("{s}{s}{s},\n", .{ base, indent_unit, t }),
+            .lines => |t| w.writeAll(t),
+            // an empty list has none
+            .old => unreachable,
+        }) catch return error.OutOfMemory;
         w.writeAll(base) catch return error.OutOfMemory;
         return .{ .start = list.open, .end = list.close, .text = out.written() };
     }
@@ -55,6 +61,7 @@ pub fn relist(arena: std.mem.Allocator, text: []const u8, list: Layout.List, ord
                 } else edit.render(w, text, bounds[i], bounds[i + 1], inner) catch return error.OutOfMemory;
             },
             .new => |t| w.print("{s}{s},\n", .{ indent, t }) catch return error.OutOfMemory,
+            .lines => |t| w.writeAll(t) catch return error.OutOfMemory,
         };
         return .{ .start = bounds[0], .end = bounds[items.len], .text = out.written() };
     }
@@ -68,9 +75,45 @@ pub fn relist(arena: std.mem.Allocator, text: []const u8, list: Layout.List, ord
         switch (item) {
             .old => |i| edit.render(w, text, items[i].start, items[i].end, inner) catch return error.OutOfMemory,
             .new => |t| w.writeAll(t) catch return error.OutOfMemory,
+            // the caller asked `byLines` first
+            .lines => unreachable,
         }
     }
     return .{ .start = items[0].start, .end = items[items.len - 1].end, .text = out.written() };
+}
+
+/// Whether `relist` edits the list by lines: its items each begin a line,
+/// or it is empty
+pub fn byLines(arena: std.mem.Allocator, text: []const u8, list: Layout.List) error{OutOfMemory}!bool {
+    return list.items.len == 0 or try lineBounds(arena, text, list) != null;
+}
+
+/// What `relist` indents a new item's line by: as the first item's, or a
+/// level more than the brace's line for an empty list
+pub fn itemIndent(arena: std.mem.Allocator, text: []const u8, list: Layout.List) error{OutOfMemory}![]const u8 {
+    if (list.items.len == 0) return std.mem.concat(arena, u8, &.{ indentAt(text, list.open), indent_unit });
+    return indentAt(text, list.items[0].start);
+}
+
+/// The lines item `i` takes with it when the list is edited by lines: the
+/// comments above it and on its line; null when it is not
+pub fn lineSpan(arena: std.mem.Allocator, text: []const u8, list: Layout.List, i: usize) error{OutOfMemory}!?Layout.Span {
+    const bounds = try lineBounds(arena, text, list) orelse return null;
+    return .{ .start = bounds[i], .end = bounds[i + 1] };
+}
+
+/// `text` with the lines that begin with `from` beginning with `to`
+/// instead; the first line too when `first`
+pub fn reindent(arena: std.mem.Allocator, text: []const u8, from: []const u8, to: []const u8, first: bool) error{OutOfMemory}![]const u8 {
+    var out: Writer.Allocating = .init(arena);
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    var k: usize = 0;
+    while (lines.next()) |line| : (k += 1) {
+        if (k != 0) out.writer.writeByte('\n') catch return error.OutOfMemory;
+        const shifted = (k != 0 or first) and std.mem.startsWith(u8, line, from) and line.len != 0;
+        (if (shifted) out.writer.print("{s}{s}", .{ to, line[from.len..] }) else out.writer.writeAll(line)) catch return error.OutOfMemory;
+    }
+    return out.written();
 }
 
 /// Renders the span with the inner edits and one more
@@ -109,7 +152,8 @@ pub fn commaAfter(text: []const u8, at: u32) bool {
     return i < text.len and text[i] == ',';
 }
 
-fn hasComment(between: []const u8) bool {
+/// Whether a comment begins in `between`
+pub fn hasComment(between: []const u8) bool {
     return std.mem.find(u8, between, "//") != null or std.mem.find(u8, between, "/*") != null;
 }
 

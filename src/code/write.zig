@@ -1,7 +1,8 @@
 //! Writing a form back into its file by editing the text where the form
 //! changed: a changed value replaces that value alone, a new control adds
 //! a row and a name, a removed one takes its row and name out, a reorder
-//! moves them (see `list.zig`), and everything else stays byte for byte.
+//! moves them (see `list.zig`), the menu is edited item by item (see
+//! `write_menu.zig`), and everything else stays byte for byte.
 
 const std = @import("std");
 
@@ -13,18 +14,16 @@ const edit = @import("edit.zig");
 const list = @import("list.zig");
 const literal = @import("literal.zig");
 const menus = @import("../form/menu.zig");
-const read = @import("read.zig");
 const read_c = @import("read_c.zig");
 const read_zig = @import("read_zig.zig");
+const write_field = @import("write_field.zig");
 const write_menu = @import("write_menu.zig");
 
 const Edit = edit.Edit;
 const Field = Layout.Field;
 const Writer = std.Io.Writer;
 
-/// `CommentInMenu`: the menu changed and its value holds a comment, which
-/// writing it again would lose
-pub const Error = list.Error || error{CommentInMenu};
+pub const Error = list.Error;
 
 /// The texts of `source`'s files (in `Layout.Part`'s order) edited to hold
 /// `form`, whose controls are matched with the rows by their IDs. `form`
@@ -69,13 +68,6 @@ const Writing = struct {
 
     fn add(self: *Writing, part: Layout.Part, e: Edit) error{OutOfMemory}!void {
         try self.edits[@backingInt(part)].append(self.arena, e);
-    }
-
-    fn has(self: *const Writing, part: Layout.Part, e: Edit) bool {
-        for (self.edits[@backingInt(part)].items) |o| {
-            if (o.start == e.start and o.end == e.end and std.mem.eql(u8, o.text, e.text)) return true;
-        }
-        return false;
     }
 
     fn text(self: *const Writing, part: Layout.Part) []const u8 {
@@ -158,43 +150,7 @@ const Writing = struct {
 
     /// Gives `field` of the struct literal `init` the value `to`, or takes it out when `to` is null
     fn set(self: *Writing, init: *const Layout.Init, field: Field, to: ?[]const u8) error{OutOfMemory}!void {
-        const t = self.text(init.part);
-        const lines = isMultiline(t, init);
-        for (init.entries, 0..) |*entry, at| {
-            if (entry.field != field) continue;
-            if (to) |v| return self.add(init.part, .{ .start = entry.value.start, .end = entry.value.end, .text = v });
-            // take the field out
-            if (lines) return self.add(init.part, .{ .start = read.lineStart(t, entry.whole.start), .end = read.lineEnd(t, entry.whole.end), .text = "" });
-            if (at > 0) return self.add(init.part, .{ .start = init.entries[at - 1].value.end, .end = entry.value.end, .text = "" });
-            const end = if (init.entries.len > 1) init.entries[1].whole.start else entry.whole.end;
-            return self.add(init.part, .{ .start = entry.whole.start, .end = end, .text = "" });
-        }
-        const v = to orelse return;
-        // after the last field that comes before it, or before the first
-        var after: ?*const Layout.Entry = null;
-        var after_rank: usize = 0;
-        for (init.entries) |*entry| {
-            const rank = @backingInt(entry.field);
-            if (rank < @backingInt(field) and (after == null or rank > after_rank)) {
-                after = entry;
-                after_rank = rank;
-            }
-        }
-        if (lines) {
-            if (after) |a| {
-                const comma: Edit = .{ .start = a.value.end, .end = a.value.end, .text = "," };
-                if (!list.commaAfter(t, a.value.end) and !self.has(init.part, comma)) try self.add(init.part, comma);
-                const at = read.lineEnd(t, a.whole.end);
-                return self.add(init.part, .{ .start = at, .end = at, .text = try self.print("{s}.{t} = {s},\n", .{ list.indentAt(t, a.whole.start), field, v }) });
-            }
-            const first = init.entries[0].whole.start;
-            const at = read.lineStart(t, first);
-            return self.add(init.part, .{ .start = at, .end = at, .text = try self.print("{s}.{t} = {s},\n", .{ list.indentAt(t, first), field, v }) });
-        }
-        if (after) |a| return self.add(init.part, .{ .start = a.value.end, .end = a.value.end, .text = try self.print(", .{t} = {s}", .{ field, v }) });
-        if (init.entries.len == 0) return self.add(init.part, .{ .start = init.open, .end = init.open, .text = try self.print(" .{t} = {s} ", .{ field, v }) });
-        const first = init.entries[0].whole.start;
-        return self.add(init.part, .{ .start = first, .end = first, .text = try self.print(".{t} = {s}, ", .{ field, v }) });
+        return write_field.set(self.arena, self.text(init.part), &self.edits[@backingInt(init.part)], init, field, to);
     }
 
     /// Rewrites the names and the rows in the new order
@@ -297,21 +253,28 @@ const Writing = struct {
         try self.menu(old, new);
     }
 
-    /// The menu, written again whole when it changed, and C's count
+    /// The menu, edited item by item, and C's count
     fn menu(self: *Writing, old: *const Form, new: *const Form) Error!void {
         if (menus.same(old.menu, new.menu)) return;
-        if (self.source.layout.menu_comments) return error.CommentInMenu;
-        const init = &self.source.layout.description;
+        const layout = &self.source.layout;
+        const init = &layout.description;
         const c = self.source.language == .c;
         if (new.menu.len == 0) {
             try self.set(init, .menu, null);
             if (c) try self.set(init, .menu_count, null);
             return;
         }
+        const count = menus.children(new.menu, null).count();
         const t = self.text(init.part);
-        const indent = if (init.entries.len != 0) list.indentAt(t, init.entries[0].whole.start) else "    ";
-        try self.set(init, .menu, try write_menu.value(self.arena, self.source.language, new.menu, indent));
-        if (c) try self.set(init, .menu_count, try self.print("{d}", .{write_menu.topCount(new.menu)}));
+        const bar = layout.menu orelse {
+            const indent = if (init.entries.len != 0) list.indentAt(t, init.entries[0].whole.start) else "    ";
+            try self.set(init, .menu, try write_menu.value(self.arena, self.source.language, new.menu, indent));
+            if (c) try self.set(init, .menu_count, try self.print("{d}", .{count}));
+            return;
+        };
+        var w: write_menu.Rewriting = try .init(self.arena, self.source.language, t, bar, layout.menu_items, old.menu, new.menu);
+        try w.list(bar, null, null, &self.edits[@backingInt(init.part)]);
+        if (c and count != menus.children(old.menu, null).count()) try self.set(init, .menu_count, try self.print("{d}", .{count}));
     }
 
     /// The edits of the tab order: its list, in place, and C's count
@@ -434,12 +397,4 @@ fn declaration(w: *Writer, use: Form.HandlerUse) Writer.Error!void {
         .key => try w.print("bool {s}({s} *form, UINT key);\n", .{ use.name, t }),
         .character => try w.print("bool {s}({s} *form, WCHAR character);\n", .{ use.name, t }),
     }
-}
-
-/// Whether the struct literal's fields stand on lines of their own
-fn isMultiline(text: []const u8, init: *const Layout.Init) bool {
-    if (init.entries.len < 2) return false;
-    const first = init.entries[0].whole.start;
-    const last = init.entries[init.entries.len - 1].whole.start;
-    return std.mem.findScalar(u8, text[first..last], '\n') != null;
 }

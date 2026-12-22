@@ -422,8 +422,9 @@ pub const Reader = struct {
             tab_names = spans;
         }
         try self.tabCount(form.tab_order, tab_count, found.description);
-        if (menu_value) |value| {
-            form.menu = try read_menu.readMenu(self, value, menu_count, found.description);
+        const menu_read: ?read_menu.Read = if (menu_value) |value| try read_menu.readMenu(self, value, menu_count, found.description) else null;
+        if (menu_read) |m| {
+            form.menu = m.items;
         } else if (menu_count) |node| return self.fail(node, "the form has no menu for .menu_count to count", .{});
         if (self.language == .c) {
             if (form.cClash(.{ .own = found.c_names, .standard = &standard.c_names })) |clash| {
@@ -446,7 +447,8 @@ pub const Reader = struct {
                 .tab_names = tab_names,
                 .prototypes = found.prototypes,
                 .prototype_anchor = found.prototype_anchor,
-                .menu_comments = if (menu_value) |value| read_menu.hasComment(value) else false,
+                .menu = if (menu_read) |m| m.list else null,
+                .menu_items = if (menu_read) |m| m.layout else &.{},
             },
             .c_names = found.c_names,
         };
