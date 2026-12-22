@@ -32,6 +32,12 @@ pub const Outline = struct {
     }
 };
 
+/// Asks again, of a server started since.
+pub fn forget(o: *Outline) void {
+    o.asked_version = none;
+    o.pending = null;
+}
+
 /// The document of the text tab that last had the focus, while one shows.
 pub fn documentShown(fr: *Frame) ?*Document {
     const p = fr.tree.panelFromId(fr.last_text_panel) orelse return null;

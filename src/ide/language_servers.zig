@@ -3,11 +3,14 @@
 //! in the project's folder when a file of that language is open, given the
 //! open files of its language as they change, and shut down when the
 //! project or the setting changes. A server that ends is not started again
-//! until then. Their diagnostics join the build's problems (`problems.zig`).
+//! until then, or until Restart Language Servers. Their diagnostics join
+//! the build's problems (`problems.zig`), and their logs are kept for
+//! their views (`server_log.zig`).
 
 const std = @import("std");
 const lsp = @import("../lsp/__root__.zig");
 const project_mod = @import("../project/__root__.zig");
+const server_log = @import("server_log.zig");
 const syntax = @import("../syntax/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -26,6 +29,8 @@ const Running = struct {
     /// The setting and the project's folder.
     command: []u8,
     root: []u8,
+    /// Which start it was, counting from 1 (`Servers.starts`).
+    start: u64,
     /// The server's diagnostics version last counted.
     counted: u64 = 0,
     /// Whether its end was told in the status bar.
@@ -38,6 +43,10 @@ pub const Servers = struct {
     /// Counts the changes of the servers' diagnostics, a server's end
     /// included, for the problems list.
     version: u64 = 0,
+    /// Counts the servers started, for what was asked of those before.
+    starts: u64 = 0,
+    /// Each language's logs as their views show them.
+    logs: std.EnumArray(Language, server_log.Log) = .initFill(.{}),
 
     pub fn init(gpa: Allocator) Servers {
         return .{ .gpa = gpa };
@@ -46,6 +55,7 @@ pub const Servers = struct {
     /// Shuts every server down, waiting for each a little.
     pub fn deinit(self: *Servers) void {
         for (std.enums.values(Language)) |lang| self.stop(lang);
+        for (&self.logs.values) |*l| l.deinit();
     }
 
     fn stop(self: *Servers, lang: Language) void {
@@ -65,7 +75,8 @@ pub const Servers = struct {
         const own_root = try self.gpa.dupe(u8, root);
         errdefer self.gpa.free(own_root);
         const server = try Server.start(self.gpa, io, &.{exe}, root, @tagName(lang), options);
-        self.running.set(lang, .{ .server = server, .command = own_command, .root = own_root });
+        self.starts += 1;
+        self.running.set(lang, .{ .server = server, .command = own_command, .root = own_root, .start = self.starts });
     }
 
     /// The servers' diagnostics as problems, appended to `out` in `arena`.
@@ -81,6 +92,22 @@ pub const Servers = struct {
     pub fn get(self: *const Servers, lang: Language) ?*Server {
         const r = self.running.get(lang) orelse return null;
         return r.server;
+    }
+
+    /// Which start the server of `lang` was, while one runs; 0 for none.
+    pub fn startOf(self: *const Servers, lang: Language) u64 {
+        const r = self.running.get(lang) orelse return 0;
+        return r.start;
+    }
+
+    /// Stops every server, its log kept, for each to start again as a
+    /// file of its language is open.
+    pub fn restart(self: *Servers) Allocator.Error!void {
+        for (std.enums.values(Language)) |lang| {
+            const r = self.running.get(lang) orelse continue;
+            _ = try server_log.sync(self.gpa, self.logs.getPtr(lang), r.server, r.start);
+            self.stop(lang);
+        }
     }
 };
 
@@ -121,6 +148,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         }
         const r = if (s.running.getPtr(lang).*) |*r| r else continue;
         _ = try r.server.poll();
+        _ = try server_log.sync(s.gpa, s.logs.getPtr(lang), r.server, r.start);
         if (r.server.diagnostics_version != r.counted) {
             r.counted = r.server.diagnostics_version;
             s.version += 1;

@@ -1,7 +1,7 @@
 //! The commands that ask the language server about the code at the cursor
-//! of a text tab, going from a form to an event's handler, and the Code
-//! menu; bound as Visual Studio binds them (Ctrl+Space, Ctrl+Shift+Space,
-//! F12, Ctrl+F12, Shift+F12, F2, Ctrl+T).
+//! of a text tab, going from a form to an event's handler, starting the
+//! servers again, and the Code menu; bound as Visual Studio binds them
+//! (Ctrl+Space, Ctrl+Shift+Space, F12, Ctrl+F12, Shift+F12, F2, Ctrl+T).
 
 const std = @import("std");
 const ask = @import("assist/ask.zig");
@@ -16,7 +16,7 @@ const Allocator = std.mem.Allocator;
 const Regs = ui.commands.Regs;
 const Spec = ui.commands.Spec;
 
-pub const Kind = enum { complete, signature_help, goto_definition, goto_declaration, find_references, rename_symbol, goto_symbol, goto_event_handler };
+pub const Kind = enum { complete, signature_help, goto_definition, goto_declaration, find_references, rename_symbol, goto_symbol, goto_event_handler, restart_language_servers };
 
 pub const specs = [_]Spec{
     .{ .name = "complete", .display_name = "Complete Word", .description = "Lists what the language server would put at the cursor.", .search_tags = "completion,intellisense,suggest" },
@@ -27,6 +27,7 @@ pub const specs = [_]Spec{
     .{ .name = "rename_symbol", .display_name = "Rename", .description = "Renames the name at the cursor wherever it is used.", .search_tags = "rename,refactor" },
     .{ .name = "goto_symbol", .display_name = "Go To Symbol", .description = "Lists the project's symbols whose names match what is typed.", .search_tags = "symbol,workspace,navigate" },
     .{ .name = "goto_event_handler", .display_name = "Go To Event Handler", .description = "Opens the handler of the selected control's first event, or of the form's load, writing it when there is none.", .search_tags = "event,handler,designer,code" },
+    .{ .name = "restart_language_servers", .display_name = "Restart Language Servers", .description = "Stops the language servers; each starts again with a file of its language open.", .search_tags = "lsp,server,restart" },
 };
 
 comptime {
@@ -34,8 +35,8 @@ comptime {
 }
 
 /// The Code menu's commands, and their letters.
-pub const menu = [_][]const u8{ "complete", "signature_help", "goto_definition", "goto_declaration", "find_references", "rename_symbol", "goto_symbol", "goto_event_handler" };
-pub const menu_codepoints = [_]u21{ 'w', 'p', 'd', 'e', 'r', 'n', 's', 'h' };
+pub const menu = [_][]const u8{ "complete", "signature_help", "goto_definition", "goto_declaration", "find_references", "rename_symbol", "goto_symbol", "goto_event_handler", "restart_language_servers" };
+pub const menu_codepoints = [_]u21{ 'w', 'p', 'd', 'e', 'r', 'n', 's', 'h', 'l' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -50,6 +51,10 @@ pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error
     if (kind == .goto_event_handler) {
         const d = fr.commandDesign(regs.tab) orelse fr.targetDesign() orelse return fr.setStatus("No form is open in the designer");
         return event_handlers.go(fr, d, arena);
+    }
+    if (kind == .restart_language_servers) {
+        try fr.servers.restart();
+        return fr.setStatus("Language servers stopped; each starts again with a file of its language open");
     }
     const t = fr.textTab(regs.tab) orelse return;
     const doc = fr.documents.find(t.expr) orelse return;
@@ -76,6 +81,6 @@ pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error
             st.query.begin(.rename, word);
         },
         // run above, without a text tab
-        .goto_symbol, .goto_event_handler => {},
+        .goto_symbol, .goto_event_handler, .restart_language_servers => {},
     }
 }
