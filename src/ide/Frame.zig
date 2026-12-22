@@ -212,7 +212,10 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
 /// command loop of `rd_frame`); those that make events push them to
 /// `events`, in `arena`.
 pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allocator.Error!void {
+    var wrote = false;
     while (self.queue.next()) |c| {
+        // the Files view shows what these write
+        wrote = wrote or writes(c.name);
         if (try ui.commands.controls.run(events, arena, c)) continue;
         if (ui.commands.Spec.fromName(&commands.table, c.name)) |spec| if (spec.list_in_ui) {
             self.status = spec.display_name;
@@ -294,6 +297,13 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
     }
     self.panel_frame.pruneStates();
     shown.release(self);
+    if (wrote) try self.browser.refresh();
+}
+
+/// Whether the command `name` may write a file.
+fn writes(name: []const u8) bool {
+    for ([_][]const u8{ "save", "save_as", "new_form" }) |w| if (std.mem.eql(u8, name, w)) return true;
+    return false;
 }
 
 /// Runs a designer command in tab `id`.
