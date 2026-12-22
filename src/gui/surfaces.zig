@@ -10,6 +10,7 @@ const std = @import("std");
 const Design = @import("../designer/Design.zig");
 const Host = @import("Host.zig");
 const ide = @import("../ide/__root__.zig");
+const preview = @import("preview.zig");
 const surface = @import("surface.zig");
 const ui = @import("../ui/__root__.zig");
 const win32 = @import("rstd").win32.everything;
@@ -64,6 +65,10 @@ pub fn place(self: *Surfaces, frame: *const ide.Frame, s: *const ui.core.State) 
         try surface.show(h);
         // inside the panel's border
         show(h, rectOf(p.rect.pad(-1)), cuts[0..n]);
+        if (p.design.preview_asked) {
+            p.design.preview_asked = false;
+            try preview.show(self.gpa, self.instance, self.parent, &p.design.session.form);
+        }
     }
 }
 

@@ -64,7 +64,7 @@ fn designStatus(frame: *const Frame, d: *const Design, name: []const u8, kind: ?
         .duplicate, .bring_to_front, .send_to_back, .bring_forward, .send_backward => selected,
         .align_lefts, .align_centers, .align_rights, .align_tops, .align_middles, .align_bottoms => s.canAlign(),
         .space_across, .space_down => s.canSpace(),
-        .view_code, .new_form, .save_as => true,
+        .view_code, .new_form, .save_as, .preview => true,
         .view_designer, .tab_order => false,
     } };
 }
