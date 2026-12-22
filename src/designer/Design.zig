@@ -41,6 +41,8 @@ busy: bool = false,
 /// Set by the surface when the mouse pressed on it, for its view to take
 /// the keyboard
 pressed: bool = false,
+/// Set by the preview command, for the window to show the form's preview
+preview_asked: bool = false,
 
 pub const form_files = "NAME.form.zig, or NAME.form.c with NAME.form.h";
 

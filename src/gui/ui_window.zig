@@ -14,6 +14,7 @@ const Design = @import("../designer/Design.zig");
 const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
+const preview = @import("preview.zig");
 const ui_events = @import("ui_events.zig");
 
 const core = ui.core;
@@ -132,6 +133,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
 
     var msg: win32.MSG = undefined;
     while (win32.GetMessageW(&msg, null, 0, 0) > 0) {
+        if (preview.dialogMessage(&msg)) continue;
         _ = win32.TranslateMessage(&msg);
         _ = win32.DispatchMessageW(&msg);
     }

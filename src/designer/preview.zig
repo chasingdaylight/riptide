@@ -1,0 +1,103 @@
+//! What the preview of a form is: the window and the controls that the
+//! standard files make from it, at a DPI, with no handlers. The window
+//! (`src/gui/preview.zig`) makes them as this says.
+
+const std = @import("std");
+
+const Form = @import("../form/Form.zig");
+const geometry = @import("geometry.zig");
+const kinds = @import("../form/kinds.zig");
+
+const Allocator = std.mem.Allocator;
+
+const ws_child = 0x40000000;
+const ws_visible = 0x10000000;
+
+/// A control's window
+pub const Child = struct {
+    kind: kinds.Kind,
+    class: []const u8,
+    text: []const u8,
+    style: u32,
+    ex_style: u32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+};
+
+pub const Plan = struct {
+    title: []const u8,
+    /// The client area's size, in pixels at the DPI
+    width: i32,
+    height: i32,
+    /// The smallest client area; 0 for no limit
+    min_width: i32,
+    min_height: i32,
+    /// In the table's order, which is the order the windows are made in
+    children: []const Child,
+    /// The places of the children in the order Tab takes them; empty for the table's order
+    tab_order: []const usize,
+    menu: []const Form.menus.Item,
+};
+
+/// The preview of `form` at `dpi`, in `arena`
+pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan {
+    const children = try arena.alloc(Child, form.controls.len);
+    for (form.controls, children) |*control, *child| {
+        const info = control.kind.info();
+        var style = ws_child | kinds.style(control.kind, control.flags, control.alignment);
+        if (!control.flags.contains(.hidden)) style |= ws_visible;
+        child.* = .{
+            .kind = control.kind,
+            .class = info.class,
+            .text = control.text,
+            .style = style,
+            .ex_style = info.ex_style,
+            .x = geometry.scale(control.x, dpi),
+            .y = geometry.scale(control.y, dpi),
+            .width = geometry.scale(control.width, dpi),
+            .height = geometry.scale(control.height, dpi),
+        };
+    }
+    return .{
+        .title = form.title,
+        .width = geometry.scale(form.width, dpi),
+        .height = geometry.scale(form.height, dpi),
+        .min_width = geometry.scale(form.min_width, dpi),
+        .min_height = geometry.scale(form.min_height, dpi),
+        .children = children,
+        .tab_order = try tabOrder(arena, form),
+        .menu = form.menu,
+    };
+}
+
+// the places in the table of the controls the tab order names, in its order
+fn tabOrder(arena: Allocator, form: *const Form) Allocator.Error![]const usize {
+    const ids = form.tab_order orelse return &.{};
+    var places: std.ArrayList(usize) = try .initCapacity(arena, ids.len);
+    for (ids) |id| {
+        for (form.controls, 0..) |*control, i| {
+            if (control.id == id) places.appendAssumeCapacity(i);
+        }
+    }
+    return places.items;
+}
+
+/// The child Tab, or Shift+Tab when `back`, takes the focus to from the
+/// child at `from`, or from none to the first: by the tab order, the next
+/// whose place `stops` marks as taking the focus; null when none does
+pub fn nextTabStop(order: []const usize, stops: []const bool, from: ?usize, back: bool) ?usize {
+    if (order.len == 0) return null;
+    var at: usize = if (back) 0 else order.len - 1;
+    if (from) |f| {
+        for (order, 0..) |place, k| if (place == f) {
+            at = k;
+        };
+    }
+    for (0..order.len) |_| {
+        at = if (back) (at + order.len - 1) % order.len else (at + 1) % order.len;
+        if (order[at] < stops.len and stops[order[at]]) return order[at];
+    }
+    return null;
+}

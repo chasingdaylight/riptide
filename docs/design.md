@@ -124,9 +124,13 @@ The order of a form's controls, the order of its enumeration and its rows, is th
 
 Every change the designer makes to a form (a control added, removed, moved or sized, a property, an event, the form's own name, title and size) is a step of its history (`src/designer/History.zig`), undone with Ctrl+Z and made again with Ctrl+Y or Ctrl+Shift+Z, or from the Edit menu. A drag is one step, and so are each field of the properties view set, a move of several controls, each command of the Format menu, and each click of tab-order mode. The history keeps the form as it was after each step, and which of those states its file holds, so a form undone back to what was saved has no unsaved changes. A change made after an undo drops the steps undone. Undo and redo select again the controls the step was about, with the same primary. The editor's text buffer is to share this history (see "The editor").
 
+### Preview
+
+Format, Preview (`src/designer/preview.zig`, `src/gui/preview.zig`) opens the form as its program would show it, in a window of its own owned by RIPTIDE's: its title, its size at the window's DPI, its minimum size, its menu bar with the shortcuts' names, and its controls as the standard files make them (their classes, styles, texts, places and sizes; a hidden control stays hidden), live, so that a text can be typed and a box checked. Tab and Shift+Tab follow the form's tab order, the rest of a dialog's keys work as in the form, and nothing else of the program runs: no handler is called, and a menu item does nothing. The window opens without being activated and does not take the focus until it is clicked. One preview is open at a time: a new one closes the last. It shows the form as it was when it opened, and is closed as any window.
+
 ### What the designer still needs
 
-In rough order: anchors and docking (controls that follow the form's edges when it is resized); the rest of the common controls (list view, tree view, tab control, progress bar, slider, date picker, rich edit); toolbars; fonts and colors per control; icons and other resources (a generated `.rc` file); a preview that runs the form; going from an event in the designer to its handler in the editor, writing the stub when there is none.
+In rough order: anchors and docking (controls that follow the form's edges when it is resized); the rest of the common controls (list view, tree view, tab control, progress bar, slider, date picker, rich edit); toolbars; fonts and colors per control; icons and other resources (a generated `.rc` file); going from an event in the designer to its handler in the editor, writing the stub when there is none.
 
 ## The interface
 
