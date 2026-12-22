@@ -30,6 +30,9 @@ pub const Tab = struct {
     panel: *Panel,
     /// Owned by the tree.
     view: []const u8,
+    /// What the view shows (the reference's `expression`), such as a
+    /// file's path; owned by the tree, empty for none.
+    expr: []const u8 = "",
 };
 
 id: Id,

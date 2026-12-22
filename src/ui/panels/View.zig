@@ -38,13 +38,17 @@ pub const Context = struct {
 
 pub const BuildFn = *const fn (ctx: Context) core.Error!void;
 
+/// A tab's own title, in `arena`, the frame's.
+pub const TitleFn = *const fn (arena: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Error![]const u8;
+
 /// `RD_ViewUIRule`
 pub const Rule = struct {
     /// What the layout file names it by.
     name: []const u8,
-    /// Its tabs' title.
+    /// Its tabs' title, unless `tab_title` gives one.
     title: []const u8,
     build: BuildFn,
+    tab_title: ?TitleFn = null,
 };
 
 /// The rule named `name` (`rd_view_ui_rule_from_string`).

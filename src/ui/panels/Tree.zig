@@ -78,7 +78,15 @@ pub fn newTab(self: *Tree, panel: *Panel, prev: ?*Tab, view: []const u8) Allocat
     return t;
 }
 
+/// Sets what `tab`'s view shows.
+pub fn setTabExpr(self: *Tree, tab: *Tab, expr: []const u8) Allocator.Error!void {
+    const copy = try self.gpa.dupe(u8, expr);
+    if (tab.expr.len != 0) self.gpa.free(tab.expr);
+    tab.expr = copy;
+}
+
 fn destroyTab(self: *Tree, tab: *Tab) void {
+    if (tab.expr.len != 0) self.gpa.free(tab.expr);
     self.gpa.free(tab.view);
     self.gpa.destroy(tab);
 }
