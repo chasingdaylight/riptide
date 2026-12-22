@@ -109,6 +109,7 @@ pub fn build(ctx: Context) core.Error!void {
             .search = if (q.open and q.kind.isSearch()) q.text() else "",
             .highlighter = code_colors.highlighter(d),
             .indenter = code_colors.indenter(d),
+            .folder = code_colors.folder(d),
         };
         const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
         if (r.font_step != 0) st.font_size = std.math.clamp(size + @as(f32, @floatFromInt(r.font_step)), 6, 72);

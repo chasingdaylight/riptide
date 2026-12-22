@@ -114,6 +114,16 @@ pub fn findKey(root: *core.Box, string: []const u8) ?*core.Box {
     return null;
 }
 
+/// The first box under `root`, itself included, whose string ends with
+/// `suffix`.
+pub fn findSuffix(root: *core.Box, suffix: []const u8) ?*core.Box {
+    var it: ?*core.Box = root;
+    while (it) |b| : (it = b.recDfPre(root).next) {
+        if (std.mem.endsWith(u8, b.string, suffix)) return b;
+    }
+    return null;
+}
+
 /// The first box under `root`, itself included, with the string `string`.
 pub fn findString(root: *core.Box, string: []const u8) ?*core.Box {
     var it: ?*core.Box = root;
