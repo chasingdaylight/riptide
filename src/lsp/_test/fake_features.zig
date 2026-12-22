@@ -1,6 +1,6 @@
 //! The fake server's language features, from a document's text: completion
 //! (three fixed items, one with an edit over the word before the cursor),
-//! hover (the word under the cursor), and signature help (the call the
+//! hover (the word under the cursor), signature help (the call the
 //! cursor is in, each call taking `a: u8` and `b: u8`).
 
 const std = @import("std");
@@ -16,6 +16,10 @@ pub const capabilities = .{
     .completionProvider = .{ .triggerCharacters = &[_][]const u8{"."} },
     .hoverProvider = true,
     .signatureHelpProvider = .{ .triggerCharacters = &[_][]const u8{ "(", "," } },
+    .semanticTokensProvider = .{
+        .legend = .{ .tokenTypes = &[_][]const u8{ "type", "function" }, .tokenModifiers = &[_][]const u8{} },
+        .full = true,
+    },
 };
 
 fn isWord(c: u8) bool {
@@ -92,4 +96,26 @@ pub fn signatureHelp(arena: Allocator, text: []const u8, p: Position) Allocator.
         .activeSignature = 0,
         .activeParameter = commas,
     }, .{});
+}
+
+/// The answer to `textDocument/semanticTokens/full`: each word that begins
+/// with a capital a type, and each word before `(` a function.
+pub fn semanticTokens(arena: Allocator, text: []const u8) Allocator.Error![]const u8 {
+    var data: std.ArrayList(u32) = .empty;
+    var prev: Position = .{ .line = 0, .character = 0 };
+    var i: usize = 0;
+    while (i < text.len) {
+        if (!isWord(text[i])) {
+            i += 1;
+            continue;
+        }
+        const w = wordAt(text, i, true);
+        i = w.end;
+        const kind: u32 = if (w.end < text.len and text[w.end] == '(') 1 else if (std.ascii.isUpper(text[w.start])) 0 else continue;
+        const p = lsp.types.positionOf(text, w.start);
+        const delta_line = p.line - prev.line;
+        try data.appendSlice(arena, &.{ delta_line, if (delta_line == 0) p.character - prev.character else p.character, @intCast(w.end - w.start), kind, 0 });
+        prev = p;
+    }
+    return std.json.Stringify.valueAlloc(arena, .{ .data = data.items }, .{});
 }

@@ -5,7 +5,8 @@
 //! wrong change sees wrong diagnostics. It answers `initialize` (with
 //! incremental changes) and `shutdown`, logs a message when it starts,
 //! asks the client for its configuration once, and exits at `exit`; it
-//! answers completion, hover and signature help (`fake_features.zig`).
+//! answers completion, hover, signature help and semantic tokens
+//! (`fake_features.zig`).
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
@@ -113,6 +114,11 @@ const Server = struct {
             .{ "textDocument/hover", fake_features.hover },
             .{ "textDocument/signatureHelp", fake_features.signatureHelp },
         };
+        if (std.mem.eql(u8, method, "textDocument/semanticTokens/full")) {
+            const p = params orelse return "null";
+            const uri = str(field(field(p, "textDocument") orelse return "null", "uri") orelse return "null") orelse return "null";
+            return try fake_features.semanticTokens(arena, self.docs.get(uri) orelse return "null");
+        }
         for (answers) |a| {
             if (!std.mem.eql(u8, method, a[0])) continue;
             const p = params orelse return "null";
