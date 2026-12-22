@@ -46,6 +46,8 @@ pub const State = struct {
     /// The widest line seen, in pixels, for the horizontal scroll range.
     widest_px: f32 = 0,
     closed: folds_mod.Closed = .{},
+    /// Where a drag with Alt began, for a column selection.
+    column_from: ?text.Point = null,
 };
 
 pub const Params = struct {
@@ -268,6 +270,9 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .ranges = ranges,
             .fstrs = fstrs,
             .search = params.search,
+            .column_from = &st.column_from,
+            .tab_width = params.tab_width,
+            .column_width = big_glyph,
         };
         _ = try ui.push(.focus_active, .on);
         defer _ = ui.pop(.focus_active);
