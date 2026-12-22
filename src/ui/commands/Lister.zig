@@ -1,7 +1,9 @@
 //! A lister: a floating view of commands, filtered by what is typed into
-//! its search row, each with its bindings; the one clicked, or chosen with
-//! the arrows and Enter, is returned to run. `open_palette` lists every
-//! command listed in the interface, `open_tab` those that open a tab.
+//! its search row, each with its bindings, and after them the program's
+//! other rows (`Item`); the one clicked, or chosen with the arrows and
+//! Enter, is returned to run. `open_palette` lists every command listed in
+//! the interface and the items the program gives it, `open_tab` the
+//! commands that open a tab; `openItems` lists items alone.
 //!
 //! After `RD_CmdKind_OpenPalette` and `RD_CmdKind_OpenTab` (`src/raddbg/
 //! raddbg.mdesk`) and their cases in `rd_frame`, the query view's
@@ -19,6 +21,7 @@ const filter = @import("filter.zig");
 const lister_row = @import("lister_row.zig");
 const widgets = @import("../widgets/__root__.zig");
 const Availability = @import("Availability.zig");
+const Item = @import("Item.zig");
 const Queue = @import("Queue.zig");
 const Spec = @import("Spec.zig");
 const fnt = @import("rstd").rgl.font.cache;
@@ -55,11 +58,21 @@ pub const Context = struct {
     availability: ?Availability = null,
     /// The menu bar has the keyboard; the lister has it not meanwhile.
     menu_bar_focused: bool = false,
+    /// The rows after the commands, for the lister's `filter_tag`.
+    items: []const Item = &.{},
 };
+
+/// What was chosen: a command, and for an item its string.
+pub const Choice = struct { name: []const u8, string: []const u8 = "", is_item: bool = false };
+
+/// At most this many items are shown.
+pub const max_items = 2000;
 
 open: bool = false,
 /// Empty: the commands listed in the interface.
 filter_tag: []const u8 = "",
+/// Whether commands are listed, or the items alone.
+commands: bool = true,
 /// Rows five ems tall, with descriptions; else three.
 big_rows: bool = false,
 /// The opening animation starts over at the next build.
@@ -96,6 +109,13 @@ pub fn openWith(self: *Lister, filter_tag: []const u8, big_rows: bool, opener: c
     self.* = .{ .open = true, .filter_tag = filter_tag, .big_rows = big_rows, .reset_open = true, .opener = opener };
 }
 
+/// Opens the lister on the items the program gives for `tag` alone,
+/// opened by the box `opener`.
+pub fn openItems(self: *Lister, tag: []const u8, opener: core.Key) void {
+    self.openWith(tag, false, opener);
+    self.commands = false;
+}
+
 /// What was typed.
 pub fn needle(self: *const Lister) []const u8 {
     return self.buffer[0..self.edit.len];
@@ -105,7 +125,7 @@ pub fn needle(self: *const Lister) []const u8 {
 /// the events first: centered in `content`, inside `window`, with the
 /// rest of `content` darkened. A press outside or the cancel action
 /// closes it; returns the command chosen, which closes it too.
-pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: Bounds) core.Error!?[]const u8 {
+pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: Bounds) core.Error!?Choice {
     if (!self.open) {
         self.closed_by_press = false;
         return null;
@@ -114,14 +134,16 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
     const arena = ui.buildArena();
     const fs = ui.top(.font_size);
     const accept = ui.slotPress(.accept);
-    const listed = try filter.listed(arena, ctx.bindings.specs, ctx.bindings.key_map, self.filter_tag, self.needle());
-    const n: i64 = @intCast(listed.len);
+    const listed: []const *const Spec = if (self.commands) try filter.listed(arena, ctx.bindings.specs, ctx.bindings.key_map, self.filter_tag, self.needle()) else &.{};
+    const items = try filter.listedItems(arena, ctx.items, self.needle(), max_items);
+    const count = listed.len + items.len;
+    const n: i64 = @intCast(count);
     if (self.cursor[1] > n) self.cursor[1] = n;
 
     const row_h = fs * @as(f32, if (self.big_rows) 5 else 3);
     const search_h = ui.topPxHeight();
     const footer_h = fs * 4;
-    const rect = insideWindow(queryRect(content, row_h * @as(f32, @floatFromInt(listed.len)) + search_h + footer_h), window);
+    const rect = insideWindow(queryRect(content, row_h * @as(f32, @floatFromInt(count)) + search_h + footer_h), window);
     const slow_rate = 1 - std.math.pow(f32, 2, -50 * ui.dt());
     const open_t = try ui.animate(.fromString(.zero, "floating_view_open_lister"), 1, .{ .rate = slow_rate, .reset = self.reset_open });
     self.reset_open = false;
@@ -159,7 +181,7 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
         if (e.v.kind == .press and e.v.key == .left_mouse_button and !container.rect.contains(e.v.pos)) pressed_outside = true;
     }
 
-    var chosen: ?[]const u8 = null;
+    var chosen: ?Choice = null;
     {
         _ = try ui.push(.parent, container);
         defer _ = ui.pop(.parent);
@@ -171,7 +193,7 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
         _ = try ui.push(.pref_width, .pct(1, 0));
         try self.searchRow(ui, ctx, search_h);
         const list_h = rect.size().y - footer_h - search_h;
-        chosen = try self.rows(ui, ctx, listed, row_h, .{ .x = rect.size().x, .y = @max(0, list_h) });
+        chosen = try self.rows(ui, ctx, listed, items, row_h, .{ .x = rect.size().x, .y = @max(0, list_h) });
         _ = ui.pop(.pref_width);
         _ = ui.pop(.parent);
         try footer(ui, ctx);
@@ -187,11 +209,11 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
     _ = ui.pop(.transparency);
     _ = ui.popTag();
 
-    if (accept and chosen == null and listed.len != 0) {
+    if (accept and chosen == null and count != 0) {
         const sel = self.cursor[1];
-        chosen = listed[if (1 <= sel and sel <= n) @intCast(sel - 1) else 0].name;
+        chosen = choiceAt(listed, items, if (1 <= sel and sel <= n) @intCast(sel - 1) else 0);
     }
-    if (chosen) |name| if (!Availability.of(ctx.availability, name).enabled) {
+    if (chosen) |c| if (!c.is_item and !Availability.of(ctx.availability, c.name).enabled) {
         chosen = null;
     };
     if (chosen != null or pressed_outside or ui.slotPress(.cancel)) self.open = false;
@@ -256,10 +278,17 @@ fn searchRow(self: *Lister, ui: *State, ctx: Context, height: f32) core.Error!vo
     _ = try widgets.lineEdit(ui, &self.edit, "", edit_string);
 }
 
-/// The rows of `listed` in view, in a scroll list the arrows move a
-/// selection in; the command of the row clicked.
-fn rows(self: *Lister, ui: *State, ctx: Context, listed: []const *const Spec, row_h: f32, dim: core.PointF32) core.Error!?[]const u8 {
-    const n: i64 = @intCast(listed.len);
+/// The row `i` of the commands `listed` and then the `items`.
+fn choiceAt(listed: []const *const Spec, items: []const *const Item, i: usize) Choice {
+    if (i < listed.len) return .{ .name = listed[i].name };
+    const it = items[i - listed.len];
+    return .{ .name = it.command, .string = it.string, .is_item = true };
+}
+
+/// The rows of `listed` and `items` in view, in a scroll list the arrows
+/// move a selection in; what the row clicked runs.
+fn rows(self: *Lister, ui: *State, ctx: Context, listed: []const *const Spec, items: []const *const Item, row_h: f32, dim: core.PointF32) core.Error!?Choice {
+    const n: i64 = @intCast(listed.len + items.len);
     const params: widgets.ScrollListParams = .{
         .flags = .{ .nav = true, .snap = true },
         .dim_px = dim,
@@ -269,12 +298,19 @@ fn rows(self: *Lister, ui: *State, ctx: Context, listed: []const *const Spec, ro
         .cursor_min_is_empty_selection = .{ false, true },
     };
     const sl = try widgets.scrollListBegin(ui, &params, &self.scroll_pt, &self.cursor, null);
-    var chosen: ?[]const u8 = null;
+    var chosen: ?Choice = null;
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
-        const spec = listed[@intCast(i)];
+        const index: usize = @intCast(i);
+        const selected = self.cursor[1] == i + 1;
+        if (index >= listed.len) {
+            const item = items[index - listed.len];
+            if (try lister_row.itemRow(ui, item, self.needle(), selected)) chosen = choiceAt(listed, items, index);
+            continue;
+        }
+        const spec = listed[index];
         const row_ctx: lister_row.Context = .{ .bindings = ctx.bindings, .main_font = ctx.main_font, .status = Availability.of(ctx.availability, spec.name) };
-        if (try lister_row.row(ui, row_ctx, spec, self.needle(), self.cursor[1] == i + 1, row_h)) chosen = spec.name;
+        if (try lister_row.row(ui, row_ctx, spec, self.needle(), selected, row_h)) chosen = .{ .name = spec.name };
     }
     sl.end(ui);
     return chosen;

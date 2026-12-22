@@ -87,6 +87,8 @@ test "ide: a menu opens on press under its name, and hovering another switches t
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
+    // the File menu is taller than the small window, which would move it over the bar
+    f.h.size = .{ .x = 800, .y = 600 };
     try f.step();
     try f.step();
     const file = try f.center("File");

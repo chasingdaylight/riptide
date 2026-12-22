@@ -9,6 +9,7 @@
 const std = @import("std");
 const fuzzy = @import("rstd").rgl.drawlist.fuzzy;
 const KeyMap = @import("KeyMap.zig");
+const Item = @import("Item.zig");
 const Spec = @import("Spec.zig");
 
 const Allocator = std.mem.Allocator;
@@ -38,4 +39,15 @@ fn bindingMatches(arena: Allocator, key_map: *const KeyMap, name: []const u8, ne
         if ((try fuzzy.find(arena, needle, try e.binding.string(arena))).all()) return true;
     }
     return false;
+}
+
+/// The items of `items` whose name or detail holds every part of
+/// `needle`, in their order; at most `max` of them.
+pub fn listedItems(arena: Allocator, items: []const Item, needle: []const u8, max: usize) Allocator.Error![]const *const Item {
+    var out: std.ArrayList(*const Item) = .empty;
+    for (items) |*it| {
+        if (out.items.len >= max) break;
+        if ((try fuzzy.find(arena, needle, it.name)).all() or (try fuzzy.find(arena, needle, it.detail)).all()) try out.append(arena, it);
+    }
+    return out.items;
 }
