@@ -55,7 +55,7 @@ const builtin_types = [_]struct { []const u8, core.TypeKind }{
 pub fn leafTypeKeyFromName(c: *Ctx, name: []const u8) TypeKey {
     var key = leafBuiltinTypeKeyFromName(name);
     if (!key.isZero()) {
-        const m = c.matchName(name, 0, 0, match_.Flag.types | match_.Flag.allow_other_debug_infos);
+        const m = c.matchName(name, 0, 0, match_.Flag.types | match_.Flag.allow_other_debug_infos, c.base.primary_dbg_info);
         if (m.section_kind == .type_nodes) {
             if (c.rdiFromNum(m.dbg_info_num)) |p| {
                 const node = p.element(.type_nodes, m.idx);

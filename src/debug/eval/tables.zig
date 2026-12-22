@@ -5,6 +5,8 @@
 //! Epic Games Tools); written out here by hand as plain data, not generated.
 // cspell:ignore bswap grtr lref rref symbolof
 
+const EvalOp = @import("rstd").rdi.eval.EvalOp;
+
 /// `E_TokenKind`.
 pub const TokenKind = enum(u8) {
     null,
@@ -238,6 +240,42 @@ pub const ExprKind = enum(u32) {
     /// `e_expr_kind_strings`: the table's name ("ArrayIndex").
     pub fn name(k: ExprKind) []const u8 {
         return expr_kind_names[@backingInt(k)];
+    }
+
+    /// `e_opcode_from_expr_kind` (`eval/eval_core.c`): `stop` for none.
+    pub fn opcode(k: ExprKind) EvalOp {
+        return switch (k) {
+            .neg => .neg,
+            .log_not => .log_not,
+            .bit_not => .bit_not,
+            .mul => .mul,
+            .div => .div,
+            .mod => .mod,
+            .add => .add,
+            .sub => .sub,
+            .lshift => .lshift,
+            .rshift => .rshift,
+            .less => .less,
+            .ls_eq => .ls_eq,
+            .grtr => .grtr,
+            .gr_eq => .gr_eq,
+            .eq_eq => .eq_eq,
+            .nt_eq => .nt_eq,
+            .bit_and => .bit_and,
+            .bit_xor => .bit_xor,
+            .bit_or => .bit_or,
+            .log_and => .log_and,
+            .log_or => .log_or,
+            else => .stop,
+        };
+    }
+
+    /// `e_expr_kind_is_comparison` (`eval/eval_core.c`).
+    pub fn isComparison(k: ExprKind) bool {
+        return switch (k) {
+            .eq_eq, .nt_eq, .less, .grtr, .ls_eq, .gr_eq => true,
+            else => false,
+        };
     }
 };
 

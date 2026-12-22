@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
+const core = @import("core.zig");
 const Ctx = @import("Ctx.zig");
 
 const rdi = rstd.rdi;
@@ -35,7 +36,7 @@ pub const Match = struct {
 };
 
 /// The hook `Ctx.Base.match` takes.
-pub const MatchFn = *const fn (user: ?*anyopaque, name: []const u8, match_index: u32, unit_idx: u32, flags: Flags) Match;
+pub const MatchFn = *const fn (user: ?*anyopaque, name: []const u8, match_index: u32, unit_idx: u32, flags: Flags, target: *const core.DbgInfo) Match;
 
 const kinds = [_]struct { map: rdi.format.NameMapKind, section: SectionKind, flag: Flags }{
     .{ .map = .global_variables, .section = .global_variables, .flag = Flag.global_vars },
@@ -48,14 +49,15 @@ const kinds = [_]struct { map: rdi.format.NameMapKind, section: SectionKind, fla
 /// `di_match_from_string`: the `match_index`th match from the last of
 /// `name`. As the reference's one lane does, a later table or debug
 /// information's match replaces an earlier one's.
-pub fn fromString(c: *Ctx, name: []const u8, match_index: u32, unit_idx: u32, flags: Flags) Match {
+/// Without `allow_other_debug_infos`, only `target` is searched.
+pub fn fromString(c: *Ctx, name: []const u8, match_index: u32, unit_idx: u32, flags: Flags, target: *const core.DbgInfo) Match {
     var scratch_state: std.heap.ArenaAllocator = .init(c.gpa);
     defer scratch_state.deinit();
     const scratch = scratch_state.allocator();
-    return fromStringIn(scratch, c, name, match_index, unit_idx, flags) catch .{};
+    return fromStringIn(scratch, c, name, match_index, unit_idx, flags, target) catch .{};
 }
 
-fn fromStringIn(scratch: std.mem.Allocator, c: *Ctx, name: []const u8, match_index: u32, unit_idx: u32, flags: Flags) !Match {
+fn fromStringIn(scratch: std.mem.Allocator, c: *Ctx, name: []const u8, match_index: u32, unit_idx: u32, flags: Flags, target: *const core.DbgInfo) !Match {
     // the split between the container part of the name and its leaf
     var container_opl: usize = 0;
     var leaf_first: usize = 0;
@@ -77,7 +79,7 @@ fn fromStringIn(scratch: std.mem.Allocator, c: *Ctx, name: []const u8, match_ind
     for (kinds) |k| {
         if (flags & k.flag == 0) continue;
         for (c.base.dbg_infos, 0..) |*dbg, dbg_idx| {
-            if (flags & Flag.allow_other_debug_infos == 0 and dbg != c.base.primary_dbg_info) continue;
+            if (flags & Flag.allow_other_debug_infos == 0 and dbg != target) continue;
             const p = dbg.rdi;
             const unit = p.element(.units, unit_idx);
             const map = p.nameMap(p.element(.name_maps, @backingInt(k.map)));
