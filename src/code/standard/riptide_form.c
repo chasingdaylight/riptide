@@ -196,11 +196,10 @@ static HWND riptide_window(const RiptideForm *form, int place) {
     return form->controls[place];
 }
 
-// The control the tab order takes the focus to from `from`, forward or
-// `back`: the next that is a tab stop, visible and enabled; from NULL, the first
-static HWND riptide_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
+HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
     const int *order = form->desc->tab_order;
     int n = form->desc->tab_count;
+    if (order == NULL || n <= 0) return GetNextDlgTabItem(form->hwnd, from, back);
     int at = back ? 0 : n - 1;
     for (int k = 0; k < n; k++) {
         HWND window = riptide_window(form, order[k]);
@@ -210,8 +209,9 @@ static HWND riptide_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
         at = back ? (at + n - 1) % n : (at + 1) % n;
         HWND window = riptide_window(form, order[at]);
         if (window == NULL) continue;
-        LONG style = GetWindowLongW(window, GWL_STYLE);
-        if ((style & WS_TABSTOP) != 0 && IsWindowVisible(window) && IsWindowEnabled(window)) return window;
+        // its own styles: IsWindowVisible would also ask that the form be shown
+        DWORD style = (DWORD)GetWindowLongW(window, GWL_STYLE);
+        if ((style & WS_TABSTOP) != 0 && (style & WS_VISIBLE) != 0 && (style & WS_DISABLED) == 0) return window;
     }
     return NULL;
 }
@@ -222,7 +222,7 @@ static BOOL riptide_tab(RiptideForm *form, const MSG *msg) {
     if (form->desc->tab_order == NULL || form->desc->tab_count <= 0 || msg->message != WM_KEYDOWN || msg->wParam != VK_TAB) return FALSE;
     if (form->hwnd == NULL || (msg->hwnd != form->hwnd && !IsChild(form->hwnd, msg->hwnd))) return FALSE;
     if (GetKeyState(VK_CONTROL) < 0) return FALSE;
-    HWND next = riptide_tab_stop(form, GetFocus(), GetKeyState(VK_SHIFT) < 0);
+    HWND next = riptide_next_tab_stop(form, GetFocus(), GetKeyState(VK_SHIFT) < 0);
     if (next == NULL) return TRUE;
     SetFocus(next);
     // as a dialog selects the text of the edit control it tabs to
@@ -314,8 +314,8 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
     if (form->desc->load != NULL) form->desc->load(form);
     ShowWindow(form->hwnd, show);
     UpdateWindow(form->hwnd);
-    BOOL own_order = form->desc->tab_order != NULL && form->desc->tab_count > 0;
-    SetFocus(own_order ? riptide_tab_stop(form, NULL, FALSE) : GetNextDlgTabItem(form->hwnd, NULL, FALSE));
+    // one hidden or shown without activating takes no focus
+    if (GetActiveWindow() == form->hwnd) SetFocus(riptide_next_tab_stop(form, NULL, FALSE));
     return TRUE;
 }
 

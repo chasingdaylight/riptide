@@ -3,6 +3,7 @@ const std = @import("std");
 pub const zon = @import("../build.zig.zon");
 pub const rstd = @import("rstd");
 const examples = @import("examples.zig");
+const standard_tests = @import("standard_tests.zig");
 const tree_sitter = @import("tree_sitter.zig");
 
 const rstdbuild = rstd.buildutils;
@@ -42,7 +43,9 @@ pub fn build(b: *std.Build) !void {
     const run_tests = b.addRunArtifact(tests);
     // the tests read the examples, which are not inputs of the step
     run_tests.has_side_effects = true;
-    b.step("test", "Run riptide's unit tests").dependOn(&run_tests.step);
+    const test_step = b.step("test", "Run riptide's unit tests and the standard files' tests");
+    test_step.dependOn(&run_tests.step);
+    standard_tests.add(b, test_step, target, optimize);
 
     examples.add(b, optimize);
 }
