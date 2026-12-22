@@ -69,6 +69,7 @@ test "ide close panel: what only its tabs show is asked about, kept on cancel, g
     try testing.expectEqualStrings("one\n", kept);
 }
 
+// cspell:ignore xone ytwo
 test "ide close panel: resetting the panels asks about every changed file, and yes saves them" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
