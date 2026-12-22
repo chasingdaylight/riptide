@@ -1,0 +1,191 @@
+//! The tests of one binary of a run (#336), run with `--listen=-` and asked
+//! for one test at a time, as Zig's build runner asks; the binary is
+//! started again after a test that ended it.
+
+const std = @import("std");
+const results_mod = @import("../test_results.zig");
+const zig_protocol = @import("../zig_protocol.zig");
+const Channel = @import("Channel.zig");
+const TestRun = @import("../TestRun.zig");
+
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
+
+/// Runs binary `b`'s tests, or lists them, starting it again after a test
+/// it ran in ended it.
+pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
+    const path = run.binaries.items[b].path;
+    run.setBinaryState(b, .running);
+    defer run.setBinaryState(b, if (run.binaries.items[b].state == .running) .ran else run.binaries.items[b].state);
+    // the tests' indices in `tests`, once listed
+    var first: ?usize = null;
+    var count: u32 = 0;
+    var next_index: u32 = 0;
+    while (!run.stopping()) {
+        const process = run.startProcess(&.{ path, "--listen=-" }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return run.setBinaryState(b, .not_started),
+        };
+        var ch: Channel = .{ .process = process };
+        defer ch.deinit(run.gpa);
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(run.gpa);
+        if (first == null) {
+            try zig_protocol.write(run.gpa, &out, .query_test_metadata, "");
+        } else try requestNext(run, &out, &next_index, count);
+        try ch.send(out.items);
+        var active: ?u32 = null;
+        var started: Io.Clock.Timestamp = .now(run.io, .awake);
+        while (try ch.next(run)) |m| {
+            out.clearRetainingCapacity();
+            switch (m.tag) {
+                .test_metadata => {
+                    const names = zig_protocol.testNames(run.arena.allocator(), m.body) catch return run.setBinaryState(b, .not_started);
+                    first = try addTests(run, b, names);
+                    count = @intCast(names.len);
+                    if (run.options.mode == .list) {
+                        try zig_protocol.write(run.gpa, &out, .exit, "");
+                    } else try requestNext(run, &out, &next_index, count);
+                    try ch.send(out.items);
+                },
+                .test_started => {
+                    // what it writes is taken with its results, and what the one
+                    // before wrote alone after its own
+                    if (ch.late) |li| try closeTest(run, li);
+                    ch.late = null;
+                    active = next_index - 1;
+                    started = .now(run.io, .awake);
+                    // zwanzig-disable-next-line optional-unwrap -- tests are run only once listed
+                    setTest(run, first.? + next_index - 1, .{ .status = .running });
+                },
+                .test_results => {
+                    const r = zig_protocol.testResult(m.body) catch return run.setBinaryState(b, .not_started);
+                    if (r.index >= count) return run.setBinaryState(b, .not_started);
+                    const ns = elapsed(started, .now(run.io, .awake));
+                    // zwanzig-disable-next-line optional-unwrap -- results come only once listed
+                    const ti = first.? + r.index;
+                    testEnded(run, ti, switch (r.status) {
+                        .pass => .pass,
+                        .fail => .fail,
+                        .skip => .skip,
+                    }, r.leaks, r.log_errors, ns);
+                    try ch.process.takeErrors(run.gpa, &ch.errors);
+                    try testOutput(run, ti, ch.errors.items);
+                    ch.errors.clearRetainingCapacity();
+                    ch.late = ti;
+                    active = null;
+                    try requestNext(run, &out, &next_index, count);
+                    try ch.send(out.items);
+                },
+                else => {},
+            }
+        }
+        try ch.process.takeErrors(run.gpa, &ch.errors);
+        if (ch.late) |li| {
+            try appendOutput(run, li, ch.errors.items);
+            ch.errors.clearRetainingCapacity();
+            try closeTest(run, li);
+        }
+        if (run.stopping()) {
+            if (active) |i| if (first) |f| setTest(run, f + i, .{ .status = .stopped });
+            return;
+        }
+        const i = active orelse {
+            // it ended between tests: done, or broken before listing them
+            if (first == null) {
+                try run.note("{s} ended without listing its tests\n{s}", .{ path, ch.errors.items });
+                return run.setBinaryState(b, .not_started);
+            }
+            return;
+        };
+        // zwanzig-disable-next-line optional-unwrap -- a test was active, so they were listed
+        testEnded(run, first.? + i, .crash, 0, 0, elapsed(started, .now(run.io, .awake)));
+        // zwanzig-disable-next-line optional-unwrap -- as above
+        try testOutput(run, first.? + i, ch.errors.items);
+        // zwanzig-disable-next-line optional-unwrap -- as above
+        try closeTest(run, first.? + i);
+        if (next_index >= count) return;
+    }
+}
+
+/// Appends the request for the next test, or to exit after the last.
+fn requestNext(run: *TestRun, out: *std.ArrayList(u8), next_index: *u32, count: u32) Allocator.Error!void {
+    if (next_index.* >= count) return zig_protocol.write(run.gpa, out, .exit, "");
+    try zig_protocol.writeRunTest(run.gpa, out, next_index.*);
+    next_index.* += 1;
+}
+
+fn elapsed(from: Io.Clock.Timestamp, to: Io.Clock.Timestamp) u64 {
+    const ns = from.durationTo(to).raw.nanoseconds;
+    return if (ns < 0) 0 else @intCast(ns);
+}
+
+/// Lists binary `b`'s tests, not run; the index of the first.
+fn addTests(run: *TestRun, b: u32, names: []const []const u8) Allocator.Error!usize {
+    run.mutex.lockUncancelable(run.io);
+    defer run.mutex.unlock(run.io);
+    const first = run.tests.items.len;
+    for (names) |n| try run.tests.append(run.gpa, .{ .binary = b, .name = n });
+    run.changes += 1;
+    return first;
+}
+
+const TestChange = struct { status: results_mod.Status };
+
+fn setTest(run: *TestRun, i: usize, change: TestChange) void {
+    run.mutex.lockUncancelable(run.io);
+    run.tests.items[i].status = change.status;
+    run.changes += 1;
+    run.mutex.unlock(run.io);
+    run.callWake();
+}
+
+/// Takes how test `i` ended; its output comes with `testOutput`.
+fn testEnded(run: *TestRun, i: usize, status: results_mod.Status, leaks: u32, log_errors: u32, ns: u64) void {
+    run.mutex.lockUncancelable(run.io);
+    const t = &run.tests.items[i];
+    t.* = .{ .binary = t.binary, .name = t.name, .status = status, .leaks = leaks, .log_errors = log_errors, .ns = ns };
+    run.changes += 1;
+    run.mutex.unlock(run.io);
+    run.callWake();
+}
+
+/// Takes what test `i` wrote.
+fn testOutput(run: *TestRun, i: usize, output: []const u8) Allocator.Error!void {
+    const a = run.arena.allocator();
+    const kept = try a.dupe(u8, std.mem.trim(u8, output, "\r\n"));
+    const place = try results_mod.placeIn(a, kept, run.options.root);
+    run.mutex.lockUncancelable(run.io);
+    const t = &run.tests.items[i];
+    t.output = kept;
+    t.place = place;
+    run.changes += 1;
+    run.mutex.unlock(run.io);
+    run.callWake();
+}
+
+/// Adds to what test `i` wrote what came after its results.
+pub fn appendOutput(run: *TestRun, i: usize, more: []const u8) Allocator.Error!void {
+    if (std.mem.trim(u8, more, "\r\n").len == 0) return;
+    const before = run.tests.items[i].output;
+    const both = try std.mem.concat(run.gpa, u8, &.{ before, if (before.len == 0) "" else "\n", more });
+    defer run.gpa.free(both);
+    try testOutput(run, i, both);
+}
+
+/// Writes test `i` to the log as the build writes a failure, once all it
+/// wrote has come.
+fn closeTest(run: *TestRun, i: usize) Allocator.Error!void {
+    run.mutex.lockUncancelable(run.io);
+    defer run.mutex.unlock(run.io);
+    const t = run.tests.items[i];
+    if (!t.failed()) return;
+    const what = switch (t.status) {
+        .crash => "crashed",
+        .fail => "failed",
+        else => if (t.leaks != 0) "leaked" else "logged errors",
+    };
+    try run.log.print(run.gpa, "error: '{s}' {s}:\n", .{ t.name, what });
+    var lines = std.mem.splitScalar(u8, t.output, '\n');
+    while (lines.next()) |l| try run.log.print(run.gpa, "       {s}\n", .{std.mem.trimEnd(u8, l, "\r")});
+}

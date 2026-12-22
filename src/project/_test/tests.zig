@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const tests = @import("../tests.zig");
+const test_results = @import("../test_results.zig");
 
 const testing = std.testing;
 
@@ -65,4 +66,22 @@ test "project tests: a run's counts, failures and their places" {
     // a run that wrote no summary
     const none = try tests.parse(arena.allocator(), "error: no step named 'test'\n", "");
     try testing.expectEqual(@as(usize, 0), none.steps.len + none.failures.len);
+}
+
+test "project tests: the summary's results where the protocol is not spoken" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const r = try test_results.fromSummary(a, try tests.parse(a, failed, "C:\\p\\app"));
+    // the binaries' counts, and the failures apart from them
+    try testing.expectEqual(@as(usize, 2), r.binaries.len);
+    try testing.expect(!r.binaries[0].listed);
+    try testing.expectEqual(@as(usize, 2), r.tests.len);
+    const c = r.counts();
+    try testing.expectEqual(@as(u32, 13), c.pass);
+    try testing.expectEqual(@as(u32, 1), c.fail);
+    try testing.expectEqual(@as(u32, 1), c.leaked);
+    try testing.expectEqual(@as(u32, 15), c.total);
+    try testing.expectEqual(@as(u32, 1), r.countsOf(0).fail);
+    try testing.expectEqualStrings("13 passed, 1 failed, 1 leaked, 1 skipped", try test_results.line(a, c));
 }
