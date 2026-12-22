@@ -81,6 +81,15 @@ fn hostOf(self: *Surfaces, d: *Design) Allocator.Error!*Host {
     return h;
 }
 
+/// Destroys the surface of `d`, which is going.
+pub fn forget(self: *Surfaces, d: *const Design) void {
+    for (self.hosts.items, 0..) |h, i| if (h.design == d) {
+        h.destroy();
+        _ = self.hosts.orderedRemove(i);
+        return;
+    };
+}
+
 /// What the surface changed is shown by the interface's next frame.
 fn changed(h: *Host) void {
     _ = win32.InvalidateRect(h.parent, null, 0);

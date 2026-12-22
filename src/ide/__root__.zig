@@ -21,4 +21,5 @@ test {
     _ = @import("_test/code_colors.zig");
     _ = @import("_test/query.zig");
     _ = @import("_test/text.zig");
+    _ = @import("_test/close_tab.zig");
 }
