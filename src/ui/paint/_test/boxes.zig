@@ -59,7 +59,7 @@ fn drawFrame(arena: Allocator, ui: *State) !Drawn {
     var d: Drawn = .{ .bucket = .empty, .surface = undefined };
     try paint.drawUi(ui, arena, &d.bucket, .{});
     d.surface = try rgl.Surface.init(arena, 400, 300, .{ .sw = .{ .fill = .{ .r = 255, .g = 0, .b = 255, .a = 255 } } });
-    try draw.submit(&d.surface, &d.bucket);
+    try draw.submit(testing.allocator, &d.surface, &d.bucket);
     return d;
 }
 

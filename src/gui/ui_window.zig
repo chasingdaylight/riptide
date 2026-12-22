@@ -9,6 +9,7 @@
 // cspell:ignore rdis
 
 const std = @import("std");
+const sysinfo = @import("builtin");
 const rstd = @import("rstd");
 
 const Design = @import("../designer/Design.zig");
@@ -40,9 +41,15 @@ const wake_message = win32.WM_APP + 2;
 /// The timer of a frame a view asked for later (`Frame.redraw_in_us`).
 const redraw_timer: usize = 1;
 
-/// Without blur in the software renderer, floating backgrounds are made
-/// opaque (the reference's `opaque_backgrounds` setting) to stay legible.
-const paint_settings: ui.paint.Settings = .{ .background_blur = false, .opaque_backgrounds = true };
+/// The software surface blurs what is under floating boxes as the
+/// reference does (#278), but too slowly in a Debug build (a palette's
+/// blur takes about 80 ms there, 8 in ReleaseFast): there floating
+/// backgrounds are made opaque instead (the reference's
+/// `opaque_backgrounds` setting) to stay legible.
+const paint_settings: ui.paint.Settings = if (sysinfo.mode == .Debug)
+    .{ .background_blur = false, .opaque_backgrounds = true }
+else
+    .{};
 
 const Window = struct {
     gpa: Allocator,
@@ -318,7 +325,7 @@ fn frame(hwnd: win32.HWND) !void {
     const arena = w.frame_arena.allocator();
     var bucket: rgl.drawlist.Bucket = .empty;
     try ui.paint.drawUi(&w.state, arena, &bucket, paint_settings);
-    try rgl.drawlist.submit(surface, &bucket);
+    try rgl.drawlist.submit(arena, surface, &bucket);
     try present.drawImage(hdc, 0, 0, &surface.impl.sw.target, w.bgra);
 
     if (w.state.output.cursor) |c| if (c != w.cursor) {
