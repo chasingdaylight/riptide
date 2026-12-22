@@ -5,8 +5,9 @@
 //! steps that build, run and test it, the language servers, and the
 //! project's own theme and colors, as the RAD Debugger's project has
 //! (`theme` and `theme_colors` of its project schema), and how its texts
-//! are indented and saved (#282, #291), and the build's configurations
-//! (#288). A setting the file does not give keeps its default.
+//! are indented and saved (#282, #291), the build's configurations (#288),
+//! and the debugger's targets and breakpoints, as the reference's project
+//! keeps them (#250). A setting the file does not give keeps its default.
 
 const std = @import("std");
 const configurations_mod = @import("configurations.zig");
@@ -14,6 +15,7 @@ const metadesk = @import("rstd").metadesk;
 const whitespace = @import("rstd").text.whitespace;
 const settings_text = @import("../ide/settings_text.zig");
 const ThemeSettings = @import("../ui/themes/Settings.zig");
+const Debugging = @import("debugging.zig").Debugging;
 
 const Allocator = std.mem.Allocator;
 const Configuration = configurations_mod.Configuration;
@@ -55,6 +57,8 @@ format_on_save: bool = false,
 /// The build's configurations, in `gpa`, and the name of the one current.
 configurations: []Configuration = &.{},
 current_configuration: []const u8 = "",
+/// The debugger's targets and breakpoints (#250).
+debugging: Debugging,
 
 /// The string settings, by name.
 const strings = [_][]const u8{ "zig", "build_step", "run_step", "test_step", "zig_server", "c_server", "current_configuration" };
@@ -79,13 +83,14 @@ pub fn indentName(indent: ?Indent) []const u8 {
 }
 
 pub fn init(gpa: Allocator) Settings {
-    return .{ .gpa = gpa, .theme = .init(gpa) };
+    return .{ .gpa = gpa, .theme = .init(gpa), .debugging = .init(gpa) };
 }
 
 pub fn deinit(self: *Settings) void {
     inline for (strings) |name| self.gpa.free(@field(self, name));
     configurations_mod.free(self.gpa, self.configurations);
     self.gpa.free(self.configurations);
+    self.debugging.deinit();
     self.theme.deinit();
 }
 
@@ -147,6 +152,7 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = !std.mem.eql(u8, v, "0");
     if (try settings_text.value(arena, parsed.root, "format_on_save")) |v| self.format_on_save = !std.mem.eql(u8, v, "0");
     self.configurations = try configurations_mod.read(gpa, arena, parsed.root);
+    try self.debugging.read(parsed.root);
     return self;
 }
 
@@ -169,5 +175,6 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
     const listed = if (self.configurations.len != 0) self.configurations else &[_]Configuration{.{ .name = "Default" }};
     for (listed) |c| try parts.append(arena, try configurations_mod.text(arena, c));
     try parts.append(arena, try self.theme.write(arena));
+    try parts.append(arena, try self.debugging.write(arena));
     return std.mem.concat(gpa, u8, parts.items);
 }

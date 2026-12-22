@@ -1,0 +1,56 @@
+//! The debugger's engine as the window runs it: the debug-info cache and
+//! the control thread, started with the window and ended with it, which
+//! kills what it still debugs (design, "Threads").
+// cspell:ignore rdis
+
+const std = @import("std");
+const debug = @import("../../debug/__root__.zig");
+
+const Allocator = std.mem.Allocator;
+const Ctrl = debug.engine.Ctrl;
+const DebugInfo = debug.info.DebugInfo;
+
+const Engine = @This();
+
+pub const Options = struct {
+    /// `riptide rdi`'s command line before its arguments.
+    converter: []const []const u8,
+    /// Where an RDI goes when the folder of its PDB cannot be written.
+    rdis_dir: []const u8,
+    /// A job object (a `HANDLE`) that ends what it holds when closed: the
+    /// debuggees and the converters go in it.
+    job: ?*anyopaque = null,
+    /// Asks the window for a frame, from the engine's threads.
+    wake: ?*const fn (ctx: ?*anyopaque) void = null,
+    wake_ctx: ?*anyopaque = null,
+    debug_info_wait_us: u64 = 60 * std.time.us_per_s,
+};
+
+di: *DebugInfo,
+ctrl: *Ctrl,
+job: ?*anyopaque,
+
+pub const StartError = DebugInfo.InitError || Ctrl.InitError;
+
+pub fn start(gpa: Allocator, io: std.Io, opts: Options) StartError!Engine {
+    const di = try DebugInfo.init(gpa, io, .{
+        .converter = opts.converter,
+        .rdis_dir = opts.rdis_dir,
+        .job = opts.job,
+        .wake = opts.wake,
+        .wake_ctx = opts.wake_ctx,
+    });
+    errdefer di.deinit();
+    const ctrl = try Ctrl.init(gpa, io, di, .{
+        .debug_info_wait_us = opts.debug_info_wait_us,
+        .wakeup_hook = opts.wake,
+        .wakeup_ctx = opts.wake_ctx,
+    });
+    return .{ .di = di, .ctrl = ctrl, .job = opts.job };
+}
+
+/// Kills every debuggee, waits for that, and ends the threads.
+pub fn stop(self: *Engine) void {
+    self.ctrl.deinit();
+    self.di.deinit();
+}

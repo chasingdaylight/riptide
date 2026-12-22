@@ -5,11 +5,13 @@
 //!
 //! After the `text` view (`RD_VIEW_UI_FUNCTION_DEF(text)`,
 //! `src/raddbg/raddbg_views.c`), commit d33d0a49 of EpicGames/raddebugger;
-//! MIT, Copyright (c) Epic Games Tools; without its debugger parts.
+//! MIT, Copyright (c) Epic Games Tools; of its debugger parts, the
+//! margins' breakpoints and stopped thread (#250).
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const code_colors = @import("code_colors.zig");
+const debugger_commands = @import("debugger/commands.zig");
 const assist = @import("assist/follow.zig");
 const semantic = @import("assist/semantic.zig");
 const documents = @import("documents.zig");
@@ -117,6 +119,7 @@ pub fn build(ctx: Context) core.Error!void {
         defer _ = s.pop(.focus_active);
         const key = try s.buildArena().print("text_{d}", .{ctx.tab.id});
         try semantic.follow(fr, s.buildArena(), d);
+        const debug_marks = try debugger_commands.marks(fr, s.buildArena(), d.path);
         const params: editor.Params = .{
             .font = fr.fonts.code,
             .font_size = main_size,
@@ -132,11 +135,13 @@ pub fn build(ctx: Context) core.Error!void {
             .indenter = code_colors.indenter(d),
             .folder = code_colors.folder(d),
             .notes = try problems.notesOf(fr, s.buildArena(), d.path),
+            .debug_marks = debug_marks,
         };
         const before = assist.before(&d.buf);
         const focused = panel_focused and text_focus != .off;
         const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
         try assist.follow(fr, s, ctx.tab.id, d, focused, r, before);
+        if (r.margin_click) |c| try debugger_commands.clicked(fr, s.buildArena(), d.path, c, debug_marks);
         if (r.font_step != 0) {
             const tab = ctx.tree.tabFromId(ctx.tab.id) orelse return;
             try ui.panels.View.setFontSize(ctx.tree, tab, main_size + @as(f32, @floatFromInt(r.font_step)));

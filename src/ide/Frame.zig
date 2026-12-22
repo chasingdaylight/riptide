@@ -15,6 +15,8 @@ const availability = @import("availability.zig");
 const build_commands = @import("build_commands.zig");
 const code_commands = @import("code_commands.zig");
 const commands = @import("commands.zig");
+const Debugger = @import("debugger/Debugger.zig");
+const debugger_commands = @import("debugger/commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
 const designer_view = @import("designer_view.zig");
@@ -98,6 +100,8 @@ designs: designs_mod.Designs,
 placements: std.ArrayList(Placement) = .empty,
 /// The project open, and the recent ones.
 projects: projects_mod.Projects,
+/// The debugger's engine and what it said (#250).
+debugger: Debugger,
 /// What the project's build wrote, for the Output view.
 output: output_mod.Output,
 /// The language servers of the project.
@@ -189,6 +193,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .documents = .init(gpa),
         .designs = .init(gpa),
         .projects = .init(gpa),
+        .debugger = .init(gpa),
         .output = output,
         .servers = .init(gpa),
         .problem_list = .init(gpa),
@@ -219,6 +224,8 @@ pub fn applyTheme(self: *Frame) Allocator.Error!void {
 
 pub fn deinit(self: *Frame) void {
     const gpa = self.panel_frame.gpa;
+    // first, as it kills what it debugs
+    self.debugger.deinit();
     for (&self.theme_arenas) |*a| a.deinit();
     self.font_settings.deinit();
     self.theme_settings.deinit();
@@ -251,6 +258,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         self.last_dpi = dpi;
     }
     if (self.fonts_changed) try self.openFonts(s);
+    if (debugger_commands.animating(self)) s.is_animating = true;
     if (self.copy_text) |t| {
         s.output.clipboard_text = try s.buildArena().dupe(u8, t);
         self.copy_text = null;
@@ -307,6 +315,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     self.text_edit_multiline = false;
     try self.projects.poll();
     try build_commands.poll(self);
+    try debugger_commands.poll(self, arena);
     try new_project_mod.poll(self, arena);
     try language_servers.poll(self, arena);
     try self.assist.poll(self, arena);
@@ -347,6 +356,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.meta.stringToEnum(build_commands.Kind, c.name)) |kind| {
             try build_commands.run(self, kind, c.regs, arena);
+            continue;
+        }
+        if (std.meta.stringToEnum(debugger_commands.Kind, c.name)) |kind| {
+            try debugger_commands.run(self, kind, c.regs, arena);
             continue;
         }
         if (std.meta.stringToEnum(file_actions.Kind, c.name)) |kind| {

@@ -1,4 +1,5 @@
 //! The riptide program: its command line
+// cspell:ignore rdis
 
 const std = @import("std");
 const sysinfo = @import("builtin");
@@ -8,6 +9,7 @@ const files = @import("code/files.zig");
 const ide = @import("ide/__root__.zig");
 const init_command = @import("commands/init.zig");
 const rdi_command = @import("debug/rdi_command.zig");
+const DebugInfo = @import("debug/info/DebugInfo.zig");
 const ui_window = @import("gui/ui_window.zig");
 
 const version = @import("build_options").version;
@@ -67,7 +69,7 @@ pub fn main(init: std.process.Init) !u8 {
             }
         }
         const user = user_path orelse try ide.user_file.defaultPath(arena, init.environ_map);
-        return ui_window.run(init.gpa, io, out, user, folder, form);
+        return ui_window.run(init.gpa, io, out, user, folder, form, try DebugInfo.defaultRdisDir(arena, init.environ_map));
     }
     const command = args[0];
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
