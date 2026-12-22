@@ -5,11 +5,12 @@
 //! steps that build and run it, the language servers, and the project's
 //! own theme and colors, as the RAD Debugger's project has (`theme` and
 //! `theme_colors` of its project schema), and how its texts are indented and
-//! saved (#282, #291), and the debugger's targets and breakpoints, as the
-//! reference's project keeps them (#250). A setting the file does not give
-//! keeps its default.
+//! saved (#282, #291), the build's configurations (#288), and the
+//! debugger's targets and breakpoints, as the reference's project keeps them
+//! (#250). A setting the file does not give keeps its default.
 
 const std = @import("std");
+const configurations_mod = @import("configurations.zig");
 const metadesk = @import("rstd").metadesk;
 const whitespace = @import("rstd").text.whitespace;
 const settings_text = @import("../ide/settings_text.zig");
@@ -17,6 +18,7 @@ const ThemeSettings = @import("../ui/themes/Settings.zig");
 const Debugging = @import("debugging.zig").Debugging;
 
 const Allocator = std.mem.Allocator;
+const Configuration = configurations_mod.Configuration;
 const Indent = whitespace.Indent;
 
 const Settings = @This();
@@ -50,11 +52,14 @@ tab_width: u8 = 4,
 trim_trailing_whitespace: bool = true,
 /// Whether saving a text formats it through its language server first.
 format_on_save: bool = false,
+/// The build's configurations, in `gpa`, and the name of the one current.
+configurations: []Configuration = &.{},
+current_configuration: []const u8 = "",
 /// The debugger's targets and breakpoints (#250).
 debugging: Debugging,
 
 /// The string settings, by name.
-const strings = [_][]const u8{ "zig", "build_step", "run_step", "zig_server", "c_server" };
+const strings = [_][]const u8{ "zig", "build_step", "run_step", "zig_server", "c_server", "current_configuration" };
 
 /// The widths of `whitespace.widths` as the setting writes them.
 const width_names = [_][]const u8{ "2", "3", "4", "8" };
@@ -81,6 +86,8 @@ pub fn init(gpa: Allocator) Settings {
 
 pub fn deinit(self: *Settings) void {
     inline for (strings) |name| self.gpa.free(@field(self, name));
+    configurations_mod.free(self.gpa, self.configurations);
+    self.gpa.free(self.configurations);
     self.debugging.deinit();
     self.theme.deinit();
 }
@@ -96,6 +103,20 @@ pub fn server(self: *const Settings, language: Language) []const u8 {
 /// The step `run` runs: `run_step`, or `run`.
 pub fn runStep(self: *const Settings) []const u8 {
     return if (self.run_step.len == 0) "run" else self.run_step;
+}
+
+/// The configuration current: the one `current_configuration` names, or
+/// the first; null when there is none.
+pub fn current(self: *const Settings) ?Configuration {
+    for (self.configurations) |c| if (std.mem.eql(u8, c.name, self.current_configuration)) return c;
+    return if (self.configurations.len != 0) self.configurations[0] else null;
+}
+
+/// Makes the configuration `name` current.
+pub fn select(self: *Settings, name: []const u8) Allocator.Error!void {
+    const owned = try self.gpa.dupe(u8, name);
+    self.gpa.free(self.current_configuration);
+    self.current_configuration = owned;
 }
 
 /// The settings of config text; the rest of it is passed over.
@@ -123,6 +144,7 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     }
     if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = !std.mem.eql(u8, v, "0");
     if (try settings_text.value(arena, parsed.root, "format_on_save")) |v| self.format_on_save = !std.mem.eql(u8, v, "0");
+    self.configurations = try configurations_mod.read(gpa, arena, parsed.root);
     try self.debugging.read(parsed.root);
     return self;
 }
@@ -142,6 +164,9 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
         try settings_text.setting(arena, "trim_trailing_whitespace", if (self.trim_trailing_whitespace) "1" else "0"),
         try settings_text.setting(arena, "format_on_save", if (self.format_on_save) "1" else "0"),
     });
+    // one with nothing set shows what can be
+    const listed = if (self.configurations.len != 0) self.configurations else &[_]Configuration{.{ .name = "Default" }};
+    for (listed) |c| try parts.append(arena, try configurations_mod.text(arena, c));
     try parts.append(arena, try self.theme.write(arena));
     try parts.append(arena, try self.debugging.write(arena));
     return std.mem.concat(gpa, u8, parts.items);

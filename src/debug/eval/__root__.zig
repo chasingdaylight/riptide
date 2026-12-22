@@ -1,10 +1,12 @@
 //! The debugger's expression evaluator: C-like expressions read into
 //! trees, typed and lowered to IR trees and bytecode, and interpreted over
-//! the stopped thread's memory and registers, with an evaluation cache.
-//! A port of the RAD Debugger's `eval` layer at d33d0a49 (MIT; Epic Games
-//! Tools); each file names the reference files it ports. Nothing here is
-//! about the IDE: memory and registers come through the hooks of
-//! `Ctx.Base`.
+//! the stopped thread's memory and registers, with an evaluation cache;
+//! and the visualizer (`viz`), which lays an evaluation out as rows and
+//! writes value strings.
+//! A port of the RAD Debugger's `eval` and `eval_visualization` layers at
+//! d33d0a49 (MIT; Epic Games Tools); each file names the reference files
+//! it ports. Nothing here is about the IDE: memory and registers come
+//! through the hooks of `Ctx.Base`.
 
 pub const core = @import("core.zig");
 pub const tables = @import("tables.zig");
@@ -13,6 +15,8 @@ pub const match = @import("match.zig");
 pub const maps = @import("maps.zig");
 pub const scope_maps = @import("scope_maps.zig");
 pub const scope = @import("scope.zig");
+pub const lenses = @import("lenses.zig");
+pub const debug_log = @import("debug_log.zig");
 pub const strings = @import("strings.zig");
 pub const token = @import("token.zig");
 pub const expr = @import("expr.zig");
@@ -28,6 +32,21 @@ pub const types = struct {
     pub const members = @import("types/members.zig");
     pub const ops = @import("types/ops.zig");
     pub const string = @import("types/string.zig");
+    pub const expand = @import("types/expand.zig");
+    pub const lens_slice = @import("types/lens_slice.zig");
+    pub const lens_list = @import("types/lens_list.zig");
+};
+pub const viz = struct {
+    pub const core = @import("viz/core.zig");
+    pub const View = @import("viz/View.zig");
+    pub const type_info = @import("viz/type_info.zig");
+    pub const blocks = @import("viz/blocks.zig");
+    pub const coords = @import("viz/coords.zig");
+    pub const rows = @import("viz/rows.zig");
+    pub const hresult = @import("viz/hresult.zig");
+    pub const leaf = @import("viz/leaf.zig");
+    pub const string_iter = @import("viz/string_iter.zig");
+    pub const string_ptr = @import("viz/string_ptr.zig");
 };
 pub const ir = struct {
     pub const build = @import("ir/build.zig");
@@ -49,6 +68,8 @@ test {
     _ = maps;
     _ = scope_maps;
     _ = scope;
+    _ = lenses;
+    _ = debug_log;
     _ = strings;
     _ = token;
     _ = expr;
@@ -71,5 +92,7 @@ test {
     _ = @import("_test/parse.zig");
     _ = @import("_test/types.zig");
     _ = @import("_test/eval.zig");
+    _ = @import("_test/lenses.zig");
+    _ = @import("_test/viz.zig");
     _ = @import("_test/decls.zig");
 }

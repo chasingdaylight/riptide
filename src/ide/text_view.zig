@@ -184,7 +184,7 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 if (line != 0) st.ed.goto_line = line;
                 q.close();
             },
-            .open, .open_project => {
+            .open, .open_project, .new_project, .new_minimal_project => {
                 try fr.queue.push(@tagName(q.kind), .{ .tab = tab.id, .string = q.text() });
                 q.close();
             },
@@ -193,7 +193,7 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 q.close();
             },
             // a designer tab's, and the Files view's
-            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder => q.close(),
+            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude => q.close(),
         },
     }
 }

@@ -9,6 +9,7 @@
 const std = @import("std");
 const core = @import("core.zig");
 const maps = @import("maps.zig");
+const strings = @import("strings.zig");
 const bundles = @import("bundles.zig");
 const type_string = @import("types/string.zig");
 
@@ -20,12 +21,6 @@ const AutoHookWildcardInst = maps.AutoHookWildcardInst;
 
 fn isSpace(b: u8) bool {
     return std.mem.findScalar(u8, maps.whitespace, b) != null;
-}
-
-/// `str8_match` with `StringMatchFlag_RightSideSloppy`: `b` may be longer.
-fn sloppyMatch(a_str: []const u8, b: []const u8) bool {
-    const n = @min(a_str.len, b.len);
-    return std.mem.eql(u8, a_str[0..n], b[0..n]);
 }
 
 /// `e_push_auto_hook_matches_from_type_key`.
@@ -72,7 +67,7 @@ pub fn pushMatchesFromTypeKey(c: *Ctx, a: Allocator, type_key: core.TypeKey) Err
                             if (closed) {} else if (!has_next) {
                                 done = true;
                                 scan = ts.len;
-                            } else if (sloppyMatch(terminator, ts[scan..])) {
+                            } else if (strings.matchSloppy(terminator, ts[scan..])) {
                                 done = true;
                             }
                         },

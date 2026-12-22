@@ -133,6 +133,23 @@ pub fn split(arena: Allocator, cmd: []const u8) Allocator.Error![]const []const 
     return out.items;
 }
 
+/// `args` as one command line, which `split` reads back: a word with a
+/// space, a tab or a quote in double quotes, `\"` for a quote.
+pub fn join(arena: Allocator, args: []const []const u8) Allocator.Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (args, 0..) |a, i| {
+        if (i != 0) try out.append(arena, ' ');
+        const quote = a.len == 0 or std.mem.findAny(u8, a, " \t\"") != null;
+        if (quote) try out.append(arena, '"');
+        for (a) |c| {
+            if (c == '"') try out.append(arena, '\\');
+            try out.append(arena, c);
+        }
+        if (quote) try out.append(arena, '"');
+    }
+    return out.items;
+}
+
 /// The entry of the file `file`, compared as paths resolved: separators
 /// either way, letters of either case.
 pub fn find(self: *const CompileCommands, arena: Allocator, file: []const u8) Allocator.Error!?*const Entry {

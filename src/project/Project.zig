@@ -215,7 +215,7 @@ pub fn startBuild(self: *Project, io: Io, kind: Build.Kind, options: Process.Opt
         .build => self.settings.build_step,
         .run => self.settings.runStep(),
     };
-    try self.build.start(io, kind, self.zig(), step, self.root, options);
+    try self.build.start(io, kind, self.zig(), step, self.settings.current(), self.root, options);
 }
 
 /// Every file of the folder (`files.list`), listed when first asked for.

@@ -134,6 +134,9 @@ pub const entries = [_]Entry{
     e("find_next", .f3, 0),
     e("find_prev", .f3, shift),
     e("replace", .h, ctrl),
+    // across the project's files, as Visual Studio binds them
+    e("find_in_files", .f, ctrl | shift),
+    e("replace_in_files", .h, ctrl | shift),
     // secondary navigation
     e("move_next", .tab, 0),
     e("move_prev", .tab, shift),
