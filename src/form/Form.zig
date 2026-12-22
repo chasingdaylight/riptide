@@ -52,6 +52,12 @@ pub const Control = struct {
     /// How it follows the form's edges when the form is resized
     anchor: kinds.Anchor = .{},
     dock: kinds.Dock = .none,
+    /// A tab control's pages, by their titles
+    pages: []const []const u8 = &.{},
+    /// The tab control the control is on a page of, by its name, and that
+    /// page, counted from 1; empty and 0 for none
+    tab: []const u8 = "",
+    page: u16 = 0,
     handlers: Handlers = .initFill(""),
 };
 
@@ -74,6 +80,12 @@ pub const Problem = union(enum) {
     places_itself: []const u8,
     /// A function named for events whose handlers take or give different things
     mixed_handler: []const u8,
+    /// Pages on a control that is not a tab control
+    no_pages: []const u8,
+    /// A tab control or a status bar on a page
+    on_page: []const u8,
+    /// A page that is not one of a tab control's
+    bad_page: []const u8,
     /// Text that is not UTF-8, in the control named (or the title, when empty)
     bad_text: []const u8,
     too_many_controls,
@@ -92,6 +104,9 @@ pub const Problem = union(enum) {
             .no_alignment => |name| try writer.print("control \"{s}\" has no alignment", .{name}),
             .places_itself => |name| try writer.print("control \"{s}\" places itself, with no anchor or dock", .{name}),
             .mixed_handler => |name| try writer.print("function \"{s}\" handles events whose handlers take or give different things", .{name}),
+            .no_pages => |name| try writer.print("control \"{s}\" is not a tab control and has no pages", .{name}),
+            .on_page => |name| try writer.print("control \"{s}\" cannot be on a page of a tab control", .{name}),
+            .bad_page => |name| try writer.print("control \"{s}\" is on no page of a tab control", .{name}),
             .bad_text => |name| if (name.len == 0)
                 try writer.writeAll("the title is not UTF-8")
             else
@@ -190,6 +205,7 @@ pub fn problem(form: *const Form) ?Problem {
     }
     for (form.controls, 0..) |*control, i| {
         if (controlProblem(control)) |p| return p;
+        if (form.pageProblem(i)) |p| return p;
         for (form.controls[0..i]) |*earlier| {
             if (std.mem.eql(u8, earlier.name, control.name)) return .{ .duplicate_name = control.name };
         }
@@ -283,6 +299,20 @@ pub fn controlProblem(control: *const Control) ?Problem {
     }
     if (control.alignment != .left and !info.aligns) return .{ .no_alignment = control.name };
     if (info.bottom and (!control.anchor.isDefault() or control.dock != .none)) return .{ .places_itself = control.name };
+    if (control.kind != .tabs and control.pages.len != 0) return .{ .no_pages = control.name };
+    for (control.pages) |page| if (!std.unicode.utf8ValidateSlice(page)) return .{ .bad_text = control.name };
+    if ((control.kind == .tabs or info.bottom) and (control.page != 0 or control.tab.len != 0)) return .{ .on_page = control.name };
+    return null;
+}
+
+/// What is wrong with the page the control at `index` is on, if anything:
+/// its tab control has that page
+pub fn pageProblem(form: *const Form, index: usize) ?Problem {
+    const control = &form.controls[index];
+    if (control.page == 0 and control.tab.len == 0) return null;
+    const at = form.find(control.tab) orelse return .{ .bad_page = control.name };
+    const tab = &form.controls[at];
+    if (control.page == 0 or tab.kind != .tabs or control.page > tab.pages.len) return .{ .bad_page = control.name };
     return null;
 }
 
@@ -350,9 +380,17 @@ pub fn sameControl(a: *const Control, b: *const Control) bool {
     if (!std.mem.eql(u8, a.name, b.name) or !std.mem.eql(u8, a.text, b.text)) return false;
     if (!a.flags.eql(b.flags) or a.alignment != b.alignment) return false;
     if (!std.meta.eql(a.anchor, b.anchor) or a.dock != b.dock) return false;
+    if (!std.mem.eql(u8, a.tab, b.tab) or a.page != b.page or !samePages(a.pages, b.pages)) return false;
     for (std.enums.values(kinds.Event)) |event| {
         if (!std.mem.eql(u8, a.handlers.get(event), b.handlers.get(event))) return false;
     }
+    return true;
+}
+
+/// Whether two lists of pages have the same titles
+pub fn samePages(a: []const []const u8, b: []const []const u8) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |x, y| if (!std.mem.eql(u8, x, y)) return false;
     return true;
 }
 

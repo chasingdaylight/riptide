@@ -13,6 +13,7 @@ const Source = @import("Source.zig");
 const literal = @import("literal.zig");
 const read_c = @import("read_c.zig");
 const read_menu = @import("read_menu.zig");
+const read_pages = @import("read_pages.zig");
 const read_zig = @import("read_zig.zig");
 const standard = @import("standard.zig");
 const syntax = @import("syntax.zig");
@@ -272,6 +273,7 @@ pub const Reader = struct {
         var c: Form.Control = .{ .id = id, .kind = .label, .name = name, .width = 0, .height = 0 };
         var has_kind = false;
         var has_size: u2 = 0;
+        var page_count: ?Node = null;
         for (fields.entries, values) |entry, value| switch (entry.field) {
             .kind => {
                 c.kind = try self.kind(value);
@@ -298,11 +300,16 @@ pub const Reader = struct {
             .alignment => c.alignment = literal.readTag(kinds.Alignment, self.language, self.text(value)) catch return self.fail(value, "an alignment is left, center or right, not {s}", .{self.text(value)}),
             .anchor => c.anchor = try self.anchor(value),
             .dock => c.dock = literal.readDock(self.language, self.text(value)) catch return self.fail(value, "a dock is none, top, bottom, left, right or fill, not {s}", .{self.text(value)}),
+            .pages => c.pages = try read_pages.pages(self, value),
+            .page_count => page_count = value,
+            .tab => c.tab = try read_pages.tab(self, value),
+            .page => c.page = try self.number(u16, value),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
             .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
+        try read_pages.count(self, page_count, c.pages.len, node);
         if (Form.controlProblem(&c)) |p| return self.fail(node, "{f}", .{p});
         return c;
     }
@@ -364,6 +371,10 @@ pub const Reader = struct {
             }
         }
         if (controls.len > Form.max_controls) return self.fail(found.description, "more than {d} controls", .{Form.max_controls});
+        const rows: Form = .{ .controls = controls };
+        for (found.row_nodes, 0..) |row, i| {
+            if (rows.pageProblem(i)) |p| return self.fail(row, "{f}", .{p});
+        }
 
         self.part = found.description_part;
         var values: []const Node = undefined;

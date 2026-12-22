@@ -587,6 +587,35 @@ static void asked_to_close(void) {
     CHECK(done(&made));
 }
 
+static const RiptideControl tabs_rows[] = {
+    {.kind = RIPTIDE_TABS, .x = 8, .y = 8, .width = 280, .height = 180, .pages = (const WCHAR *[]){L"One", L"Two"}, .page_count = 2, .select = selected},
+    {.kind = RIPTIDE_LABEL, .text = L"first", .x = 20, .y = 40, .width = 80, .height = 20, .tab = 0, .page = 1},
+    {.kind = RIPTIDE_BUTTON, .text = L"second", .x = 20, .y = 40, .width = 80, .height = 26, .tab = 0, .page = 2},
+};
+static const RiptideFormDesc tabs_desc = {
+    .title = L"tabs", .width = 300, .height = 200, .controls = tabs_rows, .count = 3,
+};
+
+static BOOL visible(HWND window) {
+    return (GetWindowLongW(window, GWL_STYLE) & WS_VISIBLE) != 0;
+}
+
+static void tabs(void) {
+    Made made;
+    if (!make(&made, &tabs_desc)) return;
+    HWND tab = made.controls[0], first = made.controls[1], second = made.controls[2];
+    CHECK(SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0) == 2);
+    CHECK(visible(first) && !visible(second));
+    CHECK(GetWindow(second, GW_HWNDNEXT) == tab);
+    // the user chooses the second tab
+    SendMessageW(tab, TCM_SETCURSEL, 1, 0);
+    NMHDR header = {.hwndFrom = tab, .idFrom = (UINT_PTR)GetDlgCtrlID(tab), .code = TCN_SELCHANGE};
+    send_form(&made, WM_NOTIFY, header.idFrom, (LPARAM)&header);
+    CHECK(!visible(first) && visible(second));
+    CHECK(made.log.select == 1);
+    done(&made);
+}
+
 static void closing(void) {
     Made made;
     if (!make(&made, &desc)) return;
@@ -612,6 +641,7 @@ int main(void) {
     closing();
     keys();
     asked_to_close();
+    tabs();
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
     return failures;
 }

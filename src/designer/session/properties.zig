@@ -7,6 +7,7 @@ const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 const geometry = @import("../geometry.zig");
 const kinds = @import("../../form/kinds.zig");
+const pages = @import("pages.zig");
 
 /// Names the control at `index`
 pub fn rename(session: *Session, index: usize, name: []const u8) Session.NameError!void {
@@ -14,7 +15,9 @@ pub fn rename(session: *Session, index: usize, name: []const u8) Session.NameErr
     if (!Form.isName(name)) return error.BadName;
     if (session.current().find(name) != null) return error.DuplicateName;
     if (session.cClashOf(name, .control) != null) return error.Clash;
+    const old = session.controls.items[index].name;
     session.controls.items[index].name = try session.arena.allocator().dupe(u8, name);
+    if (session.controls.items[index].kind == .tabs) pages.renamed(session, old, session.controls.items[index].name);
     try session.commitKept();
 }
 

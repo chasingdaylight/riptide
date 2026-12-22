@@ -112,6 +112,9 @@ A row's fields:
 | `alignment` | How a label lines up its text: `.left`, `.center`, `.right` (`RIPTIDE_LEFT`, `RIPTIDE_CENTER`, `RIPTIDE_RIGHT`) | left |
 | `anchor` | The sides of the form it keeps its distance to as the form is resized (see "Anchors and docking"): `.{ .right = true, .bottom = true }` (`RIPTIDE_ANCHOR_RIGHT \| RIPTIDE_ANCHOR_BOTTOM`) | left and top |
 | `dock` | The edge of the form it sticks to, or the room it fills: `.none`, `.top`, `.bottom`, `.left`, `.right`, `.fill` (`RIPTIDE_DOCK_NONE` and so on) | none |
+| `pages` | A tab control's pages, by their titles (see "Tab controls"): `&.{ "General", "More" }` (`(const WCHAR *[]){L"General", L"More"}`) | none |
+| `page_count` | C only: how many pages `pages` lists | required in C with `pages` |
+| `tab`, `page` | The tab control the control is on a page of, `@backingInt(Control.NAME)` (C's `HELLO_NAME`), and that page, counted from 1 (see "Tab controls") | on no page (0) |
 | `click`, `change`, `select`, `double_click`, `got_focus`, `lost_focus` | The function that handles the event: a click, a change of the text, another entry selected, a double click, the keyboard focus taken or given up | none: the event does nothing |
 | `key_down`, `character` | The function given a key pressed in the control, before the control acts on it, or a character typed in it; it returns whether it handled it, which the control then does not see (see "Events and their handlers") | none: the control takes it |
 
@@ -136,6 +139,7 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 | `.datepicker` | `RIPTIDE_DATEPICKER` | Date picker | `DATETIMEPICK_CLASS` | `change`: another date picked | |
 | `.listview` | `RIPTIDE_LISTVIEW` | List of rows and columns, one selected at a time | `WC_LISTVIEW` | `select`: an item selected or deselected, `double_click` | |
 | `.treeview` | `RIPTIDE_TREEVIEW` | Tree | `WC_TREEVIEW` | `select`, `double_click` | |
+| `.tabs` | `RIPTIDE_TABS` | Tab control: pages of controls, one shown at a time | `WC_TABCONTROL` | `select`: another page chosen | `pages` |
 | `.statusbar` | `RIPTIDE_STATUSBAR` | Status bar along the form's bottom edge | `STATUSCLASSNAME` | | |
 
 A label sends `double_click`, and a button, check box or radio button its focus events, only when its row names a handler for one of those: the standard files then give it `SS_NOTIFY` or `BS_NOTIFY`; a label with `SS_NOTIFY` takes the mouse, which otherwise goes to the form.
@@ -143,6 +147,22 @@ A label sends `double_click`, and a button, check box or radio button its focus 
 A progress bar's and a slider's range and position, a list view's columns and items, and a tree view's items are the program's to set (`PBM_SETRANGE32`, `TBM_SETRANGE`, `LVM_INSERTCOLUMNW`, `TVM_INSERTITEMW` and the like), in the form's `load` for one. The common controls tell of their events through `WM_NOTIFY`, the slider through `WM_HSCROLL`.
 
 A status bar keeps along the form's bottom edge, the form's width and its own height: the designer places it there whenever the form changes, so its row's `x` is 0, its `y` the form's height less its own, its `width` the form's; the window procedure sends it `WM_SIZE` when the form is sized, and it places itself. Its text is that of its first part; more parts are the program's to set (`SB_SETPARTS`, `SB_SETTEXTW`).
+
+### Tab controls
+
+A tab control's row lists its pages' titles in `pages`, and each control on one of its pages names it and the page in its own row: `tab` is the tab control's place in the table, which Zig writes `@backingInt(Control.NAME)` with the tab control's name in the form's enumeration and C writes with that name (`HELLO_TABS`), and `page` counts the pages from 1, 0 being on no page. A control on no page leaves both out:
+
+```zig
+.{ .kind = .tabs, .x = 8, .y = 8, .width = 320, .height = 200, .pages = &.{ "General", "Advanced" } },
+.{ .kind = .label, .text = "Name:", .x = 20, .y = 40, .width = 60, .height = 20, .tab = @backingInt(Control.tabs), .page = 1 },
+```
+
+```c
+[HELLO_TABS] = { .kind = RIPTIDE_TABS, .x = 8, .y = 8, .width = 320, .height = 200, .pages = (const WCHAR *[]){L"General", L"Advanced"}, .page_count = 2 },
+[HELLO_NAME_LABEL] = { .kind = RIPTIDE_LABEL, .text = L"Name:", .x = 20, .y = 40, .width = 60, .height = 20, .tab = HELLO_TABS, .page = 1 },
+```
+
+A control is on a page that its tab control has; a tab control and a status bar are on no page. The controls on a page are the form's own, placed in its client area as the others are, and the tab control is drawn under them. The standard files show the first page when they make the form; when the user chooses another tab (`TCN_SELCHANGE`), they show the controls on its page, hide those on the tab control's other pages, and call the tab control's `select`. A control on a page that is `hidden` stays hidden. The designer shows one page of each tab control, the first until a click on another tab; a control added or moved onto a tab control goes on the page shown, one moved off it on no page, and the tab control takes the controls on all its pages along when it moves, is renamed or is deleted. Its Pages property is the titles written apart with `|`; a page that a control is on cannot be taken away.
 
 ### Anchors and docking
 
@@ -218,6 +238,7 @@ They give, the same in both languages:
 - a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, the menu's accelerator table, `owner`, the form that owns it, `result`, what `close` gave, and `user`, a pointer for the project's own use;
 - `create`, which registers the common controls' window classes (`InitCommonControlsEx`), makes the window and its controls, owned by `owner` when the project set it (an owned form stays above its owner and goes when it does), scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, shows the window as its `show` says, and, when that made the window active, gives the focus to the first control Tab reaches (a form made hidden, `SW_HIDE`, or shown without activating takes no focus), and `run`, the message loop of all the thread's forms, which returns the exit code;
 - `showModal` (C's `riptide_show_modal`), which makes the form as `create` does, owned by the form it is given, which takes no input while the form is open, runs a message loop of its own until the form closes, and returns its result; and `close` (C's `riptide_close`), which closes a form and gives it its result. A modal form closed another way (its close box, Alt+F4, or Escape, which closes it as it does a dialog box) has the result 0. `close` gives the owner its input back before the form goes, so that Windows activates the owner and not another program; a handler that closes a modal form calls it rather than `DestroyWindow`. A quit posted while a modal form is open ends its loop and is posted again, for `run`;
+- the tab controls' pages (see "Tab controls"): each tab control goes under the last control on its pages that comes after it in the table, so that they are drawn over it;
 - `run` and `showModal` hand each message to the form it is for: the menu's shortcuts to `TranslateAccelerator` first; with a tab order of its own, it moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in; `nextTabStop` (C's `riptide_next_tab_stop`) says which control Tab or Shift+Tab takes the focus to from a control, by either order;
 - the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, calls a menu item's `click` when it is clicked or its shortcut pressed, places the status bars along the bottom and the anchored and docked controls (see "Anchors and docking") when the window is sized, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 

@@ -27,6 +27,13 @@ pub const Child = struct {
     height: i32,
     anchor: kinds.Anchor,
     dock: kinds.Dock,
+    hidden: bool,
+    /// A tab control's pages' titles
+    pages: []const []const u8,
+    /// The place of the tab control the control is on a page of, and that
+    /// page, counted from 1; the first page is shown
+    tab: ?usize,
+    page: u16,
 };
 
 pub const Plan = struct {
@@ -50,7 +57,8 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
     for (form.controls, children) |*control, *child| {
         const info = control.kind.info();
         var style = ws_child | kinds.style(control.kind, control.flags, control.alignment);
-        if (!control.flags.contains(.hidden)) style |= ws_visible;
+        const hidden = control.flags.contains(.hidden);
+        if (!hidden and control.page <= 1) style |= ws_visible;
         child.* = .{
             .kind = control.kind,
             .class = info.class,
@@ -63,6 +71,10 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
             .height = geometry.scale(control.height, dpi),
             .anchor = control.anchor,
             .dock = control.dock,
+            .hidden = hidden,
+            .pages = control.pages,
+            .tab = if (control.page == 0) null else form.find(control.tab),
+            .page = control.page,
         };
     }
     return .{

@@ -8,6 +8,7 @@ const Session = @import("../Session.zig");
 const geometry = @import("../geometry.zig");
 const kinds = @import("../../form/kinds.zig");
 const ordering = @import("ordering.zig");
+const pages = @import("pages.zig");
 
 /// Adds a control of `kind` with its top left corner near the point, names
 /// it after its kind (after the form's prefix, in capitals, when it has
@@ -29,6 +30,7 @@ pub fn add(session: *Session, kind: kinds.Kind, x: i32, y: i32) error{OutOfMemor
     });
     session.next_id += 1;
     const index = session.controls.items.len - 1;
+    pages.follow(session, index);
     try session.selection.only(session.gpa, index);
     try ordering.keepTabOrder(session);
     try session.commit();
@@ -89,12 +91,24 @@ pub fn paste(session: *Session, controls: []const Form.Control) error{OutOfMemor
         else
             (try freeName(session, control.kind))[1];
         copy.text = try arena.dupe(u8, control.text);
+        copy.pages = try Session.dupeAll(arena, control.pages);
         for (&copy.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
         copy.x = std.math.lossyCast(i16, @as(i32, control.x) + offset);
         copy.y = std.math.lossyCast(i16, @as(i32, control.y) + offset);
         session.controls.appendAssumeCapacity(copy);
         session.next_id += 1;
         session.selection.items.appendAssumeCapacity(session.controls.items.len - 1);
+    }
+    // a copy on a page of a tab control copied with it stays on that page
+    // of the copy; the others go on the page they are put on
+    const copies = session.controls.items[had..];
+    for (copies, controls, had..) |*copy, control, i| {
+        for (controls, copies) |tab, tab_copy| {
+            if (copy.page != 0 and tab.kind == .tabs and std.mem.eql(u8, control.tab, tab.name)) {
+                copy.tab = tab_copy.name;
+                break;
+            }
+        } else pages.follow(session, i);
     }
     try ordering.keepTabOrder(session);
     try session.commit();

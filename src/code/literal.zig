@@ -22,6 +22,11 @@ pub const anchor_prefix = "RIPTIDE_ANCHOR_";
 /// What its C enumeration of docks begins with
 pub const dock_prefix = "RIPTIDE_DOCK_";
 
+/// C's type of a tab control's list of pages
+pub const pages_type = "const WCHAR *[]";
+/// What Zig's row names its tab control with: `@backingInt(Control.NAME)`
+pub const place_function = "@backingInt";
+
 /// A flag of an anchor: a side, or `none`
 pub const AnchorFlag = std.meta.FieldEnum(kinds.Anchor);
 
@@ -101,6 +106,26 @@ pub fn anchor(writer: *Writer, language: Language, a: kinds.Anchor) Writer.Error
 /// A dock: `.top`; `RIPTIDE_DOCK_TOP`
 pub fn dock(writer: *Writer, language: Language, d: kinds.Dock) Writer.Error!void {
     return prefixed(writer, language, dock_prefix, d);
+}
+
+/// A tab control's pages: `&.{ "General", "Advanced" }`; `(const WCHAR *[]){L"General", L"Advanced"}`
+pub fn pages(writer: *Writer, language: Language, titles: []const []const u8) Writer.Error!void {
+    // as zig fmt has a list of one, without spaces in its braces
+    const space = if (language == .zig and titles.len > 1) " " else "";
+    try writer.print("{s}{s}", .{ if (language == .zig) "&.{" else "(" ++ pages_type ++ "){", space });
+    for (titles, 0..) |title, i| {
+        if (i != 0) try writer.writeAll(", ");
+        try string(writer, language, title);
+    }
+    try writer.print("{s}}}", .{space});
+}
+
+/// The tab control a control is on a page of: `@backingInt(Control.tabs1)`; `HELLO_TABS1`
+pub fn tab(writer: *Writer, language: Language, name: []const u8) Writer.Error!void {
+    switch (language) {
+        .zig => try writer.print(place_function ++ "(Control.{s})", .{name}),
+        .c => try writer.writeAll(name),
+    }
 }
 
 pub fn kind(writer: *Writer, language: Language, k: kinds.Kind) Writer.Error!void {

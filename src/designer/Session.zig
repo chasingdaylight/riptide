@@ -14,6 +14,7 @@ const geometry = @import("geometry.zig");
 const kinds = @import("../form/kinds.zig");
 const menu_editing = @import("menu_editing.zig");
 const ordering = @import("session/ordering.zig");
+const pages = @import("session/pages.zig");
 const properties = @import("session/properties.zig");
 
 const Session = @This();
@@ -35,6 +36,8 @@ next_id: u32 = 0,
 /// C: the names besides one another's that the form's controls and handlers
 /// may not have, once its files are known (`Form.cClash`); null for Zig
 c_names: ?Form.CNames = null,
+/// The page shown of each tab control, by its ID, counted from 1; the first when it has none
+shown_pages: std.AutoHashMapUnmanaged(u32, u16) = .empty,
 
 pub const Hit = struct { index: usize, part: geometry.Part };
 
@@ -76,6 +79,11 @@ pub const setFlag = properties.setFlag;
 pub const setAlignment = properties.setAlignment;
 pub const setAnchor = properties.setAnchor;
 pub const setDock = properties.setDock;
+pub const shownPage = pages.shownPage;
+pub const showPage = pages.showPage;
+pub const shown = pages.shown;
+pub const setPages = pages.setPages;
+pub const tabOf = pages.tabOf;
 
 /// A session on a copy of `form`, which is taken as its file holds it. Its
 /// controls keep their IDs, which a new control's never repeat.
@@ -93,6 +101,8 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
         var copy = control;
         copy.name = try arena.dupe(u8, control.name);
         copy.text = try arena.dupe(u8, control.text);
+        copy.tab = try arena.dupe(u8, control.tab);
+        copy.pages = try dupeAll(arena, control.pages);
         for (&copy.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
         try session.controls.append(arena, copy);
         session.next_id = @max(session.next_id, control.id + 1);
@@ -102,7 +112,15 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
     return session;
 }
 
+/// Copies of `strings` and of the list, in `arena`
+pub fn dupeAll(arena: std.mem.Allocator, strings: []const []const u8) error{OutOfMemory}![]const []const u8 {
+    const copy = try arena.alloc([]const u8, strings.len);
+    for (strings, copy) |s, *c| c.* = try arena.dupe(u8, s);
+    return copy;
+}
+
 pub fn deinit(session: *Session) void {
+    session.shown_pages.deinit(session.gpa);
     session.before.deinit(session.gpa);
     session.selection.deinit(session.gpa);
     session.history.deinit(session.gpa);
@@ -266,7 +284,7 @@ pub fn hit(session: *const Session, x: i32, y: i32) ?Hit {
     var i = session.controls.items.len;
     while (i > 0) {
         i -= 1;
-        if (rect(&session.controls.items[i]).contains(x, y)) return .{ .index = i, .part = .body };
+        if (session.shown(i) and rect(&session.controls.items[i]).contains(x, y)) return .{ .index = i, .part = .body };
     }
     return null;
 }
@@ -291,7 +309,7 @@ pub fn selectAll(session: *Session) error{OutOfMemory}!void {
     const len = session.controls.items.len;
     try session.selection.items.ensureTotalCapacity(session.gpa, len);
     session.selection.clear();
-    for (0..len) |i| session.selection.items.appendAssumeCapacity(i);
+    for (0..len) |i| if (session.shown(i)) session.selection.items.appendAssumeCapacity(i);
 }
 
 /// Selects the controls that `band` touches, in their order on the form,
@@ -299,6 +317,6 @@ pub fn selectAll(session: *Session) error{OutOfMemory}!void {
 pub fn selectTouching(session: *Session, band: geometry.Rect, keep: bool) error{OutOfMemory}!void {
     if (!keep) session.selection.clear();
     for (session.controls.items, 0..) |*control, i| {
-        if (band.touches(rect(control)) and !session.selection.contains(i)) try session.selection.pick(session.gpa, i);
+        if (band.touches(rect(control)) and session.shown(i) and !session.selection.contains(i)) try session.selection.pick(session.gpa, i);
     }
 }
