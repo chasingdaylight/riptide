@@ -101,10 +101,16 @@ struct RiptideForm {
 };
 
 // Makes the form's window and its controls and shows it as `show` says
-// (SW_SHOWDEFAULT and the like). Returns FALSE when Windows refuses.
+// (SW_SHOWDEFAULT and the like); a window that this makes active gives the
+// focus to its first control. Returns FALSE when Windows refuses.
 BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show);
 
 // Runs the message loop until it is told to quit, and returns the exit code
 int riptide_run(RiptideForm *form);
+
+// The control Tab, or Shift+Tab when `back`, takes the focus to from the
+// control `from`, or from NULL to the first: by the form's tab order, the next
+// that is a tab stop, visible and enabled; without one, as a dialog does
+HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back);
 
 #endif // RIPTIDE_FORM_H

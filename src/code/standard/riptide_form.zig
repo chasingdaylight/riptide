@@ -89,7 +89,8 @@ pub const Instance = struct {
 
     pub const CreateError = error{ CreateFailed, TextTooLong, InvalidUtf8, TooFewHandles };
 
-    /// Makes the form's window and its controls and shows it as `show` says
+    /// Makes the form's window and its controls and shows it as `show` says;
+    /// a window that this makes active gives the focus to its first control
     pub fn create(self: *Instance, instance: ?win32.HINSTANCE, show: win32.SHOW_WINDOW_CMD) CreateError!void {
         if (self.controls.len < self.desc.controls.len) return error.TooFewHandles;
         // the window classes of the common controls
@@ -119,7 +120,8 @@ pub const Instance = struct {
         if (self.desc.load) |load| load(self);
         _ = win32.ShowWindow(self.hwnd, show);
         _ = win32.UpdateWindow(self.hwnd);
-        _ = win32.SetFocus(if (self.desc.tab_order.len == 0) win32.GetNextDlgTabItem(self.hwnd, null, 0) else self.tabStop(null, false));
+        // one hidden or shown without activating takes no focus
+        if (win32.GetActiveWindow() == self.hwnd) _ = win32.SetFocus(self.nextTabStop(null, false));
     }
 
     /// Runs the message loop until it is told to quit, and returns the exit code
@@ -142,7 +144,7 @@ pub const Instance = struct {
         const form = self.hwnd orelse return false;
         if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
         if (win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0) return false;
-        const next = self.tabStop(win32.GetFocus(), win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0) orelse return true;
+        const next = self.nextTabStop(win32.GetFocus(), win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0) orelse return true;
         _ = win32.SetFocus(next);
         // as a dialog selects the text of the edit control it tabs to
         const code: usize = @bitCast(win32.SendMessageW(next, win32.WM_GETDLGCODE, 0, 0));
@@ -150,9 +152,11 @@ pub const Instance = struct {
         return true;
     }
 
-    /// The control the tab order takes the focus to from `from`, forward or
-    /// `back`: the next that is a tab stop, visible and enabled; from none, the first
-    fn tabStop(self: *const Instance, from: ?win32.HWND, back: bool) ?win32.HWND {
+    /// The control Tab, or Shift+Tab when `back`, takes the focus to from the
+    /// control `from`, or from none to the first: by the form's tab order, the
+    /// next that is a tab stop, visible and enabled; without one, as a dialog does
+    pub fn nextTabStop(self: *const Instance, from: ?win32.HWND, back: bool) ?win32.HWND {
+        if (self.desc.tab_order.len == 0) return win32.GetNextDlgTabItem(self.hwnd, from, @intFromBool(back));
         const order = self.desc.tab_order;
         var at: usize = if (back) 0 else order.len - 1;
         for (order, 0..) |place, k| {
@@ -164,8 +168,9 @@ pub const Instance = struct {
         for (0..order.len) |_| {
             at = if (back) (at + order.len - 1) % order.len else (at + 1) % order.len;
             const window = self.controlAt(order[at]) orelse continue;
+            // its own styles: IsWindowVisible would also ask that the form be shown
             const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
-            if (style & bits(win32.WS_TABSTOP) != 0 and win32.IsWindowVisible(window) != 0 and win32.IsWindowEnabled(window) != 0) return window;
+            if (style & bits(win32.WS_TABSTOP) != 0 and style & bits(win32.WS_VISIBLE) != 0 and style & bits(win32.WS_DISABLED) == 0) return window;
         }
         return null;
     }
