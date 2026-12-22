@@ -14,6 +14,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../core/__root__.zig");
+const notes_mod = @import("notes.zig");
 
 const Allocator = std.mem.Allocator;
 const Bounds = core.Bounds;
@@ -45,6 +46,8 @@ pub const Params = struct {
     rows: []const u64,
     /// Each row's fold mark; none at all without folds.
     marks: []const Mark = &.{},
+    /// Each row's most severe note; none at all without notes.
+    severities: []const ?notes_mod.Severity = &.{},
     /// The width of the line numbers, in digits, for the marks to line up.
     digits: u64 = 1,
     /// Each row's text, without its line ending, and its bytes.
@@ -107,7 +110,10 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         try ui.pushCornerRadius(0);
         for (p.ranges, p.rows, 0..) |r, row, i| {
             const selected = touches(buf.selections.items, r);
-            if (!selected) _ = try ui.setNextTag("weak");
+            const severity = if (p.severities.len != 0) p.severities[i] else null;
+            if (severity) |sev| {
+                _ = try ui.setNextTag(sev.tag());
+            } else if (!selected) _ = try ui.setNextTag("weak");
             if (p.marks.len == 0) {
                 _ = try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1});
                 continue;
@@ -196,6 +202,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 defer _ = ui.popTag();
                 break :pop try ui.colorFromName("background");
             },
+            .notes = if (p.severities.len != 0) try notes_mod.colors(ui) else @splat(.blank),
         };
         const selections = try arena.dupe(Selection, buf.selections.items);
         const dragging = ui.activeKey(.left).eql(container.key);
@@ -219,6 +226,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 .colors = colors,
                 .focused = focused,
                 .trail = !dragging,
+                .tint = if (p.severities.len != 0) if (p.severities[i]) |sev| colors.notes[@backingInt(sev)] else null else null,
                 .search = if (sig.dragging() or sig.released()) "" else p.search,
                 .font_size = p.font_size,
                 .tab_size = p.tab_size,
@@ -288,7 +296,7 @@ fn mouseSelect(arena: Allocator, buf: *Buffer, sig: core.Signal, drag: Range, mo
     try buf.setSelections(list.items, primary);
 }
 
-const Colors = struct { selection: core.RGBAf32, cursor: core.RGBAf32, pop: core.RGBAf32 };
+const Colors = struct { selection: core.RGBAf32, cursor: core.RGBAf32, pop: core.RGBAf32, notes: [3]core.RGBAf32 };
 
 /// What a line's custom drawing needs.
 const LineDraw = struct {
@@ -304,6 +312,8 @@ const LineDraw = struct {
     colors: Colors,
     focused: bool,
     trail: bool,
+    /// The color of the line's most severe note.
+    tint: ?core.RGBAf32,
     search: []const u8,
     font_size: f32,
     tab_size: f32,
@@ -325,6 +335,13 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
     const ui = d.ui;
     const pad = d.font_size;
     const x0 = box.rect.min.x + pad;
+
+    // the tint of the line's notes
+    if (d.tint) |t| {
+        var color = t;
+        color.a *= 0.12;
+        _ = try bucket.rect(arena, box.rect, color, 0, 0, 1);
+    }
 
     // matches of the search
     if (d.search.len != 0) {
