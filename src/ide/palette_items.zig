@@ -5,7 +5,8 @@
 //! `src/raddbg/raddbg_core.c`, commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools), then the workspace's symbols
 //! matching what is typed. `open_recent_project` lists the recent projects
-//! alone, `goto_symbol` the symbols, and the places a language server gave
+//! alone, `select_configuration` the build configurations, `goto_symbol`
+//! the symbols, and the places a language server gave
 //! (`navigate.zig`) their own list; the themes' list has the theme files
 //! after the presets.
 
@@ -23,6 +24,9 @@ const path = std.Io.Dir.path;
 /// The lister's tag for the recent projects alone.
 pub const recent_projects = "recent_projects";
 
+/// The lister's tag for the project's build configurations.
+pub const configurations = "configurations";
+
 /// The items for the lister as it is open, in `arena`.
 pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
     const l = &fr.lister;
@@ -32,6 +36,7 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         if (std.mem.eql(u8, l.filter_tag, navigate.locations_tag)) return fr.assist.nav.items;
         if (std.mem.eql(u8, l.filter_tag, navigate.symbols_tag)) return symbols(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, ui.themes.commands.themes)) return theme_commands.items(fr, arena);
+        if (std.mem.eql(u8, l.filter_tag, configurations)) return configurationItems(fr, arena);
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};
     }
     var out: std.ArrayList(Item) = .empty;
@@ -47,6 +52,21 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         }
     }
     try out.appendSlice(arena, try symbols(fr, arena));
+    return out.items;
+}
+
+/// The project's build configurations, the current one's detail saying so.
+fn configurationItems(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
+    const io = fr.io orelse return &.{};
+    const s = &(try fr.projects.get(io)).settings;
+    const now = s.current();
+    var out: std.ArrayList(Item) = .empty;
+    for (s.configurations) |c| {
+        var detail: std.ArrayList(u8) = .empty;
+        if (now) |n| if (std.mem.eql(u8, n.name, c.name)) try detail.appendSlice(arena, "current; ");
+        try detail.print(arena, "{s} {s} {s}", .{ if (c.optimize.len != 0) c.optimize else "default", c.target, c.options });
+        try out.append(arena, .{ .name = c.name, .detail = detail.items, .command = "select_configuration", .string = c.name });
+    }
     return out.items;
 }
 

@@ -336,7 +336,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             continue;
         }
         if (std.meta.stringToEnum(build_commands.Kind, c.name)) |kind| {
-            try build_commands.run(self, kind, c.regs.string, arena);
+            try build_commands.run(self, kind, c.regs, arena);
             continue;
         }
         if (std.meta.stringToEnum(file_actions.Kind, c.name)) |kind| {

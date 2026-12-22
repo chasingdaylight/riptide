@@ -99,7 +99,7 @@ fn designStatus(frame: *const Frame, d: *const Design, name: []const u8, kind: ?
 /// what runs.
 fn buildStatus(frame: *const Frame, kind: build_commands.Kind) Status {
     return .{ .enabled = switch (kind) {
-        .build, .run_program, .find_code_location => true,
+        .build, .run_program, .select_configuration, .find_code_location => true,
         .stop_build => if (frame.projects.current) |*p| p.build.running() else false,
         .next_problem, .prev_problem => for (frame.problem_list.items) |p| {
             if (p.severity != .note) break true;
