@@ -49,6 +49,18 @@ pub fn underlines(arena: Allocator, notes: []const Note, line: u64, text: []cons
     return out.items;
 }
 
+/// The parts of `all` between the line's bytes `from` and `to`, counted
+/// from `from`: a wrapped row's underlines.
+pub fn clip(arena: Allocator, all: []const Underline, from: u64, to: u64) Allocator.Error![]const Underline {
+    var out: std.ArrayList(Underline) = .empty;
+    for (all) |u| {
+        const lo = @max(u.min, from);
+        const hi = @min(u.max, to);
+        if (lo < hi) try out.append(arena, .{ .min = lo - from, .max = hi - from, .severity = u.severity });
+    }
+    return out.items;
+}
+
 /// The bytes of its line note `n` is about, in a line of text `text`: at
 /// least one character, or the word at its start.
 pub fn span(n: Note, text: []const u8) ?struct { min: u64, max: u64 } {

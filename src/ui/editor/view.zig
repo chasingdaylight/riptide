@@ -19,6 +19,7 @@ const margin = @import("margin.zig");
 const notes_mod = @import("notes.zig");
 const scroll_bar = @import("../widgets/scroll_bar.zig");
 const slice_mod = @import("slice.zig");
+const wrap = @import("wrap.zig");
 
 const Allocator = std.mem.Allocator;
 const Buffer = text.Buffer;
@@ -70,6 +71,9 @@ pub const Params = struct {
     /// opened, whose others are marked as changes saved.
     saved: ?*const text.Snapshot = null,
     opened: ?*const text.Snapshot = null,
+    /// Wraps long lines at the view's width, which then scrolls only by
+    /// lines and not across.
+    wrap: bool = false,
 };
 
 pub const Result = struct {
@@ -109,6 +113,11 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const bar = @floor(main_font_size * 1.5);
     const area: PointF32 = .{ .x = @max(0, dim.x - bar), .y = @max(0, dim.y - bar) };
     const possible_rows: i64 = @as(i64, @intFromFloat(area.y / line_height)) + 1;
+    // wrapped, the numbers are as wide as the last line's, and the rows' columns fit what is left
+    const wrap_columns: u64 = if (!params.wrap or big_glyph <= 0) 0 else columns: {
+        const room = area.x - numWidth(params, big_glyph, std.math.log10_int(buf.lineCount())) - 2 * size;
+        break :columns @max(1, @as(u64, @intFromFloat(@max(0, room / big_glyph))));
+    };
     // where the edits begin, for the closed folds to follow them
     const before = buf.primarySelection().range();
     const edit_row: ?u64 = if (buf.selections.items.len == 1) buf.lineOf(before.min) else null;
@@ -125,7 +134,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         defer _ = ui.pop(.focus_active);
         if (ui.isFocusActive()) {
             const opts: keys.Options = .{
-                .motion = .{ .page_rows = @intCast(@max(1, possible_rows - 3)), .tab_width = params.tab_width },
+                .motion = .{ .page_rows = @intCast(@max(1, possible_rows - 3)), .tab_width = params.tab_width, .wrap_columns = wrap_columns },
                 .indent = params.indent,
                 .read_only = params.read_only,
                 .indenter = params.indenter,
@@ -175,29 +184,27 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const whole_off: i64 = @intFromFloat(st.scroll.y.off);
     const first: i64 = std.math.clamp(st.scroll.y.idx + whole_off - @intFromBool(st.scroll.y.off < 0), 0, total_rows - 1);
     const last: i64 = std.math.clamp(st.scroll.y.idx + whole_off + possible_rows, 0, total_rows - 1);
-    const count: usize = @intCast(last - first + 1);
-    const lines = try arena.alloc([]const u8, count);
-    const ranges = try arena.alloc(Range, count);
+    const lay = try wrap.layout(arena, buf, hidden, first, last, total_rows, @intCast(possible_rows + 1), wrap_columns, params.tab_width);
+    const count = lay.ranges.len;
+    const lines = lay.texts;
+    const ranges = lay.ranges;
+    const rows = lay.lines;
     const fstrs = try arena.alloc(FStrList, count);
-    const rows = try arena.alloc(u64, count);
     const marks = try arena.alloc(slice_mod.Mark, if (params.folder != null) count else 0);
     const severities = try arena.alloc(?notes_mod.Severity, if (params.notes.len != 0) count else 0);
     const underlines = try arena.alloc([]const notes_mod.Underline, severities.len);
     const unusual = try arena.alloc([]const text.unusual.Mark, if (params.unusual) count else 0);
-    for (lines, ranges, rows, 0..) |*l, *r, *line, i| {
-        line.* = hidden.lineOf(@intCast(first + @as(i64, @intCast(i))));
-        r.* = buf.lineRange(line.*);
-        l.* = try buf.slice(arena, r.*);
+    if (wrap_columns == 0) for (ranges) |r| {
         st.widest_px = @max(st.widest_px, @as(f32, @floatFromInt(r.len())) * big_glyph);
-    }
+    };
     if (unusual.len != 0) for (unusual, lines) |*u, l| {
         var found: std.ArrayList(text.unusual.Mark) = .empty;
         try text.unusual.find(arena, l, &found);
         u.* = found.items;
     };
-    const margins = try marginMarks(ui, buf, params, rows, unusual);
-    if (marks.len != 0) for (marks, rows) |*mk, line| {
-        mk.* = if (folds_mod.find(all_folds, line) == null) .none else if (st.closed.has(line)) .closed else .open;
+    const margins = try marginMarks(ui, buf, params, lay, unusual);
+    if (marks.len != 0) for (marks, rows, lay.parts) |*mk, line, part| {
+        mk.* = if (part != 0 or folds_mod.find(all_folds, line) == null) .none else if (st.closed.has(line)) .closed else .open;
     };
     {
         const visible: Range = .{ .min = ranges[0].min, .max = ranges[count - 1].max };
@@ -207,22 +214,26 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         for (lines, ranges, fstrs) |l, r, *fs| fs.* = try highlight.lineFstrs(arena, fp, &colors, l, r, spans);
         if (params.notes.len != 0) {
             const palette = try notes_mod.colors(ui);
-            for (fstrs, rows, severities, underlines, lines) |*fs, line, *sev, *u, l| {
-                try notes_mod.appendMessages(arena, fs, fp, &palette, params.notes, line);
+            for (fstrs, rows, severities, underlines, lines, ranges, 0..) |*fs, line, *sev, *u, l, r, i| {
+                // a wrapped line's messages after its last row
+                if (!lay.continues(i)) try notes_mod.appendMessages(arena, fs, fp, &palette, params.notes, line);
                 sev.* = notes_mod.worst(params.notes, line);
-                u.* = try notes_mod.underlines(arena, params.notes, line, l);
+                u.* = if (wrap_columns == 0) try notes_mod.underlines(arena, params.notes, line, l) else u: {
+                    const whole = buf.lineRange(line);
+                    const all = try notes_mod.underlines(arena, params.notes, line, try buf.slice(arena, whole));
+                    break :u try notes_mod.clip(arena, all, r.min - whole.min, r.max - whole.min);
+                };
             }
         }
     }
 
-    // the scroll ranges
-    const line_size_x: i64 = @intFromFloat(@max(@max(st.widest_px * 1.5, big_glyph * 120), area.x));
+    // the scroll ranges; none across while wrapping
+    const line_size_x: i64 = if (wrap_columns != 0) @intFromFloat(area.x) else @intFromFloat(@max(@max(st.widest_px * 1.5, big_glyph * 120), area.x));
     const range_x: RangeI64 = .{ .min = 0, .max = line_size_x - @as(i64, @intFromFloat(area.x)) };
     const range_y: RangeI64 = .{ .min = 0, .max = total_rows - 1 };
-    const digits = std.math.log10_int(rows[count - 1] + 1);
-    // and room for the folds' marks
-    const mark_glyphs: u64 = if (marks.len != 0) 2 else 0;
-    const line_num_width = if (params.line_numbers) @floor(big_glyph * @as(f32, @floatFromInt(digits + 3 + mark_glyphs))) else 0;
+    if (wrap_columns != 0) st.scroll.x = .{};
+    const digits = std.math.log10_int(if (wrap_columns != 0) buf.lineCount() else rows[count - 1] + 1);
+    const line_num_width = numWidth(params, big_glyph, digits);
 
     // the code area
     _ = try ui.setNext(.pref_width, .px(area.x, 1));
@@ -245,6 +256,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .margin_float_off = area_box.view_off.x,
             .text_max_width = @floatFromInt(line_size_x),
             .rows = rows,
+            .parts = if (wrap_columns != 0) lay.parts else &.{},
             .marks = marks,
             .severities = severities,
             .underlines = underlines,
@@ -302,7 +314,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             st.initial_center = false;
         }
     }
-    if (snap[0]) {
+    if (snap[0] and wrap_columns == 0) {
         const adv = try cursorAdvance(ui, buf, cursor, params.font, size, tab_px);
         const cursor_off: i64 = @intFromFloat(adv + line_num_width);
         const vis_min = st.scroll.x.idx;
@@ -316,17 +328,24 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         const want_min = @max(0, cursor_row - 4);
         const want_max = @max(0, cursor_row + 4);
         const top = std.math.clamp(target_first, 0, total_rows - 1);
-        const delta = @min(0, want_min - top) + @max(0, want_max - (top + possible_rows));
-        st.scroll.y.targetIdx(std.math.clamp(st.scroll.y.idx + delta, range_y.min, range_y.max));
+        if (wrap_columns == 0) {
+            const delta = @min(0, want_min - top) + @max(0, want_max - (top + possible_rows));
+            st.scroll.y.targetIdx(std.math.clamp(st.scroll.y.idx + delta, range_y.min, range_y.max));
+        } else {
+            // the rows the lines wrap to, from the top to four below the cursor
+            const to = try wrap.topToShow(arena, buf, hidden, @min(top, want_min), cursor_row, possible_rows + 1, 4, wrap_columns, params.tab_width);
+            st.scroll.y.targetIdx(std.math.clamp(to, range_y.min, range_y.max));
+        }
     }
 
     // where the cursor is in the window, from the last build's places
-    if (first <= cursor_row and cursor_row <= last) {
-        const adv = try cursorAdvance(ui, buf, cursor, params.font, size, tab_px);
+    if (lay.rowOf(cursor)) |i| {
+        const at: usize = @intCast(@min(cursor, ranges[i].max) - ranges[i].min);
+        const adv = try slice_mod.width(ui, params.font, size, tab_px, lines[i][0..at]);
         const r = area_box.rect;
         result.cursor_anchor = .{
             .x = r.min.x + line_num_width + size + adv - area_box.view_off.x,
-            .y = r.min.y + @as(f32, @floatFromInt(cursor_row - first + 1)) * line_height - area_box.view_off.y,
+            .y = r.min.y + @as(f32, @floatFromInt(i + 1)) * line_height - area_box.view_off.y,
         };
     }
 
@@ -365,20 +384,30 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     return result;
 }
 
-/// The marks beside the numbers of the lines `rows`, whose unusual
-/// characters are `unusual`; none at all when there are none to make.
-fn marginMarks(ui: *core.State, buf: *const Buffer, params: Params, rows: []const u64, unusual: []const []const text.unusual.Mark) Allocator.Error![]const margin.Marks {
+/// The marks beside the numbers of the rows of `lay`, whose unusual
+/// characters are `unusual`; none at all when there are none to make. A
+/// wrapped line's marks for lines taken out are at its first and last row.
+fn marginMarks(ui: *core.State, buf: *const Buffer, params: Params, lay: wrap.Layout, unusual: []const []const text.unusual.Mark) Allocator.Error![]const margin.Marks {
     if (unusual.len == 0 and params.saved == null and params.opened == null) return &.{};
     const colors = try margin.colors(ui);
-    const out = try ui.buildArena().alloc(margin.Marks, rows.len);
-    for (out, rows, 0..) |*m, line, i| {
+    const out = try ui.buildArena().alloc(margin.Marks, lay.lines.len);
+    for (out, lay.lines, lay.parts, 0..) |*m, line, part, i| {
         var states: [2]text.Snapshot.LineState = .{ .{}, .{} };
         for (&states, [_]?*const text.Snapshot{ params.saved, params.opened }) |*st, snap| {
             if (snap) |s| s.lineStates(buf, line, st[0..1]);
         }
         m.* = margin.of(&colors, if (unusual.len != 0) unusual[i] else &.{}, states[0], states[1]);
+        if (part != 0) m.deleted_above = null;
+        if (lay.continues(i)) m.deleted_below = null;
     }
     return out;
+}
+
+/// The width of the line numbers of `digits` digits, plus one, with room
+/// for the folds' marks.
+fn numWidth(params: Params, big_glyph: f32, digits: u64) f32 {
+    const mark_glyphs: u64 = if (params.folder != null) 2 else 0;
+    return if (params.line_numbers) @floor(big_glyph * @as(f32, @floatFromInt(digits + 3 + mark_glyphs))) else 0;
 }
 
 /// The primary selection's text, for its other occurrences to be marked:

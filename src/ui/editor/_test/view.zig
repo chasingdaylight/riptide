@@ -25,12 +25,14 @@ pub const Fixture = struct {
     folder: ?editor.Folder = null,
     unusual: bool = false,
     saved: ?*const text.Snapshot = null,
+    wrap: bool = false,
 
     pub fn init(self: *Fixture, rows: usize) !void {
         self.st = .{};
         self.folder = null;
         self.unusual = false;
         self.saved = null;
+        self.wrap = false;
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
         self.code = try fonts.open(&self.cache, fonts.consolas);
@@ -59,7 +61,7 @@ pub const Fixture = struct {
         _ = try ui.setNext(.child_layout_axis, .y);
         const host = try ui.buildBoxFromString(0, "host");
         _ = try ui.push(.parent, host);
-        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder, .unusual = self.unusual, .saved = self.saved }, "ed");
+        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder, .unusual = self.unusual, .saved = self.saved, .wrap = self.wrap }, "ed");
         _ = ui.pop(.parent);
         try self.h.end();
         return r;
@@ -67,7 +69,7 @@ pub const Fixture = struct {
 
     /// How many boxes were built that draw their own: the lines, and the
     /// margin's dots.
-    fn lineBoxes(self: *Fixture) usize {
+    pub fn lineBoxes(self: *Fixture) usize {
         var n: usize = 0;
         const root = self.h.state.rootBox() orelse return 0;
         var it: ?*core.Box = root;

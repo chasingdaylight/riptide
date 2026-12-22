@@ -3,7 +3,8 @@
 //! rounded where they meet the lines above and below, the cursors with the
 //! primary one's trail, the matches of a search and the selection's other
 //! occurrences, unusual characters tinted, the marks beside the lines'
-//! numbers (`margin.zig`), and the mouse: a click puts the cursor, a drag
+//! numbers (`margin.zig`), a wrapped line's number on its first row only,
+//! and the mouse: a click puts the cursor, a drag
 //! selects, by words when it began with a double click and by lines with a
 //! triple, Shift extends and Alt adds a cursor.
 //!
@@ -48,6 +49,9 @@ pub const Params = struct {
     text_max_width: f32,
     /// The line each row shows; with folds closed, not one after another.
     rows: []const u64,
+    /// Which of its line's rows each row is, where lines wrap; none at all
+    /// where they do not.
+    parts: []const u32 = &.{},
     /// Each row's fold mark; none at all without folds.
     marks: []const Mark = &.{},
     /// Each row's most severe note; none at all without notes.
@@ -68,6 +72,15 @@ pub const Params = struct {
     search: []const u8 = "",
     /// The primary selection's text, whose other occurrences are marked.
     occurrence: []const u8 = "",
+
+    fn partOf(self: *const Params, i: usize) u32 {
+        return if (self.parts.len != 0) self.parts[i] else 0;
+    }
+
+    /// Whether row `i`'s line goes on in the next row.
+    fn continues(self: *const Params, i: usize) bool {
+        return i + 1 < self.parts.len and self.parts[i + 1] != 0;
+    }
 };
 
 /// A row's fold: none, one open, or one closed.
@@ -127,7 +140,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
             if (severity) |sev| {
                 _ = try ui.setNextTag(sev.tag());
             } else if (!selected) _ = try ui.setNextTag("weak");
-            const box = if (p.marks.len == 0) try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1}) else box: {
+            // a wrapped line's number on its first row only
+            const box = if (p.partOf(i) != 0) try ui.buildBoxFromKey(0, .zero) else if (p.marks.len == 0) try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1}) else box: {
                 // a mark takes its row's clicks before the text does
                 const mark = p.marks[i];
                 const glyph = switch (mark) {
@@ -171,6 +185,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         const x = ui.mouse.x - container.rect.min.x - p.line_num_width - padding;
         const col = if (ui.font_cache) |c| try c.charPosFromX(p.font, p.font_size, 0, p.tab_size, p.lines[mouse_row], x) else 0;
         mouse_off = std.math.clamp(mouse_line.min + col, p.ranges[0].min, p.ranges[count - 1].max);
+        // a wrapped row's end shows on the next row
+        if (p.continues(mouse_row) and mouse_off >= mouse_line.max) mouse_off = buf.prevChar(mouse_line.max);
     }
 
     // clicks and drags
@@ -178,7 +194,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
     if (sig.dragging() and count > 0) {
         var drag: Range = .{ .min = mouse_off, .max = mouse_off };
         if (sig.f & sf.left_triple_dragging != 0) {
-            drag = mouse_line;
+            drag = buf.lineRange(p.rows[mouse_row]);
         } else if (sig.f & sf.left_double_dragging != 0) {
             drag = wordAt(p.lines[mouse_row], mouse_line, mouse_off);
         }
@@ -228,7 +244,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         for (p.lines, p.ranges, p.fstrs, 0..) |line, r, fs, i| {
             _ = try ui.setNext(.text_padding, padding);
             _ = try ui.setNext(.tab_size, p.tab_size);
-            const key = try core.Key.fromPrint(arena, top.key, "ln_{x}", .{p.rows[i]});
+            const part = p.partOf(i);
+            const key = if (part == 0) try core.Key.fromPrint(arena, top.key, "ln_{x}", .{p.rows[i]}) else try core.Key.fromPrint(arena, top.key, "ln_{x}_{d}", .{ p.rows[i], part });
             const box = try ui.buildBoxFromKey(flag.disable_text_trunc | flag.draw_text | flag.disable_id_string, key);
             try ui.equipDisplayFstrs(box, &fs);
             const d = try arena.create(LineDraw);
@@ -239,6 +256,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 .prev = if (i > 0) p.ranges[i - 1] else null,
                 .next = if (i + 1 < count) p.ranges[i + 1] else null,
                 .row = i,
+                .continues = p.continues(i),
                 .selections = selections,
                 .primary = buf.primary,
                 .container = container,
@@ -328,6 +346,8 @@ const LineDraw = struct {
     prev: ?Range,
     next: ?Range,
     row: usize,
+    /// The line goes on in the next row, where the row's end shows.
+    continues: bool,
     selections: []const Selection,
     primary: usize,
     container: *Box,
@@ -447,7 +467,7 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
     var cursor_color = d.colors.cursor;
     if (!d.focused) cursor_color.a *= 0.5;
     for (d.selections, 0..) |s, i| {
-        if (s.cursor < d.range.min or s.cursor > d.range.max) continue;
+        if (s.cursor < d.range.min or s.cursor > d.range.max or (d.continues and s.cursor == d.range.max)) continue;
         const off_px = try d.px(box, s.cursor);
         const y0 = box.rect.min.y - d.font_size * 0.125;
         const y1 = box.rect.max.y + d.font_size * 0.125;

@@ -7,12 +7,15 @@
 //! `ui_scanned_column_from_column` (`src/ui/ui_core.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. Unlike
 //! the reference, a character is a UTF-8 sequence, and a goal column counts
-//! characters with tabs to their stops.
+//! characters with tabs to their stops (rstd's `text.columns`), and where
+//! lines wrap, up and down go by the rows shown (`wrap.zig`).
 
 const std = @import("std");
 const text = @import("rstd").text;
 const core = @import("../core/__root__.zig");
+const wrap = @import("wrap.zig");
 
+const Allocator = std.mem.Allocator;
 const Buffer = text.Buffer;
 const Range = text.Range;
 
@@ -39,6 +42,8 @@ pub const Context = struct {
     page_rows: u64 = 20,
     /// Columns between tab stops.
     tab_width: u64 = 4,
+    /// The columns a row wraps at; 0 for rows that do not wrap.
+    wrap_columns: u64 = 0,
 };
 
 pub const Target = struct {
@@ -61,7 +66,7 @@ pub fn fromEvent(ev: *const core.Event) ?Move {
 }
 
 /// Where the cursor at `from`, with `goal`, goes for `move`.
-pub fn target(buf: *const Buffer, from: u64, goal: ?u64, move: Move, ctx: Context) Target {
+pub fn target(arena: Allocator, buf: *const Buffer, from: u64, goal: ?u64, move: Move, ctx: Context) Allocator.Error!Target {
     const row = buf.lineOf(from);
     const line = buf.lineRange(row);
     const last = buf.lineCount() - 1;
@@ -71,7 +76,8 @@ pub fn target(buf: *const Buffer, from: u64, goal: ?u64, move: Move, ctx: Contex
         .right => .{ .offset = if (from >= line.max and row < last) buf.lineStart(row + 1) else buf.nextChar(from) },
         .word_left => .{ .offset = if (from <= line.min and row > 0) buf.lineRange(row - 1).max else wordStep(buf, line, from, .min) },
         .word_right => .{ .offset = if (from >= line.max and row < last) buf.lineStart(row + 1) else wordStep(buf, line, from, .max) },
-        .up, .down, .page_up, .page_down => vertical(buf, from, row, goal, move, ctx),
+        .up, .down => if (ctx.wrap_columns != 0) try wrapped(arena, buf, from, row, goal, move == .down, ctx) else vertical(buf, from, row, goal, move, ctx),
+        .page_up, .page_down => vertical(buf, from, row, goal, move, ctx),
         .paragraph_up, .paragraph_down => .{ .offset = paragraph(buf, row, move == .paragraph_down) },
         .home => .{ .offset = home(buf, line, from) },
         .end => .{ .offset = line.max },
@@ -82,7 +88,7 @@ pub fn target(buf: *const Buffer, from: u64, goal: ?u64, move: Move, ctx: Contex
 
 /// A move up or down by rows to the goal column, or the column of `from`.
 fn vertical(buf: *const Buffer, from: u64, row: u64, goal: ?u64, move: Move, ctx: Context) Target {
-    const col = goal orelse columnOf(buf, from, ctx.tab_width);
+    const col = goal orelse text.columns.of(buf, from, ctx.tab_width);
     const last = buf.lineCount() - 1;
     const to: u64 = switch (move) {
         // the first and last rows stay, as in the reference
@@ -92,7 +98,37 @@ fn vertical(buf: *const Buffer, from: u64, row: u64, goal: ?u64, move: Move, ctx
         .page_down => @min(last, row + ctx.page_rows),
         else => row,
     };
-    return .{ .offset = offsetOfColumn(buf, to, col, ctx.tab_width), .goal = col };
+    return .{ .offset = text.columns.offsetOn(buf, to, col, ctx.tab_width), .goal = col };
+}
+
+/// A move up or down by the rows the lines wrap to, keeping the column
+/// within the row.
+fn wrapped(arena: Allocator, buf: *const Buffer, from: u64, row: u64, goal: ?u64, down: bool, ctx: Context) Allocator.Error!Target {
+    const rows = try wrap.lineRows(arena, buf, row, ctx.wrap_columns, ctx.tab_width);
+    const k = wrap.rowIn(rows, from);
+    const col = goal orelse text.columns.between(buf, rows[k].min, from, ctx.tab_width);
+    const last = buf.lineCount() - 1;
+    var dest: Range = undefined;
+    var more = false;
+    if (down) {
+        if (k + 1 < rows.len) {
+            dest = rows[k + 1];
+            more = k + 2 < rows.len;
+        } else if (row == last) return .{ .offset = from, .goal = col } else {
+            const next = try wrap.lineRows(arena, buf, row + 1, ctx.wrap_columns, ctx.tab_width);
+            dest = next[0];
+            more = next.len > 1;
+        }
+    } else if (k > 0) {
+        dest = rows[k - 1];
+        more = true;
+    } else if (row == 0) return .{ .offset = from, .goal = col } else {
+        const prev = try wrap.lineRows(arena, buf, row - 1, ctx.wrap_columns, ctx.tab_width);
+        dest = prev[prev.len - 1];
+    }
+    // a row's end, where its line goes on, shows on the next row
+    if (more) dest.max = buf.prevChar(dest.max);
+    return .{ .offset = text.columns.offsetIn(buf, dest, col, ctx.tab_width), .goal = col };
 }
 
 /// The start of the next or previous blank line, or an end of the text
@@ -142,32 +178,4 @@ fn wordStep(buf: *const Buffer, line: Range, from: u64, side: core.Side) u64 {
         while (o > line.min and !std.ascii.isWhitespace(buf.byteAt(o - 1)) and !core.charIsScanBoundary(buf.byteAt(o - 1))) o -= 1;
     }
     return @min(o, buf.prevChar(from));
-}
-
-/// The column of `offset` on its line: characters, a tab going to the
-/// next stop.
-pub fn columnOf(buf: *const Buffer, offset: u64, tab_width: u64) u64 {
-    const line = buf.lineRange(buf.lineOf(offset));
-    var col: u64 = 0;
-    var o = line.min;
-    while (o < @min(offset, line.max)) : (o = buf.nextChar(o)) col = nextColumn(buf.byteAt(o), col, tab_width);
-    return col;
-}
-
-/// The offset on `row` at column `col`, or the line's end before it.
-pub fn offsetOfColumn(buf: *const Buffer, row: u64, col: u64, tab_width: u64) u64 {
-    const line = buf.lineRange(row);
-    var c: u64 = 0;
-    var o = line.min;
-    while (o < line.max) : (o = buf.nextChar(o)) {
-        const next = nextColumn(buf.byteAt(o), c, tab_width);
-        if (next > col) return if (next - col <= col - c) buf.nextChar(o) else o;
-        c = next;
-    }
-    return line.max;
-}
-
-fn nextColumn(byte: u8, col: u64, tab_width: u64) u64 {
-    if (byte == '\t' and tab_width != 0) return (col / tab_width + 1) * tab_width;
-    return col + 1;
 }

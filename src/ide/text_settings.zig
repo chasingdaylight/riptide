@@ -1,12 +1,13 @@
 //! A text tab's own settings, after the tab's font size: whether its lines
-//! are numbered, whether unusual characters are marked (#279), its
-//! indentation, and whether saving trims its lines' ends (#282), kept with
-//! the tab in the layout.
+//! are numbered, whether unusual characters are marked (#279), whether
+//! long lines wrap (#285), its indentation, and whether saving trims its
+//! lines' ends (#282), kept with the tab in the layout.
 //!
-//! After the `text` schema (`show_line_numbers`, default 1;
+//! After the `text` schema (`show_line_numbers`, default 1; `line_wrapping`,
+//! there default 1 and here 0;
 //! `src/raddbg/raddbg.mdesk`), commit d33d0a49 of EpicGames/raddebugger;
-//! MIT, Copyright (c) Epic Games Tools; without its language, wrapping and
-//! scrolling settings.
+//! MIT, Copyright (c) Epic Games Tools; without its language and scrolling
+//! settings.
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
@@ -19,7 +20,7 @@ const widgets = ui.widgets;
 const Context = ui.panels.View.Context;
 const Tab = ui.panels.Tab;
 
-pub const settings: ui.panels.View.Settings = .{ .rows = 4, .build = build };
+pub const settings: ui.panels.View.Settings = .{ .rows = 5, .build = build };
 
 /// The tab's setting of whether its lines are numbered.
 pub const line_numbers_setting = "show_line_numbers";
@@ -38,6 +39,15 @@ pub const unusual_setting = "mark_unusual_characters";
 pub fn markUnusual(tab: *const Tab) bool {
     const v = tab.setting(unusual_setting) orelse return true;
     return !std.mem.eql(u8, v, "0");
+}
+
+/// The tab's setting of whether long lines wrap at the view's width (#285).
+pub const wrap_setting = "line_wrapping";
+
+/// Whether `tab`'s long lines wrap: no unless its setting is 1.
+pub fn lineWrapping(tab: *const Tab) bool {
+    const v = tab.setting(wrap_setting) orelse return false;
+    return std.mem.eql(u8, v, "1");
 }
 
 /// The indentation choices of the tab, as its setting writes them, and
@@ -66,6 +76,13 @@ pub fn build(ctx: Context) core.Error!void {
         const on = markUnusual(ctx.tab);
         const sig = try widgets.toggleSwitch(s, on, "###mark_unusual_characters");
         if (sig.pressed()) try ctx.setSetting(unusual_setting, if (on) "0" else "1");
+    }
+    {
+        try ui.panels.TabSettings.rowBegin(s, "Line Wrapping");
+        defer _ = s.rowEnd();
+        const on = lineWrapping(ctx.tab);
+        const sig = try widgets.toggleSwitch(s, on, "###line_wrapping");
+        if (sig.pressed()) try ctx.setSetting(wrap_setting, if (on) "0" else "1");
     }
     {
         try ui.panels.TabSettings.rowBegin(s, "Indentation");
