@@ -79,6 +79,8 @@ pub fn build(ctx: Context) core.Error!void {
         .cursor_range = .{ .{}, .{} },
         .item_range = .{ .max = n },
     };
+    // the scroll offset settles toward its index
+    if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
     const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
     var pressed = false;
     var i = sl.visible_row_range.min;

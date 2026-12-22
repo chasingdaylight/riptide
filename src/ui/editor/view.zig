@@ -84,8 +84,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
 
     // the scroll offsets settle toward their indices
     inline for (.{ &st.scroll.x, &st.scroll.y }) |pt| {
-        pt.off -= pt.off * ui.animation_info.scroll_animation_rate;
-        if (@abs(pt.off) < 0.01) pt.off = 0 else ui.is_animating = true;
+        if (pt.settle(ui.animation_info.scroll_animation_rate)) ui.is_animating = true;
     }
 
     // the keyboard
