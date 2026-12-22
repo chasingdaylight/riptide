@@ -235,5 +235,5 @@ pub fn clicked(fr: *Frame, arena: Allocator, path: []const u8, click: Click, sho
 
 /// Whether frames must go on: the stopped thread's place is looked up.
 pub fn animating(fr: *const Frame) bool {
-    return fr.debugger.place_pending;
+    return fr.debugger.place_pending or !fr.debugger.stack.done;
 }

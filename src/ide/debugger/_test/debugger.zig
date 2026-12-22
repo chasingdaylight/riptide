@@ -2,7 +2,7 @@
 //! state and its events kept; breakpoints toggled from the window by F9 and
 //! the margin, kept in the project, and the margins' marks of a file; and a
 //! C debuggee run to a breakpoint through the window's frame, its line
-//! marked, then killed (#250).
+//! marked, its call stack found (#251), then killed (#250).
 // cspell:ignore debuggee debuggees vaddr rdis
 
 const std = @import("std");
@@ -236,6 +236,10 @@ fn stoppedWithPlace(f: *Fixture) bool {
     return s.place != null and !f.frame.debugger.place_new;
 }
 
+fn stackFound(f: *Fixture) bool {
+    return f.frame.debugger.stack.done;
+}
+
 fn ended(f: *Fixture) bool {
     return !f.frame.debugger.active();
 }
@@ -298,6 +302,19 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
         thread_line = m.line;
     };
     try testing.expectEqual(@as(?u64, line - 1), thread_line);
+
+    // the call stack: the inlined function first, then its callers by line
+    try stepUntil(&f, &woke, stackFound);
+    const rows = f.frame.debugger.stack.rows;
+    const names = [_][]const u8{ "deb_twice", "deb_inner", "deb_middle", "deb_outer", "main" };
+    const marks = [_][]const u8{ "twice_body", "inner_body", "middle_call", "outer_call", "main_call" };
+    try testing.expect(rows.len > names.len);
+    for (names, marks, rows[0..names.len]) |n, m, r| {
+        try testing.expectEqualStrings(n, r.place.procedure);
+        try testing.expectEqual(@as(u64, try engine_harness.markedLine(build_options.debuggee_c_src, m)), r.place.line);
+    }
+    try testing.expect(rows[0].inline_depth != 0 and rows[1].inline_depth == 0);
+    try testing.expectEqual(rows[0].regs.rip, rows[1].regs.rip);
 
     try f.frame.queue.push("kill_all", .{});
     try stepUntil(&f, &woke, ended);

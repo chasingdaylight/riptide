@@ -1,11 +1,12 @@
 //! The views of `riptide ui`: the files, the text editor, the designer, its
 //! toolbox and its properties, the build's output, problems and tests,
 //! what Find in Files found, the outline, the language servers' logs,
-//! the user's settings, the project's theme, and placeholders until
-//! their parts of RIPTIDE come.
+//! the debugger's call stack and registers, the user's settings, the
+//! project's theme, and placeholders until their parts of RIPTIDE come.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
+const stack_views = @import("debugger/stack_views.zig");
 const files_view = @import("files_view.zig");
 const find_view = @import("find_view.zig");
 const output_view = @import("output_view.zig");
@@ -39,6 +40,8 @@ pub const rules = [_]Rule{
     .{ .name = server_log.zig_name, .title = "Zig Server Log", .build = server_log.buildZig },
     .{ .name = server_log.c_name, .title = "C Server Log", .build = server_log.buildC },
     .{ .name = "watch", .title = "Watch", .build = watch },
+    .{ .name = stack_views.call_stack_name, .title = "Call Stack", .build = stack_views.buildCallStack },
+    .{ .name = stack_views.registers_name, .title = "Registers", .build = stack_views.buildRegisters },
     .{ .name = user_settings_view.name, .title = "User Settings", .build = user_settings_view.build },
     .{ .name = user_settings_view.project_name, .title = "Project Theme", .build = user_settings_view.buildProject },
 };
