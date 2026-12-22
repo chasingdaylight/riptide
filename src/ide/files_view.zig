@@ -86,30 +86,69 @@ pub const Browser = struct {
     }
 };
 
-/// Builds the view: a row a folder or file.
+/// A Files tab's scrolling and selected row, which start again in each
+/// folder.
+pub const TabState = struct {
+    scroll_pt: core.ScrollPt = .{},
+    cursor: ui.widgets.ScrollListPoint = .{ 0, 0 },
+    /// The folder they are for.
+    dir_hash: u64 = 0,
+};
+
+/// Builds the view: a row a folder or file, in a list that scrolls, by its
+/// bar or the wheel, and whose selected row the arrows move and Return
+/// opens while the panel has the focus.
 pub fn build(ctx: Context) core.Error!void {
     const s = ctx.ui;
     const p = ctx.user orelse return;
     const fr: *Frame = @ptrCast(@alignCast(p));
     const b = &fr.browser;
     if (fr.io) |io| try b.load(io);
-    _ = try s.push(.pref_height, s.em(2.2, 1));
-    defer _ = s.pop(.pref_height);
-    _ = try s.spacer(s.em(0.5, 1));
+    const st = try ctx.state(TabState);
+    const dir_hash = std.hash_map.hashString(b.dir);
+    if (st.dir_hash != dir_hash) st.* = .{ .dir_hash = dir_hash };
+    const row_h = @floor(s.top(.font_size) * 2.2);
+    var dim = ctx.rect.size();
     if (b.failed) {
+        _ = try s.setNext(.pref_height, .px(row_h, 1));
         _ = try s.setNext(.text_padding, s.top(.font_size));
         _ = try s.setNextTag("weak");
         _ = try ui.widgets.label(s, "This folder cannot be read.");
+        dim.y = @max(0, dim.y - row_h);
     }
-    for (b.entries, 0..) |e, i| {
+    const n: i64 = @intCast(b.entries.len);
+    const params: ui.widgets.ScrollListParams = .{
+        .flags = .{ .nav = true, .snap = true },
+        .dim_px = dim,
+        .row_height_px = row_h,
+        .cursor_range = .{ .{}, .{ .min = 1, .max = n } },
+        .item_range = .{ .max = n },
+    };
+    _ = try s.push(.focus_active, .on);
+    const focused = s.isFocusActive();
+    // the scroll offset settles toward its index
+    if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
+    const sl = try ui.widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
+    _ = s.pop(.focus_active);
+    var chosen: ?usize = if (focused and st.cursor[1] >= 1 and s.slotPress(.accept)) @intCast(st.cursor[1] - 1) else null;
+    var pressed = false;
+    var i = sl.visible_row_range.min;
+    while (i < sl.visible_row_range.max) : (i += 1) {
+        const index: usize = @intCast(i);
+        const e = b.entries[index];
         _ = try s.setNext(.text_padding, s.top(.font_size));
-        if (!e.is_dir) _ = try s.setNextTag("weak");
-        const box = try s.buildBoxFromPrint(flag.draw_text | flag.clickable | flag.draw_hot_effects, "{s}{s}##file_{d}_{d}", .{ e.name, if (e.is_dir) "/" else "", ctx.tab.id, i });
-        if (!s.signalFromBox(box).clicked()) continue;
-        if (e.is_dir) {
-            try b.enter(e.name);
-            return;
-        }
-        try fr.queue.push("open", .{ .string = try b.pathOf(s.buildArena(), e.name) });
+        const selected = if (i + 1 == st.cursor[1]) flag.draw_background else 0;
+        if (selected != 0) _ = try s.setNextTag("pop") else if (!e.is_dir) _ = try s.setNextTag("weak");
+        const box = try s.buildBoxFromPrint(flag.draw_text | flag.clickable | flag.draw_hot_effects | selected, "{s}{s}##file_{d}_{d}", .{ e.name, if (e.is_dir) "/" else "", ctx.tab.id, i });
+        const sig = s.signalFromBox(box);
+        pressed = pressed or sig.pressed();
+        if (sig.clicked()) chosen = index;
     }
+    sl.end(s);
+    // a press on a row focuses the panel, as one on a view does
+    if (pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
+    const index = chosen orelse return;
+    const e = b.entries[index];
+    if (e.is_dir) return b.enter(e.name);
+    try fr.queue.push("open", .{ .string = try b.pathOf(s.buildArena(), e.name) });
 }

@@ -56,6 +56,8 @@ pub fn build(ctx: Context) core.Error!void {
     };
     // the arrows move the pick while the panel is focused
     _ = try s.push(.focus_active, .on);
+    // the scroll offset settles toward its index
+    if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
     const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
     _ = s.pop(.focus_active);
     var picked: ?i64 = if (sl.cursor_moved) st.cursor[1] else null;

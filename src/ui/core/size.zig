@@ -81,6 +81,16 @@ pub const ScrollPt = struct {
     pub fn clampIdx(self: *ScrollPt, range: base.RangeI64) void {
         if (self.idx < range.min or range.max < self.idx) self.targetIdx(range.min);
     }
+
+    /// Moves the offset toward the index by `rate` of the way, as the
+    /// reference animates a view's scroll position each frame
+    /// (`rd_window_frame`). Returns whether it still moves.
+    pub fn settle(self: *ScrollPt, rate: f32) bool {
+        self.off -= self.off * rate;
+        if (@abs(self.off) >= 0.01) return true;
+        self.off = 0;
+        return false;
+    }
 };
 
 /// `UI_ScrollPt2`
