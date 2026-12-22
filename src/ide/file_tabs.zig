@@ -122,20 +122,37 @@ pub fn switchView(fr: *Frame, id: panels.Panel.Id, to: enum { code, designer }, 
 }
 
 /// Opens the query for a new form's file in a new designer tab, starting at
-/// the Files view's folder; given `path`, shows a new form whose file that
-/// is, unless it is no form's file or its files exist.
+/// the Files view's folder with the ending of the project's form language
+/// after the cursor; given `path`, shows a new form whose file that is,
+/// unless it is no form's file or its files exist. A name with no ending
+/// gets the project's.
 pub fn newForm(fr: *Frame, path: []const u8, arena: Allocator) Allocator.Error!void {
     if (path.len != 0) {
-        if (!form_files.isFormFile(path)) return fr.setStatus(try arena.print("{s} is no name of a form's file: " ++ Design.form_files ++ ".", .{path}));
-        if (try existing(fr, arena, path)) |p| return fr.setStatus(try arena.print("{s} exists: open it, or give the new form another name.", .{p}));
-        return openFile(fr, path);
+        const named = if (std.Io.Dir.path.extension(path).len == 0) try arena.print("{s}{s}", .{ path, formEnding(fr) }) else path;
+        if (!form_files.isFormFile(named)) return fr.setStatus(try arena.print("{s} is no name of a form's file: " ++ Design.form_files ++ ".", .{path}));
+        if (try existing(fr, arena, named)) |p| return fr.setStatus(try arena.print("{s} exists: open it, or give the new form another name.", .{p}));
+        return openFile(fr, named);
     }
     const panel = textPanel(fr);
     const tab = try fr.tree.openTab(panel, designer_view.name);
     fr.tree.focusPanel(panel);
     const q = &(try fr.panel_frame.states.get(designer_view.TabState, tab.id)).query;
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    q.begin(.new_form, folder(fr, &buf));
+    const dir = folder(fr, &buf);
+    var start: [std.Io.Dir.max_path_bytes + 16]u8 = undefined;
+    q.begin(.new_form, std.mem.print(&start, "{s}{s}", .{ dir, formEnding(fr) }) catch dir);
+    // the name goes before the ending
+    q.edit.cursor = @min(dir.len, q.edit.len);
+    q.edit.mark = q.edit.cursor;
+}
+
+/// The ending of a new form's file in the project's form language.
+fn formEnding(fr: *const Frame) []const u8 {
+    const p = fr.projects.current orelse return ".form.zig";
+    return switch (p.settings.form_language) {
+        .zig => ".form.zig",
+        .c => ".form.c",
+    };
 }
 
 /// Opens the query for the files to save the form of the designer tab `t`
