@@ -1,9 +1,12 @@
-//! Which commands of the Edit and Format menus can run now, and whether
-//! tab-order mode is on, for the menus and the palette: those that have
-//! nothing to act on in the focused tab are unavailable, as the old
-//! designer window grayed them (#160). Other commands always can.
+//! Which commands of the Edit, Format and Build menus can run now, and
+//! whether tab-order mode is on, for the menus and the palette: those that
+//! have nothing to act on in the focused tab are unavailable, as the old
+//! designer window grayed them (#160), and so are Stop Build while nothing
+//! builds, the problems' commands while there is no error or warning, and
+//! Clear Output while there is none (#204). Other commands always can.
 
 const std = @import("std");
+const build_commands = @import("build_commands.zig");
 const design_commands = @import("design_commands.zig");
 const designer_view = @import("designer_view.zig");
 const properties_view = @import("properties_view.zig");
@@ -29,6 +32,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     const kind = std.meta.stringToEnum(design_commands.Kind, name);
     const editing = std.meta.stringToEnum(Editing, name);
     const history = std.mem.eql(u8, name, "undo") or std.mem.eql(u8, name, "redo");
+    if (std.meta.stringToEnum(build_commands.Kind, name)) |b| return buildStatus(frame, b);
     const checkable: ?bool = if (kind == .tab_order) false else null;
     if (kind == null and editing == null and !history) return .{};
     if (history and properties_view.fieldEdited(frame, id)) return .{ .enabled = false };
@@ -66,5 +70,20 @@ fn designStatus(frame: *const Frame, d: *const Design, name: []const u8, kind: ?
         .space_across, .space_down => s.canSpace(),
         .view_code, .new_form, .save_as, .preview => true,
         .view_designer, .tab_order => false,
+    } };
+}
+
+/// The Build menu's: Stop Build while a build or run goes on, Next and
+/// Previous Problem while there is an error or a warning, and Clear Output
+/// while there is output; Build and Run Program always, starting again
+/// what runs.
+fn buildStatus(frame: *const Frame, kind: build_commands.Kind) Status {
+    return .{ .enabled = switch (kind) {
+        .build, .run_program, .find_code_location => true,
+        .stop_build => if (frame.projects.current) |*p| p.build.running() else false,
+        .next_problem, .prev_problem => for (frame.problem_list.items) |p| {
+            if (p.severity != .note) break true;
+        } else false,
+        .clear_output => frame.output.buf.len() != 0,
     } };
 }
