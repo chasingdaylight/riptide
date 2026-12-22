@@ -8,7 +8,7 @@ const std = @import("std");
 const win32 = @import("win32").everything;
 
 /// The kinds of control a form's table holds
-pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider, datepicker, listview, treeview };
+pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider, datepicker, listview, treeview, statusbar };
 
 /// How a label lines up its text
 pub const Alignment = enum { left, center, right };
@@ -232,6 +232,8 @@ fn info(kind: Kind) Info {
         .datepicker => .{ .class = win32.DATETIMEPICK_CLASS, .style = tabstop },
         .listview => .{ .class = win32.WC_LISTVIEW, .style = tabstop | win32.LVS_REPORT | win32.LVS_SINGLESEL | win32.LVS_SHOWSELALWAYS, .ex_style = edge },
         .treeview => .{ .class = win32.WC_TREEVIEW, .style = tabstop | win32.TVS_HASBUTTONS | win32.TVS_HASLINES | win32.TVS_LINESATROOT | win32.TVS_SHOWSELALWAYS, .ex_style = edge },
+        // it places itself along the bottom (see `statusBars`)
+        .statusbar => .{ .class = win32.STATUSCLASSNAME, .style = 0 },
     };
 }
 
@@ -333,6 +335,14 @@ fn rescale(form: *Instance, dpi: u32, suggested: *const win32.RECT) void {
     if (form.font) |old| _ = win32.DeleteObject(old);
     form.font = made;
     _ = win32.SetWindowPos(form.hwnd, null, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    statusBars(form);
+}
+
+/// Has each status bar place itself along the bottom of the form, across it
+fn statusBars(form: *const Instance) void {
+    for (form.desc.controls, form.controls[0..form.desc.controls.len]) |*row, hwnd| {
+        if (row.kind == .statusbar) _ = win32.SendMessageW(hwnd, win32.WM_SIZE, 0, 0);
+    }
 }
 
 /// Keeps the window no smaller than the form's minimum client area
@@ -436,8 +446,11 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             handle(form);
             return 0;
         },
-        win32.WM_SIZE => if (form.desc.resize) |resize| {
-            if (win32.IsWindowVisible(hwnd) != 0) resize(form);
+        win32.WM_SIZE => {
+            statusBars(form);
+            if (form.desc.resize) |resize| {
+                if (win32.IsWindowVisible(hwnd) != 0) resize(form);
+            }
         },
         win32.WM_GETMINMAXINFO => {
             minimum(form, @ptrFromInt(@as(usize, @bitCast(lparam))));

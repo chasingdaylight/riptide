@@ -74,3 +74,26 @@ test "a date picker, a list view and a tree view, written and read in both langu
         try testing.expectEqual(.treeview, back.form.controls[7].kind);
     }
 }
+
+test "a status bar, written and read in both languages" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "hello/hello.form.zig", "hello/hello.form.c" }) |path| {
+        const zig = std.mem.endsWith(u8, path, ".zig");
+        const source = try example(a, path);
+        var form = source.form;
+        const status: Form.Control = .{ .id = 90, .kind = .statusbar, .name = if (zig) "status" else "HELLO_STATUS", .text = "Ready", .y = 128, .width = 340, .height = 22 };
+        form.controls = try std.mem.concat(a, Form.Control, &.{ try controls(a, &source), &.{status} });
+        if (form.tab_order) |ids| form.tab_order = try std.mem.concat(a, u32, &.{ ids, &.{90} });
+        try testing.expectEqual(null, form.problem());
+        const texts = try write.write(a, &source, &form);
+        const row = if (zig)
+            ".{ .kind = .statusbar, .text = \"Ready\", .x = 0, .y = 128, .width = 340, .height = 22 }"
+        else
+            "[HELLO_STATUS] = { .kind = RIPTIDE_STATUSBAR, .text = L\"Ready\", .x = 0, .y = 128, .width = 340, .height = 22 }";
+        try testing.expect(std.mem.find(u8, texts[0], row) != null);
+        const back = try files.update(a, &source, &form);
+        try testing.expectEqual(.statusbar, back.form.controls[5].kind);
+    }
+}

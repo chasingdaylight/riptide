@@ -21,7 +21,7 @@ const c_files = [_]File{
 pub const c_names = [_][]const u8{
     "RIPTIDE_FORM_H",        "RiptideKind",      "RIPTIDE_LABEL",      "RIPTIDE_BUTTON",   "RIPTIDE_CHECKBOX",
     "RIPTIDE_RADIO",         "RIPTIDE_GROUPBOX", "RIPTIDE_TEXTBOX",    "RIPTIDE_LISTBOX",  "RIPTIDE_COMBOBOX",
-    "RIPTIDE_PROGRESSBAR",   "RIPTIDE_SLIDER",   "RIPTIDE_DATEPICKER", "RIPTIDE_LISTVIEW", "RIPTIDE_TREEVIEW",
+    "RIPTIDE_PROGRESSBAR",   "RIPTIDE_SLIDER",   "RIPTIDE_DATEPICKER", "RIPTIDE_LISTVIEW", "RIPTIDE_TREEVIEW", "RIPTIDE_STATUSBAR",
     "RiptideAlignment",      "RIPTIDE_LEFT",     "RIPTIDE_CENTER",     "RIPTIDE_RIGHT",    "RiptideForm",
     "RiptideHandler",        "RiptideControl",   "RiptideFormDesc",    "riptide_create",   "riptide_run",
     "riptide_next_tab_stop",

@@ -28,5 +28,6 @@ test {
     _ = @import("_test/scroll.zig");
     _ = @import("_test/selection.zig");
     _ = @import("_test/session.zig");
+    _ = @import("_test/status_bar.zig");
     _ = @import("_test/undo.zig");
 }
