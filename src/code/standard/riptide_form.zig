@@ -10,6 +10,9 @@ const win32 = @import("win32").everything;
 /// The kinds of control a form's table holds
 pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox };
 
+/// How a label lines up its text
+pub const Alignment = enum { left, center, right };
+
 /// A function that handles an event of a form's control
 pub const Handler = *const fn (form: *Instance) void;
 
@@ -22,6 +25,19 @@ pub const Control = struct {
     y: i32 = 0,
     width: i32,
     height: i32,
+    /// Settings, each off unless the row turns it on: grayed, not shown
+    disabled: bool = false,
+    hidden: bool = false,
+    /// A text box's: its text cannot be edited, is shown as dots, has several lines
+    read_only: bool = false,
+    password: bool = false,
+    multiline: bool = false,
+    /// A button's: Enter presses it
+    default_button: bool = false,
+    /// A list's or combo box's: its entries are kept sorted
+    sorted: bool = false,
+    /// A label's
+    alignment: Alignment = .left,
     /// The events' handlers; a row that names none does nothing for the event
     click: ?Handler = null,
     change: ?Handler = null,
@@ -191,6 +207,45 @@ fn info(kind: Kind) Info {
     };
 }
 
+/// The window styles of the control in `row`
+fn styleOf(row: *const Control) u32 {
+    var style = bits(win32.WS_CHILD) | info(row.kind).style;
+    if (!row.hidden) style |= bits(win32.WS_VISIBLE);
+    if (row.disabled) style |= bits(win32.WS_DISABLED);
+    switch (row.kind) {
+        .label => style |= switch (row.alignment) {
+            .left => bits(win32.SS_LEFT),
+            .center => bits(win32.SS_CENTER),
+            .right => bits(win32.SS_RIGHT),
+        },
+        .textbox => {
+            if (row.read_only) style |= bits(win32.ES_READONLY);
+            if (row.password) style |= bits(win32.ES_PASSWORD);
+            // scrolls down instead of across
+            if (row.multiline) style = (style & ~bits(win32.ES_AUTOHSCROLL)) | bits(win32.ES_MULTILINE) | bits(win32.ES_AUTOVSCROLL) | bits(win32.ES_WANTRETURN) | bits(win32.WS_VSCROLL);
+        },
+        .button => if (row.default_button) {
+            style |= bits(win32.BS_DEFPUSHBUTTON);
+        },
+        .listbox => if (row.sorted) {
+            style |= bits(win32.LBS_SORT);
+        },
+        .combobox => if (row.sorted) {
+            style |= bits(win32.CBS_SORT);
+        },
+        else => {},
+    }
+    return style;
+}
+
+/// The place in the table of the button Enter presses, if a row says one
+fn defaultButton(form: *const Instance) ?usize {
+    for (form.desc.controls, 0..) |*row, i| {
+        if (row.kind == .button and row.default_button) return i;
+    }
+    return null;
+}
+
 /// A style or flag as a number, whichever of zigwin32's types it has
 fn bits(style: anytype) u32 {
     const T = @TypeOf(style);
@@ -223,7 +278,7 @@ fn controls(form: *Instance) bool {
     var text: [max_text:0]u16 = undefined;
     for (form.desc.controls, form.controls[0..form.desc.controls.len], 0..) |*row, *hwnd, i| {
         const kind = info(row.kind);
-        const style = bits(win32.WS_CHILD) | bits(win32.WS_VISIBLE) | kind.style;
+        const style = styleOf(row);
         const id: usize = first_id + i;
         hwnd.* = win32.CreateWindowExW(@bitCast(kind.ex_style), wide(&class, kind.class) catch return false, wide(&text, row.text) catch return false, @bitCast(style), scale(row.x, dpi), scale(row.y, dpi), scale(row.width, dpi), scale(row.height, dpi), form.hwnd, @ptrFromInt(id), instance, null);
         if (hwnd.* == null) return false;
@@ -294,6 +349,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
                     return 0;
                 }
             }
+        },
+        // IsDialogMessage asks which button Enter presses
+        win32.DM_GETDEFID => if (defaultButton(form)) |i| {
+            return @intCast((win32.DC_HASDEFID << 16) | (first_id + i));
         },
         win32.WM_DPICHANGED => {
             rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));

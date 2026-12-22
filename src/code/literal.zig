@@ -44,14 +44,24 @@ fn cWideString(writer: *Writer, text: []const u8) Writer.Error!void {
     try writer.writeByte('"');
 }
 
-pub fn kind(writer: *Writer, language: Language, k: kinds.Kind) Writer.Error!void {
+/// A name of an enumeration of the standard files: `.label`; `RIPTIDE_LABEL`
+pub fn tag(writer: *Writer, language: Language, value: anytype) Writer.Error!void {
     switch (language) {
-        .zig => try writer.print(".{t}", .{k}),
+        .zig => try writer.print(".{t}", .{value}),
         .c => {
             try writer.writeAll(kind_prefix);
-            for (@tagName(k)) |c| try writer.writeByte(std.ascii.toUpper(c));
+            for (@tagName(value)) |c| try writer.writeByte(std.ascii.toUpper(c));
         },
     }
+}
+
+pub fn kind(writer: *Writer, language: Language, k: kinds.Kind) Writer.Error!void {
+    return tag(writer, language, k);
+}
+
+/// A setting: `true` or `false`, in both languages
+pub fn boolean(writer: *Writer, value: bool) Writer.Error!void {
+    try writer.writeAll(if (value) "true" else "false");
 }
 
 pub fn handler(writer: *Writer, language: Language, function: []const u8) Writer.Error!void {
@@ -61,7 +71,7 @@ pub fn handler(writer: *Writer, language: Language, function: []const u8) Writer
     }
 }
 
-pub const ValueError = error{ NotAString, NotAWideString, BadEscape, NotUtf8, NotAWholeNumber, OutOfRange, NotAKind, NotAHandler, OutOfMemory };
+pub const ValueError = error{ NotAString, NotAWideString, BadEscape, NotUtf8, NotAWholeNumber, OutOfRange, NotAKind, NotAName, NotABoolean, NotAHandler, OutOfMemory };
 
 /// The text of a string literal of `language`, `literal` as written, in UTF-8
 pub fn readString(arena: std.mem.Allocator, language: Language, literal: []const u8) ValueError![]const u8 {
@@ -147,11 +157,23 @@ pub fn readNumber(comptime T: type, text: []const u8) ValueError!T {
 
 /// The kind a name of the standard file's enumeration says: `.label`; `RIPTIDE_LABEL`
 pub fn readKind(language: Language, text: []const u8) ValueError!kinds.Kind {
-    for (std.enums.values(kinds.Kind)) |k| {
+    return readTag(kinds.Kind, language, text) catch error.NotAKind;
+}
+
+/// The value of the standard files' enumeration `E` that `text` names (see `tag`)
+pub fn readTag(comptime E: type, language: Language, text: []const u8) ValueError!E {
+    for (std.enums.values(E)) |value| {
         var buf: [32]u8 = undefined;
         var writer: Writer = .fixed(&buf);
-        kind(&writer, language, k) catch continue;
-        if (std.mem.eql(u8, writer.buffered(), text)) return k;
+        tag(&writer, language, value) catch continue;
+        if (std.mem.eql(u8, writer.buffered(), text)) return value;
     }
-    return error.NotAKind;
+    return error.NotAName;
+}
+
+/// `true` or `false`
+pub fn readBoolean(text: []const u8) ValueError!bool {
+    if (std.mem.eql(u8, text, "true")) return true;
+    if (std.mem.eql(u8, text, "false")) return false;
+    return error.NotABoolean;
 }

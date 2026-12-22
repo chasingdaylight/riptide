@@ -1,5 +1,7 @@
 //! The kinds of control a form can hold, and what the designer shows of each
 
+const std = @import("std");
+
 /// A kind of control
 pub const Kind = enum {
     label,
@@ -26,6 +28,30 @@ pub const Event = enum {
     select,
 };
 
+/// A setting a control may have besides its name, text, place and handlers;
+/// each is off unless the control's row turns it on
+pub const Flag = enum {
+    /// Grayed, and takes no input
+    disabled,
+    /// Not shown until the project shows it
+    hidden,
+    /// A text box whose text cannot be edited
+    read_only,
+    /// A text box that shows dots for its text
+    password,
+    /// A text box of several lines
+    multiline,
+    /// The button that Enter presses
+    default_button,
+    /// A list that keeps its entries sorted
+    sorted,
+};
+
+pub const Flags = std.EnumSet(Flag);
+
+/// How a label lines up its text
+pub const Alignment = enum { left, center, right };
+
 /// What a kind of control is
 pub const Info = struct {
     /// Its name in the toolbox
@@ -36,6 +62,10 @@ pub const Info = struct {
     style: u32,
     ex_style: u32 = 0,
     events: []const Event = &.{},
+    /// Its flags besides `disabled` and `hidden`, which every kind has
+    flags: []const Flag = &.{},
+    /// Whether it lines up its text (`Alignment`)
+    aligns: bool = false,
     /// The size of a new control, in pixels at 96 DPI
     width: u16,
     height: u16,
@@ -46,17 +76,53 @@ pub const Info = struct {
         }
         return false;
     }
+
+    pub fn hasFlag(self: *const Info, flag: Flag) bool {
+        if (flag == .disabled or flag == .hidden) return true;
+        return std.mem.findScalar(Flag, self.flags, flag) != null;
+    }
 };
 
+const ws_disabled = 0x08000000;
 const ws_tabstop = 0x00010000;
 const ws_vscroll = 0x00200000;
 const ws_ex_clientedge = 0x00000200;
 
+/// The window styles of a control of `kind` with `flags` and `alignment`,
+/// besides WS_CHILD and WS_VISIBLE, as the standard files give them
+pub fn style(kind: Kind, flags: Flags, alignment: Alignment) u32 {
+    var s = kind.info().style;
+    if (flags.contains(.disabled)) s |= ws_disabled;
+    switch (kind) {
+        .label => s |= @backingInt(alignment),
+        .textbox => {
+            // ES_READONLY, ES_PASSWORD
+            if (flags.contains(.read_only)) s |= 0x0800;
+            if (flags.contains(.password)) s |= 0x0020;
+            // ES_MULTILINE, ES_AUTOVSCROLL and ES_WANTRETURN, scrolling down instead of across
+            if (flags.contains(.multiline)) s = (s & ~@as(u32, 0x0080)) | ws_vscroll | 0x0004 | 0x0040 | 0x1000;
+        },
+        // BS_DEFPUSHBUTTON
+        .button => if (flags.contains(.default_button)) {
+            s |= 0x0001;
+        },
+        // LBS_SORT, CBS_SORT
+        .listbox => if (flags.contains(.sorted)) {
+            s |= 0x0002;
+        },
+        .combobox => if (flags.contains(.sorted)) {
+            s |= 0x0100;
+        },
+        else => {},
+    }
+    return s;
+}
+
 // in the order of Kind's tags
 const table = [_]Info{
-    .{ .label = "Label", .class = "STATIC", .style = 0, .width = 100, .height = 20 },
+    .{ .label = "Label", .class = "STATIC", .style = 0, .aligns = true, .width = 100, .height = 20 },
     // BS_PUSHBUTTON
-    .{ .label = "Button", .class = "BUTTON", .style = ws_tabstop, .events = &.{.click}, .width = 88, .height = 26 },
+    .{ .label = "Button", .class = "BUTTON", .style = ws_tabstop, .events = &.{.click}, .flags = &.{.default_button}, .width = 88, .height = 26 },
     // BS_AUTOCHECKBOX
     .{ .label = "Check box", .class = "BUTTON", .style = ws_tabstop | 0x0003, .events = &.{.click}, .width = 120, .height = 20 },
     // BS_AUTORADIOBUTTON
@@ -64,9 +130,9 @@ const table = [_]Info{
     // BS_GROUPBOX
     .{ .label = "Group box", .class = "BUTTON", .style = 0x0007, .width = 200, .height = 120 },
     // ES_AUTOHSCROLL
-    .{ .label = "Text box", .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{.change}, .width = 160, .height = 23 },
+    .{ .label = "Text box", .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{.change}, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
     // LBS_NOTIFY, LBS_NOINTEGRALHEIGHT
-    .{ .label = "List box", .class = "LISTBOX", .style = ws_tabstop | ws_vscroll | 0x0001 | 0x0100, .ex_style = ws_ex_clientedge, .events = &.{.select}, .width = 160, .height = 100 },
+    .{ .label = "List box", .class = "LISTBOX", .style = ws_tabstop | ws_vscroll | 0x0001 | 0x0100, .ex_style = ws_ex_clientedge, .events = &.{.select}, .flags = &.{.sorted}, .width = 160, .height = 100 },
     // CBS_DROPDOWNLIST
-    .{ .label = "Combo box", .class = "COMBOBOX", .style = ws_tabstop | ws_vscroll | 0x0003, .events = &.{.select}, .width = 160, .height = 200 },
+    .{ .label = "Combo box", .class = "COMBOBOX", .style = ws_tabstop | ws_vscroll | 0x0003, .events = &.{.select}, .flags = &.{.sorted}, .width = 160, .height = 200 },
 };

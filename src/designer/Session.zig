@@ -58,6 +58,8 @@ pub const resizeForm = properties.resizeForm;
 pub const setMinSize = properties.setMinSize;
 pub const handler = properties.handler;
 pub const setHandler = properties.setHandler;
+pub const setFlag = properties.setFlag;
+pub const setAlignment = properties.setAlignment;
 
 /// A session on a copy of `form`, which is taken as its file holds it. Its
 /// controls keep their IDs, which a new control's never repeat.

@@ -196,6 +196,10 @@ pub const Reader = struct {
         };
     }
 
+    fn boolean(self: *Reader, node: Node) Error!bool {
+        return literal.readBoolean(self.text(node)) catch self.fail(node, "true or false was expected, not {s}", .{self.text(node)});
+    }
+
     fn kind(self: *Reader, node: Node) Error!kinds.Kind {
         return literal.readKind(self.language, self.text(node)) catch self.fail(node, "no kind of control is named {s}", .{self.text(node)});
     }
@@ -237,6 +241,14 @@ pub const Reader = struct {
                 c.height = try self.number(u16, value);
                 has_size += 1;
             },
+            .disabled => c.flags.setPresent(.disabled, try self.boolean(value)),
+            .hidden => c.flags.setPresent(.hidden, try self.boolean(value)),
+            .read_only => c.flags.setPresent(.read_only, try self.boolean(value)),
+            .password => c.flags.setPresent(.password, try self.boolean(value)),
+            .multiline => c.flags.setPresent(.multiline, try self.boolean(value)),
+            .default_button => c.flags.setPresent(.default_button, try self.boolean(value)),
+            .sorted => c.flags.setPresent(.sorted, try self.boolean(value)),
+            .alignment => c.alignment = literal.readTag(kinds.Alignment, self.language, self.text(value)) catch return self.fail(value, "an alignment is left, center or right, not {s}", .{self.text(value)}),
             .click => c.handlers.set(.click, try self.handler(value)),
             .change => c.handlers.set(.change, try self.handler(value)),
             .select => c.handlers.set(.select, try self.handler(value)),

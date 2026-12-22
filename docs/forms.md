@@ -100,22 +100,29 @@ A row's fields:
 | `text` | Its text or caption | empty |
 | `x`, `y` | Its top left corner in the form's client area | 0 |
 | `width`, `height` | Its size | required |
+| `disabled`, `hidden` | Grayed and taking no input; not shown until the project shows it | `false` |
+| `read_only`, `password`, `multiline` | A text box's text cannot be edited; shows dots; has several lines | `false` |
+| `default_button` | A button that Enter presses; the first such button when there are several | `false` |
+| `sorted` | A list or drop-down list keeps its entries sorted | `false` |
+| `alignment` | How a label lines up its text: `.left`, `.center`, `.right` (`RIPTIDE_LEFT`, `RIPTIDE_CENTER`, `RIPTIDE_RIGHT`) | left |
 | `click`, `change`, `select` | The function that handles the event | none: the event does nothing |
 
-Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal), a kind (`.label`; `RIPTIDE_LABEL`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name. In C, where a control's name and a function's share one namespace, no control has the name of a function the table names, nor the count's; the designer does not save such a form, and the reader says where it is. A clash with a name of the C library or of Windows is the C compiler's to report.
+Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal; `true` or `false`), a kind or an alignment (`.label`; `RIPTIDE_LABEL`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name. In C, where a control's name and a function's share one namespace, no control has the name of a function the table names, nor the count's; the designer does not save such a form, and the reader says where it is. A clash with a name of the C library or of Windows is the C compiler's to report.
+
+A setting belongs to the kinds the table below gives it to, and `disabled` and `hidden` to every kind; a setting on another kind is an error. The designer writes a setting only when it is on, or for `alignment` when it is not left.
 
 ### Controls
 
-| Zig `kind` | C `kind` | Control | Window class | Events |
-| --- | --- | --- | --- | --- |
-| `.label` | `RIPTIDE_LABEL` | Text | `STATIC` | |
-| `.button` | `RIPTIDE_BUTTON` | Push button | `BUTTON` | `click` |
-| `.checkbox` | `RIPTIDE_CHECKBOX` | Check box | `BUTTON` | `click` |
-| `.radio` | `RIPTIDE_RADIO` | Radio button | `BUTTON` | `click` |
-| `.groupbox` | `RIPTIDE_GROUPBOX` | Group box | `BUTTON` | |
-| `.textbox` | `RIPTIDE_TEXTBOX` | One line of editable text | `EDIT` | `change` |
-| `.listbox` | `RIPTIDE_LISTBOX` | List | `LISTBOX` | `select` |
-| `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select` |
+| Zig `kind` | C `kind` | Control | Window class | Events | Settings besides `disabled` and `hidden` |
+| --- | --- | --- | --- | --- | --- |
+| `.label` | `RIPTIDE_LABEL` | Text | `STATIC` | | `alignment` |
+| `.button` | `RIPTIDE_BUTTON` | Push button | `BUTTON` | `click` | `default_button` |
+| `.checkbox` | `RIPTIDE_CHECKBOX` | Check box | `BUTTON` | `click` | |
+| `.radio` | `RIPTIDE_RADIO` | Radio button | `BUTTON` | `click` | |
+| `.groupbox` | `RIPTIDE_GROUPBOX` | Group box | `BUTTON` | | |
+| `.textbox` | `RIPTIDE_TEXTBOX` | Editable text | `EDIT` | `change` | `read_only`, `password`, `multiline` |
+| `.listbox` | `RIPTIDE_LISTBOX` | List | `LISTBOX` | `select` | `sorted` |
+| `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select` | `sorted` |
 
 ## How the designer reads and writes it
 
@@ -137,17 +144,17 @@ A comment belongs to the name or the row it stands on or directly above, and mov
 
 They give, the same in both languages:
 
-- the types a table is made of: the kinds of control, a row, a form's description;
+- the types a table is made of: the kinds of control, the alignments, a row, a form's description;
 - a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
-- `create`, which makes the window and its controls, scaled to the window's DPI, and shows it, and `run`, the message loop, which returns the exit code;
+- `create`, which makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, and shows it, and `run`, the message loop, which returns the exit code;
 - with a tab order of its own, `run` moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does, and `create` gives the focus to the first such; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in;
-- the window procedure, which calls the function a control's row names for the event that happened, and keeps the window no smaller than the form's minimum size.
+- the window procedure, which calls the function a control's row names for the event that happened, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
 
 ### In C
 
-`riptide_form.h` and `riptide_form.c` are C11, compile with `-Wall -Wextra -Werror`, and include only `windows.h`. The project defines the functions its form's header declares; one that is missing is an error at link time.
+`riptide_form.h` and `riptide_form.c` are C11, compile with `-Wall -Wextra -Werror`, and include only `windows.h` and `stdbool.h`, whose `bool` the settings are. The project defines the functions its form's header declares; one that is missing is an error at link time.
 
 ```c
 #include "hello.form.h"
