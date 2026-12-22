@@ -51,15 +51,15 @@ test "project: the tree opens folders, lists files and forms, reads its files" {
     try testing.expectEqualStrings("zig", p.zig());
     try testing.expect(p.hasBuild(io));
 
-    // folders first, dot entries left out, closed folders not read
-    var rows = try p.tree.rows(a, io);
+    // folders first, hidden entries left out as asked, `.git` always, closed folders not read
+    var rows = try p.tree.rows(a, io, .{ .show_ignored = false });
     try testing.expectEqual(@as(usize, 4), rows.len);
     try testing.expectEqualStrings("src", rows[0].node.name);
     try testing.expectEqualStrings("build.zig", rows[1].node.name);
     try testing.expectEqualStrings("compile_commands.json", rows[2].node.name);
     try testing.expectEqualStrings(Settings.file_name, rows[3].node.name);
     rows[0].node.open = true;
-    rows = try p.tree.rows(a, io);
+    rows = try p.tree.rows(a, io, .{ .show_ignored = false });
     try testing.expectEqual(@as(usize, 6), rows.len);
     try testing.expectEqualStrings("ui", rows[1].node.name);
     try testing.expectEqual(@as(usize, 1), rows[1].depth);
@@ -69,7 +69,7 @@ test "project: the tree opens folders, lists files and forms, reads its files" {
     // a file written since shows after a refresh, with the folder still open
     try tmp.dir.writeFile(io, .{ .sub_path = "src/new.zig", .data = "" });
     p.markStale();
-    rows = try p.tree.rows(a, io);
+    rows = try p.tree.rows(a, io, .{ .show_ignored = false });
     try testing.expectEqual(@as(usize, 7), rows.len);
     try testing.expectEqualStrings("new.zig", rows[3].node.name);
 
