@@ -74,7 +74,7 @@ const view_specs = specs: {
 pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ view_specs;
 
 /// The File menu's commands.
-pub const file_menu = [_][]const u8{ "open", "save", "", "exit" };
+pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "exit" };
 
 /// The View menu's commands: the views', and the switch between a
 /// form's text and its designer.

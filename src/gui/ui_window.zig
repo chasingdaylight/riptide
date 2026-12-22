@@ -53,15 +53,15 @@ var window: Window = undefined;
 /// Opens the window and returns the program's exit code when it is
 /// closed; says on `out` which font is missing, if one is. The layout and
 /// the key bindings are read from the user's file at `user_path` and
-/// written back to it at the end.
-pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8) !u8 {
+/// written back to it at the end. The file `open` is shown in a tab.
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, open: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     var fonts: ide.Frame.Fonts = undefined;
     inline for (.{ .{ "main", ide.Frame.main_font_path }, .{ "code", ide.Frame.code_font_path } }) |f| {
         @field(fonts, f[0]) = cache.tagFromPath(io, f[1]) catch |err| switch (err) {
             error.FontNotFound => {
-                try out.print("riptide ui: the font {s} is missing; the window needs Segoe UI and Consolas\n", .{f[1]});
+                try out.print("riptide: the font {s} is missing; the window needs Segoe UI and Consolas\n", .{f[1]});
                 return 1;
             },
             else => return err,
@@ -74,6 +74,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     try frame_ui.init(gpa, fonts, user);
     defer frame_ui.deinit();
     frame_ui.io = io;
+    if (open) |path| try frame_ui.openFile(path);
     var qpc_per_s: win32.LARGE_INTEGER = undefined;
     _ = win32.QueryPerformanceFrequency(&qpc_per_s);
     window = .{
@@ -119,7 +120,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     if (user_path) |p| {
         const text = try frame_ui.userText(gpa);
         defer gpa.free(text);
-        ide.user_file.save(io, p, text) catch |err| try out.print("riptide ui: the layout and key bindings were not saved to {s}: {s}\n", .{ p, @errorName(err) });
+        ide.user_file.save(io, p, text) catch |err| try out.print("riptide: the layout and key bindings were not saved to {s}: {s}\n", .{ p, @errorName(err) });
     }
     if (window.failure) |err| return err;
     return @intCast(msg.wParam & 0xff);
@@ -135,6 +136,14 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             return 0;
         },
         win32.WM_ERASEBKGND => return 1,
+        win32.WM_CLOSE => {
+            const may = settled(hwnd) catch |err| blk: {
+                window.failure = err;
+                break :blk true;
+            };
+            if (may) _ = win32.DestroyWindow(hwnd);
+            return 0;
+        },
         win32.WM_DESTROY => {
             // the surfaces go before the designs they show
             if (window.surfaces) |*s| s.deinit();
@@ -207,8 +216,9 @@ fn frame(hwnd: win32.HWND) !void {
     const events_arena = w.input.events_arena.allocator();
     try w.ide_frame.beginFrame(&w.input.events, events_arena);
     if (w.ide_frame.exit_requested) {
-        _ = win32.DestroyWindow(hwnd);
-        return;
+        // asked outside of painting
+        w.ide_frame.exit_requested = false;
+        _ = win32.PostMessageW(hwnd, win32.WM_CLOSE, 0, 0);
     }
     const hz = win32.GetDeviceCaps(hdc, win32.VREFRESH);
     const dt: f32 = 1 / @as(f32, @floatFromInt(if (hz > 1) hz else 60));
@@ -245,6 +255,31 @@ fn frame(hwnd: win32.HWND) !void {
         _ = win32.SetCursor(win32.LoadCursorW(null, cursorName(c)));
     };
     if (w.state.animating() or w.ide_frame.queue.pending()) redraw(hwnd);
+}
+
+/// Whether the window may close: nothing has changes not saved, or the
+/// user saved them all or gave them up.
+fn settled(hwnd: win32.HWND) !bool {
+    var arena_state: std.heap.ArenaAllocator = .init(window.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const question = try ide.unsaved.question(window.ide_frame, arena) orelse return true;
+    const text: [:0]const u16 = std.unicode.utf8ToUtf16LeAllocZ(arena, question) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidUtf8 => L("Save the changes?"),
+    };
+    var style = win32.MB_YESNOCANCEL;
+    style.ICONQUESTION = 1;
+    switch (win32.MessageBoxW(hwnd, text, L("RIPTIDE"), style)) {
+        win32.IDYES => {
+            if (try ide.unsaved.saveAll(window.ide_frame, arena)) return true;
+            // the status bar says why
+            redraw(hwnd);
+            return false;
+        },
+        win32.IDNO => return true,
+        else => return false,
+    }
 }
 
 /// The clipboard's text when an event pastes, in `arena`; none when it

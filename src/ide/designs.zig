@@ -104,6 +104,13 @@ pub const Designs = struct {
         return null;
     }
 
+    /// Names `e` by `path`, the form having moved there.
+    pub fn rename(self: *Designs, e: *Entry, path: []const u8) Allocator.Error!void {
+        const owned = try self.gpa.dupe(u8, path);
+        self.gpa.free(e.path);
+        e.path = owned;
+    }
+
     /// Forgets a file that gave no form, for the next `open` to read it again.
     pub fn retry(self: *Designs, e: *Entry) void {
         if (e.opened != .failed) return;

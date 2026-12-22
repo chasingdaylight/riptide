@@ -8,23 +8,21 @@ const files = @import("code/files.zig");
 const ide = @import("ide/__root__.zig");
 const init_command = @import("commands/init.zig");
 const ui_window = @import("gui/ui_window.zig");
-const window = @import("gui/window.zig");
 
 const version = @import("build_options").version;
 
 const usage =
-    \\Usage: riptide [NAME.form.zig | NAME.form.c]
+    \\Usage: riptide [--user FILE] [NAME.form.zig | NAME.form.c]
     \\       riptide check FORM...
     \\       riptide init --lang c|zig [DIR]
-    \\       riptide ui [--user FILE]
     \\       riptide version | help
     \\
-    \\Without a command, riptide opens its window, with the form if one is named.
-    \\"check" reads forms as the designer does and says what keeps one from being
-    \\read. "init" writes the standard files that forms use into DIR (or here); a
-    \\file that exists is left as it is. "ui" opens a window drawn whole by the
-    \\interface layer RIPTIDE is moving to, with panels of sample views; their
-    \\layout is kept in FILE, by default %APPDATA%\riptide\default.riptide_user.
+    \\Without a command, riptide opens its window, with the form if one is named
+    \\in a designer tab. The window's layout and key bindings are kept in FILE, by
+    \\default %APPDATA%\riptide\default.riptide_user. "ui" before the options is
+    \\the same as no command. "check" reads forms as the designer does and says
+    \\what keeps one from being read. "init" writes the standard files that forms
+    \\use into DIR (or here); a file that exists is left as it is.
     \\
 ;
 
@@ -39,27 +37,33 @@ pub fn main(init: std.process.Init) !u8 {
     const out = &stdout.interface;
     defer out.flush() catch {};
 
-    if (args.len == 0 or files.isFormFile(args[0])) {
+    const window_args = if (args.len != 0 and std.mem.eql(u8, args[0], "ui")) args[1..] else args;
+    if (window_args.len == 0 or std.mem.eql(u8, window_args[0], "--user") or files.isFormFile(window_args[0]) or window_args.len != args.len) {
         if (sysinfo.target.os.tag != .windows) {
             try out.writeAll("riptide: the window is for Windows only so far; see \"riptide help\"\n");
             return 1;
         }
-        return window.run(init.gpa, io, if (args.len == 0) null else args[0]);
+        var user_path: ?[]const u8 = null;
+        var form: ?[]const u8 = null;
+        var i: usize = 0;
+        while (i < window_args.len) : (i += 1) {
+            const a = window_args[i];
+            if (std.mem.eql(u8, a, "--user") and i + 1 < window_args.len) {
+                i += 1;
+                user_path = window_args[i];
+            } else if (form == null and files.isFormFile(a)) {
+                form = a;
+            } else {
+                try out.print("riptide: \"{s}\" is neither --user FILE nor a form's file\n\n{s}", .{ a, usage });
+                return 2;
+            }
+        }
+        const user = user_path orelse try ide.user_file.defaultPath(arena, init.environ_map);
+        return ui_window.run(init.gpa, io, out, user, form);
     }
     const command = args[0];
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "init")) return init_command.run(arena, io, args[1..], out);
-    if (std.mem.eql(u8, command, "ui")) {
-        if (sysinfo.target.os.tag != .windows) {
-            try out.writeAll("riptide: the window is for Windows only so far; see \"riptide help\"\n");
-            return 1;
-        }
-        const user_path = if (args.len >= 3 and std.mem.eql(u8, args[1], "--user"))
-            args[2]
-        else
-            try ide.user_file.defaultPath(arena, init.environ_map);
-        return ui_window.run(init.gpa, io, out, user_path);
-    }
     if (std.mem.eql(u8, command, "version") or std.mem.eql(u8, command, "--version")) {
         try out.print("riptide {s}\n", .{version});
         return 0;
