@@ -50,6 +50,7 @@ test {
     _ = @import("_test/configurations.zig");
     _ = @import("_test/compile_command.zig");
     _ = @import("_test/new_project.zig");
+    _ = @import("_test/tests_view.zig");
     _ = @import("_test/language_servers.zig");
     _ = @import("_test/assist.zig");
     _ = @import("_test/navigate.zig");

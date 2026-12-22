@@ -9,8 +9,8 @@ const std = @import("std");
 const rstd = @import("rstd");
 const file_edits = @import("file_edits.zig");
 const find_view = @import("find_view.zig");
-const output_view = @import("output_view.zig");
 const query_bar = @import("query_bar.zig");
+const view_tabs = @import("view_tabs.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -18,7 +18,6 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const Regs = ui.commands.Regs;
 const Spec = ui.commands.Spec;
-const Tab = ui.panels.Tab;
 const gitignore = rstd.text.gitignore;
 const search = rstd.text.search;
 
@@ -250,25 +249,6 @@ pub fn answer(fr: *Frame, kind: query_bar.Kind, value: []const u8) Allocator.Err
     if (f.searched) try run(fr);
 }
 
-/// The Find Results tab, made in the Output view's panel, or the focused
-/// one, if there is none; selected, its panel focused.
-fn resultsTab(fr: *Frame) Allocator.Error!*Tab {
-    var it: ?*ui.panels.Panel = fr.tree.root;
-    var home: ?*ui.panels.Panel = null;
-    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
-        if (std.mem.eql(u8, t.view, find_view.name)) {
-            fr.tree.focusTab(p, t);
-            fr.tree.focusPanel(p);
-            return t;
-        }
-        if (std.mem.eql(u8, t.view, output_view.name)) home = p;
-    };
-    const panel = home orelse fr.tree.focused;
-    const t = try fr.tree.openTab(panel, find_view.name);
-    fr.tree.focusPanel(panel);
-    return t;
-}
-
 /// Runs `kind` with `regs`: a command with a string takes it as the query
 /// row would; one without opens the row.
 pub fn command(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error!void {
@@ -282,7 +262,7 @@ pub fn command(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.E
                 else => .find_exclude,
             };
             if (regs.string.len != 0) return answer(fr, q_kind, regs.string);
-            const tab = try resultsTab(fr);
+            const tab = try view_tabs.show(fr, find_view.name);
             const st = try fr.panel_frame.states.get(find_view.TabState, tab.id);
             st.query.begin(q_kind, switch (q_kind) {
                 .find_in_files => f.needle.items,
@@ -302,7 +282,7 @@ pub fn command(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.E
         },
         .replace_all_in_files => try replace(fr, arena, .all),
         .replace_match => {
-            const tab = try resultsTab(fr);
+            const tab = try view_tabs.show(fr, find_view.name);
             const st = try fr.panel_frame.states.get(find_view.TabState, tab.id);
             const all = try find_view.rows(arena, f);
             if (st.cursor[1] < 1 or st.cursor[1] > all.len) return fr.setStatus("No match is selected in the Find Results view");

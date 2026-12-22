@@ -2,12 +2,12 @@
 //! config text in the user file's format, in a file named after the RAD
 //! Debugger's project file (`default.raddbg_project`): the language new
 //! forms are written in, the Zig that builds the project, the build's
-//! steps that build and run it, the language servers, and the project's
-//! own theme and colors, as the RAD Debugger's project has (`theme` and
-//! `theme_colors` of its project schema), and how its texts are indented and
-//! saved (#282, #291), the build's configurations (#288), and the
-//! debugger's targets and breakpoints, as the reference's project keeps them
-//! (#250). A setting the file does not give keeps its default.
+//! steps that build, run and test it, the language servers, and the
+//! project's own theme and colors, as the RAD Debugger's project has
+//! (`theme` and `theme_colors` of its project schema), and how its texts
+//! are indented and saved (#282, #291), the build's configurations (#288),
+//! and the debugger's targets and breakpoints, as the reference's project
+//! keeps them (#250). A setting the file does not give keeps its default.
 
 const std = @import("std");
 const configurations_mod = @import("configurations.zig");
@@ -37,6 +37,8 @@ zig: []const u8 = "",
 build_step: []const u8 = "",
 /// The step `run` runs.
 run_step: []const u8 = "",
+/// The step `run_tests` runs.
+test_step: []const u8 = "",
 /// The language server of Zig files: a path, or empty for none.
 zig_server: []const u8 = "",
 /// The language server of C files: a path, or empty for none.
@@ -59,7 +61,7 @@ current_configuration: []const u8 = "",
 debugging: Debugging,
 
 /// The string settings, by name.
-const strings = [_][]const u8{ "zig", "build_step", "run_step", "zig_server", "c_server", "current_configuration" };
+const strings = [_][]const u8{ "zig", "build_step", "run_step", "test_step", "zig_server", "c_server", "current_configuration" };
 
 /// The widths of `whitespace.widths` as the setting writes them.
 const width_names = [_][]const u8{ "2", "3", "4", "8" };
@@ -103,6 +105,11 @@ pub fn server(self: *const Settings, language: Language) []const u8 {
 /// The step `run` runs: `run_step`, or `run`.
 pub fn runStep(self: *const Settings) []const u8 {
     return if (self.run_step.len == 0) "run" else self.run_step;
+}
+
+/// The step `run_tests` runs: `test_step`, or `test`.
+pub fn testStep(self: *const Settings) []const u8 {
+    return if (self.test_step.len == 0) "test" else self.test_step;
 }
 
 /// The configuration current: the one `current_configuration` names, or

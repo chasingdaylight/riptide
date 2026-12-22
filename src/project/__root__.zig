@@ -13,6 +13,7 @@ pub const files = @import("files.zig");
 pub const locations = @import("locations.zig");
 pub const problems = @import("problems.zig");
 pub const steps = @import("steps.zig");
+pub const tests = @import("tests.zig");
 
 test {
     _ = @import("_test/project.zig");
@@ -23,4 +24,5 @@ test {
     _ = @import("_test/tree.zig");
     _ = @import("_test/debugging.zig");
     _ = @import("_test/configurations.zig");
+    _ = @import("_test/tests.zig");
 }
