@@ -8,6 +8,7 @@ const view = @import("view.zig");
 
 pub const call_helper = @import("call_helper.zig");
 pub const completion_list = @import("completion_list.zig");
+pub const debug_margins = @import("debug_margins.zig");
 pub const find = @import("find.zig");
 pub const hover_box = @import("hover_box.zig");
 pub const keys = @import("keys.zig");
@@ -35,6 +36,7 @@ pub const Folder = folds.Folder;
 test {
     _ = @import("_test/assist.zig");
     _ = @import("_test/cursors.zig");
+    _ = @import("_test/debug_margins.zig");
     _ = @import("_test/find.zig");
     _ = @import("_test/folds.zig");
     _ = @import("_test/keys.zig");

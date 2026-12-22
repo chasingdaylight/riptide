@@ -12,6 +12,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../core/__root__.zig");
+const debug_margins = @import("debug_margins.zig");
 const folds_mod = @import("folds.zig");
 const highlight = @import("highlight.zig");
 const keys = @import("keys.zig");
@@ -76,6 +77,9 @@ pub const Params = struct {
     /// Wraps long lines at the view's width, which then scrolls only by
     /// lines and not across.
     wrap: bool = false,
+    /// The debugger's marks, in its margins before the numbers; no margins
+    /// for null.
+    debug_marks: ?[]const debug_margins.Mark = null,
 };
 
 pub const Result = struct {
@@ -95,6 +99,8 @@ pub const Result = struct {
     cursor_anchor: ?PointF32 = null,
     /// Where the mouse rests on the text, while no button is held.
     hover: ?Hover = null,
+    /// A click in the debugger's margins.
+    margin_click: ?debug_margins.Click = null,
 };
 
 pub const Hover = struct {
@@ -117,9 +123,10 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const bar = @floor(main_font_size * 1.5);
     const area: PointF32 = .{ .x = @max(0, dim.x - bar), .y = @max(0, dim.y - bar) };
     const possible_rows: i64 = @as(i64, @intFromFloat(area.y / line_height)) + 1;
+    const debug_w: f32 = if (params.debug_marks != null) debug_margins.width(big_glyph) else 0;
     // wrapped, the numbers are as wide as the last line's, and the rows' columns fit what is left
     const wrap_columns: u64 = if (!params.wrap or big_glyph <= 0) 0 else columns: {
-        const room = area.x - numWidth(params, big_glyph, std.math.log10_int(buf.lineCount())) - 2 * size;
+        const room = area.x - numWidth(params, big_glyph, std.math.log10_int(buf.lineCount())) - 2 * debug_w - 2 * size;
         break :columns @max(1, @as(u64, @intFromFloat(@max(0, room / big_glyph))));
     };
     // where the edits begin, for the closed folds to follow them
@@ -238,6 +245,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     if (wrap_columns != 0) st.scroll.x = .{};
     const digits = std.math.log10_int(if (wrap_columns != 0) buf.lineCount() else rows[count - 1] + 1);
     const line_num_width = numWidth(params, big_glyph, digits);
+    const gutter = line_num_width + 2 * debug_w;
 
     // the code area
     _ = try ui.setNext(.pref_width, .px(area.x, 1));
@@ -275,10 +283,13 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .column_from = &st.column_from,
             .tab_width = params.tab_width,
             .column_width = big_glyph,
+            .debug = params.debug_marks,
+            .margin_width = debug_w,
         };
         _ = try ui.push(.focus_active, .on);
         defer _ = ui.pop(.focus_active);
         const sig = try slice_mod.slice(ui, buf, &sp, "code_slice");
+        result.margin_click = sig.debug_click;
         if (sig.fold) |row| {
             st.closed.toggle(row);
             result.pressed = true;
@@ -324,10 +335,10 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     }
     if (snap[0] and wrap_columns == 0) {
         const adv = try cursorAdvance(ui, buf, cursor, params.font, size, tab_px);
-        const cursor_off: i64 = @intFromFloat(adv + line_num_width);
+        const cursor_off: i64 = @intFromFloat(adv + gutter);
         const vis_min = st.scroll.x.idx;
         const vis_max = st.scroll.x.idx + @as(i64, @intFromFloat(area.x));
-        const want_min = cursor_off - @as(i64, @intFromFloat(big_glyph * 4)) - @as(i64, @intFromFloat(line_num_width));
+        const want_min = cursor_off - @as(i64, @intFromFloat(big_glyph * 4)) - @as(i64, @intFromFloat(gutter));
         const want_max = cursor_off + @as(i64, @intFromFloat(big_glyph * 4));
         const delta = @min(0, want_min - vis_min) + @max(0, want_max - vis_max);
         st.scroll.x.targetIdx(std.math.clamp(st.scroll.x.idx + delta, range_x.min, range_x.max));
@@ -352,7 +363,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         const adv = try slice_mod.width(ui, params.font, size, tab_px, lines[i][0..at]);
         const r = area_box.rect;
         result.cursor_anchor = .{
-            .x = r.min.x + line_num_width + size + adv - area_box.view_off.x,
+            .x = r.min.x + gutter + size + adv - area_box.view_off.x,
             .y = r.min.y + @as(f32, @floatFromInt(i + 1)) * line_height - area_box.view_off.y,
         };
     }

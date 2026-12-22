@@ -1,0 +1,230 @@
+//! The two margins a code slice has before its line numbers for a
+//! debugger: the priority margin, with the selected thread's next line,
+//! and the catchall margin, with the other threads and the breakpoints;
+//! each row's empty margin shows what a click would put there.
+//!
+//! After the priority and catchall margins of `rd_code_slice`
+//! (`src/raddbg/raddbg_widgets.c`) and its `rd_thread_box_draw_extensions`
+//! and `rd_bp_box_draw_extensions`, commit d33d0a49 of
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The
+//! reference's icon font is not there: a breakpoint is a disc drawn as a
+//! rounded rectangle, and a thread the arrow the folds use.
+
+const std = @import("std");
+const rstd = @import("rstd");
+const core = @import("../core/__root__.zig");
+
+const Allocator = std.mem.Allocator;
+const Box = core.Box;
+const Bucket = rstd.rgl.drawlist.Bucket;
+const FStrList = rstd.rgl.drawlist.FStrList;
+const RGBA = core.RGBAf32;
+const State = core.State;
+const flag = core.box_flag;
+const fnt = rstd.rgl.font.cache;
+
+/// What a margin shows on a line.
+pub const Mark = struct {
+    /// 0-based.
+    line: u64,
+    kind: Kind,
+    /// A breakpoint that does not stop.
+    disabled: bool = false,
+    /// A thread stopped by a halt, a trap or an exception.
+    bad: bool = false,
+    /// The selected thread, in the priority margin; others are in the
+    /// catchall one.
+    selected: bool = true,
+    /// Keys the mark's box and its animations.
+    id: u64 = 0,
+};
+
+pub const Kind = enum { breakpoint, thread };
+
+/// A click in a margin.
+pub const Click = struct {
+    /// 0-based.
+    line: u64,
+    /// The priority margin's, or the catchall one's.
+    priority: bool,
+    /// The index of the mark clicked, null for a row's empty margin.
+    mark: ?usize = null,
+    /// Shift was held.
+    shift: bool = false,
+};
+
+/// Each margin's width: `big_glyph_advance * 3.5`, as the reference's.
+pub fn width(big_glyph: f32) f32 {
+    return @floor(big_glyph * 3.5);
+}
+
+pub const Params = struct {
+    marks: []const Mark,
+    /// The line each row shows, and which of its rows each is where lines
+    /// wrap (none at all where they do not).
+    rows: []const u64,
+    parts: []const u32 = &.{},
+    line_height: f32,
+    margin_width: f32,
+    float_off: f32,
+    font: fnt.Tag,
+    font_size: f32,
+};
+
+/// Builds the margins in the slice `top`; the click, if there was one.
+pub fn build(ui: *State, top: *Box, p: Params) fnt.Error!?Click {
+    const arena = ui.buildArena();
+    const all_height = p.line_height * @as(f32, @floatFromInt(p.rows.len));
+    var click: ?Click = null;
+    const colors: Colors = .{
+        .thread = try ui.colorFromName("thread_1"),
+        .thread_bad = try ui.colorFromName("thread_error"),
+        .thread_hint = try ui.colorFromName("thread_0"),
+        .breakpoint = try ui.colorFromName("breakpoint"),
+    };
+    _ = try ui.push(.focus_hot, .off);
+    defer _ = ui.pop(.focus_hot);
+    _ = try ui.push(.focus_active, .off);
+    defer _ = ui.pop(.focus_active);
+    _ = try ui.pushTag("floating");
+    defer _ = ui.popTag();
+    for ([_]bool{ true, false }, 0..) |priority, m| {
+        _ = try ui.setNext(.fixed_x, @floor(p.float_off + p.margin_width * @as(f32, @floatFromInt(m))));
+        _ = try ui.setNext(.pref_width, .px(p.margin_width, 1));
+        _ = try ui.setNext(.pref_height, .px(all_height, 1));
+        _ = try ui.setNext(.child_layout_axis, .y);
+        const side = if (priority) 0 else flag.draw_side_right | flag.draw_side_left;
+        const container = try ui.buildBoxFromString(side | flag.clickable, if (priority) "priority_margin_container" else "catchall_margin_container");
+        _ = try ui.push(.parent, container);
+        defer _ = ui.pop(.parent);
+        _ = try ui.push(.pref_height, .px(p.line_height, 1));
+        defer _ = ui.pop(.pref_height);
+        _ = try ui.push(.font, p.font);
+        defer _ = ui.pop(.font);
+        _ = try ui.push(.font_size, p.font_size);
+        defer _ = ui.pop(.font_size);
+        for (p.rows, 0..) |line, i| {
+            // a wrapped line's marks on its first row
+            const first = p.parts.len == 0 or p.parts[i] == 0;
+            _ = try ui.setNext(.background_color, .blank);
+            _ = try ui.setNext(.text_alignment, .center);
+            const row_flags = if (first) flag.clickable | flag.draw_active_effects | flag.draw_background | flag.draw_text else 0;
+            const row = try ui.buildBoxFromPrint(row_flags, "###line_margin_{s}_{x}_{d}", .{ if (priority) "p" else "c", line, i });
+            if (!first) continue;
+            _ = try ui.push(.parent, row);
+            var any = false;
+            for (p.marks, 0..) |mk, idx| {
+                if (mk.line != line) continue;
+                const here = switch (mk.kind) {
+                    .thread => mk.selected == priority,
+                    .breakpoint => !priority,
+                };
+                if (!here) continue;
+                any = true;
+                if (try markBox(ui, top, p, mk, colors)) |sig| {
+                    if (sig.clicked()) click = .{ .line = line, .priority = priority, .mark = idx, .shift = sig.event_flags & core.wm.modifier.shift != 0 };
+                }
+            }
+            _ = ui.pop(.parent);
+            const sig = ui.signalFromBox(row);
+            if (sig.hovering() and !any) {
+                var color = if (priority) colors.thread_hint else colors.breakpoint;
+                color.a *= 0.2;
+                if (priority) {
+                    var fs: FStrList = .empty;
+                    try fs.push(arena, .{ .string = "\u{25BA}", .params = .{ .font = p.font, .raster_flags = ui.top(.text_raster_flags), .color = color, .size = p.font_size } });
+                    try ui.equipDisplayFstrs(row, &fs);
+                } else {
+                    const hint = try arena.create(RGBA);
+                    hint.* = color;
+                    ui.equipCustomDraw(row, drawHint, hint);
+                }
+            }
+            if (sig.clicked() and click == null) click = .{ .line = line, .priority = priority, .shift = sig.event_flags & core.wm.modifier.shift != 0 };
+        }
+    }
+    return click;
+}
+
+const Colors = struct { thread: RGBA, thread_bad: RGBA, thread_hint: RGBA, breakpoint: RGBA };
+
+/// A mark's box in its row; its signal, if it takes clicks.
+fn markBox(ui: *State, top: *Box, p: Params, mk: Mark, colors: Colors) fnt.Error!?core.Signal {
+    const arena = ui.buildArena();
+    const d = try arena.create(MarkDraw);
+    const alive = try ui.animate(try core.Key.fromPrint(arena, top.key, "alive_{t}_{d}", .{ mk.kind, mk.id }), 1, .{ .initial = 0 });
+    _ = try ui.setNext(.pref_width, .pct(1, 0));
+    _ = try ui.setNext(.pref_height, .pct(1, 0));
+    _ = try ui.setNext(.text_alignment, .center);
+    _ = try ui.setNext(.font, p.font);
+    _ = try ui.setNext(.font_size, p.font_size);
+    switch (mk.kind) {
+        .thread => {
+            var color = if (mk.bad) colors.thread_bad else colors.thread;
+            if (!mk.selected) color.a *= 0.8;
+            _ = try ui.setNext(.text_color, color);
+            const box = try ui.buildBoxFromPrint(flag.disable_text_trunc | flag.clickable | flag.draw_text, "\u{25BA}###ip_{x}_{x}", .{ mk.line, mk.id });
+            d.* = .{ .color = color, .alive = alive, .top_x = top.rect.min.x, .disc = false, .glow = mk.selected, .font_size = p.font_size };
+            ui.equipCustomDraw(box, drawMark, d);
+            return ui.signalFromBox(box);
+        },
+        .breakpoint => {
+            var color = colors.breakpoint;
+            if (mk.disabled) color = .{ .r = color.r * 0.45, .g = color.g * 0.45, .b = color.b * 0.45, .a = color.a * 0.45 };
+            const box = try ui.buildBoxFromPrint(flag.clickable, "###bp_{x}", .{mk.id});
+            d.* = .{ .color = color, .alive = alive, .top_x = top.rect.min.x, .disc = true, .glow = true, .font_size = p.font_size };
+            ui.equipCustomDraw(box, drawMark, d);
+            return ui.signalFromBox(box);
+        },
+    }
+}
+
+const MarkDraw = struct {
+    color: RGBA,
+    alive: f32,
+    /// Where the slice begins, for the line drawn before the mark's line.
+    top_x: f32,
+    disc: bool,
+    glow: bool,
+    font_size: f32,
+};
+
+/// A disc of `color` in the middle of `rect`, of most of its height.
+fn disc(bucket: *Bucket, arena: Allocator, rect: core.Bounds, color: RGBA) Allocator.Error!void {
+    const c = rect.center();
+    const r = @floor(@min(rect.max.x - rect.min.x, rect.max.y - rect.min.y) * 0.3);
+    _ = try bucket.rect(arena, .{ .min = .{ .x = c.x - r, .y = c.y - r }, .max = .{ .x = c.x + r, .y = c.y + r } }, color, r, 0, 1);
+}
+
+/// `rd_thread_box_draw_extensions` and `rd_bp_box_draw_extensions`: a
+/// line fading out across the text above the mark's line, a glow over the
+/// row, and a breakpoint's disc.
+fn drawMark(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fnt.Error!void {
+    const d: *const MarkDraw = @ptrCast(@alignCast(user_data orelse return));
+    const row = if (box.parent) |pa| pa.rect else box.rect;
+    const fs = d.font_size;
+    const Corner = rstd.rgl.rect.Corner;
+    // the line before the line
+    {
+        var clear = d.color;
+        clear.a = 0;
+        const reach: f32 = if (d.disc) 250 else 260;
+        const inst = try bucket.rect(arena, .{ .min = .{ .x = d.top_x, .y = row.min.y - fs * 0.125 }, .max = .{ .x = d.top_x + fs * reach * d.alive, .y = row.min.y + fs * 0.125 } }, clear, 0, 0, 1);
+        inst.colors[@backingInt(Corner.top_left)] = d.color;
+        inst.colors[@backingInt(Corner.bottom_left)] = d.color;
+    }
+    if (d.glow) {
+        var weak = d.color;
+        weak.a *= if (d.disc) 0.3 else 0.1;
+        const inst = try bucket.rect(arena, .{ .min = .{ .x = box.rect.min.x, .y = row.min.y }, .max = .{ .x = box.rect.min.x + fs * 22 * d.alive, .y = row.max.y } }, .blank, 0, 0, 1);
+        inst.colors[@backingInt(Corner.top_left)] = weak;
+        inst.colors[@backingInt(Corner.bottom_left)] = weak;
+    }
+    if (d.disc) try disc(bucket, arena, box.rect, d.color);
+}
+
+/// The breakpoint a click on an empty row would put there, faint.
+fn drawHint(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fnt.Error!void {
+    const color: *const RGBA = @ptrCast(@alignCast(user_data orelse return));
+    try disc(bucket, arena, box.rect, color.*);
+}
