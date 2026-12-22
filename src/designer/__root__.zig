@@ -26,6 +26,7 @@ test {
     _ = @import("_test/marks.zig");
     _ = @import("_test/menu.zig");
     _ = @import("_test/order.zig");
+    _ = @import("_test/pages.zig");
     _ = @import("_test/paste.zig");
     _ = @import("_test/preview.zig");
     _ = @import("_test/properties.zig");

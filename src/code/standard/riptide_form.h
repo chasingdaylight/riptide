@@ -23,6 +23,7 @@ typedef enum RiptideKind {
     RIPTIDE_DATEPICKER,
     RIPTIDE_LISTVIEW,
     RIPTIDE_TREEVIEW,
+    RIPTIDE_TABS,
     RIPTIDE_STATUSBAR,
 } RiptideKind;
 
@@ -95,6 +96,13 @@ typedef struct RiptideControl {
     // how it follows the form's edges when the form is resized: RIPTIDE_ANCHOR_ flags
     unsigned anchor;
     RiptideDock dock;
+    // a tab control's pages, by their titles, and how many
+    const WCHAR *const *pages;
+    int page_count;
+    // the place in the table of the tab control the control is on a page of,
+    // and that page, counted from 1; 0 for none
+    int tab;
+    int page;
     // the events' handlers; a row that names none does nothing for the event
     RiptideHandler click;
     RiptideHandler change;

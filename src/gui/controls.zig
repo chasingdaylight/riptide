@@ -20,6 +20,8 @@ pub const Child = struct {
     window: ?win32.HWND,
     /// A copy of the text it shows, allocated with the host's allocator
     text: []u8,
+    /// A tab control's: what its tabs show, hashed
+    pages: u64 = 0,
 };
 
 /// Makes the windows show the session's controls
@@ -28,6 +30,7 @@ pub fn sync(h: *Host) error{OutOfMemory}!void {
     const list = h.design.session.controls.items;
     if (same(h, list)) {
         for (h.children.items, list) |*child, *control| try update(h, child, control);
+        try pages(h);
         return;
     }
     var next: std.ArrayList(Child) = try .initCapacity(gpa, list.len);
@@ -48,6 +51,51 @@ pub fn sync(h: *Host) error{OutOfMemory}!void {
     h.children.deinit(gpa);
     h.children = next;
     stack(h);
+    try pages(h);
+}
+
+/// Gives the tab controls their tabs, each the page the designer shows, and
+/// shows the controls on those pages alone
+fn pages(h: *Host) error{OutOfMemory}!void {
+    const session = &h.design.session;
+    for (h.children.items, session.controls.items, 0..) |*child, *control, i| {
+        const window = child.window orelse continue;
+        if (control.kind == .tabs) {
+            const hash = hashPages(control.pages);
+            if (hash != child.pages) {
+                _ = win32.SendMessageW(window, win32.TCM_DELETEALLITEMS, 0, 0);
+                for (control.pages, 0..) |title, p| {
+                    const text = try h.wide(title);
+                    defer h.gpa.free(text);
+                    var item = std.mem.zeroes(win32.TCITEMW);
+                    item.mask = win32.TCIF_TEXT;
+                    item.pszText = text.ptr;
+                    _ = win32.SendMessageW(window, win32.TCM_INSERTITEMW, p, @bitCast(@intFromPtr(&item)));
+                }
+                child.pages = hash;
+            }
+            _ = win32.SendMessageW(window, win32.TCM_SETCURSEL, session.shownPage(i) -| 1, 0);
+        }
+        _ = win32.ShowWindow(window, if (session.shown(i)) win32.SW_SHOWNA else win32.SW_HIDE);
+    }
+}
+
+/// The page whose tab the point `p` of the form's window is on, counted
+/// from 1, when the control at `index` is a tab control
+pub fn tabAt(h: *const Host, index: usize, p: win32.POINT) ?u16 {
+    if (index >= h.children.items.len or h.design.session.controls.items[index].kind != .tabs) return null;
+    const window = h.children.items[index].window orelse return null;
+    var info: win32.TCHITTESTINFO = .{ .pt = p, .flags = .NOWHERE };
+    _ = win32.MapWindowPoints(h.client, window, @ptrCast(&info.pt), 1);
+    const tab = win32.SendMessageW(window, win32.TCM_HITTEST, 0, @bitCast(@intFromPtr(&info)));
+    return if (tab < 0) null else @intCast(tab + 1);
+}
+
+fn hashPages(titles: []const []const u8) u64 {
+    var hash: u64 = titles.len;
+    for (titles) |title| hash = hash *% 31 +% std.hash_map.hashString(title);
+    // never 0, which a new window's tabs are
+    return hash | 1;
 }
 
 /// Frees the list once the windows are gone
@@ -128,6 +176,16 @@ fn stack(h: *Host) void {
         const window = h.children.items[i].window orelse continue;
         _ = win32.SetWindowPos(window, above, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
         above = window;
+    }
+    // a tab control goes under the controls on its pages that come before it
+    const session = &h.design.session;
+    i = h.children.items.len;
+    while (i > 0) {
+        i -= 1;
+        const tab = session.tabOf(&session.controls.items[i]) orelse continue;
+        if (tab < i) continue;
+        const window = h.children.items[tab].window orelse continue;
+        _ = win32.SetWindowPos(window, h.children.items[i].window, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
     }
 }
 

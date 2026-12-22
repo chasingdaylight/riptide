@@ -17,12 +17,19 @@ pub const stem = "clipboard";
 /// The most text read from the clipboard as a form
 pub const max_text = 1 << 20;
 
-/// `controls`, which have no `Form.problem` together, as the text of a form's
-/// file in `language`; allocated in `arena`
+/// `controls`, which have no `Form.problem` together but for the pages they
+/// are on of tab controls left out, as the text of a form's file in
+/// `language`; allocated in `arena`. Those go on no page.
 pub fn write(arena: std.mem.Allocator, language: syntax.Language, controls: []const Form.Control) files.SaveError![]const u8 {
     const where: files.Paths = .{ .language = language, .paths = .{ "", "" }, .stem = stem, .name = stem };
     const base = try files.new(arena, &where);
-    const form: Form = .{ .controls = controls };
+    const copies = try arena.dupe(Form.Control, controls);
+    const form: Form = .{ .controls = copies };
+    for (copies, 0..) |*control, i| {
+        if (form.pageProblem(i) == null) continue;
+        control.tab = "";
+        control.page = 0;
+    }
     const written = try files.update(arena, &base, &form);
     return switch (language) {
         .zig => written.texts[0],

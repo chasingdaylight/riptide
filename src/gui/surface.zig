@@ -190,7 +190,8 @@ fn follow(h: *Host, d: Drag, x: i32, y: i32) void {
     if (d.part == .body) {
         const now = Session.rect(&session.controls.items[d.index]);
         session.moveSelected(r.x - now.x, r.y - now.y) catch {};
-        for (session.selection.items.items) |index| controls.move(h, index);
+        // a tab control takes the controls on its pages along
+        for (0..h.children.items.len) |index| controls.move(h, index);
     } else {
         session.place(d.index, r) catch {};
         controls.move(h, d.index);
@@ -379,6 +380,11 @@ fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win3
             // the keys held come with the message, not from the keyboard's state now
             const keys: win32.MODIFIERKEYS_FLAGS = @bitCast(@as(u32, @truncate(wparam)));
             const toggled = keys.SHIFT == 1 or keys.CONTROL == 1;
+            // a click on a tab shows its page
+            if (d.session.hit(x, y)) |hit| if (controls.tabAt(h, hit.index, p)) |page| {
+                d.session.showPage(hit.index, page) catch h.alert("Out of memory.");
+                rebuild(h) catch h.alert("Out of memory.");
+            };
             press(h, x, y, toggled) catch h.alert("Out of memory.");
             invalidate(h);
             h.on_change(h);

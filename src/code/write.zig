@@ -110,6 +110,13 @@ const Writing = struct {
         if (old.alignment != new.alignment) try self.set(init, .alignment, if (new.alignment == .left) null else try self.value(.alignment, new));
         if (!std.meta.eql(old.anchor, new.anchor)) try self.set(init, .anchor, if (new.anchor.isDefault()) null else try self.value(.anchor, new));
         if (old.dock != new.dock) try self.set(init, .dock, if (new.dock == .none) null else try self.value(.dock, new));
+        if (!Form.samePages(old.pages, new.pages)) {
+            const none = new.pages.len == 0;
+            try self.set(init, .pages, if (none) null else try self.value(.pages, new));
+            if (self.source.language == .c) try self.set(init, .page_count, if (none) null else try self.value(.page_count, new));
+        }
+        if (!std.mem.eql(u8, old.tab, new.tab)) try self.set(init, .tab, if (new.tab.len == 0) null else try self.value(.tab, new));
+        if (old.page != new.page) try self.set(init, .page, if (new.page == 0) null else try self.value(.page, new));
         for (std.enums.values(kinds.Event)) |event| {
             const now = new.handlers.get(event);
             if (std.mem.eql(u8, old.handlers.get(event), now)) continue;
@@ -133,6 +140,10 @@ const Writing = struct {
             .alignment => literal.tag(w, language, c.alignment),
             .anchor => literal.anchor(w, language, c.anchor),
             .dock => literal.dock(w, language, c.dock),
+            .pages => literal.pages(w, language, c.pages),
+            .page_count => w.print("{d}", .{c.pages.len}),
+            .tab => literal.tab(w, language, c.tab),
+            .page => w.print("{d}", .{c.page}),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
             .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
@@ -226,13 +237,17 @@ const Writing = struct {
             .c => w.print("[{s}] = {{ ", .{c.name}),
         }) catch return error.OutOfMemory;
         var first = true;
-        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character }) |f| {
+        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .pages, .page_count, .tab, .page, .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character }) |f| {
             const omitted = switch (f) {
                 .text => c.text.len == 0,
                 inline .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => |flag| !c.flags.contains(@field(kinds.Flag, @tagName(flag))),
                 .alignment => c.alignment == .left,
                 .anchor => c.anchor.isDefault(),
                 .dock => c.dock == .none,
+                .pages => c.pages.len == 0,
+                .page_count => c.pages.len == 0 or self.source.language == .zig,
+                .tab => c.tab.len == 0,
+                .page => c.page == 0,
                 inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |e| c.handlers.get(@field(kinds.Event, @tagName(e))).len == 0,
                 else => false,
             };

@@ -94,6 +94,8 @@ const RiptideFormDesc hello_form = { .title = L"Hello from RIPTIDE", .width = 34
 
 **Events.** Handlers are optional (emanspeaks, 2026-12-21): a control whose row names no function for an event does nothing when it happens, and a row that names one has that function called for that event. C declares the functions named in `hello.form.h`; Zig's file imports the project's file of handlers as `handlers` (`const handlers = @import("hello.zig");`). The designer writes a handler's name into the row; writing the handler's stub into the project's code is the editor's work (#38). Each event has its handler's own signature (emanspeaks, 2026-12-21; #126): most handlers take the form and give nothing, the form's `closing` returns whether the form may close, and a text box's two keyboard events, `key_down` (the virtual-key code, before the control acts on it) and `character` (the character typed), each return whether the handler took what it was given, which the control then does not see. One function handles only events of one signature; C's header declares each with its own (`docs/forms.md`, "Events and their handlers").
 
+**Tab controls.** A tab control's pages are in the one table (emanspeaks, 2026-12-21; #142): its row lists the pages' titles, and each control on a page names its tab control and the page in its own row. The designer shows the selected page's controls only, and a click on a tab selects its page (`docs/forms.md`, "Tab controls").
+
 **What this replaced.** The first version kept each form in a file of its own (`NAME.rform`, in ZON) and wrote `NAME.gen.*` from it, with a `create` and a window procedure per form. The readers and writers of the two languages (`src/code`) took the place of that file's reader and of the generators, and `riptide check` and `riptide init` that of `riptide gen`; the form model in memory (`src/form`) and the designer above it stayed as they were, with the handlers named by function and each control given an ID while it is edited, by which the writer matches it with its row. [Forms](forms.md) describes the files as they are now.
 
 ### The standard function
@@ -135,7 +137,7 @@ Format, Preview (`src/designer/preview.zig`, `src/gui/preview.zig`) opens the fo
 
 ### What the designer still needs
 
-In rough order: the rest of the common controls (list view, tree view, tab control, progress bar, slider, date picker, rich edit); toolbars; fonts and colors per control; icons and other resources (a generated `.rc` file); going from an event in the designer to its handler in the editor, writing the stub when there is none.
+In rough order: the rest of the common controls (rich edit); toolbars; fonts and colors per control; icons and other resources (a generated `.rc` file); going from an event in the designer to its handler in the editor, writing the stub when there is none.
 
 ## The interface
 
