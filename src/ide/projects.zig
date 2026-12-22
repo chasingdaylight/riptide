@@ -104,13 +104,15 @@ pub const Projects = struct {
     }
 
     /// Reads the project's settings again if `path` is its settings file,
-    /// which was written.
-    pub fn saved(self: *Projects, io: Io, path: []const u8) Allocator.Error!void {
-        const p = &(self.current orelse return);
+    /// which was written; whether it was.
+    pub fn saved(self: *Projects, io: Io, path: []const u8) Allocator.Error!bool {
+        const p = &(self.current orelse return false);
         var buf: [Io.Dir.max_path_bytes]u8 = undefined;
         var fba: std.heap.FixedBufferAllocator = .init(&buf);
-        const settings = p.settingsPath(fba.allocator()) catch return;
-        if (project_mod.CompileCommands.samePath(settings, path)) try p.reloadSettings(io);
+        const settings = p.settingsPath(fba.allocator()) catch return false;
+        if (!project_mod.CompileCommands.samePath(settings, path)) return false;
+        try p.reloadSettings(io);
+        return true;
     }
 
     /// Reads the recent projects of the user file's text.

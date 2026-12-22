@@ -39,6 +39,22 @@ test "commands: run_command runs the command it names with its parameters" {
     try testing.expect(!try commands.run_command.run(&q, c));
 }
 
+test "commands: run_command's command runs before what was queued after it" {
+    var q: Queue = .init(testing.allocator);
+    defer q.deinit();
+    try q.push(commands.run_command.name, .{ .cmd_name = "move_end" });
+    try q.push("insert_text", .{ .string = "zzz;" });
+    const expected = [_][]const u8{ "move_end", "insert_text" };
+    var n: usize = 0;
+    while (q.next()) |c| {
+        if (try commands.run_command.run(&q, c)) continue;
+        try testing.expect(n < expected.len);
+        try testing.expectEqualStrings(expected[n], c.name);
+        n += 1;
+    }
+    try testing.expectEqual(expected.len, n);
+}
+
 test "commands: a table finds an entry by name and by filter tag" {
     const table = [_]Spec{
         .{ .name = "watch", .display_name = "Watch", .filter_tags = "{tab_commands}" },

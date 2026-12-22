@@ -1,7 +1,7 @@
 //! The views of `riptide ui`: the files, the text editor, the designer, its
 //! toolbox and its properties, the build's output and problems, the
-//! outline, the language servers' logs, and placeholders until their
-//! parts of RIPTIDE come.
+//! outline, the language servers' logs, the user's settings, the
+//! project's theme, and placeholders until their parts of RIPTIDE come.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
@@ -11,8 +11,10 @@ const problems_view = @import("problems_view.zig");
 const properties_view = @import("properties_view.zig");
 const server_log = @import("server_log.zig");
 const symbols_view = @import("symbols_view.zig");
+const text_settings = @import("text_settings.zig");
 const text_view = @import("text_view.zig");
 const toolbox_view = @import("toolbox_view.zig");
+const user_settings_view = @import("user_settings_view.zig");
 
 const core = ui.core;
 const flag = core.box_flag;
@@ -22,7 +24,7 @@ const Rule = ui.panels.View.Rule;
 
 pub const rules = [_]Rule{
     .{ .name = "files", .title = "Files", .build = files_view.build },
-    .{ .name = text_view.name, .title = "Text", .build = text_view.build, .tab_title = text_view.title },
+    .{ .name = text_view.name, .title = "Text", .build = text_view.build, .tab_title = text_view.title, .settings = text_settings.settings },
     .{ .name = designer_view.name, .title = "Designer", .build = designer_view.build, .tab_title = designer_view.title },
     .{ .name = toolbox_view.name, .title = "Toolbox", .build = toolbox_view.build },
     .{ .name = properties_view.name, .title = "Properties", .build = properties_view.build },
@@ -32,6 +34,8 @@ pub const rules = [_]Rule{
     .{ .name = server_log.zig_name, .title = "Zig Server Log", .build = server_log.buildZig },
     .{ .name = server_log.c_name, .title = "C Server Log", .build = server_log.buildC },
     .{ .name = "watch", .title = "Watch", .build = watch },
+    .{ .name = user_settings_view.name, .title = "User Settings", .build = user_settings_view.build },
+    .{ .name = user_settings_view.project_name, .title = "Project Theme", .build = user_settings_view.buildProject },
 };
 
 /// A column of rows of text, an em high, below half an em.

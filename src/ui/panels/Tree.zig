@@ -97,7 +97,33 @@ pub fn setTabView(self: *Tree, tab: *Tab, view: []const u8) Allocator.Error!void
     tab.view = copy;
 }
 
+/// Sets `tab`'s setting `name` to `value`; an empty value takes it out.
+pub fn setTabSetting(self: *Tree, tab: *Tab, name: []const u8, value: []const u8) Allocator.Error!void {
+    for (tab.settings.items, 0..) |*s, i| if (std.mem.eql(u8, s.name, name)) {
+        if (value.len == 0) {
+            self.gpa.free(s.name);
+            self.gpa.free(s.value);
+            _ = tab.settings.orderedRemove(i);
+            return;
+        }
+        const copy = try self.gpa.dupe(u8, value);
+        self.gpa.free(s.value);
+        s.value = copy;
+        return;
+    };
+    if (value.len == 0) return;
+    try tab.settings.ensureUnusedCapacity(self.gpa, 1);
+    const n = try self.gpa.dupe(u8, name);
+    errdefer self.gpa.free(n);
+    tab.settings.appendAssumeCapacity(.{ .name = n, .value = try self.gpa.dupe(u8, value) });
+}
+
 fn destroyTab(self: *Tree, tab: *Tab) void {
+    for (tab.settings.items) |s| {
+        self.gpa.free(s.name);
+        self.gpa.free(s.value);
+    }
+    tab.settings.deinit(self.gpa);
     if (tab.expr.len != 0) self.gpa.free(tab.expr);
     self.gpa.free(tab.view);
     self.gpa.destroy(tab);

@@ -16,7 +16,7 @@ const Tab = Panel.Tab;
 /// builds a frame with the drag on.
 fn grab(f: *Fixture, tab: *Tab) !void {
     for (0..6) |_| try f.step();
-    const p = (try f.box("tab_{d}", .{tab.id})).rect.center();
+    const p = try f.tabTitle(tab.id);
     try f.h.moveMouse(p.x, p.y);
     try f.step();
     try f.h.press(.left);

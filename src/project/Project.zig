@@ -117,6 +117,17 @@ fn readSettings(gpa: Allocator, io: Io, root: []const u8) Allocator.Error!Settin
     return Settings.read(gpa, text);
 }
 
+pub const SaveError = Allocator.Error || error{CannotWrite};
+
+/// Writes the settings to the settings file.
+pub fn saveSettings(self: *const Project, io: Io) SaveError!void {
+    var scratch: std.heap.ArenaAllocator = .init(self.gpa);
+    defer scratch.deinit();
+    const a = scratch.allocator();
+    const text = try self.settings.write(a);
+    Io.Dir.cwd().writeFile(io, .{ .sub_path = try self.settingsPath(a), .data = text }) catch return error.CannotWrite;
+}
+
 /// Reads the settings file again, after it was written.
 pub fn reloadSettings(self: *Project, io: Io) Allocator.Error!void {
     const fresh = try readSettings(self.gpa, io, self.root);

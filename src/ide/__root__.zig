@@ -27,6 +27,9 @@ test {
     _ = @import("_test/focus_panel.zig");
     _ = @import("_test/user_file.zig");
     _ = @import("_test/themes.zig");
+    _ = @import("_test/project_theme.zig");
+    _ = @import("_test/tab_settings.zig");
+    _ = @import("_test/documents.zig");
     _ = @import("_test/code_colors.zig");
     _ = @import("_test/query.zig");
     _ = @import("_test/text.zig");
@@ -40,6 +43,7 @@ test {
     _ = @import("_test/language_servers.zig");
     _ = @import("_test/assist.zig");
     _ = @import("_test/navigate.zig");
+    _ = @import("_test/rename_form.zig");
     _ = @import("_test/event_handlers.zig");
     _ = @import("_test/server_log.zig");
 }

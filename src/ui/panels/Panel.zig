@@ -33,6 +33,18 @@ pub const Tab = struct {
     /// What the view shows (the reference's `expression`), such as a
     /// file's path; owned by the tree, empty for none.
     expr: []const u8 = "",
+    /// The tab's settings, kept with it in the layout (the reference's
+    /// tab configuration: `font_size`, a text tab's `show_line_numbers`);
+    /// owned by the tree.
+    settings: std.ArrayList(Setting) = .empty,
+
+    pub const Setting = struct { name: []const u8, value: []const u8 };
+
+    /// The value of the setting `name`, if the tab has it.
+    pub fn setting(self: *const Tab, name: []const u8) ?[]const u8 {
+        for (self.settings.items) |s| if (std.mem.eql(u8, s.name, name)) return s.value;
+        return null;
+    }
 };
 
 id: Id,

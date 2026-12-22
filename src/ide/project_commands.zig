@@ -16,6 +16,7 @@ pub fn openProject(fr: *Frame, folder: []const u8) Allocator.Error!void {
         else => return fr.setStatus("Not opened: the build's steps could not be listed"),
     };
     if (fr.projects.current) |p| fr.setStatus(p.root);
+    try fr.applyTheme();
 }
 
 /// Opens the project's settings file in a text tab, written first with
@@ -27,10 +28,9 @@ pub fn openSettings(fr: *Frame) Allocator.Error!void {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const path = try p.settingsPath(arena);
-    std.Io.Dir.cwd().access(io, path, .{}) catch {
-        const text = try p.settings.write(arena);
-        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = text }) catch
-            return fr.setStatus("The project's settings file could not be written");
+    std.Io.Dir.cwd().access(io, path, .{}) catch p.saveSettings(io) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.CannotWrite => return fr.setStatus("The project's settings file could not be written"),
     };
     try file_tabs.openFile(fr, path);
 }

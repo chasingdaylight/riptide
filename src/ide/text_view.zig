@@ -15,6 +15,7 @@ const semantic = @import("assist/semantic.zig");
 const documents = @import("documents.zig");
 const problems = @import("problems.zig");
 const query_bar = @import("query_bar.zig");
+const text_settings = @import("text_settings.zig");
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -32,16 +33,15 @@ pub const name = "text";
 /// A text tab's own state.
 pub const TabState = struct {
     ed: editor.State = .{},
-    /// In points; zero for the window's.
-    font_size: f32 = 0,
     query: query_bar.Query = .{},
 };
 
-/// The document of `tab`: its file, read when first shown.
-pub fn document(fr: *Frame, tab: *const Tab) documents.OpenError!*documents.Document {
+/// The document of `tab`: its file, read when first shown; null while a
+/// large file is read on a thread of its own.
+pub fn document(fr: *Frame, tab: *const Tab) documents.OpenError!?*documents.Document {
     if (fr.documents.find(tab.expr)) |d| return d;
     const io = fr.io orelse return error.CannotRead;
-    return fr.documents.open(io, tab.expr);
+    return fr.documents.request(io, tab.expr);
 }
 
 fn frameOf(user: ?*anyopaque) ?*Frame {
@@ -64,6 +64,7 @@ pub fn build(ctx: Context) core.Error!void {
     const fr = frameOf(ctx.user) orelse return;
     const st = try ctx.state(TabState);
     const q = &st.query;
+    // the tab's own font size, if it has one, which its panel pushed
     const main_size = s.top(.font_size);
     const dim = ctx.rect.size();
     const row_h = if (q.open) s.topPxHeight() else 0;
@@ -92,9 +93,14 @@ pub fn build(ctx: Context) core.Error!void {
         const outcome = try query_bar.build(s, q, .{ .min = .{ .x = 0, .y = 0 }, .max = .{ .x = dim.x, .y = row_h } }, fr.fonts.main, fr.fonts.code);
         try answer(fr, ctx.tab, st, doc, outcome);
     }
-    const d = doc orelse return if (failed) |err| missing(ctx, err) else message(ctx, "No file is open in this tab.");
+    const d = doc orelse {
+        if (failed) |err| return missing(ctx, err);
+        if (ctx.tab.expr.len == 0) return message(ctx, "No file is open in this tab.");
+        // frames go on while the file is read, to show it when it is
+        s.is_animating = true;
+        return message(ctx, try s.buildArena().print("Reading \"{s}\".", .{ctx.tab.expr}));
+    };
 
-    const size = if (st.font_size == 0) main_size else st.font_size;
     const bar_h = main_size * 2;
     _ = try s.setNextRect(.{ .min = .{ .x = 0, .y = row_h }, .max = .{ .x = dim.x, .y = @max(row_h, dim.y - bar_h) } });
     const area = try s.buildBoxFromKey(0, .zero);
@@ -111,7 +117,8 @@ pub fn build(ctx: Context) core.Error!void {
         try semantic.follow(fr, s.buildArena(), d);
         const params: editor.Params = .{
             .font = fr.fonts.code,
-            .font_size = size,
+            .font_size = main_size,
+            .line_numbers = text_settings.lineNumbers(ctx.tab),
             .search = if (q.open and q.kind.isSearch()) q.text() else "",
             .highlighter = try semantic.highlighter(fr, s.buildArena(), d),
             .indenter = code_colors.indenter(d),
@@ -122,7 +129,10 @@ pub fn build(ctx: Context) core.Error!void {
         const focused = panel_focused and text_focus != .off;
         const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
         try assist.follow(fr, s, ctx.tab.id, d, focused, r, before);
-        if (r.font_step != 0) st.font_size = std.math.clamp(size + @as(f32, @floatFromInt(r.font_step)), 6, 72);
+        if (r.font_step != 0) {
+            const tab = ctx.tree.tabFromId(ctx.tab.id) orelse return;
+            try ui.panels.View.setFontSize(ctx.tree, tab, main_size + @as(f32, @floatFromInt(r.font_step)));
+        }
         // frames go on while a parse runs, to take its tree when it ends
         if (d.syntax) |*sy| if (sy.parsing()) {
             s.is_animating = true;

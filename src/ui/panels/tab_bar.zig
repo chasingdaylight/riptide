@@ -2,7 +2,8 @@
 //! that opens a new tab. A tab is pressed to select it, middle-clicked to
 //! close it, right-clicked for its menu, and dragged to move it; a tab
 //! dropped on the panel goes to the bar, at the tab boundary nearest the
-//! mouse.
+//! mouse. The selected tab of the focused panel also has a button that
+//! opens its settings, if its view has some.
 //!
 //! After the tab parts of the "panel leaf UI" part of `rd_window_frame`
 //! ("compute tab build tasks", "build tab bar container", "determine tab
@@ -10,7 +11,7 @@
 //! `src/raddbg/raddbg_core.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The
 //! reference's icons are the main font's characters here, and its gear
-//! button, which edits a tab's settings, is not here.
+//! button is on every view's tabs.
 
 const std = @import("std");
 const cmds = @import("../commands/__root__.zig");
@@ -20,6 +21,7 @@ const leaf = @import("leaf.zig");
 const menus = @import("menus.zig");
 const Frame = @import("Frame.zig");
 const Panel = @import("Panel.zig");
+const TabSettings = @import("TabSettings.zig");
 const View = @import("View.zig");
 
 const Allocator = std.mem.Allocator;
@@ -30,6 +32,8 @@ const flag = core.box_flag;
 
 pub const close_icon = "\u{d7}";
 pub const add_icon = "+";
+/// The reference's gear, which the main font lacks.
+pub const settings_icon = "\u{2026}";
 
 /// A tab to build, with its title and its width this frame (`TabTask`).
 const TabTask = struct { tab: *Tab, title: []const u8, width: f32 };
@@ -91,8 +95,9 @@ pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, catchall: 
     }
 }
 
-/// Each tab's title and width: its title's, a close button's and an em,
-/// no more than 20 em, growing from nothing when it is new.
+/// Each tab's title and width: its title's, a close button's, a settings
+/// button's if it has one, and an em, no more than 20 em, growing from
+/// nothing when it is new.
 fn tabTasks(frame: *Frame, ui: *State, panel: *Panel, changing: bool, close_width: f32) core.Error![]TabTask {
     const arena = ui.buildArena();
     const fs = ui.top(.font_size);
@@ -103,7 +108,8 @@ fn tabTasks(frame: *Frame, ui: *State, panel: *Panel, changing: bool, close_widt
             (if (rule.tab_title) |f| try f(arena, t, frame.user) else rule.title)
         else
             t.view;
-        const target = @min(fs * 20, try textWidth(ui, title) + close_width + fs);
+        const buttons: f32 = if (hasSettingsButton(frame, panel, t)) 2 else 1;
+        const target = @min(fs * 20, try textWidth(ui, title) + close_width * buttons + fs);
         const key = try core.Key.fromPrint(arena, .zero, "tab_width_{d}", .{t.id});
         const w = try ui.animate(key, target, .{ .initial = if (reset) target else 0, .rate = ui.animation_info.menu_animation_rate });
         task.* = .{ .tab = t, .title = title, .width = @floor(w) };
@@ -152,7 +158,12 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
             const name = try ui.buildBoxFromKey(flag.draw_text, .zero);
             try ui.equipDisplayString(name, t.title);
             _ = ui.rowEnd();
-            if (try closeButton(ui, r, t.tab, close_width, fs)) try frame.push(.close_tab, .{ .tab = t.tab.id });
+            if (hasSettingsButton(frame, panel, t.tab)) {
+                const sig = try tabButton(ui, r, try ui.buildArena().print("{s}###edit_view_{d}", .{ settings_icon, t.tab.id }), close_width, fs);
+                if (sig.pressed()) try frame.push(.tab_settings, .{ .panel = panel.id, .tab = t.tab.id, .ui_key = sig.box.key });
+            }
+            const close = try tabButton(ui, r, try ui.buildArena().print("{s}###close_view_{d}", .{ close_icon, t.tab.id }), close_width, fs);
+            if (close.clicked() or close.middleClicked()) try frame.push(.close_tab, .{ .tab = t.tab.id });
         }
         const sig = ui.signalFromBox(box);
         if (sig.pressed()) {
@@ -222,9 +233,14 @@ fn dropSpot(ui: *State, panel: *const Panel, r: leaf.Rects, catchall: Key, chang
     _ = try ui.spacer(.px(@floor(fs * 0.4), 1));
 }
 
-/// A tab's close button; returns whether it was clicked, with the left or
-/// the middle button.
-fn closeButton(ui: *State, r: leaf.Rects, t: *Tab, close_width: f32, fs: f32) core.Error!bool {
+/// Whether `t` has a settings button: the selected tab of the focused
+/// panel, of a view with settings (every view has the tab's font size).
+fn hasSettingsButton(frame: *const Frame, panel: *const Panel, t: *const Tab) bool {
+    return panel.selected_tab == t and frame.tree.focused == panel and TabSettings.hasSettings(frame.rules, t);
+}
+
+/// A tab's close or settings button, `string` its icon and key.
+fn tabButton(ui: *State, r: leaf.Rects, string: []const u8, close_width: f32, fs: f32) core.Error!core.Signal {
     _ = try ui.push(.pref_width, .px(close_width, 1));
     _ = try ui.push(.text_alignment, .center);
     _ = try ui.push(.font_size, fs * 0.75);
@@ -241,10 +257,9 @@ fn closeButton(ui: *State, r: leaf.Rects, t: *Tab, close_width: f32, fs: f32) co
         _ = ui.pop(.text_alignment);
         _ = ui.pop(.pref_width);
     }
-    const box = try ui.buildBoxFromPrint(flag.clickable | flag.draw_border | flag.draw_background | flag.draw_text |
-        flag.draw_hot_effects | flag.draw_active_effects, "{s}###close_view_{d}", .{ close_icon, t.id });
-    const sig = ui.signalFromBox(box);
-    return sig.clicked() or sig.middleClicked();
+    const box = try ui.buildBoxFromString(flag.clickable | flag.draw_border | flag.draw_background | flag.draw_text |
+        flag.draw_hot_effects | flag.draw_active_effects, string);
+    return ui.signalFromBox(box);
 }
 
 /// The button after the tabs that opens a new tab, from a menu of views.

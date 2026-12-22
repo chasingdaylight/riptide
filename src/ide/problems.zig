@@ -169,13 +169,17 @@ fn openAt(fr: *Frame, path: []const u8, line: u32, column: u32, arena: Allocator
     st.ed.goto_column = column -| 1;
 }
 
-/// The path to open `path` by: that of the document that is the same
-/// file, if one is open, so that its tab is the one shown.
+/// The path to open `path` by: that of the document or the form's file
+/// that is the same file, if one is open, so that its tab is the one shown.
 pub fn openPath(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
     const io = fr.io orelse return path;
     const want = try fr.projects.absolute(arena, io, path);
     for (fr.documents.list.items) |d| {
         if (samePath(try fr.projects.absolute(arena, io, d.path), want)) return d.path;
+    }
+    for (fr.designs.list.items) |e| {
+        const where = (e.design() orelse continue).where orelse continue;
+        for (where.paths) |p| if (p.len != 0 and samePath(try fr.projects.absolute(arena, io, p), want)) return try arena.dupe(u8, p);
     }
     return path;
 }

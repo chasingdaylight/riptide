@@ -1,17 +1,18 @@
 //! The fonts a user names in their file, as config text: `main_font` for
 //! the interface and `code_font` for code, or `font` for both when
-//! `use_alternative_font_for_ui` is 0. Each is a font file's path; one
-//! empty, missing or unreadable leaves the default.
+//! `use_alternative_font_for_ui` is 0. Each is a font file's path, or a
+//! font's file name or family among the system's fonts (`rgl.font.cache`);
+//! one empty, missing or unreadable leaves the default.
 //!
 //! After the font settings of the user's schema (`src/raddbg/
 //! raddbg.mdesk`) and "get fonts from config" in `rd_frame`
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
-//! MIT, Copyright (c) Epic Games Tools. Unlike the reference, a name is
-//! not looked for among the system's fonts.
+//! MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
 const settings_text = @import("settings_text.zig");
+const fnt = @import("rstd").rgl.font.cache;
 
 const Allocator = std.mem.Allocator;
 
@@ -34,6 +35,33 @@ pub const Settings = struct {
         return .{ .main = orNull(self.font), .code = orNull(self.font) };
     }
 
+    /// Sets the font `field` (one of the three) to `value`.
+    pub fn set(self: *Settings, field: *[]const u8, value: []const u8) Allocator.Error!void {
+        const owned = try self.gpa.dupe(u8, value);
+        self.gpa.free(field.*);
+        field.* = owned;
+    }
+
+    /// The fonts' tags in `cache`: each one named, or the default of
+    /// `defaults` (the main font's path, then the code font's) where none
+    /// is named or it cannot be read, which `failed` names.
+    pub fn open(self: *const Settings, cache: *fnt.Cache, io: std.Io, defaults: [2][]const u8) fnt.Cache.OpenError!Opened {
+        const p = self.paths();
+        var out: Opened = undefined;
+        out.failed = null;
+        inline for (.{ "main", "code" }, defaults) |slot, default| {
+            const own: ?fnt.Tag = if (@field(p, slot)) |path| cache.tagFromPath(io, path) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => own: {
+                    out.failed = path;
+                    break :own null;
+                },
+            } else null;
+            @field(out, slot) = own orelse try cache.tagFromPath(io, default);
+        }
+        return out;
+    }
+
     /// The settings as config text, which `read` reads back; only what
     /// the file said.
     pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
@@ -48,6 +76,9 @@ pub const Settings = struct {
         return std.mem.concat(gpa, u8, parts.items);
     }
 };
+
+/// The fonts opened, and the one named that could not be, if any.
+pub const Opened = struct { main: fnt.Tag, code: fnt.Tag, failed: ?[]const u8 };
 
 fn orNull(s: []const u8) ?[]const u8 {
     return if (s.len == 0) null else s;

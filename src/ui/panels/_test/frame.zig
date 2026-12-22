@@ -53,7 +53,7 @@ pub const Fixture = struct {
         self.theme_arena = .init(testing.allocator);
         errdefer self.theme_arena.deinit();
         const none: themes.Settings = .init(testing.allocator);
-        self.h.theme = try none.build(self.theme_arena.allocator());
+        self.h.theme = try none.build(self.theme_arena.allocator(), null);
         self.tree = try .init(testing.allocator, .x);
         self.left = self.tree.root;
         self.right = try self.tree.split(self.left, .right);
@@ -105,6 +105,12 @@ pub const Fixture = struct {
         try self.h.release(button);
         try self.step();
     }
+
+    /// A point on the title of the tab `id`, left of its buttons.
+    pub fn tabTitle(self: *Fixture, id: Panel.Id) !core.PointF32 {
+        const r = (try self.box("tab_{d}", .{id})).rect;
+        return .{ .x = r.min.x + 6, .y = r.center().y };
+    }
 };
 
 test "frame: pressing a tab selects it and focuses its panel" {
@@ -113,10 +119,10 @@ test "frame: pressing a tab selects it and focuses its panel" {
     defer f.deinit();
     for (0..6) |_| try f.step();
     const c = f.right.tabs.items[0];
-    try f.click(.left, (try f.box("tab_{d}", .{c.id})).rect.center());
+    try f.click(.left, try f.tabTitle(c.id));
     try testing.expectEqual(f.right, f.tree.focused);
     const b = f.left.tabs.items[1];
-    try f.click(.left, (try f.box("tab_{d}", .{b.id})).rect.center());
+    try f.click(.left, try f.tabTitle(b.id));
     try testing.expectEqual(b, f.left.selected_tab);
     try testing.expectEqual(f.left, f.tree.focused);
 }
@@ -147,7 +153,7 @@ test "frame: a tab's close button and a middle click close it" {
     try testing.expectEqualStrings("b", (f.left.selected_tab orelse return error.TestUnexpectedResult).view);
     const b = f.left.tabs.items[0];
     for (0..6) |_| try f.step();
-    try f.click(.middle, (try f.box("tab_{d}", .{b.id})).rect.center());
+    try f.click(.middle, try f.tabTitle(b.id));
     try testing.expectEqual(@as(usize, 0), f.left.tabs.items.len);
 }
 
@@ -208,7 +214,7 @@ test "frame: a tab's menu runs a panel command" {
     defer f.deinit();
     for (0..6) |_| try f.step();
     const c = f.right.tabs.items[0];
-    try f.click(.right, (try f.box("tab_{d}", .{c.id})).rect.center());
+    try f.click(.right, try f.tabTitle(c.id));
     for (0..6) |_| try f.step();
     try f.click(.left, (try f.box("###cmd_new_panel_down", .{})).rect.center());
     try testing.expect(!f.right.isLeaf() or f.right.parent != f.tree.root);

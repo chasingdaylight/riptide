@@ -134,7 +134,7 @@ fn answered(fr: *Frame, arena: Allocator, got: Answer) Allocator.Error!void {
             error.OutOfMemory => return error.OutOfMemory,
             error.BadParams => &.{},
         };
-        const changed = try applyEdit(fr, arena, files);
+        const changed = (try applyEdit(fr, arena, files)) orelse return;
         return fr.setStatus(switch (changed) {
             0 => "Nothing was renamed",
             1 => "Renamed in 1 file",
@@ -234,16 +234,31 @@ pub fn symbolRows(fr: *Frame, arena: Allocator, query: []const u8) Allocator.Err
 }
 
 /// Makes `files`' edits, each file's as one step, opening a tab for a file
-/// not open; how many files changed. The focus stays where it was.
-fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits) Allocator.Error!usize {
+/// not open; how many files changed. A form's file is shown as text first,
+/// since the designer reads its form from the files (#225); none changes
+/// while such a form has changes not saved (null, the status bar saying
+/// why). The focus stays where it was.
+fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits) Allocator.Error!?usize {
     const io = fr.io orelse return 0;
     const panel = fr.tree.focused;
     const tab = panel.selected_tab;
+    // each file by the path its tab shows it by, if one does
+    const paths = try arena.alloc([]const u8, files.len);
+    for (files, paths) |f, *p| {
+        const path = (try types.pathFromUri(arena, f.uri)) orelse "";
+        p.* = if (path.len != 0) try problems.openPath(fr, arena, path) else "";
+        const e = fr.designs.find(p.*) orelse continue;
+        if (file_tabs.unsavedForm(e)) |d| {
+            fr.setStatus(try arena.print("Save {s} first: the rename changes its files.", .{std.Io.Dir.path.basename(d.sourcePath())}));
+            return null;
+        }
+    }
     var changed: usize = 0;
-    for (files) |f| {
-        const path = (try types.pathFromUri(arena, f.uri)) orelse continue;
-        const doc = fr.documents.find(try problems.openPath(fr, arena, path)) orelse blk: {
-            const d = fr.documents.open(io, path) catch |err| switch (err) {
+    for (files, paths) |f, at| {
+        if (at.len == 0) continue;
+        if (fr.designs.find(at)) |e| try file_tabs.formAsText(fr, e, arena);
+        const doc = fr.documents.find(at) orelse blk: {
+            const d = fr.documents.open(io, at) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => continue,
             };

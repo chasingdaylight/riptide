@@ -2,7 +2,8 @@
 //! `rstd.metadesk`): a `window` whose `split_x` says the root splits along
 //! x (else along y) and whose `panels` is the root. A panel's children are
 //! its child panels, named by their share, its tabs, named by their view
-//! (one of them with the child `selected`, any with an `expression`),
+//! (one of them with the child `selected`, any with an `expression` and
+//! with its settings, each a child named by the setting holding its value),
 //! `tabs_on_bottom`, for the focused panel `selected`, and for the zoomed
 //! panel `zoom_root`.
 //!
@@ -60,8 +61,16 @@ fn readPanel(arena: Allocator, tree: *Tree, src: *const Node, panel: *Panel, foc
             tree.zoom_root = panel;
         } else if (kind == .identifier) {
             const tab = try tree.newTab(panel, if (panel.tabs.items.len > 0) panel.tabs.items[panel.tabs.items.len - 1] else null, c.string);
-            if (c.childFromString("selected") != null) panel.selected_tab = tab;
-            if (c.childFromString("expression")) |e| if (e.first) |v| try tree.setTabExpr(tab, try metadesk.escape.raw(arena, v.string));
+            var o = c.first;
+            while (o) |opt| : (o = opt.next) {
+                if (std.mem.eql(u8, opt.string, "selected")) {
+                    panel.selected_tab = tab;
+                    continue;
+                }
+                const v = opt.first orelse continue;
+                const value = try metadesk.escape.raw(arena, v.string);
+                if (std.mem.eql(u8, opt.string, "expression")) try tree.setTabExpr(tab, value) else try tree.setTabSetting(tab, opt.string, value);
+            }
         }
     }
 }
@@ -96,6 +105,7 @@ fn writePanel(arena: Allocator, tree: *const Tree, panel: *const Panel, dst: *No
     for (panel.tabs.items) |t| {
         const n = try node(arena, dst, t.view);
         if (t.expr.len != 0) _ = try node(arena, try node(arena, n, "expression"), t.expr);
+        for (t.settings.items) |s| _ = try node(arena, try node(arena, n, s.name), s.value);
         if (panel.selected_tab == t) _ = try node(arena, n, "selected");
     }
     if (panel.tab_side == .max) _ = try node(arena, dst, "tabs_on_bottom");
