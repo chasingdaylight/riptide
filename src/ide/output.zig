@@ -81,6 +81,14 @@ pub const Output = struct {
         return changed;
     }
 
+    /// Adds `lines` after what the text holds, on a line of their own: what
+    /// a command shows in the Output view besides the build's.
+    pub fn note(self: *Output, lines: []const u8) Allocator.Error!void {
+        const n = self.buf.len();
+        if (n != 0 and self.buf.byteAt(n - 1) != '\n') try self.append("\n");
+        try self.append(lines);
+    }
+
     fn append(self: *Output, bytes: []const u8) Allocator.Error!void {
         const end = self.buf.len();
         self.buf.replace(.{ .min = end, .max = end }, bytes) catch |err| switch (err) {

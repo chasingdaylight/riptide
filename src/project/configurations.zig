@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
+const CompileCommands = @import("CompileCommands.zig");
 
 const Allocator = std.mem.Allocator;
 const Node = metadesk.Node;
@@ -71,20 +72,15 @@ pub fn text(arena: Allocator, c: Configuration) Allocator.Error![]const u8 {
 
 /// What `c` adds to `zig build STEP`, in `arena`: `-Doptimize`, `-Dtarget`
 /// and its options; then, for the run step, `--` and the program's
-/// arguments. Quotes group words as on a command line.
+/// arguments. Quotes group words (`CompileCommands.split`).
 pub fn args(arena: Allocator, c: Configuration, run: bool) Allocator.Error![]const []const u8 {
     var out: std.ArrayList([]const u8) = .empty;
     if (c.optimize.len != 0) try out.append(arena, try arena.print("-Doptimize={s}", .{c.optimize}));
     if (c.target.len != 0) try out.append(arena, try arena.print("-Dtarget={s}", .{c.target}));
-    try split(arena, c.options, &out);
+    try out.appendSlice(arena, try CompileCommands.split(arena, c.options));
     if (run and c.arguments.len != 0) {
         try out.append(arena, "--");
-        try split(arena, c.arguments, &out);
+        try out.appendSlice(arena, try CompileCommands.split(arena, c.arguments));
     }
     return out.items;
-}
-
-fn split(arena: Allocator, line: []const u8, out: *std.ArrayList([]const u8)) Allocator.Error!void {
-    var it: std.process.Args.IteratorGeneral(.{}) = try .init(arena, line);
-    while (it.next()) |a| try out.append(arena, try arena.dupe(u8, a));
 }
