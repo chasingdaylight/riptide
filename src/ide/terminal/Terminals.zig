@@ -32,6 +32,10 @@ pub const Session = struct {
     selection: ?vt.Selection = null,
     /// Set while a press that began the selection is held.
     selecting: bool = false,
+    /// What the press selected and a drag grows it by.
+    unit: vt.Selection.Unit = .cell,
+    /// When a drag past the view last scrolled it.
+    drag_scroll_us: u64 = 0,
     /// When the cursor's blinking began, the last key or output.
     blink_from_us: u64 = 0,
     /// The command line started, and the folder it started in.
