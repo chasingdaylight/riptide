@@ -1,7 +1,8 @@
 //! The lines in view of an editor: floating line numbers on a blurred
 //! background, the lines' text in its colors, the selections with corners
 //! rounded where they meet the lines above and below, the cursors with the
-//! primary one's trail, the matches of a search, and the mouse: a click
+//! primary one's trail, the matches of a search, unusual characters
+//! tinted with a dot beside their lines' numbers, and the mouse: a click
 //! puts the cursor, a drag selects, by words when it began with a double
 //! click and by lines with a triple, Shift extends and Alt adds a cursor.
 //!
@@ -14,6 +15,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../core/__root__.zig");
+const margin = @import("margin.zig");
 const notes_mod = @import("notes.zig");
 
 const Allocator = std.mem.Allocator;
@@ -24,6 +26,7 @@ const Buffer = text.Buffer;
 const FStrList = rstd.rgl.drawlist.FStrList;
 const Range = text.Range;
 const Selection = text.Selection;
+const Unusual = text.unusual.Mark;
 const State = core.State;
 const flag = core.box_flag;
 const fnt = rstd.rgl.font.cache;
@@ -50,6 +53,9 @@ pub const Params = struct {
     severities: []const ?notes_mod.Severity = &.{},
     /// Each row's underlines; none at all without notes.
     underlines: []const []const notes_mod.Underline = &.{},
+    /// Each row's characters outside plain ASCII; none at all when they
+    /// are not marked.
+    unusual: []const []const Unusual = &.{},
     /// The width of the line numbers, in digits, for the marks to line up.
     digits: u64 = 1,
     /// Each row's text, without its line ending, and its bytes.
@@ -110,26 +116,32 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         _ = try ui.push(.font, p.font);
         _ = try ui.push(.font_size, p.font_size);
         try ui.pushCornerRadius(0);
+        const unusual_colors = if (p.unusual.len != 0) try margin.unusualColors(ui) else @as([3]core.RGBAf32, @splat(.blank));
         for (p.ranges, p.rows, 0..) |r, row, i| {
             const selected = touches(buf.selections.items, r);
             const severity = if (p.severities.len != 0) p.severities[i] else null;
             if (severity) |sev| {
                 _ = try ui.setNextTag(sev.tag());
             } else if (!selected) _ = try ui.setNextTag("weak");
-            if (p.marks.len == 0) {
-                _ = try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1});
-                continue;
-            }
-            // a mark takes its row's clicks before the text does
-            const mark = p.marks[i];
-            const glyph = switch (mark) {
-                .none => " ",
-                .open => "\u{25BC}",
-                .closed => "\u{25BA}",
+            const box = if (p.marks.len == 0) try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1}) else box: {
+                // a mark takes its row's clicks before the text does
+                const mark = p.marks[i];
+                const glyph = switch (mark) {
+                    .none => " ",
+                    .open => "\u{25BC}",
+                    .closed => "\u{25BA}",
+                };
+                const clickable = if (mark == .none) 0 else flag.mouse_clickable;
+                const b = try ui.buildBoxFromPrint(flag.draw_text | clickable, "{[0]d: >[1]} {[2]s}##fold_{[0]d}", .{ row + 1, p.digits, glyph });
+                if (mark != .none and ui.signalFromBox(b).pressed()) fold = row;
+                break :box b;
             };
-            const clickable = if (mark == .none) 0 else flag.mouse_clickable;
-            const box = try ui.buildBoxFromPrint(flag.draw_text | clickable, "{[0]d: >[1]} {[2]s}##fold_{[0]d}", .{ row + 1, p.digits, glyph });
-            if (mark != .none and ui.signalFromBox(box).pressed()) fold = row;
+            // a dot in the color of the line's most unusual character
+            if (p.unusual.len != 0 and p.unusual[i].len != 0) {
+                const dot = try arena.create(core.RGBAf32);
+                dot.* = unusual_colors[@backingInt(margin.mostUnusual(p.unusual[i]))];
+                ui.equipCustomDraw(box, margin.drawDot, dot);
+            }
         }
         ui.popCornerRadius();
         _ = ui.pop(.font_size);
@@ -205,6 +217,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 break :pop try ui.colorFromName("background");
             },
             .notes = if (p.severities.len != 0) try notes_mod.colors(ui) else @splat(.blank),
+            .unusual = if (p.unusual.len != 0) try margin.unusualColors(ui) else @splat(.blank),
         };
         const selections = try arena.dupe(Selection, buf.selections.items);
         const dragging = ui.activeKey(.left).eql(container.key);
@@ -230,6 +243,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 .trail = !dragging,
                 .tint = if (p.severities.len != 0) if (p.severities[i]) |sev| colors.notes[@backingInt(sev)] else null else null,
                 .underlines = if (p.underlines.len != 0) p.underlines[i] else &.{},
+                .unusual = if (p.unusual.len != 0) p.unusual[i] else &.{},
                 .search = if (sig.dragging() or sig.released()) "" else p.search,
                 .font_size = p.font_size,
                 .tab_size = p.tab_size,
@@ -299,7 +313,7 @@ fn mouseSelect(arena: Allocator, buf: *Buffer, sig: core.Signal, drag: Range, mo
     try buf.setSelections(list.items, primary);
 }
 
-const Colors = struct { selection: core.RGBAf32, cursor: core.RGBAf32, pop: core.RGBAf32, notes: [3]core.RGBAf32 };
+const Colors = struct { selection: core.RGBAf32, cursor: core.RGBAf32, pop: core.RGBAf32, notes: [3]core.RGBAf32, unusual: [3]core.RGBAf32 };
 
 /// What a line's custom drawing needs.
 const LineDraw = struct {
@@ -318,6 +332,7 @@ const LineDraw = struct {
     /// The color of the line's most severe note.
     tint: ?core.RGBAf32,
     underlines: []const notes_mod.Underline,
+    unusual: []const Unusual,
     search: []const u8,
     font_size: f32,
     tab_size: f32,
@@ -354,6 +369,15 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
         const t = @max(1, @floor(d.font_size * 0.1));
         const y = box.rect.max.y - d.line_height * 0.2;
         _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = y }, .max = .{ .x = x0 + @max(b, a + 2), .y = y + t } }, d.colors.notes[@backingInt(u.severity)], 0, 0, 0);
+    }
+
+    // unusual characters tinted; one that takes no room, a bar
+    for (d.unusual) |m| {
+        const a = try d.px(box, d.range.min + m.min);
+        const b = @max(try d.px(box, d.range.min + m.max), a + @max(2, @floor(d.font_size * 0.25)));
+        var color = d.colors.unusual[@backingInt(m.kind)];
+        color.a *= 0.35;
+        _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = box.rect.min.y + 1 }, .max = .{ .x = x0 + b, .y = box.rect.max.y - 1 } }, color, 2, 0, 1);
     }
 
     // matches of the search

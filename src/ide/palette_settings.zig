@@ -34,6 +34,7 @@ pub fn tabAndWindow(fr: *Frame, arena: Allocator, out: *std.ArrayList(Item)) All
         if (std.mem.eql(u8, tab.view, text_view.name)) {
             try out.append(arena, .{ .name = "Show Line Numbers", .detail = onOff(text_settings.lineNumbers(tab)), .command = "tab_settings" });
             try out.appendSlice(arena, &.{
+                .{ .name = "Mark Unusual Characters", .detail = onOff(text_settings.markUnusual(tab)), .command = "tab_settings" },
                 .{ .name = "Tab Indentation", .detail = text_settings.indentation(tab), .command = "tab_settings" },
                 .{ .name = "Tab Trim Trailing Whitespace", .detail = onOff(try whitespace.trims(fr, tab)), .command = "tab_settings" },
             });
