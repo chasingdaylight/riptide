@@ -70,8 +70,12 @@ pub fn status(fr: *Frame, kind: Kind) Status {
 pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
     switch (kind) {
-        .run => if (!d.active() and try buildFirst(fr, arena)) {} else try d.push(.run),
+        .run => {
+            if (!d.active()) resetHits(fr);
+            if (!d.active() and try buildFirst(fr, arena)) {} else try d.push(.run);
+        },
         .restart => {
+            resetHits(fr);
             if (d.active()) try d.push(.kill_all);
             if (!try buildFirst(fr, arena)) try d.push(.launch_and_run);
         },
@@ -165,7 +169,10 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             .conversion_failed => arena.print("The debug info {s} could not be had", .{name}),
         });
     };
-    for (try d.poll(arena)) |ev| if (try said(d, arena, ev)) |text| fr.setStatus(text);
+    for (try d.poll(arena)) |ev| {
+        if (try said(d, arena, ev)) |text| fr.setStatus(text);
+        if (ev.kind == .stopped and ev.cause == .user_breakpoint) countHit(fr, ev.u64_code);
+    }
     d.tick(try inputs(fr, arena)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NoTarget => fr.setStatus("No target to run: add one to the project's settings (Project Settings)"),
@@ -176,8 +183,24 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         const s = d.stopped orelse return;
         const pl = s.place orelse return;
         try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ pl.file, pl.line }) });
-        fr.setStatus(try arena.print("{s} at {s}:{d}", .{ stopWhy(d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));
+        if (!d.place_quiet) fr.setStatus(try arena.print("{s} at {s}:{d}", .{ stopWhy(d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));
+        d.place_quiet = false;
     }
+}
+
+/// A stop at breakpoint `id` (its number from 1) counted, as the
+/// reference's `hit_count`.
+fn countHit(fr: *Frame, id: u64) void {
+    const p = if (fr.projects.current) |*p| p else return;
+    const bps = p.settings.debugging.breakpoints.items;
+    if (id == 0 or id > bps.len) return;
+    bps[@intCast(id - 1)].hit_count += 1;
+}
+
+/// A launch with nothing running, or a restart, counts hits again.
+fn resetHits(fr: *Frame) void {
+    const p = if (fr.projects.current) |*p| p else return;
+    p.settings.debugging.resetHits();
 }
 
 /// What the status bar says of `ev`, if anything.

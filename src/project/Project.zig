@@ -157,6 +157,18 @@ pub fn removeWatch(self: *Project, io: Io, i: usize) SaveError!void {
     try self.saveSettings(io);
 }
 
+/// Enables or disables breakpoint or target `i` and writes the settings.
+pub fn setEntryEnabled(self: *Project, io: Io, entry: debugging.Entry, i: usize, on: bool) SaveError!void {
+    self.settings.debugging.setEnabled(entry, i, on);
+    try self.saveSettings(io);
+}
+
+/// Takes breakpoint or target `i` out and writes the settings.
+pub fn removeEntry(self: *Project, io: Io, entry: debugging.Entry, i: usize) SaveError!void {
+    self.settings.debugging.remove(entry, i);
+    try self.saveSettings(io);
+}
+
 /// Reads the settings file again, after it was written.
 pub fn reloadSettings(self: *Project, io: Io) Allocator.Error!void {
     const fresh = try readSettings(self.gpa, io, self.root);
