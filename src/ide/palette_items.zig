@@ -5,10 +5,12 @@
 //! MIT, Copyright (c) Epic Games Tools), then the workspace's symbols
 //! matching what is typed. `open_recent_project` lists the recent projects
 //! alone, `goto_symbol` the symbols, and the places a language server gave
-//! (`navigate.zig`) their own list.
+//! (`navigate.zig`) their own list; the themes' list has the theme files
+//! after the presets.
 
 const std = @import("std");
 const navigate = @import("assist/navigate.zig");
+const theme_commands = @import("theme_commands.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -27,6 +29,7 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
     if (!palette) {
         if (std.mem.eql(u8, l.filter_tag, navigate.locations_tag)) return fr.assist.nav.items;
         if (std.mem.eql(u8, l.filter_tag, navigate.symbols_tag)) return symbols(fr, arena);
+        if (std.mem.eql(u8, l.filter_tag, ui.themes.commands.themes)) return theme_commands.items(fr, arena);
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};
     }
     var out: std.ArrayList(Item) = .empty;

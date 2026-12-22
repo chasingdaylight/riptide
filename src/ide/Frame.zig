@@ -34,6 +34,7 @@ const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
+const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const unsaved = @import("unsaved.zig");
@@ -76,6 +77,10 @@ text_edit_mode: bool = false,
 text_edit_multiline: bool = false,
 /// Where files are read and written; none in tests that read no files.
 io: ?std.Io = null,
+/// The user file, beside which the theme files are kept; none in tests.
+user_path: ?[]const u8 = null,
+/// Set when the font settings change, for the next build to open them.
+fonts_changed: bool = false,
 /// The files open.
 documents: documents_mod.Documents,
 /// The forms open.
@@ -146,7 +151,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     errdefer fonts_named.deinit();
     var theme_arenas: [2]std.heap.ArenaAllocator = .{ .init(gpa), .init(gpa) };
     errdefer for (&theme_arenas) |*a| a.deinit();
-    const theme = try theme_settings.build(theme_arenas[0].allocator());
+    const theme = try theme_settings.build(theme_arenas[0].allocator(), null);
     var output: output_mod.Output = try .init(gpa);
     errdefer output.deinit();
     self.* = .{
@@ -174,13 +179,14 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.panel_frame.availability = availability.of(self);
 }
 
-/// Builds `theme` from `theme_settings`, keeping the one before for the
-/// build that may still read it.
-fn applyTheme(self: *Frame) Allocator.Error!void {
+/// Builds `theme` from `theme_settings` and the theme file they name,
+/// keeping the one before for the build that may still read it.
+pub fn applyTheme(self: *Frame) Allocator.Error!void {
     self.theme_arena ^= 1;
     const arena = &self.theme_arenas[self.theme_arena];
     _ = arena.reset(.retain_capacity);
-    self.theme = try self.theme_settings.build(arena.allocator());
+    const a = arena.allocator();
+    self.theme = try self.theme_settings.build(a, try theme_commands.themeFile(self, a));
 }
 
 pub fn deinit(self: *Frame) void {
@@ -212,6 +218,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         self.font_size = std.math.clamp(@trunc(self.font_size * dpi / self.last_dpi), 6, 72);
         self.last_dpi = dpi;
     }
+    if (self.fonts_changed) try self.openFonts(s);
     const fs = self.font_size;
     self.placements.clearRetainingCapacity();
     _ = try s.push(.font, self.fonts.main);
@@ -280,17 +287,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         if (ui.commands.Spec.fromName(&commands.table, c.name)) |spec| if (spec.list_in_ui) {
             self.status = spec.display_name;
         };
-        switch (try ui.themes.commands.run(&self.theme_settings, &self.lister, c)) {
-            .not_theme => {},
-            .listed => {
-                self.panel_frame.menu_bar.leave();
-                continue;
-            },
-            .set => {
-                try self.applyTheme();
-                continue;
-            },
-        }
+        if (try theme_commands.run(self, c, arena)) continue;
         if (self.lister.run(c)) {
             // a query takes the keyboard from the menu bar
             self.panel_frame.menu_bar.leave();
@@ -443,6 +440,23 @@ fn commandDesignTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
 /// and the properties act on, while it is open.
 pub fn targetDesign(self: *Frame) ?*Design {
     return self.designOfTab(self.last_design_tab);
+}
+
+/// Opens the fonts the settings name, in the state's font cache, as they
+/// changed; what cannot be read goes to the status bar.
+fn openFonts(self: *Frame, s: *State) Allocator.Error!void {
+    const cache = s.font_cache orelse return;
+    const io = self.io orelse return;
+    self.fonts_changed = false;
+    const opened = self.font_settings.open(cache, io, .{ main_font_path, code_font_path }) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            self.status = "The default fonts could not be read";
+            return;
+        },
+    };
+    self.fonts = .{ .main = opened.main, .code = opened.code };
+    if (opened.failed) |p| self.setStatus(try s.buildArena().print("The font {s} could not be read; the default is used", .{p}));
 }
 
 /// Shows `text` in the status bar, cut to fit its buffer.

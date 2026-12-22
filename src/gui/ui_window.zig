@@ -75,28 +75,21 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     const user = if (user_path) |p| try ide.user_file.load(user_arena.allocator(), io, p) else null;
     var named = if (user) |text| try ide.font_settings.read(gpa, text) else ide.font_settings.Settings{ .gpa = gpa };
     defer named.deinit();
-    const paths = named.paths();
-    var fonts: ide.Frame.Fonts = undefined;
-    inline for (.{ .{ "main", ide.Frame.main_font_path }, .{ "code", ide.Frame.code_font_path } }) |f| {
-        const own: ?font.Tag = if (@field(paths, f[0])) |p| cache.tagFromPath(io, p) catch |err| switch (err) {
-            error.OutOfMemory => return err,
-            else => own: {
-                try out.print("riptide: the font {s} could not be read ({t}); the default is used\n", .{ p, err });
-                break :own null;
-            },
-        } else null;
-        @field(fonts, f[0]) = own orelse cache.tagFromPath(io, f[1]) catch |err| switch (err) {
-            error.FontNotFound => {
-                try out.print("riptide: the font {s} is missing; the window needs Segoe UI and Consolas\n", .{f[1]});
-                return 1;
-            },
-            else => return err,
-        };
-    }
+    const opened = named.open(&cache, io, .{ ide.Frame.main_font_path, ide.Frame.code_font_path }) catch |err| switch (err) {
+        error.FontNotFound => {
+            try out.print("riptide: a font is missing; the window needs Segoe UI ({s}) and Consolas ({s})\n", .{ ide.Frame.main_font_path, ide.Frame.code_font_path });
+            return 1;
+        },
+        else => return err,
+    };
+    if (opened.failed) |p| try out.print("riptide: the font {s} could not be read; the default is used\n", .{p});
     var frame_ui: ide.Frame = undefined;
-    try frame_ui.init(gpa, fonts, user);
+    try frame_ui.init(gpa, .{ .main = opened.main, .code = opened.code }, user);
     defer frame_ui.deinit();
     frame_ui.io = io;
+    frame_ui.user_path = user_path;
+    // the theme file the user's theme names, which needs the two above
+    try frame_ui.applyTheme();
     frame_ui.projects.process_options.wake = .{ .func = wake };
     frame_ui.projects.process_options.group = process_group.group;
     if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);

@@ -4,7 +4,6 @@
 const std = @import("std");
 const commands = @import("../commands.zig");
 const presets = @import("../presets.zig");
-const Lister = @import("../../commands/Lister.zig");
 const Settings = @import("../Settings.zig");
 
 const testing = std.testing;
@@ -14,7 +13,7 @@ test "themes: no settings is the default preset" {
     defer s.deinit();
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const t = try s.build(arena.allocator());
+    const t = try s.build(arena.allocator(), null);
     try testing.expectEqual(@as(usize, 69), t.patterns.len);
     const empty = try s.write(testing.allocator);
     defer testing.allocator.free(empty);
@@ -35,7 +34,7 @@ test "themes: the user's colors come first, and read back as written" {
     try testing.expectEqual(@as(usize, 2), s.colors.items.len);
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const t = try s.build(arena.allocator());
+    const t = try s.build(arena.allocator(), null);
     try testing.expectEqual(@as(usize, 2 + 70), t.patterns.len);
     try testing.expectEqualStrings("tab", t.patterns[0].tags[0]);
     try testing.expectEqual(@as(f32, 1), t.patterns[0].linear.r);
@@ -54,25 +53,76 @@ test "themes: the user's colors come first, and read back as written" {
     }
 }
 
-test "themes: a name that is no preset's leaves the user's colors alone" {
+test "themes: a name that is no preset's is a theme file's, after the user's colors" {
     var s = try Settings.read(testing.allocator, "theme: Mine\ntheme_color: { tags: text, value: 0xff }\n");
     defer s.deinit();
+    try testing.expect(s.namesFile());
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    try testing.expectEqual(@as(usize, 1), (try s.build(arena.allocator())).patterns.len);
+    // without the file, the user's colors alone
+    try testing.expectEqual(@as(usize, 1), (try s.build(arena.allocator(), null)).patterns.len);
+    const file = "theme_color: { tags: background, value: 0x102030ff }\ntheme_color: { tags: border, value: 0x405060ff }\n";
+    const t = try s.build(arena.allocator(), file);
+    try testing.expectEqual(@as(usize, 3), t.patterns.len);
+    try testing.expectEqualStrings("background", t.patterns[1].tags[0]);
 }
 
-test "themes: a preset's command names it the theme, and edit_user_theme lists them" {
+test "themes: a color added, set, removed; a theme forked and saved" {
     var s: Settings = .init(testing.allocator);
     defer s.deinit();
-    var lister: Lister = .{};
-    try testing.expectEqual(commands.Outcome.listed, try commands.run(&s, &lister, .{ .name = commands.edit_user_theme }));
-    try testing.expect(lister.open);
-    try testing.expectEqualStrings(commands.themes, lister.filter_tag);
-    try testing.expectEqual(commands.Outcome.set, try commands.run(&s, &lister, .{ .name = "set_theme_default_light" }));
+    // a color added with no theme names the default preset
+    try s.addNewColor(null);
+    try testing.expectEqualStrings(presets.default.display_name, s.theme);
+    try testing.expectEqualStrings("", s.colors.items[0].tags);
+    try testing.expectEqualStrings("0xffffffff", s.colors.items[0].value);
+    try s.setColor(0, "tab background", "0x123456ff");
+    try testing.expectEqualStrings("tab background", s.colors.items[0].tags);
+    s.removeColor(0);
+    try testing.expectEqual(@as(usize, 0), s.colors.items.len);
+
+    // forked: the preset's colors become the user's, and no theme is named
+    try s.setTheme("VS (Light)");
+    try s.addColor("text", "0xff");
+    try s.fork(null);
+    try testing.expectEqualStrings("", s.theme);
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    var preset = try Settings.read(testing.allocator, "theme: \"VS (Light)\"\n");
+    defer preset.deinit();
+    const want = try preset.build(arena.allocator(), null);
+    try testing.expectEqual(want.patterns.len, s.colors.items.len);
+    const got = try s.build(arena.allocator(), null);
+    for (want.patterns, got.patterns) |a, b| try testing.expectEqual(a.linear, b.linear);
+
+    // a theme file of the colors reads back as them
+    const text = try s.colorsText(testing.allocator);
+    defer testing.allocator.free(text);
+    try testing.expect(std.mem.startsWith(u8, text, "theme_color"));
+    try s.setSaved("Mine");
+    try testing.expectEqualStrings("Mine", s.theme);
+    try testing.expectEqual(@as(usize, 0), s.colors.items.len);
+    const from_file = try s.build(arena.allocator(), text);
+    for (want.patterns, from_file.patterns) |a, b| try testing.expectEqual(a.linear, b.linear);
+}
+
+test "themes: a preset's command names it the theme, and the editing commands" {
+    var s: Settings = .init(testing.allocator);
+    defer s.deinit();
+    try testing.expectEqual(commands.Outcome.edit, try commands.run(&s, .{ .name = commands.edit_user_theme }, null));
+    try testing.expectEqual(commands.Outcome.set, try commands.run(&s, .{ .name = "set_theme_default_light" }, null));
     try testing.expectEqualStrings("Default (Light)", s.theme);
-    try testing.expectEqual(commands.Outcome.not_theme, try commands.run(&s, &lister, .{ .name = "set_theme_nothing" }));
-    try testing.expectEqual(commands.Outcome.not_theme, try commands.run(&s, &lister, .{ .name = "open" }));
-    try testing.expectEqual(presets.table.len + 1, commands.specs.len);
-    for (commands.specs[1..]) |spec| try testing.expect(spec.hasFilterTag(commands.themes));
+    try testing.expectEqual(commands.Outcome.not_theme, try commands.run(&s, .{ .name = "set_theme_nothing" }, null));
+    try testing.expectEqual(commands.Outcome.not_theme, try commands.run(&s, .{ .name = "open" }, null));
+    try testing.expectEqual(commands.Outcome.set, try commands.run(&s, .{ .name = commands.set_theme, .regs = .{ .string = "Mine" } }, null));
+    try testing.expectEqualStrings("Mine", s.theme);
+    try testing.expectEqual(commands.Outcome.set, try commands.run(&s, .{ .name = commands.add_theme_color }, null));
+    try testing.expectEqual(@as(usize, 1), s.colors.items.len);
+    const saved = try commands.run(&s, .{ .name = commands.save_and_set_theme, .regs = .{ .string = "Other" } }, null);
+    try testing.expectEqualStrings("Other", saved.save.name);
+    try testing.expect(saved.save.and_set);
+    var presets_listed: usize = 0;
+    for (commands.specs) |spec| {
+        if (spec.hasFilterTag(commands.themes)) presets_listed += 1;
+    }
+    try testing.expectEqual(presets.table.len, presets_listed);
 }
