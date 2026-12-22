@@ -8,6 +8,8 @@
 //! tab cases of `rd_frame` (`src/raddbg/raddbg_core.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
+// cspell:ignore unzoom unzooms -- the reference's command name
+
 const std = @import("std");
 const cmds = @import("../commands/__root__.zig");
 const core = @import("../core/__root__.zig");
@@ -35,6 +37,9 @@ pub const Kind = enum {
     focus_panel_left,
     focus_panel_up,
     focus_panel_down,
+    zoom_panel,
+    unzoom_panel,
+    toggle_zoom_panel,
     close_panel,
     focus_tab,
     next_tab,
@@ -63,6 +68,9 @@ pub const specs = [_]Spec{
     .{ .name = "focus_panel_left", .display_name = "Focus Panel Left", .description = "Focuses a panel leftward of the currently focused panel." },
     .{ .name = "focus_panel_up", .display_name = "Focus Panel Up", .description = "Focuses a panel upward of the currently focused panel." },
     .{ .name = "focus_panel_down", .display_name = "Focus Panel Down", .description = "Focuses a panel downward of the currently focused panel." },
+    .{ .name = "zoom_panel", .display_name = "Zoom Panel", .description = "Zooms a panel, making it occupy the entire window." },
+    .{ .name = "unzoom_panel", .display_name = "Unzoom Panel", .description = "Unzooms the currently zoomed panel." },
+    .{ .name = "toggle_zoom_panel", .display_name = "Toggle Panel Zoom", .description = "Zooms a panel, making it occupy the entire window, or unzooms it, if already zoomed." },
     .{ .name = "close_panel", .display_name = "Close Panel", .description = "Closes the currently active panel." },
     .{ .name = "focus_tab", .display_name = "Focus Tab", .description = "Focuses the passed tab within its containing panel.", .list_in_ui = false },
     .{ .name = "next_tab", .display_name = "Focus Next Tab", .description = "Focuses the next tab on the active panel." },
@@ -82,13 +90,13 @@ comptime {
 
 /// The Panel menu's commands, an empty name a divider.
 pub const panel_menu = [_][]const u8{
-    "new_panel_up",            "new_panel_down", "new_panel_right", "new_panel_left", "close_panel",    "",
-    "next_panel",              "prev_panel",     "",                "tab_bar_top",    "tab_bar_bottom", "",
-    "reset_to_default_panels",
+    "new_panel_up", "new_panel_down", "new_panel_right", "new_panel_left", "close_panel",             "",
+    "next_panel",   "prev_panel",     "",                "zoom_panel",     "unzoom_panel",            "toggle_zoom_panel",
+    "",             "tab_bar_top",    "tab_bar_bottom",  "",               "reset_to_default_panels",
 };
 
 /// The letters of the Panel menu's commands, the reference's.
-pub const panel_menu_codepoints = [_]u21{ 'u', 'd', 'r', 'l', 'o', 0, 'n', 'p', 0, 0, 0, 0, 0 };
+pub const panel_menu_codepoints = [_]u21{ 'u', 'd', 'r', 'l', 'o', 0, 'n', 'p', 0, 'z', 'm', 't', 0, 0, 0, 0, 0 };
 
 /// The Tab menu's commands, an empty name a divider.
 pub const tab_menu = [_][]const u8{ "close_tab", "", "move_tab_left", "move_tab_right", "", "next_tab", "prev_tab" };
@@ -126,6 +134,7 @@ pub fn run(tree: *Tree, cmd: Cmd) Allocator.Error!bool {
         .focus_panel_left => focusToward(tree, .left),
         .focus_panel_up => focusToward(tree, .up),
         .focus_panel_down => focusToward(tree, .down),
+        .zoom_panel, .unzoom_panel, .toggle_zoom_panel => zoom(tree, kind, r.panel),
         .close_panel => if (tree.panelFromId(r.panel)) |p| tree.closePanel(p),
         .focus_tab => focusTab(tree, r),
         .next_tab => tree.cycleTab(.next),
@@ -141,6 +150,20 @@ pub fn run(tree: *Tree, cmd: Cmd) Allocator.Error!bool {
         .tab_bar_bottom => if (tree.panelFromId(r.panel)) |p| tree.setTabSide(p, .max),
     }
     return true;
+}
+
+/// Unzooms the panel zoomed, then zooms `panel` for `zoom_panel`, and for
+/// `toggle_zoom_panel` when none was. The reference zooms for
+/// `unzoom_panel` too when none was; here it only unzooms.
+fn zoom(tree: *Tree, kind: Kind, panel: u64) void {
+    const was_zoomed = tree.zoom_root != null;
+    tree.zoom_root = null;
+    const zooms = switch (kind) {
+        .zoom_panel => true,
+        .toggle_zoom_panel => !was_zoomed,
+        else => false,
+    };
+    if (zooms) tree.zoom_root = tree.panelFromId(panel);
 }
 
 fn focusToward(tree: *Tree, dir: Dir2) void {
