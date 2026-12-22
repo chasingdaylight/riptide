@@ -37,11 +37,11 @@ test "editor debug margins: marks are drawn, and the numbers move over for them"
     _ = try fx.frame(false);
     const plain = fx.lineBoxes();
     try testing.expect(rowBox(&fx, "c", 2) == null);
-    const marks = [_]Mark{ .{ .line = 2, .kind = .breakpoint, .id = 1 }, .{ .line = 4, .kind = .thread, .id = 7 } };
+    const marks = [_]Mark{ .{ .line = 2, .kind = .breakpoint, .id = 1 }, .{ .line = 4, .kind = .thread, .id = 7 }, .{ .line = 6, .kind = .run_to } };
     fx.debug_marks = &marks;
     _ = try fx.frame(false);
     _ = try fx.frame(false);
-    // a breakpoint and a thread draw their own
+    // a breakpoint and a thread draw their own; the line run to, none
     try testing.expectEqual(plain + 2, fx.lineBoxes());
     const p = rowBox(&fx, "p", 2) orelse return error.TestUnexpectedResult;
     const c = rowBox(&fx, "c", 2) orelse return error.TestUnexpectedResult;

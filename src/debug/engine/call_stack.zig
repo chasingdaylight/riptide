@@ -31,6 +31,8 @@ pub const CallStack = struct {
     frames: []const Frame = &.{},
     /// The indices in `frames` of the concrete frames, one per unwound one.
     concrete: []const usize = &.{},
+    /// Whether it is of an earlier generation, computed anew meanwhile.
+    stale: bool = false,
 
     /// `d_call_stack_frame_from_unwind_and_inline_depth`; where the frames
     /// inlined into the first concrete one start the list, the reference
@@ -133,5 +135,7 @@ pub fn fromThread(c: *Ctrl, access: *artifact.Access, thread: Handle, high_prior
     }, deadline_us);
     if (got.artifact.u64[0] == 0) return .{};
     const owned: *const Owned = @ptrFromInt(got.artifact.u64[0]);
-    return owned.call_stack;
+    var cs = owned.call_stack;
+    cs.stale = got.stale;
+    return cs;
 }
