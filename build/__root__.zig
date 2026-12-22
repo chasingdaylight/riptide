@@ -34,7 +34,10 @@ pub fn build(b: *std.Build) !void {
     const test_options = commonOptions(b);
     test_options.addOptionPath("fake_lsp_exe", fake_lsp.getEmittedBin());
 
-    const tests = b.addTest(.{ .name = "riptide-test", .root_module = module(b, target, optimize, imports, test_options) });
+    const test_mod = module(b, target, optimize, imports, test_options);
+    // the C and Zig programs whose PDBs the tests of `riptide rdi` convert (never run)
+    if (rstd_mod.dep) |dep| test_mod.addImport("rstd_test_bins", try rstd.buildroot.testbins.module(dep.builder));
+    const tests = b.addTest(.{ .name = "riptide-test", .root_module = test_mod });
     const run_tests = b.addRunArtifact(tests);
     // the tests read the examples, which are not inputs of the step
     run_tests.has_side_effects = true;

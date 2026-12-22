@@ -20,6 +20,7 @@ test {
     _ = syntax;
     _ = ui;
     _ = @import("commands/_test/init.zig");
+    _ = @import("debug/_test/rdi_command.zig");
     _ = @import("form/_test/form.zig");
     _ = @import("form/_test/keys.zig");
     _ = @import("form/_test/layout.zig");
