@@ -102,6 +102,33 @@ test "ide palette: the add button lists the views and opens the one chosen in it
     try testing.expectEqualStrings("watch", (panel.selected_tab orelse return error.TestUnexpectedResult).view);
 }
 
+test "ide palette: the add button pressed again closes the lister it opened, and another opens it" {
+    var f: Fixture = undefined;
+    try initLarge(&f);
+    defer f.deinit();
+    for (0..3) |_| try f.step();
+    const panel = f.frame.tree.root.first orelse return error.TestUnexpectedResult;
+    const other = (panel.next orelse return error.TestUnexpectedResult).firstLeaf();
+    var buf: [64]u8 = undefined;
+    const button = try std.fmt.bufPrint(&buf, "+##add_new_tab_button_{d}", .{panel.id});
+    try f.click(.left, button);
+    try testing.expect(f.frame.lister.open);
+    for (0..6) |_| try f.step();
+    try f.click(.left, button);
+    for (0..2) |_| try f.step();
+    try testing.expect(!f.frame.lister.open);
+    // and again it opens
+    try f.click(.left, button);
+    try testing.expect(f.frame.lister.open);
+    for (0..6) |_| try f.step();
+    // the button of another panel closes it and opens it for that panel
+    var other_buf: [64]u8 = undefined;
+    const other_button = try std.fmt.bufPrint(&other_buf, "+##add_new_tab_button_{d}", .{other.id});
+    try f.click(.left, other_button);
+    for (0..2) |_| try f.step();
+    try testing.expect(f.frame.lister.open);
+}
+
 test "ide palette: a binding button takes the next key as the binding" {
     var f: Fixture = undefined;
     try opened(&f);
