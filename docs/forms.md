@@ -212,4 +212,4 @@ RIPTIDE's own examples take the module from the copy of zigwin32 in rstd (`vendo
 
 ## Visual styles and DPI
 
-The controls take their modern look, and the form the DPI of its monitor, from the program's manifest, which is the program's to supply; [`examples/app.manifest`](../examples/app.manifest) is one that asks for both. [`examples/hello`](../examples/hello) is a form with a C and a Zig program around it; `zig build examples` builds both.
+The controls take their modern look, and the form the DPI of its monitor, from the program's manifest, which is the program's to supply. When the form moves to a monitor of another scale, it takes the size Windows suggests, and its controls their places and a font for the new DPI; [`examples/app.manifest`](../examples/app.manifest) is one that asks for both. [`examples/hello`](../examples/hello) is a form with a C and a Zig program around it; `zig build examples` builds both.
