@@ -12,11 +12,13 @@
 
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");
+const eval = @import("../../../debug/eval/__root__.zig");
 const project = @import("../../../project/__root__.zig");
 const text_view = @import("../../text_view.zig");
 const Frame = @import("../../Frame.zig");
 const Evaluator = @import("../Evaluator.zig");
 const collections = @import("../collections.zig");
+const commit_value = @import("../commit_value.zig");
 const schemas = @import("../schemas.zig");
 const snapshot = @import("../snapshot.zig");
 const table = @import("table.zig");
@@ -59,6 +61,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     in.process = st.process;
     in.thread = st.thread;
     in.regs = row.regs;
+    in.cfa = row.cfa;
     in.frames = dbg.stack.rows;
     return in;
 }
@@ -74,6 +77,7 @@ fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
     if (out.text_input) fr.text_edit_mode = true;
     if (out.pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
     try apply(fr, out);
+    try commitValue(fr, c, s.buildArena(), out);
     return out;
 }
 
@@ -102,6 +106,17 @@ fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
         if (snapshot.cfgOfSpace(e.value.space)) |ref| try setField(fr, ref, e.value.space.u64s[1], e.text);
         ev.invalidate();
     };
+}
+
+/// A value cell's edit written to the debuggee (`rd_commit_eval_value_string`
+/// where a cell's edit is complete); what cannot be says so.
+fn commitValue(fr: *Frame, c: *eval.Ctx, a: std.mem.Allocator, out: table.Outcome) core.Error!void {
+    const e = out.committed orelse return;
+    if (e.watch != null) return;
+    const k = e.value.space.kind;
+    if (k != Evaluator.space_kind.memory and k != Evaluator.space_kind.registers) return;
+    if (!try commit_value.commit(c, a, e.value, e.text)) fr.setStatus("Could not commit value successfully.");
+    fr.debugger.tables.evaluator.invalidate();
 }
 
 /// Member `member` of breakpoint or target `ref` given `text`, as

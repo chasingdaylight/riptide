@@ -29,6 +29,8 @@ pub const Row = struct {
     /// How many concrete frames it is unwound from the thread's own; an
     /// inlined frame's is that of the frame it is inlined into.
     unwind_count: u64 = 0,
+    /// Its canonical frame address: its concrete frame's.
+    cfa: u64 = 0,
 };
 
 /// How many frames a stop waits for its call stack before it shows what it
@@ -121,7 +123,7 @@ fn rows(e: *Engine, arena: Allocator, process: Handle, thread: Handle) Allocator
             },
             .none => .{},
         };
-        r.* = .{ .place = found, .vaddr = rip, .regs = f.regs.*, .inline_depth = f.inline_depth, .unwind_count = f.unwind_count };
+        r.* = .{ .place = found, .vaddr = rip, .regs = f.regs.*, .inline_depth = f.inline_depth, .unwind_count = f.unwind_count, .cfa = f.cfa };
     }
     return .{ .rows = out, .complete = complete };
 }

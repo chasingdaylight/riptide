@@ -6,8 +6,7 @@
 //! (`rd_watch_row_info_from_row`, `rd_info_from_watch_row_cell`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools,
 //! for the rows RIPTIDE's collections make: the reference's command rows
-//! and buttons, table lenses, visualizer cells and the editing of values
-//! other than a settings entry's text are not here.
+//! and buttons, table lenses and visualizer cells are not here.
 // cspell:ignore irtree cfgs
 
 const std = @import("std");
@@ -51,6 +50,8 @@ pub const Cell = struct {
     eval: core.Eval = .nil,
     /// The share of the table's width left by the cells of fixed width.
     pct: f32 = 0,
+    /// The share it has before a boundary is dragged.
+    default_pct: f32 = 0,
     /// A fixed width, in ems of the font, instead of a share.
     em: f32 = 0,
 };
@@ -58,6 +59,9 @@ pub const Cell = struct {
 /// `RD_WatchRowInfo`.
 pub const RowInfo = struct {
     cells: []Cell = &.{},
+    /// The kind of row whose cells' shares a table keeps
+    /// (`cell_style_key`); empty for rows whose shares are fixed.
+    style: []const u8 = "",
     can_expand: bool = false,
     expr_is_editable: bool = false,
     /// The row of the project's watch expressions it is: its index, or
@@ -125,12 +129,14 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 1 });
     } else if (info.frame != null) {
         // the selected frame's mark, the frame's function and address, its module
+        info.style = "call_stack_frame";
         info.can_expand = false;
         try cells.append(a, .{ .kind = .call_stack_frame, .eval = row.eval, .pct = 0.05 });
         try cells.append(a, .{ .eval = try eval.bundles.evalWrap(c, row.eval, "$.address"), .pct = 0.75 });
         try cells.append(a, .{ .eval = try eval.bundles.evalWrap(c, row.eval, "$.module"), .pct = 0.20 });
     } else if (isMeta(space.kind) and value_type.kind == .bool) {
         // a boolean member: its name, and a switch
+        info.style = "normal";
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
         try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = row.eval, .pct = 0.65 });
     } else {
@@ -138,10 +144,18 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         // settings entry's is edited in place
         const own_text = isMeta(space.kind) and value_type.kind == .array;
         if (own_text) info.can_expand = false;
+        info.style = "normal";
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
-        try cells.append(a, .{ .flags = .{ .can_edit = own_text and space.kind == Evaluator.space_kind.meta_cfg }, .eval = row.eval, .pct = 0.65 });
+        // a value in memory or a register is edited as the reference's
+        // editable types are; of the debugger's own, a settings entry's text
+        const can_edit = if (isMeta(space.kind))
+            own_text and space.kind == Evaluator.space_kind.meta_cfg
+        else
+            row.eval.irtree.mode == .offset and try eval.viz.type_info.typeKeyIsEditable(c, row.eval.irtree.type_key);
+        try cells.append(a, .{ .flags = .{ .can_edit = can_edit }, .eval = row.eval, .pct = 0.65 });
     }
     for (cells.items) |*cell| {
+        cell.default_pct = cell.pct;
         if (cell.kind == .eval and cell.flags.expr and cell.flags.no_eval and info.expr_is_editable) cell.flags.can_edit = true;
     }
     info.cells = cells.items;

@@ -1,6 +1,7 @@
 //! Tests: the watch tables' rows and cells from made-up evaluations, and
 //! the Watch view's expressions typed, edited and deleted in place, kept in
-//! the project (#251).
+//! the project (#251), and a boundary between its cells dragged and kept
+//! (#351).
 
 const std = @import("std");
 const frame_test = @import("../../_test/frame.zig");
@@ -12,6 +13,7 @@ const collections = @import("../collections.zig");
 const frames = @import("../frames.zig");
 const views = @import("../watch/views.zig");
 const watch_rows = @import("watch_rows.zig");
+const Box = @import("../../../ui/__root__.zig").core.Box;
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
@@ -146,4 +148,69 @@ test "ide debugger watch: Locals says nothing is stopped" {
     try f.step();
     try f.step();
     try testing.expect(has(&f, "Nothing is stopped."));
+}
+
+/// The nearest boundary between a watch table's cells right of `box`, on
+/// its row.
+fn boundaryRightOf(root: *Box, box: *const Box) ?*Box {
+    const y = box.rect.center().y;
+    var found: ?*Box = null;
+    var it: ?*Box = root;
+    while (it) |b| : (it = b.recDfPre(root).next) {
+        // a row high, where a panel's edge is as high as the panel
+        if (b.hover_cursor != .left_right or b.rect.min.y > y or b.rect.max.y < y or b.rect.center().x < box.rect.min.x) continue;
+        if (b.rect.size().y > box.rect.size().y * 2) continue;
+        if (found) |prev| if (prev.rect.min.x <= b.rect.min.x) continue;
+        found = b;
+    }
+    return found;
+}
+
+test "ide debugger watch: a boundary between cells dragged, kept in the tab for its rows" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = testing.io;
+    try f.frame.queue.push("open_project", .{ .string = try arena.allocator().print(".zig-cache/tmp/{s}", .{tmp.sub_path}) });
+    try f.step();
+    try f.frame.queue.push(views.watch_name, .{ .panel = f.frame.tree.focused.id });
+    try f.step();
+    try f.step();
+    try f.key(.down, 0);
+    try f.h.push(.{ .kind = .text, .string = "1" });
+    try f.h.push(.{ .kind = .text, .string = " + 2" });
+    try f.step();
+    try f.step();
+    try f.key(.@"return", 0);
+    try testing.expect(has(&f, "3"));
+
+    const root = f.h.state.rootBox() orelse return error.TestUnexpectedResult;
+    const expr = harness.findString(root, "1 + 2") orelse return error.TestUnexpectedResult;
+    const value_x = (harness.findString(root, "3") orelse return error.TestUnexpectedResult).rect.min.x;
+    const edge = boundaryRightOf(root, expr) orelse return error.TestUnexpectedResult;
+    const at = edge.rect.center();
+    try f.h.moveMouse(at.x, at.y);
+    try f.step();
+    try f.h.press(.left);
+    try f.step();
+    try f.h.moveMouse(at.x + 60, at.y);
+    try f.step();
+    try f.h.release(.left);
+    try f.step();
+    try f.step();
+
+    // the shares kept for the table's plain rows, the first one wider
+    const tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
+    const kept = tab.setting("normal") orelse return error.TestUnexpectedResult;
+    var it = std.mem.tokenizeScalar(u8, kept, ' ');
+    const first = try std.fmt.parseFloat(f32, it.next() orelse return error.TestUnexpectedResult);
+    const second = try std.fmt.parseFloat(f32, it.next() orelse return error.TestUnexpectedResult);
+    try testing.expect(first > 0.35 and @abs(first + second - 1) < 0.001);
+    // and the value drawn further right, as the rows are built again
+    const moved = harness.findString(f.h.state.rootBox() orelse return error.TestUnexpectedResult, "3") orelse return error.TestUnexpectedResult;
+    try testing.expect(moved.rect.min.x > value_x + 30);
 }

@@ -2,8 +2,8 @@
 //! state and its events kept; breakpoints toggled from the window by F9 and
 //! the margin, kept in the project, and the margins' marks of a file; and a
 //! C debuggee run to a breakpoint through the window's frame, its line
-//! marked, its call stack found and its frames' locals read (#251), then
-//! killed (#250).
+//! marked, its call stack found, its frames' locals read (#251) and edited
+//! (#351), then killed (#250).
 // cspell:ignore debuggee debuggees vaddr rdis
 
 const std = @import("std");
@@ -20,6 +20,7 @@ const Availability = @import("../../../ui/commands/Availability.zig");
 const Debugger = @import("../Debugger.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
 const watch_views = @import("../watch/views.zig");
+const commit_value = @import("../commit_value.zig");
 const watch_rows = @import("watch_rows.zig");
 const Engine = @import("../Engine.zig");
 const frames = @import("../frames.zig");
@@ -304,6 +305,17 @@ fn rowsOf(f: *Fixture, woke: *Io.Event, a: std.mem.Allocator, view: *eval.viz.Vi
     return error.TestTimedOut;
 }
 
+/// `text` written as the value of `expr` at frame `i`, as its cell does.
+fn commitAt(f: *Fixture, a: std.mem.Allocator, i: usize, expr: []const u8, text: []const u8) !void {
+    f.frame.debugger.stack.selected = i;
+    const ev = &f.frame.debugger.tables.evaluator;
+    defer ev.release();
+    ev.invalidate();
+    const c = try ev.scope(0, watch_views.inputOf(&f.frame));
+    const dst = try eval.bundles.evalFromString(c, expr);
+    try testing.expect(try commit_value.commit(c, a, dst, text));
+}
+
 /// A path for the settings: absolute, with forward slashes.
 fn settingsPath(a: std.mem.Allocator, cwd: []const u8, p: []const u8) ![]const u8 {
     const full = try Io.Dir.path.resolveAlloc(a, &.{ cwd, p });
@@ -386,6 +398,21 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     try testing.expectEqualStrings("3", (watch_rows.find(inner, "v") orelse return error.TestUnexpectedResult).value);
     const r = watch_rows.find(inner, "r") orelse return error.TestUnexpectedResult;
     try testing.expect(!r.is_error);
+    // values edited: a local in memory and a register, read back (#351)
+    try commitAt(&f, a, 1, "v", "40");
+    _ = try rowsOf(&f, &woke, a, &view, 1, "query:locals", "v", "40");
+    try commitAt(&f, a, 0, "rax", "0x1234");
+    try stepUntil(&f, &woke, stackFound);
+    try testing.expectEqual(@as(u64, 0x1234), f.frame.debugger.stack.rows[0].regs.rax);
+    // the frame's CFA in its scope
+    {
+        const ev = &f.frame.debugger.tables.evaluator;
+        defer ev.release();
+        f.frame.debugger.stack.selected = 1;
+        const c = try ev.scope(0, watch_views.inputOf(&f.frame));
+        try testing.expect(c.interp.cfa != 0);
+        try testing.expectEqual(f.frame.debugger.stack.rows[1].cfa, c.interp.cfa);
+    }
     // a thread-local in Watch, read at the thread's storage
     try (try f.frame.projects.get(io)).setWatch(io, 0, "deb_tls");
     _ = try rowsOf(&f, &woke, a, &view, 0, "query:watches", "deb_tls", "5");
