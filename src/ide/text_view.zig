@@ -10,6 +10,7 @@
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const documents = @import("documents.zig");
+const query_bar = @import("query_bar.zig");
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -29,6 +30,7 @@ pub const TabState = struct {
     ed: editor.State = .{},
     /// In points; zero for the window's.
     font_size: f32 = 0,
+    query: query_bar.Query = .{},
 };
 
 /// The document of `tab`: its file, read when first shown.
@@ -56,31 +58,97 @@ pub fn title(arena: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Err
 pub fn build(ctx: Context) core.Error!void {
     const s = ctx.ui;
     const fr = frameOf(ctx.user) orelse return;
-    if (ctx.tab.expr.len == 0) return message(ctx, "No file is open in this tab.");
-    const doc = document(fr, ctx.tab) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return missing(ctx, err),
-    };
     const st = try ctx.state(TabState);
+    const q = &st.query;
     const main_size = s.top(.font_size);
-    const size = if (st.font_size == 0) main_size else st.font_size;
-    const bar_h = main_size * 2;
     const dim = ctx.rect.size();
+    const row_h = if (q.open) s.topPxHeight() else 0;
 
     {
         _ = try s.push(.focus_active, .on);
         defer _ = s.pop(.focus_active);
         if (s.isFocusActive()) {
             fr.text_edit_mode = true;
-            fr.text_edit_multiline = true;
+            // Return accepts in the query, and types a new line in the text
+            fr.text_edit_multiline = !q.open or q.contents_focused;
             fr.last_text_panel = ctx.tab.panel.id;
         }
     }
-    const key = try s.buildArena().print("text_{d}", .{ctx.tab.id});
-    const r = try editor.build(s, &doc.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h) }, .{ .font = fr.fonts.code, .font_size = size }, key);
-    if (r.font_step != 0) st.font_size = std.math.clamp(size + @as(f32, @floatFromInt(r.font_step)), 6, 72);
-    if (r.pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
-    try bottomBar(s, doc, fr.fonts.code, .{ .min = .{ .x = 0, .y = dim.y - bar_h }, .max = dim });
+    var failed: ?documents.OpenError = null;
+    const doc: ?*documents.Document = if (ctx.tab.expr.len == 0) null else document(fr, ctx.tab) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => blk: {
+            failed = err;
+            break :blk null;
+        },
+    };
+    if (q.open) {
+        const outcome = try query_bar.build(s, q, .{ .min = .{ .x = 0, .y = 0 }, .max = .{ .x = dim.x, .y = row_h } }, fr.fonts.main, fr.fonts.code);
+        try answer(fr, ctx.tab, st, doc, outcome);
+    }
+    const d = doc orelse return if (failed) |err| missing(ctx, err) else message(ctx, "No file is open in this tab.");
+
+    const size = if (st.font_size == 0) main_size else st.font_size;
+    const bar_h = main_size * 2;
+    _ = try s.setNextRect(.{ .min = .{ .x = 0, .y = row_h }, .max = .{ .x = dim.x, .y = @max(row_h, dim.y - bar_h) } });
+    const area = try s.buildBoxFromKey(0, .zero);
+    {
+        _ = try s.push(.parent, area);
+        defer _ = s.pop(.parent);
+        // the text has the keyboard unless the query does
+        const text_focus: core.FocusKind = if (q.open and !q.contents_focused) .off else .none;
+        _ = try s.push(.focus_hot, text_focus);
+        defer _ = s.pop(.focus_hot);
+        _ = try s.push(.focus_active, text_focus);
+        defer _ = s.pop(.focus_active);
+        const key = try s.buildArena().print("text_{d}", .{ctx.tab.id});
+        const params: editor.Params = .{
+            .font = fr.fonts.code,
+            .font_size = size,
+            .search = if (q.open and q.kind.isSearch()) q.text() else "",
+        };
+        const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
+        if (r.font_step != 0) st.font_size = std.math.clamp(size + @as(f32, @floatFromInt(r.font_step)), 6, 72);
+        if (r.pressed) {
+            q.contents_focused = true;
+            try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
+        }
+    }
+    try bottomBar(s, d, fr.fonts.code, .{ .min = .{ .x = 0, .y = dim.y - bar_h }, .max = dim });
+}
+
+/// Does what the query's row asked.
+fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document, outcome: query_bar.Outcome) core.Error!void {
+    const q = &st.query;
+    switch (outcome) {
+        .none, .changed => {},
+        .canceled => q.close(),
+        .accepted => switch (q.kind) {
+            .search, .search_backwards => {
+                q.keepNeedle();
+                const d = doc orelse return;
+                if (try editor.find.next(fr.documents.gpa, &d.buf, q.needle(), q.kind == .search_backwards)) st.ed.contain_cursor = true;
+            },
+            .replace => {
+                q.keepWith();
+                const d = doc orelse return;
+                const found = editor.find.replaceNext(fr.documents.gpa, &d.buf, q.needle(), q.with()) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.RangeOutsideText, error.RangesOverlap => std.debug.panic("a replacement was out of order: {t}", .{err}),
+                };
+                if (found) st.ed.contain_cursor = true;
+            },
+            .goto_line => {
+                const line = std.fmt.parseInt(u64, std.mem.trim(u8, q.text(), " \t"), 10) catch 0;
+                if (line != 0) st.ed.goto_line = line;
+                q.close();
+            },
+            .open => {
+                try fr.queue.push("open", .{ .tab = tab.id, .string = q.text() });
+                q.close();
+            },
+        },
+    }
 }
 
 /// The bar below the text.

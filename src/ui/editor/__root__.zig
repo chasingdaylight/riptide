@@ -4,6 +4,7 @@
 const highlight = @import("highlight.zig");
 const view = @import("view.zig");
 
+pub const find = @import("find.zig");
 pub const keys = @import("keys.zig");
 pub const motion = @import("motion.zig");
 
@@ -17,6 +18,7 @@ pub const Span = highlight.Span;
 pub const Highlighter = highlight.Highlighter;
 
 test {
+    _ = @import("_test/find.zig");
     _ = @import("_test/keys.zig");
     _ = @import("_test/view.zig");
 }

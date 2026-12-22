@@ -88,7 +88,17 @@ pub const entries = [_]Entry{
     e("undo", .z, ctrl),
     e("redo", .y, ctrl),
     // files
+    e("open", .o, ctrl),
     e("save", .s, ctrl),
+    // code navigation
+    e("goto_line", .g, ctrl),
+    e("search", .f, ctrl),
+    e("search", .slash, 0),
+    e("search_backwards", .r, ctrl),
+    e("search_backwards", .slash, ctrl),
+    e("find_next", .f3, 0),
+    e("find_prev", .f3, shift),
+    e("replace", .h, ctrl),
     // secondary navigation
     e("move_next", .tab, 0),
     e("move_prev", .tab, shift),
