@@ -5,11 +5,13 @@
 //! builds, the problems' commands while there is no error or warning, and
 //! Clear Output while there is none (#204), the line and whitespace
 //! commands outside a text tab, and Go Back and Go Forward with no place
-//! that way (#293); and Show Hidden and Ignored Files is checked while the
+//! that way (#293), and the debugger's as `debugger/commands.zig` says
+//! (#250); and Show Hidden and Ignored Files is checked while the
 //! Files view shows them (#290). Other commands always can.
 
 const std = @import("std");
 const build_commands = @import("build_commands.zig");
+const debugger_commands = @import("debugger/commands.zig");
 const design_commands = @import("design_commands.zig");
 const designer_view = @import("designer_view.zig");
 const file_actions = @import("file_actions.zig");
@@ -41,6 +43,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     const editing = std.meta.stringToEnum(Editing, name);
     const history = std.mem.eql(u8, name, "undo") or std.mem.eql(u8, name, "redo");
     if (std.meta.stringToEnum(build_commands.Kind, name)) |b| return buildStatus(frame, b);
+    if (std.meta.stringToEnum(debugger_commands.Kind, name)) |k| return debugger_commands.status(frame, k);
     if (std.mem.eql(u8, name, "go_back")) return .{ .enabled = frame.history.canGoBack() };
     if (std.mem.eql(u8, name, "go_forward")) return .{ .enabled = frame.history.canGoForward() };
     if (std.mem.eql(u8, name, "toggle_ignored_files")) {

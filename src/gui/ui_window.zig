@@ -6,6 +6,7 @@
 //! The message handling follows `w32_wm_wnd_proc`
 //! (`src/win32/window_manager/win32_window_manager.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
+// cspell:ignore rdis
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -14,6 +15,7 @@ const Design = @import("../designer/Design.zig");
 const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
+const debug_engine = @import("debug_engine.zig");
 const preview = @import("preview.zig");
 const process_group = @import("process_group.zig");
 const ui_events = @import("ui_events.zig");
@@ -66,8 +68,9 @@ var window: Window = undefined;
 /// the key bindings are read from the user's file at `user_path` and
 /// written back to it at the end, with the theme and the fonts, which are
 /// read from it too. The folder `project` is opened as the project, and
-/// the file `open` is shown in a tab.
-pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8) !u8 {
+/// the file `open` is shown in a tab. The debugger keeps its RDIs in
+/// `rdis_dir`, and has none without it.
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     var user_arena: std.heap.ArenaAllocator = .init(gpa);
@@ -83,6 +86,9 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         else => return err,
     };
     if (opened.failed) |p| try out.print("riptide: the font {s} could not be read; the default is used\n", .{p});
+    // closed after the frame, whose engine ends what is in it first
+    const debug_job: ?rstd.windows.job.Job = rstd.windows.job.Job.create() catch null;
+    defer if (debug_job) |j| j.close();
     var frame_ui: ide.Frame = undefined;
     try frame_ui.init(gpa, .{ .main = opened.main, .code = opened.code }, user);
     defer frame_ui.deinit();
@@ -131,6 +137,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), @bitCast(@as(u32, @bitCast(win32.WS_OVERLAPPEDWINDOW)) | @as(u32, @bitCast(win32.WS_CLIPCHILDREN))), win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
     window.surfaces = .init(gpa, instance, window.hwnd);
     frame_ui.designs.on_release = forgetDesign;
+    // once the window is there for its threads to wake
+    try debug_engine.start(gpa, user_arena.allocator(), io, &frame_ui, debug_job, rdis_dir, wake);
     _ = win32.ShowWindow(window.hwnd, win32.SW_SHOWDEFAULT);
 
     var msg: win32.MSG = undefined;

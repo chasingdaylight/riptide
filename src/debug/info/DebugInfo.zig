@@ -40,6 +40,10 @@ pub const Options = struct {
     /// Logical processors, for the converters' thread counts; the
     /// machine's when 0.
     cpu_count: usize = 0,
+    /// Called after an event is recorded, from the thread that records it;
+    /// the window asks for a frame.
+    wake: ?*const fn (ctx: ?*anyopaque) void = null,
+    wake_ctx: ?*anyopaque = null,
 };
 
 /// A path and time stamp with its key; `DI_KeyPathNode`.
@@ -280,6 +284,7 @@ pub fn pushEvent(di: *DebugInfo, kind: EventKind, string: []const u8) void {
     di.mutex.lockUncancelable(di.io);
     defer di.mutex.unlock(di.io);
     di.events.append(di.gpa, .{ .kind = kind, .string = s }) catch di.gpa.free(s);
+    if (di.opts.wake) |w| w(di.opts.wake_ctx);
 }
 
 /// Under the lock.

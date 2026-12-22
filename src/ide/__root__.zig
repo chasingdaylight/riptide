@@ -3,6 +3,7 @@
 
 pub const build_commands = @import("build_commands.zig");
 pub const commands = @import("commands.zig");
+pub const debugger = @import("debugger/__root__.zig");
 pub const default_bindings = @import("default_bindings.zig");
 pub const default_layout = @import("default_layout.zig");
 pub const views = @import("views.zig");
@@ -59,4 +60,5 @@ test {
     _ = @import("_test/whitespace.zig");
     _ = @import("_test/changes.zig");
     _ = @import("_test/cursors.zig");
+    _ = @import("debugger/__root__.zig");
 }

@@ -16,6 +16,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../core/__root__.zig");
+const debug_margins = @import("debug_margins.zig");
 const margin = @import("margin.zig");
 const mouse = @import("mouse.zig");
 const notes_mod = @import("notes.zig");
@@ -78,6 +79,16 @@ pub const Params = struct {
     /// Columns between tab stops, and the width of a column in pixels.
     tab_width: u64 = 4,
     column_width: f32 = 0,
+    /// The marks of the debugger's margins before the line numbers; no
+    /// margins for null.
+    debug: ?[]const debug_margins.Mark = null,
+    /// Each of those margins' width.
+    margin_width: f32 = 0,
+
+    /// The width of the debugger's margins together; 0 without them.
+    fn marginsWidth(self: *const Params) f32 {
+        return if (self.debug != null) self.margin_width * 2 else 0;
+    }
 
     fn partOf(self: *const Params, i: usize) u32 {
         return if (self.parts.len != 0) self.parts[i] else 0;
@@ -98,6 +109,8 @@ pub const Signal = struct {
     mouse_off: u64,
     /// The line whose fold mark was clicked.
     fold: ?u64 = null,
+    /// A click in the debugger's margins.
+    debug_click: ?debug_margins.Click = null,
 };
 
 /// The width of `s`; 0 without a font cache.
@@ -126,12 +139,25 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
     _ = try ui.push(.focus_active, .off);
     defer _ = ui.pop(.focus_active);
 
-    // the line numbers, then their background
+    // the debugger's margins, the line numbers, then their background
+    const margins_w = p.marginsWidth();
+    const gutter = margins_w + p.line_num_width;
+    var debug_click: ?debug_margins.Click = null;
+    if (p.debug) |marks| debug_click = try debug_margins.build(ui, top, .{
+        .marks = marks,
+        .rows = p.rows,
+        .parts = p.parts,
+        .line_height = p.line_height,
+        .margin_width = p.margin_width,
+        .float_off = p.margin_float_off,
+        .font = p.font,
+        .font_size = p.font_size,
+    });
     var fold: ?u64 = null;
     if (p.line_num_width > 0) {
         _ = try ui.pushTag("floating");
         defer _ = ui.popTag();
-        _ = try ui.setNext(.fixed_x, @floor(p.margin_float_off));
+        _ = try ui.setNext(.fixed_x, @floor(p.margin_float_off + margins_w));
         _ = try ui.setNext(.pref_width, .px(p.line_num_width, 1));
         _ = try ui.setNext(.pref_height, .px(all_height, 1));
         _ = try ui.setNext(.flags, flag.draw_side_right);
@@ -167,8 +193,9 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         _ = ui.pop(.font);
         _ = ui.pop(.pref_height);
         _ = ui.columnEnd();
-
-        _ = try ui.setNext(.pref_width, .px(p.line_num_width, 1));
+    }
+    if (gutter > 0) {
+        _ = try ui.setNext(.pref_width, .px(gutter, 1));
         _ = try ui.setNext(.pref_height, .px(all_height, 1));
         _ = try ui.setNext(.fixed_x, @floor(p.margin_float_off));
         _ = try ui.buildBoxFromKey(flag.draw_background_blur | flag.draw_background | flag.draw_drop_shadow, .zero);
@@ -190,7 +217,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
     var here: text.Point = .{};
     if (count > 0) {
         mouse_line = p.ranges[mouse_row];
-        const x = ui.mouse.x - container.rect.min.x - p.line_num_width - padding;
+        const x = ui.mouse.x - container.rect.min.x - gutter - padding;
         const col = if (ui.font_cache) |c| try c.charPosFromX(p.font, p.font_size, 0, p.tab_size, p.lines[mouse_row], x) else 0;
         mouse_off = std.math.clamp(mouse_line.min + col, p.ranges[0].min, p.ranges[count - 1].max);
         // a wrapped row's end shows on the next row
@@ -225,8 +252,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
     {
         _ = try ui.push(.parent, container);
         defer _ = ui.pop(.parent);
-        if (p.line_num_width > 0) {
-            _ = try ui.setNext(.pref_width, .px(p.line_num_width, 1));
+        if (gutter > 0) {
+            _ = try ui.setNext(.pref_width, .px(gutter, 1));
             _ = try ui.setNext(.pref_height, .px(all_height, 1));
             _ = try ui.buildBoxFromKey(0, .zero);
         }
@@ -295,7 +322,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
             ui.equipCustomDraw(box, drawLine, d);
         }
     }
-    return .{ .base = sig, .mouse_off = mouse_off, .fold = fold };
+    return .{ .base = sig, .mouse_off = mouse_off, .fold = fold, .debug_click = debug_click };
 }
 
 /// Whether a selection or cursor is on the line `r`.
