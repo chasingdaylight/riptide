@@ -1,5 +1,6 @@
 //! The designer: a form being edited, apart from any window
 
+pub const Design = @import("Design.zig");
 pub const History = @import("History.zig");
 pub const Selection = @import("Selection.zig");
 pub const Session = @import("Session.zig");
@@ -9,10 +10,12 @@ pub const geometry = @import("geometry.zig");
 pub const marks = @import("marks.zig");
 pub const order = @import("order.zig");
 pub const scroll = @import("scroll.zig");
+pub const tab_order_mode = @import("tab_order_mode.zig");
 
 test {
     _ = geometry;
     _ = @import("_test/arrange.zig");
+    _ = @import("_test/design.zig");
     _ = @import("_test/form_handles.zig");
     _ = @import("_test/group.zig");
     _ = @import("_test/history.zig");

@@ -7,7 +7,7 @@ const std = @import("std");
 const App = @import("App.zig");
 const clip = @import("../code/clip.zig");
 const properties = @import("properties.zig");
-const surface = @import("surface.zig");
+const window = @import("window.zig");
 const text_clipboard = @import("rstd").windows.clipboard;
 
 const app = &App.app;
@@ -19,13 +19,13 @@ pub fn hasText() bool {
 
 /// Puts the selected controls on the clipboard. Returns whether it did.
 pub fn copy() error{OutOfMemory}!bool {
-    if (surface.busy() or app.session.selection.count() == 0) return false;
+    if (app.design.busy or app.design.session.selection.count() == 0) return false;
     properties.apply();
     var arena_state: std.heap.ArenaAllocator = .init(app.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const picked = try app.session.selected(arena);
-    const language = if (app.where) |where| where.language else .zig;
+    const picked = try app.design.session.selected(arena);
+    const language = if (app.design.where) |where| where.language else .zig;
     const text = clip.write(arena, language, picked) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.CommentInTheWay, error.Unwritable => {
@@ -46,12 +46,14 @@ pub fn copy() error{OutOfMemory}!bool {
 
 /// Puts the selected controls on the clipboard and removes them
 pub fn cut() error{OutOfMemory}!void {
-    if (try copy()) try surface.removeSelected();
+    if (!try copy()) return;
+    try app.design.session.removeSelected();
+    try window.shown();
 }
 
 /// Adds the controls of the form's file on the clipboard, selected
 pub fn paste() error{OutOfMemory}!void {
-    if (surface.busy()) return;
+    if (app.design.busy) return;
     properties.apply();
     const got = text_clipboard.getText(app.gpa, app.frame) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -66,14 +68,14 @@ pub fn paste() error{OutOfMemory}!void {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotAForm => return app.alert("The clipboard holds no controls: its text is not a form's file."),
     };
-    try app.session.paste(controls);
-    try surface.changed();
+    try app.design.session.paste(controls);
+    try window.shown();
 }
 
 /// Adds copies of the selected controls beside them
 pub fn duplicate() error{OutOfMemory}!void {
-    if (surface.busy()) return;
+    if (app.design.busy) return;
     properties.apply();
-    try app.session.duplicateSelected();
-    try surface.changed();
+    try app.design.session.duplicateSelected();
+    try window.shown();
 }

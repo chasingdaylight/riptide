@@ -12,7 +12,11 @@ const std = @import("std");
 const commands = @import("commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
+const designer_view = @import("designer_view.zig");
+const designs_mod = @import("designs.zig");
 const documents_mod = @import("documents.zig");
+const form_files = @import("../code/files.zig");
+const Design = @import("../designer/Design.zig");
 const files_view = @import("files_view.zig");
 const help_menu = @import("help_menu.zig");
 const query_bar = @import("query_bar.zig");
@@ -72,14 +76,25 @@ text_edit_multiline: bool = false,
 io: ?std.Io = null,
 /// The files open.
 documents: documents_mod.Documents,
+/// The forms open.
+designs: designs_mod.Designs,
+/// Where the designer views showed their forms in the last build, for the
+/// window to place the forms' surfaces there.
+placements: std.ArrayList(Placement) = .empty,
 /// The folder the Files view shows.
 browser: files_view.Browser,
-/// The panel that last showed a text tab with the focus, by ID.
+/// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
+/// The designer tab that last had the focus, by ID.
+last_design_tab: panels.Panel.Id = 0,
 /// Set by `exit`; the window closes.
 exit_requested: bool = false,
-/// The command last run that is listed, for the status bar.
+/// The command last run that is listed, or what it said, for the status bar.
 status: []const u8 = "Ready",
+status_buf: [512]u8 = undefined,
+
+/// A form shown in a designer view, and where in the window.
+pub const Placement = struct { design: *Design, rect: Bounds };
 
 /// The frame with the panels and key bindings of `user`, the user file's
 /// config text: the default layout without one or when it has no panels,
@@ -102,6 +117,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .queue = .init(gpa),
         .key_map = key_map,
         .documents = .init(gpa),
+        .designs = .init(gpa),
         .browser = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -112,6 +128,8 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
 pub fn deinit(self: *Frame) void {
     const gpa = self.panel_frame.gpa;
     self.browser.deinit();
+    self.placements.deinit(gpa);
+    self.designs.deinit();
     self.documents.deinit();
     self.panel_frame.deinit();
     self.queue.deinit();
@@ -130,6 +148,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         self.last_dpi = dpi;
     }
     const fs = self.font_size;
+    self.placements.clearRetainingCapacity();
     _ = try s.push(.font, self.fonts.main);
     _ = try s.push(.font_size, fs);
     _ = try s.push(.text_padding, @floor(fs * 0.3));
@@ -221,11 +240,19 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                     error.InvalidUtf8 => self.status = "Not saved: the text is not valid UTF-8 for a UTF-16 file",
                     error.CannotWrite => self.status = "Not saved: the file could not be written",
                 };
+            } else if (self.designOfTab(c.regs.tab)) |d| {
+                const io = self.io orelse continue;
+                if (d.busy) continue;
+                if (try d.save(io, arena)) |why| self.setStatus(why);
             },
             .undo, .redo => if (self.textTab(c.regs.tab)) |t| {
                 const d = self.documents.find(t.expr) orelse continue;
                 const done = if (std.mem.eql(u8, c.name, "undo")) try d.buf.undo() else try d.buf.redo();
                 if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
+            } else if (self.designOfTab(c.regs.tab)) |d| {
+                if (d.busy) continue;
+                const done = if (std.mem.eql(u8, c.name, "undo")) try d.session.undo() else try d.session.redo();
+                if (done) d.changed();
             },
             .inc_view_font_size, .dec_view_font_size => if (self.textTab(c.regs.tab)) |t| {
                 const st = try self.panel_frame.states.get(text_view.TabState, t.id);
@@ -251,6 +278,23 @@ fn textTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
     return if (std.mem.eql(u8, t.view, text_view.name)) t else null;
 }
 
+/// The form of the designer tab `id`, if it is one and shows a form.
+fn designOfTab(self: *Frame, id: panels.Panel.Id) ?*Design {
+    const t = self.tree.tabFromId(id) orelse return null;
+    if (!std.mem.eql(u8, t.view, designer_view.name)) return null;
+    const entry = self.designs.find(t.expr) orelse return null;
+    return entry.design();
+}
+
+/// Shows `text` in the status bar, cut to fit its buffer.
+pub fn setStatus(self: *Frame, text: []const u8) void {
+    var n = @min(text.len, self.status_buf.len);
+    // not within a character
+    while (n < text.len and n > 0 and text[n] & 0xc0 == 0x80) n -= 1;
+    @memcpy(self.status_buf[0..n], text[0..n]);
+    self.status = self.status_buf[0..n];
+}
+
 /// Opens the query for a path in the text tab `id`, or in a new text tab
 /// that shows no file, starting at the Files view's folder.
 fn openQuery(self: *Frame, id: panels.Panel.Id) Allocator.Error!void {
@@ -267,31 +311,47 @@ fn openQuery(self: *Frame, id: panels.Panel.Id) Allocator.Error!void {
     q.begin(.open, start);
 }
 
-/// Shows the file `path` in a text tab: its tab if it has one, the
-/// focused text tab if that shows no file, or a new one in the panel that
-/// last showed text, or the largest.
+/// Shows the file `path`, a form's in a designer tab and any other in a
+/// text tab: the tab that shows it if one does, in either view, the
+/// focused tab of its view if that shows no file, or a new one in the
+/// panel that last showed a file, or the largest. A form's file that gave
+/// no form is read again.
 pub fn openFile(self: *Frame, path: []const u8) Allocator.Error!void {
     if (path.len == 0) return;
+    const is_form = form_files.isFormFile(path);
+    if (is_form) if (self.designs.find(path)) |e| self.designs.retry(e);
     var it: ?*panels.Panel = self.tree.root;
     while (it) |p| : (it = p.nextPre(self.tree.root)) for (p.tabs.items) |t| {
-        if (std.mem.eql(u8, t.view, text_view.name) and std.mem.eql(u8, t.expr, path)) {
+        if (self.showsFile(t, path)) {
             self.tree.focusTab(p, t);
             self.tree.focusPanel(p);
             return;
         }
     };
-    if (self.tree.focused.selected_tab) |t| if (std.mem.eql(u8, t.view, text_view.name) and t.expr.len == 0) {
+    const view = if (is_form) designer_view.name else text_view.name;
+    if (self.tree.focused.selected_tab) |t| if (std.mem.eql(u8, t.view, view) and t.expr.len == 0) {
         try self.tree.setTabExpr(t, path);
         return;
     };
     const panel = self.textPanel();
-    const tab = try self.tree.openTab(panel, text_view.name);
+    const tab = try self.tree.openTab(panel, view);
     try self.tree.setTabExpr(tab, path);
     self.tree.focusPanel(panel);
 }
 
-/// The panel a new text tab goes to: the one that last showed text, or
-/// the largest.
+/// Whether the text or designer tab `t` shows the file `path`, the
+/// designer by any of its form's files.
+fn showsFile(self: *Frame, t: *const panels.Tab, path: []const u8) bool {
+    if (t.expr.len == 0) return false;
+    const text = std.mem.eql(u8, t.view, text_view.name);
+    if (!text and !std.mem.eql(u8, t.view, designer_view.name)) return false;
+    if (std.mem.eql(u8, t.expr, path)) return true;
+    const entry = self.designs.find(t.expr) orelse return false;
+    return entry.hasFile(path);
+}
+
+/// The panel a new text or designer tab goes to: the one that last showed
+/// a file, or the largest.
 fn textPanel(self: *Frame) *panels.Panel {
     var largest: *panels.Panel = self.tree.root.firstLeaf();
     var largest_share: f32 = 0;
@@ -299,7 +359,7 @@ fn textPanel(self: *Frame) *panels.Panel {
     var it: ?*panels.Panel = self.tree.root;
     while (it) |p| : (it = p.nextPre(self.tree.root)) {
         if (!p.isLeaf()) continue;
-        for (p.tabs.items) |t| if (std.mem.eql(u8, t.view, text_view.name)) {
+        for (p.tabs.items) |t| if (std.mem.eql(u8, t.view, text_view.name) or std.mem.eql(u8, t.view, designer_view.name)) {
             if (text_panel == null or p.id == self.last_text_panel) text_panel = p;
         };
         var share: f32 = 1;

@@ -5,83 +5,79 @@
 
 const std = @import("std");
 
-const App = @import("App.zig");
 const Form = @import("../form/Form.zig");
+const Host = @import("Host.zig");
 const kinds = @import("../form/kinds.zig");
 const win32 = @import("rstd").win32.everything;
 
-const app = &App.app;
-
 /// A control's window, and what it was made for and shows
-const Child = struct {
+pub const Child = struct {
     id: u32,
     kind: kinds.Kind,
     /// Its window styles, which a change of setting makes anew
     style: u32,
     /// null when the window could not be made
     window: ?win32.HWND,
-    /// A copy of the text it shows, allocated with the app's allocator
+    /// A copy of the text it shows, allocated with the host's allocator
     text: []u8,
 };
 
-/// One per control of the session, in its order
-var children: std.ArrayList(Child) = .empty;
-
 /// Makes the windows show the session's controls
-pub fn sync() error{OutOfMemory}!void {
-    const controls = app.session.controls.items;
-    if (same(controls)) {
-        for (children.items, controls) |*child, *control| try update(child, control);
+pub fn sync(h: *Host) error{OutOfMemory}!void {
+    const gpa = h.gpa;
+    const list = h.design.session.controls.items;
+    if (same(h, list)) {
+        for (h.children.items, list) |*child, *control| try update(h, child, control);
         return;
     }
-    var next: std.ArrayList(Child) = try .initCapacity(app.gpa, controls.len);
+    var next: std.ArrayList(Child) = try .initCapacity(gpa, list.len);
     // the form shows no controls until the next change
     errdefer {
-        destroy(next.items);
-        next.deinit(app.gpa);
-        destroy(children.items);
-        children.clearRetainingCapacity();
+        destroy(h, next.items);
+        next.deinit(gpa);
+        destroy(h, h.children.items);
+        h.children.clearRetainingCapacity();
     }
-    for (controls) |*control| {
-        if (take(control)) |kept| {
+    for (list) |*control| {
+        if (take(h, control)) |kept| {
             next.appendAssumeCapacity(kept);
-            try update(&next.items[next.items.len - 1], control);
-        } else next.appendAssumeCapacity(try make(control));
+            try update(h, &next.items[next.items.len - 1], control);
+        } else next.appendAssumeCapacity(try make(h, control));
     }
-    destroy(children.items);
-    children.deinit(app.gpa);
-    children = next;
-    stack();
+    destroy(h, h.children.items);
+    h.children.deinit(gpa);
+    h.children = next;
+    stack(h);
 }
 
-/// Frees the list when the window is closed; the controls' windows went with it
-pub fn deinit() void {
-    for (children.items) |child| app.gpa.free(child.text);
-    children.deinit(app.gpa);
-    children = .empty;
+/// Frees the list once the windows are gone
+pub fn deinit(h: *Host) void {
+    for (h.children.items) |child| h.gpa.free(child.text);
+    h.children.deinit(h.gpa);
+    h.children = .empty;
 }
 
 /// Puts the window of the control at `index` where the control is
-pub fn move(index: usize) void {
-    if (index >= children.items.len) return;
-    const window = children.items[index].window orelse return;
-    const control = &app.session.controls.items[index];
-    _ = win32.MoveWindow(window, app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), 1);
+pub fn move(h: *Host, index: usize) void {
+    if (index >= h.children.items.len) return;
+    const window = h.children.items[index].window orelse return;
+    const control = &h.design.session.controls.items[index];
+    _ = win32.MoveWindow(window, h.scale(control.x), h.scale(control.y), h.scale(control.width), h.scale(control.height), 1);
 }
 
-// whether the windows are those of `controls`, in their order
-fn same(controls: []const Form.Control) bool {
-    if (children.items.len != controls.len) return false;
-    for (children.items, controls) |*child, *control| {
+// whether the windows are those of `list`, in their order
+fn same(h: *const Host, list: []const Form.Control) bool {
+    if (h.children.items.len != list.len) return false;
+    for (h.children.items, list) |*child, *control| {
         if (child.id != control.id or child.kind != control.kind or child.style != styleOf(control) or child.window == null) return false;
     }
     return true;
 }
 
 // the window made for `control` before, taken out of the list
-fn take(control: *const Form.Control) ?Child {
-    for (children.items, 0..) |*child, i| {
-        if (child.id == control.id and child.kind == control.kind and child.style == styleOf(control) and child.window != null) return children.swapRemove(i);
+fn take(h: *Host, control: *const Form.Control) ?Child {
+    for (h.children.items, 0..) |*child, i| {
+        if (child.id == control.id and child.kind == control.kind and child.style == styleOf(control) and child.window != null) return h.children.swapRemove(i);
     }
     return null;
 }
@@ -91,54 +87,54 @@ fn styleOf(control: *const Form.Control) u32 {
     return kinds.style(control.kind, control.flags, control.alignment);
 }
 
-fn make(control: *const Form.Control) error{OutOfMemory}!Child {
+fn make(h: *Host, control: *const Form.Control) error{OutOfMemory}!Child {
     const info = control.kind.info();
     const style = @as(u32, @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1, .CLIPSIBLINGS = 1 })) | styleOf(control);
-    const class = try app.wide(info.class);
-    defer app.gpa.free(class);
-    const text = try app.wide(control.text);
-    defer app.gpa.free(text);
-    const copy = try app.gpa.dupe(u8, control.text);
-    errdefer app.gpa.free(copy);
-    const window = win32.CreateWindowExW(@bitCast(info.ex_style), class, text, @bitCast(style), app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), app.host, null, app.instance, null);
+    const class = try h.wide(info.class);
+    defer h.gpa.free(class);
+    const text = try h.wide(control.text);
+    defer h.gpa.free(text);
+    const copy = try h.gpa.dupe(u8, control.text);
+    errdefer h.gpa.free(copy);
+    const window = win32.CreateWindowExW(@bitCast(info.ex_style), class, text, @bitCast(style), h.scale(control.x), h.scale(control.y), h.scale(control.width), h.scale(control.height), h.client, null, h.instance, null);
     if (window) |w| {
-        _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(app.font), 1);
+        _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(h.font), 1);
         _ = win32.SetWindowSubclass(w, passThrough, 1, 0);
     }
     return .{ .id = control.id, .kind = control.kind, .style = styleOf(control), .window = window, .text = copy };
 }
 
 // moves the window to the control's place and gives it the control's text
-fn update(child: *Child, control: *const Form.Control) error{OutOfMemory}!void {
+fn update(h: *Host, child: *Child, control: *const Form.Control) error{OutOfMemory}!void {
     const window = child.window orelse return;
-    _ = win32.SetWindowPos(window, null, app.scale(control.x), app.scale(control.y), app.scale(control.width), app.scale(control.height), .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    _ = win32.SetWindowPos(window, null, h.scale(control.x), h.scale(control.y), h.scale(control.width), h.scale(control.height), .{ .NOZORDER = 1, .NOACTIVATE = 1 });
     if (std.mem.eql(u8, child.text, control.text)) return;
-    const copy = try app.gpa.dupe(u8, control.text);
-    errdefer app.gpa.free(copy);
-    const text = try app.wide(control.text);
-    defer app.gpa.free(text);
+    const copy = try h.gpa.dupe(u8, control.text);
+    errdefer h.gpa.free(copy);
+    const text = try h.wide(control.text);
+    defer h.gpa.free(text);
     _ = win32.SetWindowTextW(window, text);
-    app.gpa.free(child.text);
+    h.gpa.free(child.text);
     child.text = copy;
 }
 
 // puts the windows in the controls' order, each over those before it, as
 // the form's program draws them and `Session.hit` finds them
-fn stack() void {
+fn stack(h: *Host) void {
     var above: ?win32.HWND = null;
-    var i = children.items.len;
+    var i = h.children.items.len;
     while (i > 0) {
         i -= 1;
-        const window = children.items[i].window orelse continue;
+        const window = h.children.items[i].window orelse continue;
         _ = win32.SetWindowPos(window, above, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
         above = window;
     }
 }
 
-fn destroy(list: []const Child) void {
+fn destroy(h: *Host, list: []const Child) void {
     for (list) |child| {
         if (child.window) |w| _ = win32.DestroyWindow(w);
-        app.gpa.free(child.text);
+        h.gpa.free(child.text);
     }
 }
 
