@@ -198,7 +198,7 @@ VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interfac
 
 - **Go To Definition** (F12) and **Go To Declaration** (Ctrl+F12) go to the place the server gives, and list the places in the lister when it gives several; the status bar says when it gives none.
 - **Find All References** (Shift+F12) lists every place, each row its file's name and line with the line's text; Return or a click goes there (`find_code_location`, as the Problems view's rows).
-- **Rename** (F2) opens the text tab's query row, Rename To, with the word at the cursor; Return asks the server and makes its edits, each file's as one step of its history, opening a tab for a file not open; the status bar says how many files changed.
+- **Rename** (F2) opens the text tab's query row, Rename To, with the word at the cursor; Return asks the server and makes its edits, each file's as one step of its history, opening a tab for a file not open; the status bar says how many files changed. A form's file shown in the designer is shown as text in its tab first, as going to a place in it does, since the designer reads the form from its files; while that form has unsaved changes, nothing is renamed and the status bar says to save it (#225).
 - **The outline** in the Symbols view: the symbols of the file the text tab that last had the focus shows (`documentSymbol`), indented by depth, with their kind and detail, asked for again as its text changes; a row goes to its symbol.
 - **The workspace's symbols** (`workspace/symbol`) join the palette's rows once two characters are typed, after the files, and Go To Symbol (Ctrl+T) lists them alone; each server running is asked as what is typed changes. Which symbols the palette lists, and how, is for settings to come (#137).
 

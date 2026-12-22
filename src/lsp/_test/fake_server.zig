@@ -120,7 +120,7 @@ const Server = struct {
             const position = if (field(p, "position")) |v| lsp.types.position(v) catch null else null;
             const new_name = if (field(p, "newName")) |v| str(v) orelse "" else "";
             const query = if (field(p, "query")) |v| str(v) orelse "" else "";
-            if (try fake_navigation.answer(arena, &self.docs, method, uri, position, new_name, query)) |raw| return raw;
+            if (try fake_navigation.answer(arena, self.io, &self.docs, method, uri, position, new_name, query)) |raw| return raw;
         }
         if (std.mem.eql(u8, method, "textDocument/semanticTokens/full")) {
             const p = params orelse return "null";
