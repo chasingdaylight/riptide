@@ -83,8 +83,10 @@ pub const Result = struct {
     edited: bool = false,
     /// The cursors moved, by the keyboard or the mouse.
     moved: bool = false,
-    /// The editor was clicked.
+    /// The editor was pressed.
     pressed: bool = false,
+    /// The left button was let go over the text after a press on it.
+    clicked: bool = false,
     /// Ctrl+Shift and the wheel ask for a larger (1) or smaller (-1) font.
     font_step: i2 = 0,
     /// Under the primary cursor, at the bottom of its line, in the last
@@ -289,6 +291,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             };
         }
         result.pressed = result.pressed or sig.base.pressed();
+        result.clicked = sig.base.clicked();
         const held = !ui.activeKey(.left).isZero() or !ui.activeKey(.middle).isZero() or !ui.activeKey(.right).isZero();
         if (sig.base.hovering() and !held and count > 0) {
             const row_f = std.math.clamp(@floor((ui.mouse.y - sig.base.box.rect.min.y) / line_height), 0, @as(f32, @floatFromInt(count - 1)));
