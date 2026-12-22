@@ -43,7 +43,7 @@ const redraw_timer: usize = 1;
 
 /// The software surface blurs what is under floating boxes as the
 /// reference does (#278), but too slowly in a Debug build (a palette's
-/// blur takes about 80 ms there, 8 with `-Ofast`): there floating
+/// blur takes about 80 ms there, 8 in a fast build): there floating
 /// backgrounds are made opaque instead (the reference's
 /// `opaque_backgrounds` setting) to stay legible.
 const paint_settings: ui.paint.Settings = if (sysinfo.mode == .debug)
