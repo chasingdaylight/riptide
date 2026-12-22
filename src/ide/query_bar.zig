@@ -32,13 +32,17 @@ pub const Kind = enum {
     rename_file,
     new_file,
     new_folder,
+    find_in_files,
+    replace_in_files,
+    find_include,
+    find_exclude,
 
     pub fn displayName(self: Kind) []const u8 {
         return switch (self) {
             .search => "Search",
             .search_backwards => "Search Backwards",
             .goto_line => "Go To Line",
-            .replace => "Replace With",
+            .replace, .replace_in_files => "Replace With",
             .open => "Open",
             .open_project => "Open Project",
             .save_as => "Save As",
@@ -47,6 +51,9 @@ pub const Kind = enum {
             .filter => "Filter",
             .new_file => "New File",
             .new_folder => "New Folder",
+            .find_in_files => "Find in Files",
+            .find_include => "Include",
+            .find_exclude => "Exclude",
         };
     }
 
@@ -56,8 +63,8 @@ pub const Kind = enum {
 
     pub fn isPath(self: Kind) bool {
         return switch (self) {
-            .open, .open_project, .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder => true,
-            .search, .search_backwards, .goto_line, .replace, .rename => false,
+            .open, .open_project, .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_include, .find_exclude => true,
+            .search, .search_backwards, .goto_line, .replace, .rename, .find_in_files, .replace_in_files => false,
         };
     }
 };

@@ -14,6 +14,7 @@ const design_commands = @import("design_commands.zig");
 const designer_view = @import("designer_view.zig");
 const file_actions = @import("file_actions.zig");
 const files_view = @import("files_view.zig");
+const find_in_files = @import("find_in_files.zig");
 const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
 const properties_view = @import("properties_view.zig");
@@ -46,6 +47,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
         const t = file_actions.filesTab(frame, id) orelse return .{ .checked = true };
         return .{ .checked = if (frame.panel_frame.states.find(files_view.TabState, t.id)) |st| st.show_ignored else true };
     }
+    if (std.meta.stringToEnum(find_in_files.Kind, name)) |f| return findStatus(frame, f);
     // the line commands act on a text tab's file
     if (std.meta.stringToEnum(line_commands.Kind, name) != null or std.meta.stringToEnum(whitespace.Kind, name) != null) {
         const t = frame.textTab(id) orelse return .{ .enabled = false };
@@ -104,4 +106,17 @@ fn buildStatus(frame: *const Frame, kind: build_commands.Kind) Status {
         } else false,
         .clear_output => frame.output.buf.len() != 0,
     } };
+}
+
+/// The toggles of Find in Files are checked by their option; replacing needs
+/// a replacement and a match.
+fn findStatus(frame: *Frame, kind: find_in_files.Kind) Status {
+    const f = &frame.find;
+    return switch (kind) {
+        .toggle_find_match_case => .{ .checked = f.options.match_case },
+        .toggle_find_whole_word => .{ .checked = f.options.whole_word },
+        .toggle_find_pattern => .{ .checked = f.options.pattern },
+        .replace_match, .replace_all_in_files => .{ .enabled = f.replacement != null and f.count != 0 },
+        .find_in_files, .replace_in_files, .find_include, .find_exclude => .{},
+    };
 }

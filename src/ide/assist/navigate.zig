@@ -7,6 +7,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const ask = @import("ask.zig");
+const file_edits = @import("../file_edits.zig");
 const file_tabs = @import("../file_tabs.zig");
 const lsp = @import("../../lsp/__root__.zig");
 const problems = @import("../problems.zig");
@@ -247,41 +248,20 @@ pub fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits, wha
     for (files, paths) |f, *p| {
         const path = (try types.pathFromUri(arena, f.uri)) orelse "";
         p.* = if (path.len != 0) try problems.openPath(fr, arena, path) else "";
-        const e = fr.designs.find(p.*) orelse continue;
-        if (file_tabs.unsavedForm(e)) |d| {
-            fr.setStatus(try arena.print("Save {s} first: the {s} changes its files.", .{ std.Io.Dir.path.basename(d.sourcePath()), what }));
-            return null;
-        }
     }
+    if (try file_edits.formUnsaved(fr, arena, paths, what)) return null;
     var changed: usize = 0;
     for (files, paths) |f, at| {
         if (at.len == 0) continue;
-        if (fr.designs.find(at)) |e| try file_tabs.formAsText(fr, e, arena);
-        const doc = fr.documents.find(at) orelse blk: {
-            const d = fr.documents.open(io, at) catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => continue,
-            };
-            try file_tabs.openFile(fr, d.path);
-            break :blk d;
-        };
+        const doc = (try file_edits.document(fr, arena, io, at)) orelse continue;
         var reps: std.ArrayList(text.Replacement) = .empty;
         for (f.edits) |e| {
             const a = try positions.offsetAt(arena, &doc.buf, e.range.start);
             const b = try positions.offsetAt(arena, &doc.buf, e.range.end);
             try reps.append(arena, .{ .range = .{ .min = @min(a, b), .max = @max(a, b) }, .text = e.new_text });
         }
-        std.mem.sort(text.Replacement, reps.items, {}, struct {
-            fn lt(_: void, x: text.Replacement, y: text.Replacement) bool {
-                return x.range.min < y.range.min;
-            }
-        }.lt);
-        doc.buf.edit(reps.items, null, 0, .other) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            // a server's edits that overlap or fall outside the text change nothing
-            error.RangeOutsideText, error.RangesOverlap => continue,
-        };
-        changed += 1;
+        // a server's edits that overlap or fall outside the text change nothing
+        if (try file_edits.apply(doc, reps.items)) changed += 1;
     }
     if (tab) |t| fr.tree.focusTab(panel, t);
     fr.tree.focusPanel(panel);

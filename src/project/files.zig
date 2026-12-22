@@ -1,6 +1,6 @@
 //! Every file of a project's folder and its folders, entries beginning
-//! with a dot left out, as the Files view leaves them out; and the forms
-//! among them, found by their files' names.
+//! with a dot left out; and the forms among them, found by their files'
+//! names.
 
 const std = @import("std");
 const form_files = @import("../code/files.zig");
