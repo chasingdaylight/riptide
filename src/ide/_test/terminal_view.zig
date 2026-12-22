@@ -6,10 +6,13 @@
 const std = @import("std");
 const core = @import("../../ui/core/__root__.zig");
 const frame_test = @import("frame.zig");
+const harness = @import("../../ui/core/_test/harness.zig");
+const rstd = @import("rstd");
 const terminal_view = @import("../terminal_view.zig");
 const view_tabs = @import("../view_tabs.zig");
 const Process = @import("../../project/Process.zig");
 const Pty = @import("../terminal/Pty.zig");
+const Terminals = @import("../terminal/Terminals.zig");
 
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
@@ -54,8 +57,8 @@ const Fake = struct {
         self.output.clearRetainingCapacity();
     }
 
-    fn write(ctx: *anyopaque, bytes: []const u8) void {
-        of(ctx).written.appendSlice(testing.allocator, bytes) catch {};
+    fn write(ctx: *anyopaque, bytes: []const u8) Allocator.Error!void {
+        try of(ctx).written.appendSlice(testing.allocator, bytes);
     }
 
     fn resize(ctx: *anyopaque, size: Pty.Size) void {
@@ -127,3 +130,122 @@ test "ide terminal view: output, keys, paste, a restart and the end with its tab
     try testing.expectEqual(@as(usize, 0), f.frame.terminals.list.items.len);
     try testing.expectEqual(@as(usize, 2), fake.closed);
 }
+
+/// The terminal's area, as the last frame laid it out.
+fn area(f: *Fixture) !core.Bounds {
+    const root = f.h.state.rootBox() orelse return error.TestUnexpectedResult;
+    const s = f.frame.terminals.list.items[0];
+    var buf: [64]u8 = undefined;
+    const b = harness.findKey(root, try std.mem.print(&buf, "##terminal_{d}", .{s.tab})) orelse return error.TestUnexpectedResult;
+    return b.rect;
+}
+
+test "ide terminal view: a drag selects, Ctrl+Shift+C and Ctrl+C copy, a key lets go, output keeps it on its lines" {
+    var fake: Fakes = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    try fake.open(&f, "hi there\r\n> ");
+    const session = f.frame.terminals.list.items[0];
+    const r = try area(&f);
+    // across the first row, from its first cell to past its last
+    try f.h.moveMouse(r.min.x + 1, r.min.y + 3);
+    try f.step();
+    try f.h.press(.left);
+    try f.step();
+    try f.h.moveMouse(r.max.x - 1, r.min.y + 3);
+    try f.step();
+    try f.h.release(.left);
+    try f.step();
+    try testing.expect(session.selection != null);
+    try f.h.push(.{ .kind = .press, .key = .c, .modifiers = core.wm.modifier.ctrl | core.wm.modifier.shift });
+    try f.step();
+    try testing.expectEqualStrings("hi there", f.h.state.output.clipboard_text orelse "");
+    // copying lets go of it, and nothing went to the shell
+    try testing.expect(session.selection == null);
+    try testing.expectEqualStrings("", fake.fake.written.items);
+
+    // Ctrl+C copies while text is selected, and is the interrupt after
+    session.selection = .{ .anchor = .{ .line = 0, .column = 3 }, .head = .{ .line = 0, .column = 7 } };
+    try f.h.push(.{ .kind = .press, .key = .c, .modifiers = core.wm.modifier.ctrl });
+    try f.step();
+    try f.step();
+    try testing.expectEqualStrings("", fake.fake.written.items);
+    try testing.expect(session.selection == null);
+    try f.key(.c, core.wm.modifier.ctrl);
+    try testing.expectEqualStrings("\x03", fake.fake.written.items);
+
+    // output keeps a selection on its lines, until they leave the history
+    session.selection = .{ .anchor = .{ .line = 0, .column = 0 }, .head = .{ .line = 0, .column = 2 } };
+    try fake.fake.output.appendSlice(testing.allocator, "x\r\n");
+    try f.step();
+    const sel = session.selection orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(usize, 0), sel.anchor.line);
+    for (0..Terminals.history_lines) |_| try fake.fake.output.appendSlice(testing.allocator, "y\r\n");
+    try f.step();
+    try testing.expect(session.selection == null);
+    // a key lets go of it
+    session.selection = .{ .anchor = .{ .line = 0, .column = 0 }, .head = .{ .line = 0, .column = 2 } };
+    try f.typeText("a");
+    try testing.expect(session.selection == null);
+}
+
+test "ide terminal view: scrolled up, the lines stay in view as output comes; at the bottom it follows" {
+    var fake: Fakes = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    var lines: std.ArrayList(u8) = .empty;
+    defer lines.deinit(testing.allocator);
+    for (0..60) |i| try lines.print(testing.allocator, "{d}\r\n", .{i});
+    try fake.open(&f, lines.items);
+    const session = f.frame.terminals.list.items[0];
+    try testing.expect(session.screen.history.count > 10);
+    session.scroll = 5;
+    try fake.fake.output.appendSlice(testing.allocator, "a\r\nb\r\nc\r\n");
+    try f.step();
+    try testing.expectEqual(@as(usize, 8), session.scroll);
+    session.scroll = 0;
+    try fake.fake.output.appendSlice(testing.allocator, "d\r\n");
+    try f.step();
+    try testing.expectEqual(@as(usize, 0), session.scroll);
+}
+
+test "ide terminal view: a blinking cursor asks for the frame where it changes" {
+    var fake: Fakes = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    try fake.open(&f, "> ");
+    try testing.expectEqual(@as(?u64, null), f.frame.redraw_in_us);
+    try fake.fake.output.appendSlice(testing.allocator, "\x1b[5 q");
+    try f.step();
+    try f.step();
+    const session = f.frame.terminals.list.items[0];
+    try testing.expectEqual(rstd.vt.Screen.CursorShape.bar, session.screen.modes.cursor_shape);
+    const us = f.frame.redraw_in_us orelse return error.TestUnexpectedResult;
+    try testing.expect(us > 0 and us <= @as(u64, f.frame.terminals.blink_ms) * 1000);
+}
+
+/// A fake pty given to a fixture's terminals.
+const Fakes = struct {
+    fake: Fake = .{},
+
+    fn deinit(self: *Fakes) void {
+        self.fake.deinit();
+    }
+
+    /// Shows a Terminal tab whose shell has written `output`.
+    fn open(self: *Fakes, f: *Fixture, output: []const u8) !void {
+        f.frame.terminals.starter = .{ .ctx = &self.fake, .start = Fake.start };
+        _ = try view_tabs.show(&f.frame, terminal_view.name);
+        try f.step();
+        try f.step();
+        try self.fake.output.appendSlice(testing.allocator, output);
+        try f.step();
+        try f.step();
+    }
+};

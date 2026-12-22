@@ -28,6 +28,12 @@ pub const Session = struct {
     failed: bool = false,
     /// Lines up from the bottom of the history and the screen.
     scroll: usize = 0,
+    /// The text selected with the mouse; output clears it.
+    selection: ?vt.Selection = null,
+    /// Set while a press that began the selection is held.
+    selecting: bool = false,
+    /// When the cursor's blinking began, the last key or output.
+    blink_from_us: u64 = 0,
     /// The command line started, and the folder it started in.
     command: []const u8 = "",
     cwd: []const u8 = "",
@@ -39,12 +45,48 @@ pub const Session = struct {
         gpa.free(self.cwd);
     }
 
-    /// Writes `bytes` to the shell, and shows the bottom of the screen.
-    pub fn send(self: *Session, bytes: []const u8) void {
+    /// Writes `bytes` to the shell, and shows the bottom of the screen
+    /// without a selection.
+    pub fn send(self: *Session, bytes: []const u8) Allocator.Error!void {
         const p = self.pty orelse return;
-        if (self.exit != null) return;
-        p.write(bytes);
+        if (self.exit != null or bytes.len == 0) return;
+        try p.write(bytes);
         self.scroll = 0;
+        self.selection = null;
+        self.selecting = false;
+    }
+
+    /// The selected text, in `gpa`; null without a selection.
+    pub fn selectedText(self: *const Session, gpa: Allocator) Allocator.Error!?[]u8 {
+        const sel = self.selection orelse return null;
+        return try sel.text(gpa, &self.screen);
+    }
+
+    /// The history's count of lines, before output or a resize moves them.
+    pub const Mark = struct { total: u64, count: usize };
+
+    pub fn mark(self: *const Session) Mark {
+        return .{ .total = self.screen.history.total, .count = self.screen.history.count };
+    }
+
+    /// Keeps the lines in view while scrolled up, and the selection on its
+    /// lines, as output or a resize since `before` moved them: lines going
+    /// into the history keep their places, and those dropped from its top
+    /// move the rest up. A selection whose first line was dropped goes.
+    fn moved(self: *Session, before: Mark) void {
+        const h = &self.screen.history;
+        const added: usize = @intCast(h.total -% before.total);
+        const dropped = before.count + added - h.count;
+        if (self.scroll != 0) self.scroll = @min(self.scroll + added, h.count);
+        if (self.selection) |*sel| {
+            if (sel.ordered()[0].line < dropped) {
+                self.selection = null;
+                self.selecting = false;
+            } else {
+                sel.anchor.line -= dropped;
+                sel.head.line -= dropped;
+            }
+        }
     }
 
     pub fn running(self: *const Session) bool {
@@ -61,6 +103,11 @@ wake: ?Process.Wake = null,
 keys_tab: panels.Panel.Id = 0,
 /// Read output, between polls.
 scratch: std.ArrayList(u8) = .empty,
+/// The time of the frame, as the window gives it, for the cursor's blinking.
+now_us: u64 = 0,
+/// How long the cursor shows and hides when it blinks, as Windows sets the
+/// caret's (`GetCaretBlinkTime`); 0 for a cursor that does not blink.
+blink_ms: u32 = 530,
 
 pub fn init(gpa: Allocator) Terminals {
     return .{ .gpa = gpa };
@@ -104,6 +151,8 @@ pub fn restart(self: *Terminals, s: *Session) Allocator.Error!void {
     s.exit = null;
     s.failed = false;
     s.scroll = 0;
+    s.selection = null;
+    s.selecting = false;
     s.screen.reset();
     s.screen.history.clear();
     s.screen.version +%= 1;
@@ -128,7 +177,9 @@ fn start(self: *Terminals, s: *Session) Allocator.Error!void {
 /// Gives the screen of `s`, and its shell, a new size.
 pub fn resize(s: *Session, size: Pty.Size) Allocator.Error!void {
     if (size.columns == s.screen.columns and size.rows == s.screen.rows) return;
+    const before = s.mark();
     try s.screen.resize(size.columns, size.rows);
+    s.moved(before);
     if (s.pty) |p| p.resize(size);
 }
 
@@ -150,9 +201,12 @@ pub fn poll(self: *Terminals, tree: *const panels.Tree) Allocator.Error!void {
         self.scratch.clearRetainingCapacity();
         try p.take(self.gpa, &self.scratch);
         if (self.scratch.items.len != 0) {
+            const before = s.mark();
             s.screen.feed(self.scratch.items);
+            s.moved(before);
+            s.blink_from_us = self.now_us;
             var buf: [vt.Screen.max_replies]u8 = undefined;
-            p.write(s.screen.takeReplies(&buf));
+            try p.write(s.screen.takeReplies(&buf));
         }
         s.exit = p.exitCode();
     }
@@ -165,6 +219,7 @@ pub fn takeKeys(self: *Terminals, events: *core.EventList, arena: Allocator) All
     const s = self.of(self.keys_tab) orelse return;
     var bytes: std.ArrayList(u8) = .empty;
     var enter = false;
-    try input.take(arena, events, s.screen.modes, &bytes, &enter);
-    if (s.running()) s.send(bytes.items) else if (enter and s.pty != null) try self.restart(s);
+    try input.take(arena, events, s.screen.modes, s.selection != null, &bytes, &enter);
+    if (bytes.items.len != 0) s.blink_from_us = self.now_us;
+    if (s.running()) try s.send(bytes.items) else if (enter and s.pty != null) try self.restart(s);
 }
