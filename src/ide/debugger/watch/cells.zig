@@ -5,20 +5,25 @@
 //! Ported from the RAD Debugger's `src/raddbg/raddbg_views.c`
 //! (`rd_watch_row_info_from_row`, `rd_info_from_watch_row_cell`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools,
-//! for the rows RIPTIDE's collections make: the reference's configuration
-//! and entity rows, table lenses, visualizer cells and value editing are
-//! not here.
-// cspell:ignore irtree
+//! for the rows RIPTIDE's collections make: the reference's command rows
+//! and buttons, table lenses, visualizer cells and value editing are not
+//! here.
+// cspell:ignore irtree cfgs
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
+const debug = @import("../../../debug/__root__.zig");
 const collections = @import("../collections.zig");
 const Evaluator = @import("../Evaluator.zig");
+const schemas = @import("../schemas.zig");
+const snapshot = @import("../snapshot.zig");
+const titles = @import("../titles.zig");
 
 const Allocator = std.mem.Allocator;
 const core = eval.core;
 const viz = eval.viz.core;
 const Error = core.Error;
+const Handle = debug.engine.Handle;
 
 /// `RD_WatchCellKind`.
 pub const Kind = enum { eval, call_stack_frame };
@@ -32,6 +37,11 @@ pub const Flags = struct {
     /// Indented by the row's depth, with the expander.
     indented: bool = false,
     can_edit: bool = false,
+    /// An entity's or settings entry's title (`RD_WatchCellFlag_Button` on
+    /// such a row).
+    title: bool = false,
+    /// A boolean of the debugger's own, shown as a switch.
+    toggle: bool = false,
 };
 
 /// `RD_WatchCell`.
@@ -39,8 +49,10 @@ pub const Cell = struct {
     kind: Kind = .eval,
     flags: Flags = .{},
     eval: core.Eval = .nil,
-    /// The share of the table's width.
+    /// The share of the table's width left by the cells of fixed width.
     pct: f32 = 0,
+    /// A fixed width, in ems of the font, instead of a share.
+    em: f32 = 0,
 };
 
 /// `RD_WatchRowInfo`.
@@ -53,7 +65,16 @@ pub const RowInfo = struct {
     watch: ?u64 = null,
     /// The frame of a call stack it is, from 0.
     frame: ?u64 = null,
+    /// The process, thread or module whose own row it is.
+    entity: ?Handle = null,
+    /// The breakpoint or target whose own row it is.
+    cfg: ?snapshot.CfgRef = null,
 };
+
+/// Whether an evaluation is in a space of the debugger's own entries.
+fn isMeta(kind: u64) bool {
+    return kind == Evaluator.space_kind.meta_ctrl_entity or kind == Evaluator.space_kind.meta_cfg;
+}
 
 /// The type of `key`.
 fn typeOf(c: *eval.Ctx, key: core.TypeKey) Error!*const core.Type {
@@ -79,10 +100,28 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         if (num >= 1) info.frame = num - 1;
     }
 
+    // an entity's or settings entry's own row, not one of its members
+    const space = row.eval.space;
+    const row_type = try typeOf(c, row.eval.irtree.type_key);
+    const own_row = row_type.kind == .set and schemas.fromName(row_type.name) != null;
+    if (own_row and space.kind == Evaluator.space_kind.meta_ctrl_entity and space.u64s[2] == 0) info.entity = snapshot.handleOfSpace(space);
+    if (own_row and space.kind == Evaluator.space_kind.meta_cfg and space.u64s[1] == 0) info.cfg = snapshot.cfgOfSpace(space);
+
     var cells: std.ArrayList(Cell) = .empty;
-    const query_row = row.eval.space.kind == Evaluator.space_kind.meta_query;
+    const query_row = space.kind == Evaluator.space_kind.meta_query;
     const new_watch_row = info.watch == collections.new_row_id and row.eval.expr.isNil();
-    if (query_row or new_watch_row) {
+    const value_type = try typeOf(c, try eval.types.ops.unwrap(c, row.eval.irtree.type_key, eval.types.ops.Unwrap.all_decorative));
+    if (info.cfg != null) {
+        // its title, and the switch of `enable_cfg`
+        try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true, .title = true }, .eval = row.eval, .pct = 1 });
+        try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = try eval.bundles.evalWrap(c, row.eval, "$.enabled"), .em = 5.5 });
+    } else if (info.entity) |h| {
+        try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true, .title = true }, .eval = row.eval, .pct = 1 });
+        const kind = if (Evaluator.fromCtx(c)) |ev| if (snapshot.entityOf(ev.entities, h)) |e| e.schema else null else null;
+        if (kind == .process or kind == .thread) {
+            try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = try eval.bundles.evalWrap(c, row.eval, "$.active"), .em = 5.5 });
+        }
+    } else if (query_row or new_watch_row) {
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 1 });
     } else if (info.frame != null) {
         // the selected frame's mark, the frame's function and address, its module
@@ -90,7 +129,13 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         try cells.append(a, .{ .kind = .call_stack_frame, .eval = row.eval, .pct = 0.05 });
         try cells.append(a, .{ .eval = try eval.bundles.evalWrap(c, row.eval, "$.address"), .pct = 0.75 });
         try cells.append(a, .{ .eval = try eval.bundles.evalWrap(c, row.eval, "$.module"), .pct = 0.20 });
+    } else if (isMeta(space.kind) and value_type.kind == .bool) {
+        // a boolean member: its name, and a switch
+        try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
+        try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = row.eval, .pct = 0.65 });
     } else {
+        // the debugger's own text does not expand into characters
+        if (isMeta(space.kind) and value_type.kind == .array) info.can_expand = false;
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
         try cells.append(a, .{ .eval = row.eval, .pct = 0.65 });
     }
@@ -107,7 +152,26 @@ pub const Text = struct {
     value: []const u8 = "",
     /// `value` is the evaluation's messages.
     is_error: bool = false,
+    /// Drawn faint: a settings entry that is disabled.
+    weak: bool = false,
 };
+
+/// The title of an entity's or settings entry's own row.
+fn title(c: *eval.Ctx, a: Allocator, e: core.Eval) Error!Text {
+    const ev = Evaluator.fromCtx(c) orelse return .{};
+    if (e.space.kind == Evaluator.space_kind.meta_ctrl_entity) {
+        const x = snapshot.entityOf(ev.entities, snapshot.handleOfSpace(e.space)) orelse return .{};
+        return .{ .value = try titles.entityPlain(a, ev, x) };
+    }
+    const ref = snapshot.cfgOfSpace(e.space) orelse return .{};
+    const cfg = snapshot.cfgOf(ev.cfgs, ref.schema, ref.index) orelse return .{};
+    return .{ .value = try titles.cfgPlain(a, cfg, ev.input.stop_breakpoint), .weak = titles.disabled(cfg) };
+}
+
+/// A switch's state: the boolean's value.
+pub fn toggled(c: *eval.Ctx, cell: *const Cell) Error!bool {
+    return (try eval.bundles.valueEvalFromEval(c, cell.eval)).value.int != 0;
+}
 
 /// The most bytes of a value string.
 pub const value_cap = 1024;
@@ -117,6 +181,7 @@ pub fn cellText(c: *eval.Ctx, a: Allocator, row: *const viz.Row, cell: *const Ce
     var out: Text = .{};
     if (cell.kind != .eval) return out;
     const e = cell.eval;
+    if (cell.flags.title) return title(c, a, e);
 
     // errors
     if (e.msgs.max_kind != .null and !cell.flags.no_eval) {
@@ -158,7 +223,7 @@ pub fn cellText(c: *eval.Ctx, a: Allocator, row: *const viz.Row, cell: *const Ce
         // the debugger's own strings, without quotes
         var p = params.*;
         const k = e.space.kind;
-        if (k == Evaluator.space_kind.meta_query or k == Evaluator.space_kind.meta_call_stack) p.flags |= viz.StringFlag.disable_string_quotes | viz.StringFlag.disable_addresses;
+        if (k == Evaluator.space_kind.meta_query or k == Evaluator.space_kind.meta_call_stack or isMeta(k)) p.flags |= viz.StringFlag.disable_string_quotes | viz.StringFlag.disable_addresses;
         // a thread's registers in hexadecimal
         if (k == Evaluator.space_kind.registers) p.radix = 16;
         value = try eval.viz.string_iter.valueStringFromEval(c, a, &p, e, value_cap);
