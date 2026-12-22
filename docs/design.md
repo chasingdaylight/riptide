@@ -38,7 +38,8 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 | Window | `src/gui` | a first designer window made of native controls; `riptide ui`, a window drawn whole by the interface layer |
 | Own interface layer | `src/ui` | the RAD Debugger's interface core, widgets, box drawing, default dark theme and panels, ported |
 | The IDE's window frame and views | `src/ide` | menus, the default layout and placeholder views |
-| Text buffer and editor | | planned |
+| Text buffer | rstd `text` (`vendor/rstd/src/text`) | a piece table with a line index, undo, several selections, files' encodings and line endings, find |
+| Editor | | planned |
 | tree-sitter highlighting | | planned |
 | Language server client | | planned |
 | Analysis | | planned |
@@ -155,7 +156,7 @@ VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interfac
 
 ## The editor
 
-- **Text buffer:** a piece table or rope with line indexing, undo history shared with the designer's, and multiple cursors.
+- **Text buffer:** a piece table or rope with line indexing, undo history shared with the designer's, and multiple cursors. It is general, so it is in rstd (`rstd.text`, rstd N273 and N274): the pieces are kept in a balanced binary tree with the bytes and newlines of each subtree, so that an offset, a line or an edit costs logarithmic time; a step of the history swaps pieces in and out, so undo copies nothing; each edit, undo and redo is also reported as byte and row-and-column ranges, which tree-sitter takes as they are. A file keeps its bytes: the encoding (UTF-8 with or without a byte order mark, UTF-16) is told by its mark and written back the same, and the line endings stay as they are, a new line taking the ending most lines have. Each buffer has a history of its own for now; sharing one with the designer's waits for the designer to become a view (#30).
 - **tree-sitter:** the C runtime built by `zig cc` as part of `zig build`, with the grammars of C and Zig, and Cesium's (`cesiumlang/grammar`) when Cesium is added. Highlighting, folding, indentation and selection by syntax node come from each grammar's queries, parsed again incrementally on every edit.
 - **Language servers:** an LSP client that starts a server per language and project. RIPTIDE comes with a server for Zig (ZLS) and one for C by default (emanspeaks, 2026-12-21; #5); zfls for Fortran should it be wanted, Cesium's server later. Semantic tokens refine tree-sitter's colors where a server has them.
 
