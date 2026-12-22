@@ -7,6 +7,7 @@ const std = @import("std");
 const text = @import("rstd").text;
 const documents = @import("documents.zig");
 const editor = @import("../ui/__root__.zig").editor;
+const syntax = @import("../syntax/__root__.zig");
 
 const Allocator = std.mem.Allocator;
 const CodeColor = editor.CodeColor;
@@ -46,6 +47,15 @@ pub fn colorOf(name: []const u8) ?CodeColor {
     return null;
 }
 
+/// `s` brought up to `buf`; false where it cannot be parsed.
+fn updated(s: *syntax.Syntax, buf: *text.Buffer) Allocator.Error!bool {
+    s.update(buf) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.ParseFailed => false,
+    };
+    return true;
+}
+
 fn docOf(ctx: *anyopaque) *Document {
     return @ptrCast(@alignCast(ctx));
 }
@@ -70,7 +80,7 @@ pub fn indenter(d: *Document) ?editor.Indenter {
 fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range) Allocator.Error![]const Span {
     const d = docOf(ctx);
     const s = if (d.syntax) |*s| s else return &.{};
-    s.update(&d.buf) catch return &.{};
+    if (!try updated(s, &d.buf)) return &.{};
     const q = (try d.queries.get(s.language, .highlights)) orelse return &.{};
     const caps = try s.captures(arena, &d.buf, q, range);
     const n: usize = @intCast(range.len());
@@ -113,9 +123,9 @@ pub fn folder(d: *Document) ?editor.Folder {
 /// cannot be had.
 fn folds(ctx: *anyopaque, arena: Allocator, buf: *text.Buffer) Allocator.Error![]const editor.Fold {
     const d = docOf(ctx);
-    if (d.folds_version == buf.version) return d.folds;
     const s = if (d.syntax) |*s| s else return &.{};
-    s.update(&d.buf) catch return &.{};
+    if (!try updated(s, &d.buf)) return &.{};
+    if (d.folds_version == buf.version and d.folds_tree == s.generation) return d.folds;
     const q = (try d.queries.get(s.language, .folds)) orelse return &.{};
     const got = try s.folds(arena, &d.buf, q);
     const gpa = d.buf.gpa;
@@ -124,13 +134,14 @@ fn folds(ctx: *anyopaque, arena: Allocator, buf: *text.Buffer) Allocator.Error![
     gpa.free(d.folds);
     d.folds = own;
     d.folds_version = buf.version;
+    d.folds_tree = s.generation;
     return own;
 }
 
 fn indent(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, at: u64, unit: []const u8) Allocator.Error!?[]const u8 {
     const d = docOf(ctx);
     const s = if (d.syntax) |*s| s else return null;
-    s.update(&d.buf) catch return null;
+    if (!try updated(s, &d.buf)) return null;
     const q = (try d.queries.get(s.language, .indents)) orelse return null;
     return s.indentAt(arena, &d.buf, q, at, unit);
 }

@@ -12,4 +12,5 @@ pub const Queries = languages.Queries;
 test {
     _ = @import("_test/syntax.zig");
     _ = @import("_test/c_folds.zig");
+    _ = @import("_test/job.zig");
 }
