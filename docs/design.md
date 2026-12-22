@@ -226,6 +226,8 @@ The RAD Debugger (Epic Games Tools, MIT license) is the reference for its archit
 
 The port, in the order it is built. The sizes are the reference's lines of C, headers and generated tables included; about 85,000 in all before the views.
 
+<!-- cspell:ignore frompdb -->
+
 | Layer | Ported from | Lines | Where | Issues |
 | --- | --- | --- | --- | --- |
 | PE images | the readers of `pe` and `coff` (not their writers, which are its linker's) | 6,100 | rstd (`rstd.pe`) | #233 |
