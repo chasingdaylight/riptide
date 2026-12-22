@@ -125,8 +125,12 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 | `.textbox` | `RIPTIDE_TEXTBOX` | Editable text | `EDIT` | `change`, `got_focus`, `lost_focus` | `read_only`, `password`, `multiline` |
 | `.listbox` | `RIPTIDE_LISTBOX` | List | `LISTBOX` | `select`, `double_click`, `got_focus`, `lost_focus` | `sorted` |
 | `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select`, `got_focus`, `lost_focus` | `sorted` |
+| `.progressbar` | `RIPTIDE_PROGRESSBAR` | Progress bar, 0 to 100 | `PROGRESS_CLASS` | | |
+| `.slider` | `RIPTIDE_SLIDER` | Slider, 0 to 100 | `TRACKBAR_CLASS` | `change`: the user moved it | |
 
 A label sends `double_click`, and a button, check box or radio button its focus events, only when its row names a handler for one of those: the standard files then give it `SS_NOTIFY` or `BS_NOTIFY`; a label with `SS_NOTIFY` takes the mouse, which otherwise goes to the form.
+
+A progress bar's and a slider's range and position are the program's to set (`PBM_SETRANGE32`, `TBM_SETRANGE` and the like), in the form's `load` for one.
 
 ## How the designer reads and writes it
 
@@ -150,7 +154,7 @@ They give, the same in both languages:
 
 - the types a table is made of: the kinds of control, the alignments, a row, a form's description;
 - a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
-- `create`, which makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, and shows the window, and `run`, the message loop, which returns the exit code;
+- `create`, which registers the common controls' window classes (`InitCommonControlsEx`), makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, and shows the window, and `run`, the message loop, which returns the exit code;
 - with a tab order of its own, `run` moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does, and `create` gives the focus to the first such; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in;
 - the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 
@@ -158,7 +162,7 @@ The instance must stay where it is once `create` was called: the window keeps a 
 
 ### In C
 
-`riptide_form.h` and `riptide_form.c` are C11, compile with `-Wall -Wextra -Werror`, and include only `windows.h` and `stdbool.h`, whose `bool` the settings are. The project defines the functions its form's header declares; one that is missing is an error at link time.
+`riptide_form.h` and `riptide_form.c` are C11, compile with `-Wall -Wextra -Werror`, and include only `windows.h` and `stdbool.h`, whose `bool` the settings are, and the source `commctrl.h` too; the program links `comctl32` besides `user32` and `gdi32`. The project defines the functions its form's header declares; one that is missing is an error at link time.
 
 ```c
 #include "hello.form.h"

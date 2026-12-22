@@ -73,6 +73,8 @@ pub fn run(gpa: std.mem.Allocator, io: std.Io, form_path: ?[]const u8) error{Out
         .hbrBackground = win32.GetSysColorBrush(win32.COLOR_BTNFACE),
         .lpszClassName = frame_class,
     }));
+    // the window classes of the common controls a form may show
+    _ = win32.InitCommonControlsEx(&.{ .dwSize = @sizeOf(win32.INITCOMMONCONTROLSEX), .dwICC = .{ .PROGRESS_CLASS = 1, .BAR_CLASSES = 1 } });
     surface.register(app.instance);
     properties.register(app.instance);
     var style = win32.WS_OVERLAPPEDWINDOW;

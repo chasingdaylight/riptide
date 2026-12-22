@@ -153,7 +153,7 @@ test "what the reader cannot read is an error naming the line" {
     // a kind that does not exist
     try expectUnreadable(.zig, zig_head ++
         \\pub const form: riptide_form.Form = .{ .controls = &.{
-        \\    .{ .kind = .slider, .width = 88, .height = 26 },
+        \\    .{ .kind = .spinner, .width = 88, .height = 26 },
         \\} };
     , "", .body, 4, "no kind");
     // a handler that is not the handlers' file's

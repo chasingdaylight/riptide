@@ -30,6 +30,7 @@ pub fn add(b: *std.Build, optimize: std.lang.Optimize) void {
     c_mod.addIncludePath(dir);
     c_mod.linkSystemLibrary("user32", .{});
     c_mod.linkSystemLibrary("gdi32", .{});
+    c_mod.linkSystemLibrary("comctl32", .{});
     const c_exe = b.addExecutable(.{ .name = "hello-c", .root_module = c_mod, .win32_manifest = b.path("examples/app.manifest") });
     c_exe.subsystem = .windows;
     step.dependOn(&b.addInstallArtifact(c_exe, dest).step);

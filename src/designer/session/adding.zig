@@ -21,7 +21,7 @@ pub fn add(session: *Session, kind: kinds.Kind, x: i32, y: i32) error{OutOfMemor
         .id = session.next_id,
         .kind = kind,
         .name = name,
-        .text = if (kind == .textbox or kind == .listbox or kind == .combobox) "" else text,
+        .text = if (info.caption) text else "",
         .x = std.math.lossyCast(i16, geometry.snap(x)),
         .y = std.math.lossyCast(i16, geometry.snap(y)),
         .width = info.width,
