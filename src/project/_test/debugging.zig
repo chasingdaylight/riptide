@@ -100,3 +100,30 @@ test "project debugging: a path in the folder is kept relative to it" {
     try testing.expectEqual(@as(u32, 2), loc.column);
     try testing.expectEqual(@as(u32, 0), debugging.parseLocation("C:/a/b.c").line);
 }
+
+test "project debugging: watch expressions kept in order, edited, a new one added, one deleted" {
+    var s: Settings = try .read(testing.allocator,
+        \\watch_expression: { expression: "x + 1" }
+        \\watch_expression: { expression: "s.name == \"a b\"" }
+        \\
+    );
+    defer s.deinit();
+    const d = &s.debugging;
+    try testing.expectEqual(@as(usize, 2), d.watches.items.len);
+    try testing.expectEqualStrings("x + 1", d.watches.items[0]);
+    try testing.expectEqualStrings("s.name == \"a b\"", d.watches.items[1]);
+    try d.setWatch(0, "y");
+    try d.setWatch(2, "");
+    try testing.expectEqual(@as(usize, 2), d.watches.items.len);
+    try d.setWatch(2, "z[3]");
+    d.removeWatch(1);
+    d.removeWatch(5);
+    const out = try s.write(testing.allocator);
+    defer testing.allocator.free(out);
+    var again: Settings = try .read(testing.allocator, out);
+    defer again.deinit();
+    const w = again.debugging.watches.items;
+    try testing.expectEqual(@as(usize, 2), w.len);
+    try testing.expectEqualStrings("y", w[0]);
+    try testing.expectEqualStrings("z[3]", w[1]);
+}
