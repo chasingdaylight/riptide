@@ -46,6 +46,13 @@ pub const Highlighter = struct {
     spans: *const fn (ctx: *anyopaque, arena: Allocator, buf: *const text.Buffer, range: Range) Allocator.Error![]const Span,
 };
 
+/// Gives the indentation of a new line begun at `at`, one level being
+/// `unit`, in `arena`; null to keep the line's own.
+pub const Indenter = struct {
+    ctx: *anyopaque,
+    indent: *const fn (ctx: *anyopaque, arena: Allocator, buf: *const text.Buffer, at: u64, unit: []const u8) Allocator.Error!?[]const u8,
+};
+
 /// The colors of the slots, from the theme on `ui`'s stacks.
 pub fn palette(ui: *core.State) Allocator.Error![CodeColor.count]core.RGBAf32 {
     var out: [CodeColor.count]core.RGBAf32 = undefined;
