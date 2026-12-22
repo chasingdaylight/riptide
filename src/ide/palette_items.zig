@@ -1,6 +1,7 @@
-//! The lister's rows besides the commands: the recent projects, then the
-//! project's files, in the order of the RAD Debugger's `open_palette`
-//! (`query:recent_projects` before `query:source_files`, `rd_frame`,
+//! The lister's rows besides the commands: the focused tab's and the
+//! window's settings, the recent projects, the user's and the project's
+//! settings (`palette_settings.zig`), then the project's files, in the
+//! order of the RAD Debugger's `open_palette` (`rd_frame`,
 //! `src/raddbg/raddbg_core.c`, commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools), then the workspace's symbols
 //! matching what is typed. `open_recent_project` lists the recent projects
@@ -10,6 +11,7 @@
 
 const std = @import("std");
 const navigate = @import("assist/navigate.zig");
+const palette_settings = @import("palette_settings.zig");
 const theme_commands = @import("theme_commands.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -33,8 +35,10 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};
     }
     var out: std.ArrayList(Item) = .empty;
+    if (palette) try palette_settings.tabAndWindow(fr, arena, &out);
     for (fr.projects.recent.items) |r| try out.append(arena, .{ .name = path.basename(r), .detail = r, .command = "open_project", .string = r });
     if (!palette) return out.items;
+    try palette_settings.userAndProject(fr, arena, &out);
     if (fr.io) |io| {
         const p = try fr.projects.get(io);
         for (try p.files(io)) |f| {
