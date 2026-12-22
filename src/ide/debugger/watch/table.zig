@@ -16,8 +16,12 @@ const eval = @import("../../../debug/eval/__root__.zig");
 const ui = @import("../../../ui/__root__.zig");
 const cells = @import("cells.zig");
 const collections = @import("../collections.zig");
+const debug = @import("../../../debug/__root__.zig");
+const snapshot = @import("../snapshot.zig");
+const Evaluator = @import("../Evaluator.zig");
 
 const Allocator = std.mem.Allocator;
+const Handle = debug.engine.Handle;
 const viz = eval.viz.core;
 const View = eval.viz.View;
 const core = ui.core;
@@ -50,6 +54,9 @@ pub const Options = struct {
 /// An edit of a watch row, ended with `text`.
 pub const Committed = struct { watch: u64, text: []const u8 };
 
+/// A switch flipped: the boolean's space, and its new state.
+pub const Toggled = struct { space: eval.core.Space, on: bool };
+
 /// What the table's rows did, for the view to apply.
 pub const Outcome = struct {
     /// An edit of a watch row ended with `text`: the row's watch, or
@@ -59,6 +66,12 @@ pub const Outcome = struct {
     deleted: ?u64 = null,
     /// A call stack's frame clicked or taken with Return.
     chosen_frame: ?u64 = null,
+    /// A thread's row clicked or taken with Return.
+    chosen_thread: ?Handle = null,
+    /// A switch flipped.
+    toggled: ?Toggled = null,
+    /// A breakpoint's or target's row's Delete.
+    deleted_cfg: ?snapshot.CfgRef = null,
     /// A cell is being edited, or would take typing: text goes to the table.
     text_input: bool = false,
     /// A row was pressed: the view's panel takes the focus.
@@ -112,6 +125,8 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
                 try beginEdit(c, a, st, r, cursor_cell, ci.watch, "");
             } else if (ci.frame) |f| {
                 out.chosen_frame = f;
+            } else if (threadOf(c, &ci)) |h| {
+                out.chosen_thread = h;
             } else if (ci.can_expand) {
                 try view.setExpansion(r.block.key, r.key, !view.expansionFromKey(r.key));
             }
@@ -122,6 +137,9 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
             if (n.v.kind == .edit and n.v.flags & ef.delete != 0) if (ci.watch) |w| {
                 s.eatEvent(n);
                 if (w != collections.new_row_id) out.deleted = w;
+            } else if (ci.cfg) |ref| {
+                s.eatEvent(n);
+                out.deleted_cfg = ref;
             };
             if (n.v.kind == .text and cursor_editable and n.v.string.len != 0) {
                 s.eatEvent(n);
@@ -178,9 +196,11 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
         if (depth > 0) _ = try s.pushTag("weak");
         var expanded = view.expansionFromKey(row.key);
         const was_expanded = expanded;
+        var fixed_w: f32 = 0;
+        for (info.cells) |cell| fixed_w += @floor(cell.em * fs);
         for (info.cells, 0..) |*cell, x| {
             const cell_selected = selected and @as(i64, @intCast(x)) == st.cursor_cell;
-            const width = cell.pct * contents_w;
+            const width = if (cell.em != 0) @floor(cell.em * fs) else cell.pct * @max(0, contents_w - fixed_w);
             const editing_here = cell_selected and st.editing;
             if (cell_selected) _ = try s.setNextTag("pop");
             _ = try s.setNext(.pref_width, .px(width, 1));
@@ -204,6 +224,10 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
                 if (try editCell(s, st)) |done| {
                     if (done) out.committed = try commit(a, st);
                 }
+            } else if (cell.flags.toggle) {
+                const on = try cells.toggled(c, cell);
+                _ = try s.setNext(.text_alignment, .center);
+                if ((try widgets.toggleSwitch(s, on, "###toggle")).pressed()) out.toggled = .{ .space = cell.eval.space, .on = !on };
             } else try cellContents(c, s, a, row, cell, &string_params, opts.selected_frame);
             _ = s.pop(.parent);
             const sig = s.signalFromBox(cell_box);
@@ -220,6 +244,8 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
             if (sig.doubleClicked() and cell.flags.can_edit and !st.editing) try beginEdit(c, a, st, row, cell, info.watch, "");
             if (sig.clicked()) if (info.frame) |f| {
                 out.chosen_frame = f;
+            } else if (cell.flags.title) if (threadOf(c, &info)) |h| {
+                out.chosen_thread = h;
             };
         }
         if (depth > 0) _ = s.popTag();
@@ -248,9 +274,17 @@ fn cellContents(c: *eval.Ctx, s: *core.State, a: Allocator, row: *const viz.Row,
         _ = try s.setNext(.pref_width, .textDim(1, 1));
         _ = try widgets.label(s, text.expr);
     }
-    if (text.is_error) _ = try s.setNextTag("weak");
+    if (text.is_error or text.weak) _ = try s.setNextTag("weak");
     _ = try s.setNext(.pref_width, .pct(1, 0));
     _ = try widgets.label(s, text.value);
+}
+
+/// The thread whose own row `info` is.
+fn threadOf(c: *eval.Ctx, info: *const cells.RowInfo) ?Handle {
+    const h = info.entity orelse return null;
+    const ev = Evaluator.fromCtx(c) orelse return null;
+    const e = snapshot.entityOf(ev.entities, h) orelse return null;
+    return if (e.schema == .thread) h else null;
 }
 
 /// Begins editing `row`'s cell `cell`, the row of `watch` if it is one,

@@ -9,16 +9,20 @@
 //! `rd_eval_space_read`), commit d33d0a49 of EpicGames/raddebugger; MIT,
 //! Copyright (c) Epic Games Tools. With nothing stopped, the scope has no
 //! thread and no module, as the reference's.
-// cspell:ignore vaddr dbgi
+// cspell:ignore vaddr dbgi cfgs
 
 const std = @import("std");
 const rstd = @import("rstd");
 const debug = @import("../../debug/__root__.zig");
 const eval = @import("../../debug/eval/__root__.zig");
+const project = @import("../../project/__root__.zig");
 const call_stack_sets = @import("call_stack_sets.zig");
+const cfg_sets = @import("cfg_sets.zig");
 const collections = @import("collections.zig");
 const Engine = @import("Engine.zig");
+const entity_sets = @import("entity_sets.zig");
 const frames = @import("frames.zig");
+const snapshot = @import("snapshot.zig");
 
 const Allocator = std.mem.Allocator;
 const artifact = rstd.artifact;
@@ -36,11 +40,15 @@ pub const space_kind = struct {
     pub const meta_query: u64 = core.SpaceKind.first_user_defined + 2;
     /// A frame of the call stack, by its index (`MetaCallStack`).
     pub const meta_call_stack: u64 = core.SpaceKind.first_user_defined + 3;
+    /// A process, thread or module, and its member (`MetaCtrlEntity`).
+    pub const meta_ctrl_entity: u64 = core.SpaceKind.first_user_defined + 4;
+    /// A breakpoint or target of the project, and its member (`MetaCfg`).
+    pub const meta_cfg: u64 = core.SpaceKind.first_user_defined + 5;
 };
 
 /// A frame of the call stack: its instruction, how deep in inlined
-/// functions, its module's name.
-pub const Frame = struct { ip: u64, inline_depth: u64, module: []const u8 };
+/// functions, its module's name and its function's.
+pub const Frame = struct { ip: u64, inline_depth: u64, module: []const u8, procedure: []const u8 = "" };
 
 /// What the scope is made for.
 pub const Input = struct {
@@ -53,6 +61,15 @@ pub const Input = struct {
     watches: []const []const u8 = &.{},
     /// The stopped thread's call stack, for the `call_stack` collection.
     frames: []const frames.Row = &.{},
+    /// The engine whose processes, threads and modules the collections
+    /// list, whether stopped or not; where null, `entities`.
+    entity_engine: ?*Engine = null,
+    entities: []const snapshot.Entity = &.{},
+    /// The project's, for the `breakpoints` and `targets` collections.
+    breakpoints: []const project.debugging.Breakpoint = &.{},
+    targets: []const project.debugging.Target = &.{},
+    /// The breakpoint the last stop was at, by its number from 1; 0 for none.
+    stop_breakpoint: u64 = 0,
 };
 
 gpa: Allocator,
@@ -63,6 +80,9 @@ access: ?artifact.Access = null,
 input: Input = .{},
 /// The call stack of `input`, as the `call_stack` collection reads it.
 call_stack: []const Frame = &.{},
+/// The entities and settings entries the collections list.
+entities: []const snapshot.Entity = &.{},
+cfgs: []const snapshot.Cfg = &.{},
 /// The build the scope was made for.
 stamp: ?u64 = null,
 /// A module's debug info was not there yet.
@@ -133,9 +153,25 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     for (watches, in.watches) |*d, w| d.* = try a.dupe(u8, w);
     self.input.watches = watches;
     const fs = try a.alloc(Frame, in.frames.len);
-    for (fs, in.frames) |*d, r| d.* = .{ .ip = r.regs.rip, .inline_depth = r.inline_depth, .module = try a.dupe(u8, r.place.module) };
+    for (fs, in.frames) |*d, r| d.* = .{ .ip = r.regs.rip, .inline_depth = r.inline_depth, .module = try a.dupe(u8, r.place.module), .procedure = try a.dupe(u8, r.place.procedure) };
     self.call_stack = fs;
     self.input.frames = &.{};
+    if (in.entity_engine) |e| {
+        const store = e.ctrl.lockEntities();
+        defer e.ctrl.unlockEntities();
+        self.entities = try snapshot.entitiesOf(a, store);
+    } else {
+        const es = try a.dupe(snapshot.Entity, in.entities);
+        for (es) |*x| {
+            x.name = try a.dupe(u8, x.name);
+            x.dbg_path = try a.dupe(u8, x.dbg_path);
+        }
+        self.entities = es;
+    }
+    self.input.entities = &.{};
+    self.cfgs = try snapshot.cfgsOf(a, in.breakpoints, in.targets);
+    self.input.breakpoints = &.{};
+    self.input.targets = &.{};
     const regs = in.regs orelse std.mem.zeroes(RegBlock);
     var modules: []const eval.scope.Module = &.{};
     var tls_base: u64 = 0;
@@ -157,6 +193,8 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     const macro_map = s.ir.macro_map.?;
     try collections.insert(&self.ctx, a, macro_map);
     try call_stack_sets.insert(&self.ctx, a, macro_map);
+    try entity_sets.insert(&self.ctx, a, macro_map);
+    try cfg_sets.insert(&self.ctx, a, macro_map);
 }
 
 /// The process's modules, with the debug info `e` has loaded; the
@@ -224,6 +262,8 @@ fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceR
             const n: usize = @intCast(range.len());
             return debug.engine.memory.read(e.ctrl, handleOf(space), range.min, out[0..n], null, 0) catch false;
         },
+        space_kind.meta_ctrl_entity => return entity_sets.read(self.entities, space, out, range),
+        space_kind.meta_cfg => return cfg_sets.read(self.cfgs, space, out, range),
         else => return false,
     }
 }

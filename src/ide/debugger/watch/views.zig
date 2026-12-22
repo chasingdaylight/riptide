@@ -1,18 +1,22 @@
-//! The views of watch tables (#251): Watch, the project's expressions,
-//! edited in place; Locals, the selected frame's; Call Stack, the stopped
-//! thread's frames, a click or Return on one selecting it and going to its
-//! line; and Registers, the selected frame's. After the `watch`, `locals`,
-//! `call_stack` and `registers` views of the RAD Debugger
-//! (`src/raddbg/raddbg.mdesk`, `rd_view_ui` of `src/raddbg/raddbg_core.c`),
+//! The views of watch tables (#251, #254): Watch, the project's
+//! expressions, edited in place; Locals, the selected frame's; Call Stack,
+//! the stopped thread's frames, a click or Return on one selecting it and
+//! going to its line; Registers, the selected frame's; Threads, Processes
+//! and Modules, the engine's, a thread's row selecting it; Breakpoints and
+//! Targets, the project's, each with its switch. After the views of those
+//! names of the RAD Debugger (`RD_WatchTabFastPathTable` of
+//! `src/raddbg/raddbg.mdesk`, `rd_view_ui` of `src/raddbg/raddbg_core.c`),
 //! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
 //! Tools.
 
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");
+const project = @import("../../../project/__root__.zig");
 const text_view = @import("../../text_view.zig");
 const Frame = @import("../../Frame.zig");
 const Evaluator = @import("../Evaluator.zig");
 const collections = @import("../collections.zig");
+const snapshot = @import("../snapshot.zig");
 const table = @import("table.zig");
 
 const core = ui.core;
@@ -22,6 +26,11 @@ pub const watch_name = "watch";
 pub const locals_name = "locals";
 pub const call_stack_name = "call_stack";
 pub const registers_name = "registers";
+pub const threads_name = "threads";
+pub const processes_name = "processes";
+pub const modules_name = "modules";
+pub const breakpoints_name = "breakpoints";
+pub const targets_name = "targets";
 
 fn frameOf(ctx: Context) ?*Frame {
     const p = ctx.user orelse return null;
@@ -32,8 +41,16 @@ fn frameOf(ctx: Context) ?*Frame {
 /// frame selected, and the project's watches.
 pub fn inputOf(fr: *Frame) Evaluator.Input {
     const dbg = &fr.debugger;
-    const watches = if (fr.projects.current) |*p| p.settings.debugging.watches.items else &.{};
-    var in: Evaluator.Input = .{ .watches = watches };
+    var in: Evaluator.Input = .{ .entity_engine = if (dbg.engine) |*e| e else null };
+    if (fr.projects.current) |*p| {
+        const d = &p.settings.debugging;
+        in.watches = d.watches.items;
+        in.breakpoints = d.breakpoints.items;
+        in.targets = d.targets.items;
+    }
+    if (dbg.last_stop) |ls| if (ls.cause == .user_breakpoint) {
+        in.stop_breakpoint = ls.u64_code;
+    };
     const st = dbg.stopped orelse return in;
     const row = dbg.stack.selectedRow() orelse return in;
     in.engine = if (dbg.engine) |*e| e else null;
@@ -54,7 +71,48 @@ fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
     const out = try table.build(ctx, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .selected_frame = fr.debugger.stack.selected });
     if (out.text_input) fr.text_edit_mode = true;
     if (out.pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
+    try apply(fr, out);
     return out;
+}
+
+/// What any table's rows did to the debugger's own entries: a thread
+/// selected, a switch flipped, a breakpoint or target deleted.
+fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
+    const d = &fr.debugger;
+    const ev = &d.tables.evaluator;
+    if (out.chosen_thread) |h| if (snapshot.entityOf(ev.entities, h)) |e| try d.selectThread(h, e.process);
+    if (out.toggled) |t| {
+        if (t.space.kind == Evaluator.space_kind.meta_ctrl_entity) {
+            // a process's threads, or the thread
+            const h = snapshot.handleOfSpace(t.space);
+            for (ev.entities) |e| {
+                if (e.schema != .thread) continue;
+                if (e.handle.eql(h) or e.process.eql(h)) try d.freeze(e.handle, !t.on);
+            }
+        } else if (snapshot.cfgOfSpace(t.space)) |ref| try changeEntry(fr, ref, t.on);
+        ev.invalidate();
+    }
+    if (out.deleted_cfg) |ref| {
+        try changeEntry(fr, ref, null);
+        ev.invalidate();
+    }
+}
+
+/// Breakpoint or target `ref` enabled or disabled, or taken out where
+/// `on` is null, in the project's settings.
+fn changeEntry(fr: *Frame, ref: snapshot.CfgRef, on: ?bool) core.Error!void {
+    const io = fr.io orelse return;
+    const p = try fr.projects.get(io);
+    const entry: project.debugging.Entry = switch (ref.schema) {
+        .breakpoint => .breakpoint,
+        .target => .target,
+        else => return,
+    };
+    const kept = if (on) |o| p.setEntryEnabled(io, entry, ref.index, o) else p.removeEntry(io, entry, ref.index);
+    kept catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),
+    };
 }
 
 /// The message where nothing is stopped, or its frames are still looked
@@ -118,4 +176,30 @@ pub fn buildRegisters(ctx: Context) core.Error!void {
     const fr = frameOf(ctx) orelse return;
     if (try notStopped(ctx, fr)) return;
     _ = try build(ctx, fr, "query:registers");
+}
+
+/// The table of `query`, running or not.
+fn buildList(ctx: Context, query: []const u8) core.Error!void {
+    const fr = frameOf(ctx) orelse return;
+    _ = try build(ctx, fr, query);
+}
+
+pub fn buildThreads(ctx: Context) core.Error!void {
+    try buildList(ctx, "query:threads");
+}
+
+pub fn buildProcesses(ctx: Context) core.Error!void {
+    try buildList(ctx, "query:processes");
+}
+
+pub fn buildModules(ctx: Context) core.Error!void {
+    try buildList(ctx, "query:modules");
+}
+
+pub fn buildBreakpoints(ctx: Context) core.Error!void {
+    try buildList(ctx, "query:breakpoints");
+}
+
+pub fn buildTargets(ctx: Context) core.Error!void {
+    try buildList(ctx, "query:targets");
 }

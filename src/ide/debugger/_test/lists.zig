@@ -1,0 +1,163 @@
+//! Tests: the Threads, Processes, Modules, Breakpoints and Targets tables
+//! from made-up engine state and settings, and a breakpoint disabled from
+//! its row (#254).
+// cspell:ignore vaddr
+
+const std = @import("std");
+const frame_test = @import("../../_test/frame.zig");
+const harness = @import("../../../ui/core/_test/harness.zig");
+const eval = @import("../../../debug/eval/__root__.zig");
+const debug = @import("../../../debug/__root__.zig");
+const project = @import("../../../project/__root__.zig");
+const Evaluator = @import("../Evaluator.zig");
+const frames = @import("../frames.zig");
+const snapshot = @import("../snapshot.zig");
+const table = @import("../watch/table.zig");
+const views = @import("../watch/views.zig");
+const watch_rows = @import("watch_rows.zig");
+
+const testing = std.testing;
+const Fixture = frame_test.Fixture;
+const Handle = debug.engine.Handle;
+
+const proc: Handle = .{ .index = 1, .gen = 1 };
+const main_thread: Handle = .{ .index = 2, .gen = 1 };
+const worker: Handle = .{ .index = 3, .gen = 1 };
+const exe: Handle = .{ .index = 4, .gen = 1 };
+
+const entities = [_]snapshot.Entity{
+    .{ .schema = .process, .handle = proc, .process = proc, .os_id = 4242, .name = "C:\\work\\main.exe" },
+    .{ .schema = .thread, .handle = main_thread, .process = proc, .os_id = 100, .name = "main_thread" },
+    .{ .schema = .thread, .handle = worker, .process = proc, .os_id = 101, .name = "", .frozen = true },
+    .{ .schema = .module, .handle = exe, .process = proc, .name = "C:\\work\\main.exe", .dbg_path = "C:\\work\\main.pdb", .vaddr_range = .{ 0x140000000, 0x140010000 } },
+};
+
+test "ide debugger lists: threads, processes and modules from the engine's entities" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var ev: Evaluator = .init(testing.allocator);
+    defer ev.deinit();
+    var regs = std.mem.zeroes(frames.RegBlock);
+    regs.rip = 0x140001000;
+    const c = try ev.scope(1, .{ .thread = main_thread, .process = proc, .regs = regs, .entities = &entities });
+    var view: eval.viz.View = .init(testing.allocator);
+    defer view.deinit();
+
+    // the selected thread marked; the one without a name, frozen
+    const threads = try watch_rows.of(c, a, &view, &ev.rules, "query:threads");
+    try testing.expectEqual(@as(usize, 2), threads.len);
+    try testing.expect(std.mem.startsWith(u8, threads[0].expr, "\u{25BA} main_thread"));
+    try testing.expectEqualStrings("(Frozen) unnamed", threads[1].expr);
+    try testing.expect(threads[0].can_expand);
+    // the switch of a thread is whether it runs
+    try testing.expect((try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:threads[0].active"))).value.int == 1);
+    try testing.expect((try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:threads[1].active"))).value.int == 0);
+    try testing.expectEqual(@as(u64, 101), (try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:threads[1].id"))).value.int);
+
+    const processes = try watch_rows.of(c, a, &view, &ev.rules, "query:processes");
+    try testing.expectEqual(@as(usize, 1), processes.len);
+    try testing.expectEqualStrings("main.exe  (PID: 4242)", processes[0].expr);
+
+    const modules = try watch_rows.of(c, a, &view, &ev.rules, "query:modules");
+    try testing.expectEqual(@as(usize, 1), modules.len);
+    try testing.expectEqualStrings("main.exe", modules[0].expr);
+
+    // a module's members, expanded: its files as text and its range
+    var module_view: eval.viz.View = .init(testing.allocator);
+    defer module_view.deinit();
+    _ = try watch_rows.of(c, a, &module_view, &ev.rules, "query:modules");
+    try expandFirst(c, a, &module_view, &ev, "query:modules");
+    const expanded = try watch_rows.of(c, a, &module_view, &ev.rules, "query:modules");
+    const dbg = watch_rows.find(expanded, ".dbg") orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("C:\\work\\main.pdb", dbg.value);
+    try testing.expect(!dbg.can_expand);
+    try testing.expect(watch_rows.find(expanded, ".vaddr_range") != null);
+
+    // a process's own threads, by its member
+    var process_view: eval.viz.View = .init(testing.allocator);
+    defer process_view.deinit();
+    try testing.expectEqual(@as(usize, 2), (try watch_rows.of(c, a, &process_view, &ev.rules, "query:processes[0].threads")).len);
+}
+
+/// Expands the first row of `query`'s table.
+fn expandFirst(c: *eval.Ctx, a: std.mem.Allocator, view: *eval.viz.View, ev: *Evaluator, query: []const u8) !void {
+    const t = try table.treeOf(c, a, view, .{ .query = query, .rules = &ev.rules });
+    const r = try eval.viz.rows.rowFromNum(c, a, view, &t.ranges, 1);
+    try view.setExpansion(r.block.key, r.key, true);
+}
+
+test "ide debugger lists: breakpoints and targets from the project's settings" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var ev: Evaluator = .init(testing.allocator);
+    defer ev.deinit();
+    const bps = [_]project.debugging.Breakpoint{
+        .{ .file = "src/main.c", .line = 3, .column = 1, .hit_count = 2 },
+        .{ .address = "main", .condition = "x > 1", .enabled = false },
+    };
+    const targets = [_]project.debugging.Target{.{ .label = "tests", .executable = "zig-out/bin/app.exe", .arguments = "--fast", .enabled = true }};
+    const c = try ev.scope(1, .{ .breakpoints = &bps, .targets = &targets, .stop_breakpoint = 1 });
+    var view: eval.viz.View = .init(testing.allocator);
+    defer view.deinit();
+
+    const rows = try watch_rows.of(c, a, &view, &ev.rules, "query:breakpoints");
+    try testing.expectEqual(@as(usize, 2), rows.len);
+    // the one the last stop was at marked, with its hits
+    try testing.expectEqualStrings("\u{25BA}  main.c:3:1  (2 hits)", rows[0].expr);
+    try testing.expectEqualStrings("main  if x > 1  (Disabled)", rows[1].expr);
+    try testing.expect((try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:breakpoints[1].enabled"))).value.int == 0);
+    try testing.expectEqual(@as(u64, 2), (try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:breakpoints[0].hit_count"))).value.int);
+
+    const ts = try watch_rows.of(c, a, &view, &ev.rules, "query:targets");
+    try testing.expectEqual(@as(usize, 1), ts.len);
+    try testing.expectEqualStrings("tests  app.exe  --fast", ts[0].expr);
+    var target_view: eval.viz.View = .init(testing.allocator);
+    defer target_view.deinit();
+    try expandFirst(c, a, &target_view, &ev, "query:targets");
+    const members = try watch_rows.of(c, a, &target_view, &ev.rules, "query:targets");
+    const args = watch_rows.find(members, ".arguments") orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("--fast", args.value);
+    // `enabled` is the row's switch, not a member row
+    try testing.expect(watch_rows.find(members, ".enabled") == null);
+}
+
+fn has(f: *Fixture, string: []const u8) bool {
+    const root = f.h.state.rootBox() orelse return false;
+    return harness.findString(root, string) != null;
+}
+
+test "ide debugger lists: a breakpoint disabled from its row in the Breakpoints view, kept in the project" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try tmp.dir.writeFile(io, .{ .sub_path = "main.c", .data = "int main(void) {\n  return 0;\n}\n" });
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    try f.frame.queue.push("open_project", .{ .string = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}) });
+    try f.step();
+    const p = try f.frame.projects.get(io);
+    _ = try p.toggleBreakpoint(io, try p.pathOf(a, "main.c"), 2, 1);
+    try f.frame.queue.push(views.breakpoints_name, .{ .panel = f.frame.tree.focused.id });
+    try f.step();
+    try f.step();
+    try testing.expect(has(&f, "main.c:2:1"));
+
+    try f.click(.left, "###toggle");
+    try testing.expect(!p.settings.debugging.breakpoints.items[0].enabled);
+    try testing.expect(has(&f, "main.c:2:1  (Disabled)"));
+    const text = try tmp.dir.readFileAlloc(io, project.Settings.file_name, a, .limited(1 << 16));
+    try testing.expect(std.mem.find(u8, text, "enabled") != null);
+
+    // Delete takes it out
+    try f.key(.down, 0);
+    try f.key(.delete, 0);
+    try testing.expectEqual(@as(usize, 0), p.settings.debugging.breakpoints.items.len);
+}
