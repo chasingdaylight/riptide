@@ -8,7 +8,7 @@ const std = @import("std");
 const win32 = @import("win32").everything;
 
 /// The kinds of control a form's table holds
-pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider };
+pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider, datepicker, listview, treeview };
 
 /// How a label lines up its text
 pub const Alignment = enum { left, center, right };
@@ -93,7 +93,7 @@ pub const Instance = struct {
     pub fn create(self: *Instance, instance: ?win32.HINSTANCE, show: win32.SHOW_WINDOW_CMD) CreateError!void {
         if (self.controls.len < self.desc.controls.len) return error.TooFewHandles;
         // the window classes of the common controls
-        _ = win32.InitCommonControlsEx(&.{ .dwSize = @sizeOf(win32.INITCOMMONCONTROLSEX), .dwICC = .{ .PROGRESS_CLASS = 1, .BAR_CLASSES = 1 } });
+        _ = win32.InitCommonControlsEx(&.{ .dwSize = @sizeOf(win32.INITCOMMONCONTROLSEX), .dwICC = .{ .PROGRESS_CLASS = 1, .BAR_CLASSES = 1, .DATE_CLASSES = 1, .LISTVIEW_CLASSES = 1, .TREEVIEW_CLASSES = 1 } });
         const wc: win32.WNDCLASSEXW = .{
             .cbSize = @sizeOf(win32.WNDCLASSEXW),
             .style = .{},
@@ -223,6 +223,10 @@ fn info(kind: Kind) Info {
         .progressbar => .{ .class = win32.PROGRESS_CLASS, .style = 0 },
         // its changes come as WM_HSCROLL
         .slider => .{ .class = win32.TRACKBAR_CLASS, .style = tabstop },
+        // their events come as WM_NOTIFY (see `notified`)
+        .datepicker => .{ .class = win32.DATETIMEPICK_CLASS, .style = tabstop },
+        .listview => .{ .class = win32.WC_LISTVIEW, .style = tabstop | win32.LVS_REPORT | win32.LVS_SINGLESEL | win32.LVS_SHOWSELALWAYS, .ex_style = edge },
+        .treeview => .{ .class = win32.WC_TREEVIEW, .style = tabstop | win32.TVS_HASBUTTONS | win32.TVS_HASLINES | win32.TVS_LINESATROOT | win32.TVS_SHOWSELALWAYS, .ex_style = edge },
     };
 }
 
@@ -351,6 +355,33 @@ fn handler(form: *const Instance, index: usize, code: u32) ?Handler {
     return null;
 }
 
+// commctrl.h's notification codes, which zigwin32 does not have
+const nm_dblclk: u32 = @bitCast(@as(i32, -3));
+const lvn_itemchanged: u32 = @bitCast(@as(i32, -101));
+const tvn_selchangedw: u32 = @bitCast(@as(i32, -451));
+const dtn_datetimechange: u32 = @bitCast(@as(i32, -759));
+
+/// The handler that a WM_NOTIFY from a control, whose header `lparam` points
+/// to, calls for, if any
+fn notified(form: *const Instance, lparam: win32.LPARAM) ?Handler {
+    const header: *const win32.NMHDR = @ptrFromInt(@as(usize, @bitCast(lparam)));
+    if (header.idFrom < first_id or header.idFrom - first_id >= form.desc.controls.len) return null;
+    const row = &form.desc.controls[header.idFrom - first_id];
+    const code = header.code;
+    return switch (row.kind) {
+        .datepicker => if (code == dtn_datetimechange) row.change else null,
+        .listview => if (code == nm_dblclk) row.double_click else if (code == lvn_itemchanged and selectionChanged(lparam)) row.select else null,
+        .treeview => if (code == nm_dblclk) row.double_click else if (code == tvn_selchangedw) row.select else null,
+        else => null,
+    };
+}
+
+/// Whether the change a list view's LVN_ITEMCHANGED tells of selected or deselected the item
+fn selectionChanged(lparam: win32.LPARAM) bool {
+    const change: *const win32.NMLISTVIEW = @ptrFromInt(@as(usize, @bitCast(lparam)));
+    return (change.uNewState ^ change.uOldState) & bits(win32.LVIS_SELECTED) != 0;
+}
+
 /// The handler of a slider's `change`, when `lparam`, from WM_HSCROLL, is a
 /// slider that moved
 fn slid(form: *const Instance, lparam: win32.LPARAM, code: u16) ?Handler {
@@ -390,6 +421,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         win32.WM_DPICHANGED => {
             rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
+            return 0;
+        },
+        win32.WM_NOTIFY => if (notified(form, lparam)) |handle| {
+            handle(form);
             return 0;
         },
         win32.WM_HSCROLL => if (slid(form, lparam, @truncate(wparam))) |handle| {

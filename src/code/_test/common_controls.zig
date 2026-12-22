@@ -44,3 +44,33 @@ test "a progress bar has no event; a slider only its change" {
     bar.controls = &.{.{ .kind = .slider, .name = "volume", .width = 8, .height = 8, .handlers = .initDefault("", .{ .change = "moved" }) }};
     try testing.expectEqual(null, bar.problem());
 }
+
+test "a date picker, a list view and a tree view, written and read in both languages" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "hello/hello.form.zig", "hello/hello.form.c" }) |path| {
+        const zig = std.mem.endsWith(u8, path, ".zig");
+        const source = try example(a, path);
+        var form = source.form;
+        const date: Form.Control = .{ .id = 90, .kind = .datepicker, .name = if (zig) "date" else "HELLO_DATE", .width = 160, .height = 23, .handlers = .initDefault("", .{ .change = if (zig) "greet" else "hello_greet" }) };
+        const list: Form.Control = .{ .id = 91, .kind = .listview, .name = if (zig) "list" else "HELLO_LIST", .width = 240, .height = 120, .handlers = .initDefault("", .{ .select = if (zig) "greet" else "hello_greet", .double_click = if (zig) "close" else "hello_close" }) };
+        const tree: Form.Control = .{ .id = 92, .kind = .treeview, .name = if (zig) "tree" else "HELLO_TREE", .width = 160, .height = 160 };
+        form.controls = try std.mem.concat(a, Form.Control, &.{ try controls(a, &source), &.{ date, list, tree } });
+        if (form.tab_order) |ids| form.tab_order = try std.mem.concat(a, u32, &.{ ids, &.{ 90, 91, 92 } });
+        try testing.expectEqual(null, form.problem());
+        const texts = try write.write(a, &source, &form);
+        const rows: [3][]const u8 = if (zig) .{
+            ".{ .kind = .datepicker, .x = 0, .y = 0, .width = 160, .height = 23, .change = handlers.greet }",
+            ".{ .kind = .listview, .x = 0, .y = 0, .width = 240, .height = 120, .select = handlers.greet, .double_click = handlers.close }",
+            ".{ .kind = .treeview, .x = 0, .y = 0, .width = 160, .height = 160 }",
+        } else .{
+            "[HELLO_DATE] = { .kind = RIPTIDE_DATEPICKER, .x = 0, .y = 0, .width = 160, .height = 23, .change = hello_greet }",
+            "[HELLO_LIST] = { .kind = RIPTIDE_LISTVIEW, .x = 0, .y = 0, .width = 240, .height = 120, .select = hello_greet, .double_click = hello_close }",
+            "[HELLO_TREE] = { .kind = RIPTIDE_TREEVIEW, .x = 0, .y = 0, .width = 160, .height = 160 }",
+        };
+        for (rows) |row| try testing.expect(std.mem.find(u8, texts[0], row) != null);
+        const back = try files.update(a, &source, &form);
+        try testing.expectEqual(.treeview, back.form.controls[7].kind);
+    }
+}
