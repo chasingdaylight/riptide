@@ -23,6 +23,8 @@ pub const Kind = enum {
     goto_line,
     replace,
     open,
+    save_as,
+    new_form,
 
     pub fn displayName(self: Kind) []const u8 {
         return switch (self) {
@@ -31,11 +33,17 @@ pub const Kind = enum {
             .goto_line => "Go To Line",
             .replace => "Replace With",
             .open => "Open",
+            .save_as => "Save As",
+            .new_form => "New Form",
         };
     }
 
     pub fn isSearch(self: Kind) bool {
         return self == .search or self == .search_backwards;
+    }
+
+    pub fn isPath(self: Kind) bool {
+        return self == .open or self == .save_as or self == .new_form;
     }
 };
 
@@ -145,7 +153,7 @@ pub fn build(s: *core.State, q: *Query, rect: Bounds, main_font: fnt.Tag, code_f
         const key: core.Key = .fromString(s.activeSeedKey(), edit_string);
         row.default_nav_focus_active_key = key;
         row.default_nav_focus_next_active_key = key;
-        _ = try s.push(.font, if (q.kind == .open) main_font else code_font);
+        _ = try s.push(.font, if (q.kind.isPath()) main_font else code_font);
         defer _ = s.pop(.font);
         _ = try s.setNext(.pref_width, .pct(1, 0));
         const before = try s.buildArena().dupe(u8, q.text());

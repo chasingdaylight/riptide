@@ -1,11 +1,13 @@
 //! The tabs that show files: a form's in a designer tab, any other in a
 //! text tab, one tab for each file; the query that opens one; and the
-//! switch between a form's text and its designer.
+//! switch between a form's text and its designer; new forms, and forms
+//! saved to other files.
 
 const std = @import("std");
 const designer_view = @import("designer_view.zig");
 const form_files = @import("../code/files.zig");
 const text_view = @import("text_view.zig");
+const Design = @import("../designer/Design.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -23,9 +25,7 @@ pub fn openQuery(fr: *Frame, id: panels.Panel.Id) Allocator.Error!void {
     };
     const q = &(try fr.panel_frame.states.get(text_view.TabState, tab.id)).query;
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const dir = fr.browser.dir;
-    const start = if (dir.len == 0) "" else std.mem.print(&buf, "{s}{s}", .{ dir, std.Io.Dir.path.sep_str }) catch dir;
-    q.begin(.open, start);
+    q.begin(.open, folder(fr, &buf));
 }
 
 /// Shows the file `path`, a form's in a designer tab and any other in a
@@ -118,4 +118,67 @@ pub fn switchView(fr: *Frame, id: panels.Panel.Id, to: enum { code, designer }, 
             try fr.tree.setTabView(t, designer_view.name);
         },
     }
+}
+
+/// Opens the query for a new form's file in a new designer tab, starting at
+/// the Files view's folder; given `path`, shows a new form whose file that
+/// is, unless it is no form's file or its files exist.
+pub fn newForm(fr: *Frame, path: []const u8, arena: Allocator) Allocator.Error!void {
+    if (path.len != 0) {
+        if (!form_files.isFormFile(path)) return fr.setStatus(try arena.print("{s} is no name of a form's file: " ++ Design.form_files ++ ".", .{path}));
+        if (try existing(fr, arena, path)) |p| return fr.setStatus(try arena.print("{s} exists: open it, or give the new form another name.", .{p}));
+        return openFile(fr, path);
+    }
+    const panel = textPanel(fr);
+    const tab = try fr.tree.openTab(panel, designer_view.name);
+    fr.tree.focusPanel(panel);
+    const q = &(try fr.panel_frame.states.get(designer_view.TabState, tab.id)).query;
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    q.begin(.new_form, folder(fr, &buf));
+}
+
+/// Opens the query for the files to save the form of the designer tab `t`
+/// to, starting with its file; given `path`, makes that the form's file
+/// and saves it there, unless its files exist. The tab shows it by `path`.
+pub fn saveAs(fr: *Frame, t: *panels.Tab, path: []const u8, arena: Allocator) Allocator.Error!void {
+    const e = fr.designs.find(t.expr) orelse return;
+    const d = e.design() orelse return;
+    const io = fr.io orelse return;
+    if (d.busy) return;
+    if (path.len == 0) {
+        fr.tree.focusTab(t.panel, t);
+        fr.tree.focusPanel(t.panel);
+        const q = &(try fr.panel_frame.states.get(designer_view.TabState, t.id)).query;
+        return q.begin(.save_as, d.sourcePath());
+    }
+    if (!d.hasFile(path)) {
+        if (try existing(fr, arena, path)) |p| return fr.setStatus(try arena.print("{s} exists: give the form another name.", .{p}));
+        if (try d.moveTo(path, arena)) |why| return fr.setStatus(why);
+        try fr.designs.rename(e, path);
+        try fr.tree.setTabExpr(t, path);
+    }
+    if (try d.save(io, arena)) |why| fr.setStatus(why);
+}
+
+/// The first of the files of the form whose one is `path` that exists.
+fn existing(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error!?[]const u8 {
+    const io = fr.io orelse return null;
+    const where = form_files.paths(arena, path) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NotAFormFile => return null,
+    };
+    for (where.paths) |p| {
+        if (p.len == 0) continue;
+        std.Io.Dir.cwd().access(io, p, .{}) catch continue;
+        return p;
+    }
+    return null;
+}
+
+/// The Files view's folder with a separator after it, in `buf`, to start
+/// a query for a path; empty without one.
+fn folder(fr: *Frame, buf: []u8) []const u8 {
+    const dir = fr.browser.dir;
+    if (dir.len == 0) return "";
+    return std.mem.print(buf, "{s}{s}", .{ dir, std.Io.Dir.path.sep_str }) catch dir;
 }

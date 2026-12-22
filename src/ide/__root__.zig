@@ -6,12 +6,14 @@ pub const default_bindings = @import("default_bindings.zig");
 pub const default_layout = @import("default_layout.zig");
 pub const views = @import("views.zig");
 pub const Frame = @import("Frame.zig");
+pub const unsaved = @import("unsaved.zig");
 pub const user_file = @import("user_file.zig");
 
 test {
     _ = @import("_test/frame.zig");
     _ = @import("_test/design_commands.zig");
     _ = @import("_test/designer.zig");
+    _ = @import("_test/form_files.zig");
     _ = @import("_test/keys.zig");
     _ = @import("_test/palette.zig");
     _ = @import("_test/menus.zig");

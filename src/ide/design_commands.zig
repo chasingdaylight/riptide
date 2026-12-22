@@ -32,6 +32,8 @@ pub const Kind = enum {
     tab_order,
     view_code,
     view_designer,
+    new_form,
+    save_as,
 };
 
 pub const specs = [_]Spec{
@@ -51,6 +53,8 @@ pub const specs = [_]Spec{
     .{ .name = "tab_order", .display_name = "Tab Order", .description = "Turns tab-order mode on or off: clicks give the controls their places in the tab order.", .search_tags = "designer,order,focus" },
     .{ .name = "view_code", .display_name = "View Code", .description = "Shows the form of the current designer tab as text.", .search_tags = "designer,text,source,switch" },
     .{ .name = "view_designer", .display_name = "View Designer", .description = "Shows the form's file of the current text tab in the designer.", .search_tags = "designer,form,switch" },
+    .{ .name = "new_form", .display_name = "New Form", .description = "Starts a new form in a file of its own, named first.", .search_tags = "designer,create,file" },
+    .{ .name = "save_as", .display_name = "Save As", .description = "Saves the current form to other files, which it keeps.", .search_tags = "designer,write,file,rename" },
 };
 
 comptime {
@@ -67,8 +71,8 @@ pub const format_menu = [_][]const u8{
     "tab_order",
 };
 
-/// Runs `kind` on `d`, but for the view switches, which are not about one
-/// form. Nothing is done while the mouse works on the form, nor in
+/// Runs `kind` on `d`, but for the view switches and the commands that take
+/// a path, which are not about one form. Nothing is done while the mouse works on the form, nor in
 /// tab-order mode but leaving it.
 pub fn run(d: *Design, kind: Kind) Allocator.Error!void {
     if (d.busy) return;
@@ -89,7 +93,7 @@ pub fn run(d: *Design, kind: Kind) Allocator.Error!void {
         .bring_forward => try session.restack(.forward),
         .send_backward => try session.restack(.backward),
         .tab_order => return tab_order_mode.toggle(d),
-        .view_code, .view_designer => return,
+        .view_code, .view_designer, .new_form, .save_as => return,
     }
     d.changed();
 }

@@ -194,10 +194,10 @@ pub fn changed(h: *Host) error{OutOfMemory}!void {
     h.on_change(h);
 }
 
-// the mouse pressed on the surface: it takes the keyboard, or its view does
+// the mouse pressed on the surface: its view takes the keyboard, which stays
+// with the parent window
 fn pressed(h: *Host) void {
     h.design.pressed = true;
-    if (h.takes_focus) _ = win32.SetFocus(h.client);
 }
 
 // the surface's background and the form's window: a border, and a title

@@ -213,7 +213,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             continue;
         }
         if (std.meta.stringToEnum(design_commands.Kind, c.name)) |kind| {
-            try self.runDesignCommand(kind, c.regs.tab, arena);
+            try self.runDesignCommand(kind, c.regs.tab, c.regs.string, arena);
             continue;
         }
         switch (std.meta.stringToEnum(commands.Kind, c.name) orelse continue) {
@@ -225,7 +225,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open => "",
+                    .goto_line, .open, .save_as, .new_form => "",
                 });
             },
             .find_next, .find_prev => if (self.textTab(c.regs.tab)) |t| {
@@ -283,10 +283,12 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
 }
 
 /// Runs a designer command in tab `id`.
-fn runDesignCommand(self: *Frame, kind: design_commands.Kind, id: panels.Panel.Id, arena: Allocator) Allocator.Error!void {
+fn runDesignCommand(self: *Frame, kind: design_commands.Kind, id: panels.Panel.Id, path: []const u8, arena: Allocator) Allocator.Error!void {
     switch (kind) {
         .view_code => try file_tabs.switchView(self, id, .code, arena),
         .view_designer => try file_tabs.switchView(self, id, .designer, arena),
+        .new_form => try file_tabs.newForm(self, path, arena),
+        .save_as => if (self.commandDesignTab(id)) |t| try file_tabs.saveAs(self, t, path, arena),
         else => if (self.commandDesign(id)) |d| try design_commands.run(d, kind),
     }
 }
@@ -308,10 +310,19 @@ fn designOfTab(self: *Frame, id: panels.Panel.Id) ?*Design {
 /// The form a command run in tab `id` acts on: a designer tab's, or for the
 /// toolbox and the properties, the form they show.
 fn commandDesign(self: *Frame, id: panels.Panel.Id) ?*Design {
-    if (self.designOfTab(id)) |d| return d;
+    const t = self.commandDesignTab(id) orelse return null;
+    return self.designOfTab(t.id);
+}
+
+/// The designer tab a command run in tab `id` acts on: that tab, or for
+/// the toolbox and the properties, the one they show.
+fn commandDesignTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
     const t = self.tree.tabFromId(id) orelse return null;
+    if (std.mem.eql(u8, t.view, designer_view.name)) return t;
     const shows_target = std.mem.eql(u8, t.view, toolbox_view.name) or std.mem.eql(u8, t.view, properties_view.name);
-    return if (shows_target) self.targetDesign() else null;
+    if (!shows_target) return null;
+    const target = self.tree.tabFromId(self.last_design_tab) orelse return null;
+    return if (std.mem.eql(u8, target.view, designer_view.name)) target else null;
 }
 
 /// The form of the designer tab that last had the focus, which the toolbox
