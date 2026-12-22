@@ -2,6 +2,7 @@
 //! by the converter `zig build test` builds (`debug/_test/converter.zig`),
 //! started without a window in a job that a watchdog ends after
 //! `deadline_ms` and that ends it when closed.
+// cspell:ignore rdis voff
 
 const std = @import("std");
 const rstd = @import("rstd");

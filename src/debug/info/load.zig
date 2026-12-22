@@ -4,6 +4,7 @@
 //! dbg_info.c`) of the RAD Debugger at d33d0a49 (MIT; Epic Games Tools),
 //! one key per computation; the reference's completion semaphore is the
 //! wait for the converter's exit here.
+// cspell:ignore rdis
 
 const std = @import("std");
 const rstd = @import("rstd");
