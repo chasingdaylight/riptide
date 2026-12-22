@@ -8,7 +8,7 @@ const gpa = testing.allocator;
 
 const hello: Form = .{ .controls = &.{
     .{ .id = 0, .kind = .label, .name = "prompt", .text = "Name:", .x = 16, .y = 20, .width = 80, .height = 20 },
-    .{ .id = 1, .kind = .button, .name = "close", .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .handlers = .init(.{ .click = "close", .change = "", .select = "" }) },
+    .{ .id = 1, .kind = .button, .name = "close", .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .handlers = .initDefault("", .{ .click = "close" }) },
 } };
 
 test "the selected controls are copied in their order on the form" {

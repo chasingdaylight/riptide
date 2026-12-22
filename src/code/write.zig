@@ -104,11 +104,10 @@ const Writing = struct {
             if (old.flags.contains(flag) != on) try self.set(init, flagField(flag), if (on) try self.value(flagField(flag), new) else null);
         }
         if (old.alignment != new.alignment) try self.set(init, .alignment, if (new.alignment == .left) null else try self.value(.alignment, new));
-        for ([_]Field{ .click, .change, .select }, [_]kinds.Event{ .click, .change, .select }) |f, event| {
-            const was = old.handlers.get(event);
+        for (std.enums.values(kinds.Event)) |event| {
             const now = new.handlers.get(event);
-            if (std.mem.eql(u8, was, now)) continue;
-            try self.set(init, f, if (now.len == 0) null else try self.value(f, new));
+            if (std.mem.eql(u8, old.handlers.get(event), now)) continue;
+            try self.set(init, eventField(event), if (now.len == 0) null else try self.value(eventField(event), new));
         }
     }
 
@@ -126,10 +125,8 @@ const Writing = struct {
             .height => w.print("{d}", .{c.height}),
             .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => literal.boolean(w, true),
             .alignment => literal.tag(w, language, c.alignment),
-            .click => literal.handler(w, language, c.handlers.get(.click)),
-            .change => literal.handler(w, language, c.handlers.get(.change)),
-            .select => literal.handler(w, language, c.handlers.get(.select)),
-            .title, .min_width, .min_height, .controls, .count, .tab_order, .tab_count => unreachable,
+            inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
+            .title, .min_width, .min_height, .load, .resize, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }
@@ -221,14 +218,12 @@ const Writing = struct {
             .c => w.print("[{s}] = {{ ", .{c.name}),
         }) catch return error.OutOfMemory;
         var first = true;
-        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .click, .change, .select }) |f| {
+        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .click, .change, .select, .double_click, .got_focus, .lost_focus }) |f| {
             const omitted = switch (f) {
                 .text => c.text.len == 0,
                 inline .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => |flag| !c.flags.contains(@field(kinds.Flag, @tagName(flag))),
                 .alignment => c.alignment == .left,
-                .click => c.handlers.get(.click).len == 0,
-                .change => c.handlers.get(.change).len == 0,
-                .select => c.handlers.get(.select).len == 0,
+                inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |e| c.handlers.get(@field(kinds.Event, @tagName(e))).len == 0,
                 else => false,
             };
             if (omitted) continue;
@@ -251,6 +246,13 @@ const Writing = struct {
         if (old.height != new.height) try self.set(init, .height, try self.print("{d}", .{new.height}));
         if (old.min_width != new.min_width) try self.set(init, .min_width, if (new.min_width == 0) null else try self.print("{d}", .{new.min_width}));
         if (old.min_height != new.min_height) try self.set(init, .min_height, if (new.min_height == 0) null else try self.print("{d}", .{new.min_height}));
+        for (std.enums.values(kinds.FormEvent)) |event| {
+            const now = new.handlers.get(event);
+            if (std.mem.eql(u8, old.handlers.get(event), now)) continue;
+            var out: Writer.Allocating = .init(self.arena);
+            if (now.len != 0) literal.handler(&out.writer, self.source.language, now) catch return error.OutOfMemory;
+            try self.set(init, formEventField(event), if (now.len == 0) null else out.written());
+        }
         try self.tabOrder(old, new);
     }
 
@@ -312,12 +314,11 @@ const Writing = struct {
         const layout = &self.source.layout;
         var added: Writer.Allocating = .init(self.arena);
         var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
-        for (new.controls) |*c| {
-            for (c.handlers.values) |function| {
-                if (function.len == 0 or (try seen.getOrPut(self.arena, function)).found_existing) continue;
-                if (declared(layout.prototypes, function)) continue;
-                added.writer.print("void {s}({s} *form);\n", .{ function, read_c.instance_type }) catch return error.OutOfMemory;
-            }
+        var names = handlerNames(new);
+        while (names.next()) |function| {
+            if (function.len == 0 or (try seen.getOrPut(self.arena, function)).found_existing) continue;
+            if (declared(layout.prototypes, function)) continue;
+            added.writer.print("void {s}({s} *form);\n", .{ function, read_c.instance_type }) catch return error.OutOfMemory;
         }
         for (layout.prototypes) |p| {
             if (usesHandler(old, p.name) and !usesHandler(new, p.name)) try self.add(.header, .{ .start = p.line.start, .end = p.line.end, .text = "" });
@@ -328,6 +329,20 @@ const Writing = struct {
         }
     }
 };
+
+/// The row's field that names the handler of `event`, of the same name
+fn eventField(event: kinds.Event) Field {
+    return switch (event) {
+        inline else => |e| @field(Field, @tagName(e)),
+    };
+}
+
+/// The description's field that names the handler of `event`, of the same name
+fn formEventField(event: kinds.FormEvent) Field {
+    return switch (event) {
+        inline else => |e| @field(Field, @tagName(e)),
+    };
+}
 
 /// The row's field that holds `flag`, of the same name
 fn flagField(flag: kinds.Flag) Field {
@@ -343,14 +358,38 @@ fn declared(prototypes: []const Layout.Prototype, function: []const u8) bool {
     return false;
 }
 
-/// Whether a control of `form` has `function` handle an event
+/// Whether `form` has `function` handle an event, of the form or a control
 fn usesHandler(form: *const Form, function: []const u8) bool {
-    for (form.controls) |*c| {
-        for (c.handlers.values) |f| {
-            if (std.mem.eql(u8, f, function)) return true;
-        }
+    var names = handlerNames(form);
+    while (names.next()) |f| {
+        if (std.mem.eql(u8, f, function)) return true;
     }
     return false;
+}
+
+/// The functions `form` names, the form's handlers then each control's,
+/// empty ones among them
+const HandlerNames = struct {
+    form: *const Form,
+    /// 0 for the form's own, then 1 + the control's index
+    owner: usize = 0,
+    at: usize = 0,
+
+    fn next(self: *HandlerNames) ?[]const u8 {
+        while (true) {
+            const values: []const []const u8 = if (self.owner == 0) &self.form.handlers.values else if (self.owner <= self.form.controls.len) &self.form.controls[self.owner - 1].handlers.values else return null;
+            if (self.at < values.len) {
+                self.at += 1;
+                return values[self.at - 1];
+            }
+            self.owner += 1;
+            self.at = 0;
+        }
+    }
+};
+
+fn handlerNames(form: *const Form) HandlerNames {
+    return .{ .form = form };
 }
 
 /// Whether the struct literal's fields stand on lines of their own

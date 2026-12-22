@@ -1,6 +1,6 @@
 //! The properties panel: the name, text, place, handlers and settings of the
-//! primary selected control, or the title and size of the form when no control
-//! is selected
+//! primary selected control, or the title, size and handlers of the form when
+//! no control is selected
 
 const std = @import("std");
 
@@ -15,11 +15,18 @@ const app = &App.app;
 
 const class_name = L("RiptideProperties");
 
-const Field = enum { name, text, x, y, width, height, min_width, min_height, click, change, select };
-const field_labels = [_][*:0]const u16{ L("Name"), L("Text"), L("X"), L("Y"), L("Width"), L("Height"), L("Min width"), L("Min height"), L("Click"), L("Change"), L("Select") };
-/// The events whose handlers the last fields name, in `Field`'s order
-const events = [_]kinds.Event{ .click, .change, .select };
+const Field = enum { name, text, x, y, width, height, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, load, resize };
+const field_labels = texts: {
+    // each L() counts against the quota
+    @setEvalBranchQuota(10_000);
+    break :texts [_][*:0]const u16{ L("Name"), L("Text"), L("X"), L("Y"), L("Width"), L("Height"), L("Min width"), L("Min height"), L("Click"), L("Change"), L("Select"), L("Double click"), L("Got focus"), L("Lost focus"), L("Load"), L("Resize") };
+};
+/// The events of a control whose handlers the fields from `first_event` name, in `Field`'s order
+const events = [_]kinds.Event{ .click, .change, .select, .double_click, .got_focus, .lost_focus };
 const first_event = @backingInt(Field.click);
+/// The form's events whose handlers the last fields name, in `Field`'s order
+const form_events = [_]kinds.FormEvent{ .load, .resize };
+const first_form_event = @backingInt(Field.load);
 /// In `kinds.Flag`'s order
 const flag_labels = [_][*:0]const u16{ L("Disabled"), L("Hidden"), L("Read only"), L("Password"), L("Multiline"), L("Default button"), L("Sorted") };
 /// In `kinds.Alignment`'s order
@@ -41,7 +48,7 @@ var aligns = false;
 var busy = false;
 
 const row = 28;
-const label_width = 64;
+const label_width = 76;
 
 pub fn register(instance: ?win32.HINSTANCE) void {
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
@@ -99,6 +106,7 @@ pub fn refresh() void {
             show(i, info.has(event));
             app.setText(edits[i], session.handler(index, event));
         }
+        for (first_form_event..field_labels.len) |i| show(i, false);
         for (boxes, &shown_boxes, 0..) |box, *on, i| {
             const flag = std.enums.values(kinds.Flag)[i];
             on.* = info.hasFlag(flag);
@@ -113,11 +121,15 @@ pub fn refresh() void {
         setNumber(.height, session.form.height);
         setNumber(.min_width, session.form.min_width);
         setNumber(.min_height, session.form.min_height);
-        for (first_event..field_labels.len) |i| show(i, false);
+        for (first_event..first_form_event) |i| show(i, false);
+        for (form_events, first_form_event..) |event, i| {
+            show(i, true);
+            app.setText(edits[i], session.formHandler(event));
+        }
         shown_boxes = @splat(false);
         aligns = false;
     }
-    // a form has a title and a size alone
+    // a form has a title, a size and handlers of its own
     const selected = session.primary() != null;
     for ([_]Field{ .name, .x, .y }) |field| show(@backingInt(field), selected);
     for ([_]Field{ .min_width, .min_height }) |field| show(@backingInt(field), !selected);
@@ -129,7 +141,7 @@ fn stack() void {
     var y: i32 = 36;
     for (labels, edits, visible, 0..) |label, edit, on, i| {
         if (!on) continue;
-        if (i == first_event and y > 36) y += 8;
+        if ((i == first_event or i == first_form_event) and y > 36) y += 8;
         place(label, edit, y);
         y += row;
     }
@@ -213,7 +225,16 @@ fn applyEach() error{OutOfMemory}!void {
     };
     const i = index orelse {
         try session.resizeForm(number(.width, session.form.width), number(.height, session.form.height));
-        return session.setMinSize(number(.min_width, session.form.min_width), number(.min_height, session.form.min_height));
+        try session.setMinSize(number(.min_width, session.form.min_width), number(.min_height, session.form.min_height));
+        for (form_events, first_form_event..) |event, field| {
+            const function = try app.getText(edits[field]);
+            defer app.gpa.free(function);
+            session.setFormHandler(event, std.mem.trim(u8, function, " ")) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.BadName => app.alertFmt("\"{s}\" cannot name a function: " ++ bad_name ++ ".", .{function}),
+            };
+        }
+        return;
     };
     const name = try app.getText(edits[@backingInt(Field.name)]);
     defer app.gpa.free(name);

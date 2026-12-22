@@ -58,6 +58,9 @@ typedef struct RiptideControl {
     RiptideHandler click;
     RiptideHandler change;
     RiptideHandler select;
+    RiptideHandler double_click;
+    RiptideHandler got_focus;
+    RiptideHandler lost_focus;
 } RiptideControl;
 
 // A form's description: its window and its table
@@ -68,6 +71,10 @@ typedef struct RiptideFormDesc {
     // the smallest the user may make the client area; 0 for no limit
     int min_width;
     int min_height;
+    // the form's own events' handlers: its controls were made and the window
+    // is about to be shown; its client area changed size while shown
+    RiptideHandler load;
+    RiptideHandler resize;
     const RiptideControl *controls;
     int count;
     // the order the Tab key takes the controls in, by their places in the

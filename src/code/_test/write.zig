@@ -1,43 +1,17 @@
 const std = @import("std");
 
 const Form = @import("../../form/Form.zig");
-const Source = @import("../Source.zig");
 const files = @import("../files.zig");
 const read = @import("../read.zig");
 const write = @import("../write.zig");
 
-const examples_dir = @import("build_options").examples_dir;
 const testing = std.testing;
 
-/// An example's form, read
-fn example(arena: std.mem.Allocator, path: []const u8) !Source {
-    const io = testing.io;
-    var dir = try std.Io.Dir.cwd().openDir(io, examples_dir, .{});
-    defer dir.close(io);
-    const where = try files.paths(arena, path);
-    var diagnostic: read.Diagnostic = .{};
-    return files.load(arena, io, dir, &where, &diagnostic);
-}
-
-/// `text` with its one `old` replaced by `new`
-fn replace(arena: std.mem.Allocator, text: []const u8, old: []const u8, new: []const u8) ![]const u8 {
-    const at = std.mem.find(u8, text, old) orelse return error.TestExpectedFound;
-    if (std.mem.find(u8, text[at + 1 ..], old) != null) return error.TestExpectedOnce;
-    return std.mem.concat(arena, u8, &.{ text[0..at], new, text[at + old.len ..] });
-}
-
-/// The form's controls, to change
-fn controls(arena: std.mem.Allocator, source: *const Source) ![]Form.Control {
-    return arena.dupe(Form.Control, source.form.controls);
-}
-
-/// Writes `form` into `source`, expects `body` and `header`, and that they read back as `form`
-fn expectWritten(arena: std.mem.Allocator, source: *const Source, form: *const Form, body: []const u8, header: []const u8) !void {
-    const texts = try write.write(arena, source, form);
-    try testing.expectEqualStrings(body, texts[0]);
-    try testing.expectEqualStrings(header, texts[1]);
-    _ = try files.update(arena, source, form);
-}
+const common = @import("common.zig");
+const example = common.example;
+const replace = common.replace;
+const controls = common.controls;
+const expectWritten = common.expectWritten;
 
 test "a form written unchanged is its file byte for byte" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -150,7 +124,7 @@ test "a control added, removed and moved takes its row, name and comments" {
     const z = zig.form.controls;
     var form = zig.form;
     // the check box, with its comment, goes first; the label goes; a button comes last
-    const button: Form.Control = .{ .id = 99, .kind = .button, .name = "ok", .text = "OK", .x = 1, .y = 2, .width = 88, .height = 26, .handlers = .init(.{ .click = "ok", .change = "", .select = "" }) };
+    const button: Form.Control = .{ .id = 99, .kind = .button, .name = "ok", .text = "OK", .x = 1, .y = 2, .width = 88, .height = 26, .handlers = .initDefault("", .{ .click = "ok" }) };
     form.controls = &.{ z[2], z[0], z[1], z[4], button };
     // the tab order is its own: the check box after Close
     form.tab_order = &.{ z[0].id, z[1].id, z[4].id, z[2].id, button.id };
@@ -193,7 +167,7 @@ test "a new form is written into the template" {
     const a = arena.allocator();
     const controls_: []const Form.Control = &.{
         .{ .id = 1, .kind = .label, .name = "hint", .text = "Hi", .width = 80, .height = 20 },
-        .{ .id = 2, .kind = .button, .name = "go", .x = 5, .width = 88, .height = 26, .handlers = .init(.{ .click = "go", .change = "", .select = "" }) },
+        .{ .id = 2, .kind = .button, .name = "go", .x = 5, .width = 88, .height = 26, .handlers = .initDefault("", .{ .click = "go" }) },
     };
     const zig_where = try files.paths(a, "new.form.zig");
     const zig = try files.new(a, &zig_where);
@@ -229,7 +203,7 @@ test "a new form is written into the template" {
     var c_form = form;
     c_form.controls = &.{
         .{ .id = 1, .kind = .label, .name = "NEW_HINT", .text = "Hi", .width = 80, .height = 20 },
-        .{ .id = 2, .kind = .button, .name = "NEW_GO", .x = 5, .width = 88, .height = 26, .handlers = .init(.{ .click = "new_go", .change = "", .select = "" }) },
+        .{ .id = 2, .kind = .button, .name = "NEW_GO", .x = 5, .width = 88, .height = 26, .handlers = .initDefault("", .{ .click = "new_go" }) },
     };
     const c_written = try files.update(a, &c, &c_form);
     try testing.expectEqualStrings(
