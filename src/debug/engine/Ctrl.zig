@@ -16,6 +16,8 @@ const module_info = @import("module_info.zig");
 const info = @import("../info/__root__.zig");
 const ops = @import("ops.zig");
 const run = @import("run.zig");
+const regs = @import("regs.zig");
+const memory = @import("memory.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -25,6 +27,8 @@ const Msg = types.Msg;
 const Event = types.Event;
 const Handle = types.Handle;
 const DebugInfo = info.DebugInfo;
+const artifact = rstd.artifact;
+const RegBlock = rstd.arch.x64.RegBlock;
 
 const Ctrl = @This();
 
@@ -41,6 +45,10 @@ opts: Options,
 dmn: demon.Demon,
 thread: std.Thread = undefined,
 modules: module_info.Cache,
+reg_cache: regs.Cache,
+/// Memory, call stacks and TLS addresses, computed on its workers.
+cache: *artifact.Cache,
+pages: memory.Store,
 
 /// The messages the control thread has yet to take, in `msg_arena`.
 msg_mutex: Io.Mutex = .init,
@@ -48,6 +56,8 @@ msg_cv: Io.Condition = .init,
 msg_arena: std.heap.ArenaAllocator,
 msgs: std.ArrayList(Msg) = .empty,
 quit: bool = false,
+/// The control thread has taken messages and not yet finished them.
+busy: bool = false,
 
 /// The events the interface has yet to take, in `event_arena`.
 event_mutex: Io.Mutex = .init,
@@ -91,6 +101,9 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
         .opts = opts,
         .dmn = try .init(gpa),
         .modules = .init(gpa, io),
+        .reg_cache = .init(gpa, io),
+        .cache = undefined,
+        .pages = .init(gpa, io),
         .msg_arena = .init(gpa),
         .event_arena = .init(gpa),
         .store = undefined,
@@ -100,6 +113,8 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
     errdefer c.freeState();
     c.store = try .init(gpa);
     errdefer c.store.deinit();
+    c.cache = try artifact.Cache.init(gpa, io, .{ .workers = 2 });
+    errdefer c.cache.deinit();
     c.thread = try std.Thread.spawn(.{}, entryPoint, .{c});
     return c;
 }
@@ -115,6 +130,8 @@ pub fn deinit(c: *Ctrl) void {
         c.msg_cv.broadcast(c.io);
     }
     c.thread.join();
+    // the cache's workers read the store, the pages and the demon
+    c.cache.deinit();
     c.store.deinit();
     c.freeState();
     c.gpa.destroy(c);
@@ -123,6 +140,8 @@ pub fn deinit(c: *Ctrl) void {
 fn freeState(c: *Ctrl) void {
     c.dmn.deinit();
     c.modules.deinit();
+    c.reg_cache.deinit();
+    c.pages.deinit();
     c.msgs.deinit(c.gpa);
     c.msg_arena.deinit();
     c.events.deinit(c.gpa);
@@ -210,6 +229,7 @@ pub fn pushEvents(c: *Ctrl, evs: []const Event) Allocator.Error!void {
     {
         c.store_lock.lockUncancelable(c.io);
         defer c.store_lock.unlock(c.io);
+        for (evs) |e| c.evictRegs(e);
         try c.store.applyEvents(evs);
     }
     {
@@ -224,6 +244,41 @@ pub fn pushEvents(c: *Ctrl, evs: []const Event) Allocator.Error!void {
         c.event_cv.broadcast(c.io);
     }
     if (c.wakeup_hook) |hook| hook(c.wakeup_ctx);
+}
+
+/// Forgets the registers of the threads an event ends.
+fn evictRegs(c: *Ctrl, e: Event) void {
+    switch (e.kind) {
+        .end_thread => c.reg_cache.evict(e.entity),
+        .end_proc => {
+            const p = c.store.fromHandle(e.entity) orelse return;
+            var t = p.first;
+            while (t) |x| : (t = x.next) {
+                if (x.kind == .thread) c.reg_cache.evict(x.handle);
+            }
+        },
+        else => {},
+    }
+}
+
+/// `d_cached_reg_block_from_thread`: the thread's registers as last read
+/// while it was stopped.
+pub fn regBlock(c: *Ctrl, thread: Handle) Allocator.Error!RegBlock {
+    return c.reg_cache.get(&c.dmn, thread, c.regGen());
+}
+
+/// Waits up to `timeout_ns` until the control thread has handled every
+/// message pushed so far; false where it has not by then.
+pub fn waitIdle(c: *Ctrl, timeout_ns: u64) bool {
+    const end = Io.Timestamp.now(c.io, .awake).toNanoseconds() + @as(i96, timeout_ns);
+    c.msg_mutex.lockUncancelable(c.io);
+    defer c.msg_mutex.unlock(c.io);
+    while (c.busy or c.msgs.items.len != 0) {
+        const left = end - Io.Timestamp.now(c.io, .awake).toNanoseconds();
+        if (left <= 0) return false;
+        c.msg_cv.waitTimeout(c.io, &c.msg_mutex, .{ .duration = .{ .raw = .fromNanoseconds(left), .clock = .awake } }) catch {};
+    }
+    return true;
 }
 
 /// Changes the store from the control thread, outside of an event.
@@ -249,6 +304,7 @@ fn popMsgs(c: *Ctrl, arena: Allocator) Allocator.Error!?[]Msg {
     for (out, c.msgs.items) |*d, s| d.* = try s.clone(arena);
     c.msgs.clearRetainingCapacity();
     _ = c.msg_arena.reset(.retain_capacity);
+    c.busy = true;
     return out;
 }
 
@@ -272,6 +328,10 @@ fn entryPoint(c: *Ctrl) void {
         c.run_state.store(false, .release);
         c.dmn.exclusiveAccessEnd();
         c.bumpGens();
+        c.msg_mutex.lockUncancelable(c.io);
+        c.busy = false;
+        c.msg_cv.broadcast(c.io);
+        c.msg_mutex.unlock(c.io);
     }
 }
 
