@@ -13,6 +13,7 @@ pub const hover_box = @import("hover_box.zig");
 pub const keys = @import("keys.zig");
 pub const motion = @import("motion.zig");
 pub const notes = @import("notes.zig");
+pub const wrap = @import("wrap.zig");
 
 pub const State = view.State;
 pub const Params = view.Params;
@@ -38,4 +39,5 @@ test {
     _ = @import("_test/keys.zig");
     _ = @import("_test/notes.zig");
     _ = @import("_test/view.zig");
+    _ = @import("_test/wrap.zig");
 }

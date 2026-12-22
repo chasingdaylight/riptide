@@ -69,7 +69,7 @@ pub fn apply(arena: Allocator, buf: *Buffer, ev: *const core.Event, opts: Option
         var goal: ?u64 = if (vertical) s.goal else null;
         const has = cur != mark;
         if (move) |m| if (!(has and ev.flags & f.zero_delta_on_select != 0)) {
-            const t = motion.target(buf, cur, goal, m, opts.motion);
+            const t = try motion.target(arena, buf, cur, goal, m, opts.motion);
             cur = t.offset;
             goal = t.goal;
         };

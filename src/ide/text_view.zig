@@ -122,6 +122,7 @@ pub fn build(ctx: Context) core.Error!void {
             .font_size = main_size,
             .line_numbers = text_settings.lineNumbers(ctx.tab),
             .unusual = text_settings.markUnusual(ctx.tab),
+            .wrap = text_settings.lineWrapping(ctx.tab),
             .saved = if (d.saved) |*sv| sv else &d.opened,
             .opened = if (d.saved != null) &d.opened else null,
             .tab_width = try whitespace.tabWidth(fr),
