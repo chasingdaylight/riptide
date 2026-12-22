@@ -85,39 +85,79 @@ pub const Problem = union(enum) {
                 try writer.print("the text of \"{s}\" is not UTF-8", .{name}),
             .too_many_controls => try writer.print("more than {d} controls", .{max_controls}),
             .bad_tab_order => try writer.writeAll("the tab order does not name each control once"),
-            .c_clash => |c| switch (c.with) {
-                .function => try writer.print("\"{s}\" names both a control and a function, which C does not tell apart", .{c.name}),
-                .count => try writer.print("\"{s}\" is the name of the form's count in C", .{c.name}),
-            },
+            .c_clash => |c| try c.with.say(writer, c.name),
         }
     }
 };
 
-/// In C, where a control's name and a function's share one namespace, a
-/// name that is two things: the control at `control` has it, as its name or
-/// a handler's
+/// What else a name is in C, where a control's name and a function's share
+/// one namespace with the names the form's files and the standard header declare
+pub const ClashWith = enum {
+    /// a control's name and a function's
+    function,
+    /// the form's count (the prefix and `COUNT`)
+    count,
+    /// a name the form's files declare: its table, its description, its header's guard
+    declared,
+    /// a name of the standard header, riptide_form.h
+    standard,
+
+    pub fn say(self: ClashWith, writer: *std.Io.Writer, name: []const u8) std.Io.Writer.Error!void {
+        switch (self) {
+            .function => try writer.print("\"{s}\" names both a control and a function, which C does not tell apart", .{name}),
+            .count => try writer.print("\"{s}\" is the name of the form's count in C", .{name}),
+            .declared => try writer.print("\"{s}\" is a name the form's files declare in C", .{name}),
+            .standard => try writer.print("\"{s}\" is a name of the standard file riptide_form.h", .{name}),
+        }
+    }
+};
+
+/// A name that is two things in C: the control at `control` has it, as its
+/// name or a handler's, or the form's own handler does when `control` is null
 pub const Clash = struct {
-    control: usize,
+    control: ?usize,
     name: []const u8,
-    with: enum { function, count },
+    with: ClashWith,
+};
+
+/// The names besides its controls' and handlers' that a C form's files and
+/// the standard header declare (see `cClash`)
+pub const CNames = struct {
+    /// The form's table, its description and its header's guard
+    own: []const []const u8 = &.{},
+    standard: []const []const u8 = &.{},
 };
 
 /// What keeps the form from being written as C besides `problem`: a name
-/// of a control that a handler, the form's or a control's, also has, or
-/// that is the count (the prefix and `COUNT`). The C compiler reports other
-/// clashes, with the C library's names or Windows's.
-pub fn cClash(form: *const Form) ?Clash {
+/// of a control or a handler that is also another thing (`ClashWith`). The
+/// C compiler reports other clashes, with the C library's names or Windows's.
+pub fn cClash(form: *const Form, names: CNames) ?Clash {
     for (form.controls, 0..) |*control, i| {
-        if (form.prefix.len != 0 and std.mem.startsWith(u8, control.name, form.prefix) and std.mem.eql(u8, control.name[form.prefix.len..], "COUNT")) {
-            return .{ .control = i, .name = control.name, .with = .count };
-        }
+        // a name a function also has is found from the function's side
+        if (form.cClashOf(names, control.name, .name)) |with| return .{ .control = i, .name = control.name, .with = with };
         for (control.handlers.values) |function| {
-            if (function.len != 0 and form.find(function) != null) return .{ .control = i, .name = function, .with = .function };
+            if (function.len == 0) continue;
+            if (form.cClashOf(names, function, .function)) |with| return .{ .control = i, .name = function, .with = with };
         }
     }
     for (form.handlers.values) |function| {
         if (function.len == 0) continue;
-        if (form.find(function)) |i| return .{ .control = i, .name = function, .with = .function };
+        if (form.cClashOf(names, function, .function)) |with| return .{ .control = form.find(function), .name = function, .with = with };
+    }
+    return null;
+}
+
+/// What else `name` would be in C, given to a control or to a function in
+/// `form`; `.name` is a control's, leaving out the functions that have it
+pub fn cClashOf(form: *const Form, names: CNames, name: []const u8, as: enum { control, name, function }) ?ClashWith {
+    for (names.own) |n| if (std.mem.eql(u8, n, name)) return .declared;
+    for (names.standard) |n| if (std.mem.eql(u8, n, name)) return .standard;
+    if (as == .function) return if (form.find(name) != null) .function else null;
+    if (form.prefix.len != 0 and std.mem.startsWith(u8, name, form.prefix) and std.mem.eql(u8, name[form.prefix.len..], "COUNT")) return .count;
+    if (as == .name) return null;
+    for (form.handlers.values) |function| if (std.mem.eql(u8, function, name)) return .function;
+    for (form.controls) |*control| {
+        for (control.handlers.values) |function| if (std.mem.eql(u8, function, name)) return .function;
     }
     return null;
 }

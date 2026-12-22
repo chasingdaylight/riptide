@@ -13,6 +13,7 @@ pub fn rename(session: *Session, index: usize, name: []const u8) Session.NameErr
     if (std.mem.eql(u8, session.controls.items[index].name, name)) return;
     if (!Form.isName(name)) return error.BadName;
     if (session.current().find(name) != null) return error.DuplicateName;
+    if (session.cClashOf(name, .control) != null) return error.Clash;
     session.controls.items[index].name = try session.arena.allocator().dupe(u8, name);
     try session.commitKept();
 }
@@ -59,6 +60,7 @@ pub fn setHandler(session: *Session, index: usize, event: kinds.Event, function:
     if (std.mem.eql(u8, control.handlers.get(event), function)) return;
     if (!control.kind.info().has(event)) return error.NoSuchEvent;
     if (function.len != 0 and !Form.isName(function)) return error.BadName;
+    if (function.len != 0 and session.cClashOf(function, .function) != null) return error.Clash;
     control.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }
@@ -70,9 +72,10 @@ pub fn formHandler(session: *const Session, event: kinds.FormEvent) []const u8 {
 
 /// Names the function that handles the form's `event`; an empty name takes
 /// the handler away
-pub fn setFormHandler(session: *Session, event: kinds.FormEvent, function: []const u8) error{ BadName, OutOfMemory }!void {
+pub fn setFormHandler(session: *Session, event: kinds.FormEvent, function: []const u8) error{ BadName, Clash, OutOfMemory }!void {
     if (std.mem.eql(u8, session.form.handlers.get(event), function)) return;
     if (function.len != 0 and !Form.isName(function)) return error.BadName;
+    if (function.len != 0 and session.cClashOf(function, .function) != null) return error.Clash;
     session.form.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }

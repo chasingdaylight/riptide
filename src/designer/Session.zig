@@ -30,11 +30,17 @@ open: u32 = 0,
 before: std.ArrayList(usize) = .empty,
 /// The ID of the next control added
 next_id: u32 = 0,
+/// C: the names besides one another's that the form's controls and handlers
+/// may not have, once its files are known (`Form.cClash`); null for Zig
+c_names: ?Form.CNames = null,
 
 pub const Hit = struct { index: usize, part: geometry.Part };
 
-pub const NameError = error{ BadName, DuplicateName, OutOfMemory };
-pub const HandlerError = error{ BadName, NoSuchEvent, OutOfMemory };
+/// What a name is given to
+pub const NameUse = enum { control, function };
+
+pub const NameError = error{ BadName, DuplicateName, Clash, OutOfMemory };
+pub const HandlerError = error{ BadName, NoSuchEvent, Clash, OutOfMemory };
 
 // what the session does, by concern, in files of their own
 pub const add = adding.add;
@@ -197,6 +203,17 @@ fn recorded(session: *const Session) bool {
 }
 
 /// The form as it is now; valid until the next change
+/// What else `name` would be in C, given to a control or to a function;
+/// null for a Zig form
+pub fn cClashOf(session: *const Session, name: []const u8, as: NameUse) ?Form.ClashWith {
+    const names = session.c_names orelse return null;
+    const form = session.current();
+    return switch (as) {
+        .control => form.cClashOf(names, name, .control),
+        .function => form.cClashOf(names, name, .function),
+    };
+}
+
 pub fn current(session: *const Session) Form {
     var form = session.form;
     form.controls = session.controls.items;
