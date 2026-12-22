@@ -173,6 +173,9 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         win32.WM_DPICHANGED => {
             const r: *const win32.RECT = @ptrFromInt(@as(usize, @bitCast(lparam)));
             _ = win32.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+            if (window.surfaces) |*s| s.rescale(@as(u16, @truncate(wparam))) catch |err| {
+                window.failure = err;
+            };
             redraw(hwnd);
             return 0;
         },
