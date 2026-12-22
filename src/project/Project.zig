@@ -14,6 +14,7 @@ const Process = @import("Process.zig");
 const Settings = @import("Settings.zig");
 const debugging = @import("debugging.zig");
 const Tree = @import("Tree.zig");
+const TestRun = @import("TestRun.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -264,7 +265,13 @@ pub fn startBuild(self: *Project, io: Io, kind: Build.Kind, options: Process.Opt
         .run => self.settings.runStep(),
         .@"test", .list_tests => self.settings.testStep(),
     };
-    try self.build.start(io, kind, self.zig(), step, self.settings.current(), self.root, options);
+    try self.build.start(io, kind, self.zig(), step, self.settings.current(), self.root, options, null);
+}
+
+/// Runs the tests `only` names of the test step, the others keeping their
+/// results from the last run (#341).
+pub fn startTests(self: *Project, io: Io, only: []const TestRun.Pick, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
+    try self.build.start(io, .@"test", self.zig(), self.settings.testStep(), self.settings.current(), self.root, options, only);
 }
 
 /// Every file of the folder (`files.list`), listed when first asked for.

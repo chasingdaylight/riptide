@@ -19,6 +19,10 @@ end: ?Process.End = null,
 /// The test whose results came last, until the next starts: what the
 /// binary writes to standard error alone meanwhile is its, come late.
 late: ?usize = null,
+/// When the test that runs is to have ended; `next` gives null after it,
+/// with `timed_out` set.
+deadline: ?std.Io.Clock.Timestamp = null,
+timed_out: bool = false,
 
 pub fn deinit(self: *Channel, gpa: Allocator) void {
     self.process.finish();
@@ -34,7 +38,10 @@ pub fn next(self: *Channel, run: *TestRun) Allocator.Error!?zig_protocol.Message
             return n.message;
         }
         if (self.end != null or run.stopping()) return null;
-        run.waitPending();
+        if (!run.waitPending(self.deadline)) {
+            self.timed_out = true;
+            return null;
+        }
         // the bytes before `read` are let go of between messages
         if (self.read != 0) {
             const rest = self.bytes.items.len - self.read;

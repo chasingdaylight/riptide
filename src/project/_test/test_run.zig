@@ -9,6 +9,7 @@ const zig_protocol = @import("../zig_protocol.zig");
 const test_results = @import("../test_results.zig");
 const Project = @import("../Project.zig");
 const Settings = @import("../Settings.zig");
+const test_launch = @import("../test_launch.zig");
 
 const testing = std.testing;
 const Io = std.Io;
@@ -138,6 +139,81 @@ test "test run: a step that is not there" {
     try waitEnded(io, &p);
     try testing.expect(!p.build.succeeded());
     try testing.expect(std.mem.find(u8, p.build.output.items, "no step named nothing") != null);
+}
+
+const step_build_zig =
+    \\const std = @import("std");
+    \\pub fn build(b: *std.Build) void {
+    \\    const step = b.step("test", "Runs the tests");
+    \\    const t = b.addTest(.{ .root_module = b.createModule(.{
+    \\        .root_source_file = b.path("c.zig"),
+    \\        .target = b.graph.host,
+    \\    }) });
+    \\    const run = b.addRunArtifact(t);
+    \\    run.setCwd(b.path("data"));
+    \\    run.setEnvironmentVariable("RIPTIDE_TEST_VALUE", "set by the step");
+    \\    step.dependOn(&run.step);
+    \\}
+    \\
+;
+
+const c_zig =
+    \\const std = @import("std");
+    \\test "environment" {
+    \\    const v = try std.testing.environ.getAlloc(std.testing.allocator, "RIPTIDE_TEST_VALUE");
+    \\    defer std.testing.allocator.free(v);
+    \\    try std.testing.expectEqualStrings("set by the step", v);
+    \\}
+    \\test "folder" {
+    \\    const f = try std.Io.Dir.cwd().openFile(std.testing.io, "marker.txt", .{});
+    \\    f.close(std.testing.io);
+    \\}
+    \\test "never ends" {
+    \\    try (std.Io.Clock.Duration{ .raw = .fromSeconds(60), .clock = .awake }).sleep(std.testing.io);
+    \\}
+    \\test "after the time limit" {}
+    \\
+;
+
+test "test run: the run step's folder and environment, and the time limit" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try tmp.dir.writeFile(io, .{ .sub_path = "build.zig", .data = step_build_zig });
+    try tmp.dir.writeFile(io, .{ .sub_path = "c.zig", .data = c_zig });
+    try tmp.dir.createDirPath(io, "data");
+    try tmp.dir.writeFile(io, .{ .sub_path = "data/marker.txt", .data = "" });
+    const settings = try a.print("zig: \"{f}\"\ncurrent_configuration: limit\nconfiguration: {{name: limit, options: \"--test-timeout 3s\"}}\n", .{std.zig.fmtString(build_options.zig_exe)});
+    try tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = settings });
+    const root = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
+    var p = try Project.open(testing.allocator, io, root);
+    defer p.deinit();
+
+    try p.startBuild(io, .@"test", .{});
+    const from: Io.Clock.Timestamp = .now(io, .awake);
+    try waitEnded(io, &p);
+    const r = p.build.tests;
+    try testing.expectEqual(test_results.Status.pass, (try find(r, "environment")).status);
+    try testing.expectEqual(test_results.Status.pass, (try find(r, "folder")).status);
+    // ended at the limit, and the binary started again for the test after it
+    try testing.expectEqual(test_results.Status.timeout, (try find(r, "never ends")).status);
+    try testing.expectEqual(test_results.Status.pass, (try find(r, "after the time limit")).status);
+    try testing.expectEqualStrings("3 passed, 1 timed out", try test_results.line(a, r.counts()));
+    try testing.expect(from.durationTo(.now(io, .awake)).raw.toSeconds() < 50);
+    try testing.expect(std.mem.find(u8, p.build.output.items, "error: 'c.test.never ends' timed out:") != null);
+}
+
+test "test launch: the time limit as the build reads it" {
+    try testing.expectEqual(@as(?u64, 3 * std.time.ns_per_s), test_launch.timeout(&.{ "zig", "build", "--test-timeout", "3s" }));
+    try testing.expectEqual(@as(?u64, 1500 * std.time.ns_per_ms), test_launch.timeout(&.{ "--test-timeout", "1.5second" }));
+    try testing.expectEqual(@as(?u64, 250 * std.time.ns_per_ms), test_launch.timeout(&.{ "--test-timeout", "250ms" }));
+    try testing.expectEqual(@as(?u64, null), test_launch.timeout(&.{ "--test-timeout", "3" }));
+    try testing.expectEqual(@as(?u64, null), test_launch.timeout(&.{ "--test-timeout", "3days" }));
+    try testing.expectEqual(@as(?u64, null), test_launch.timeout(&.{ "--", "--test-timeout", "3s" }));
+    try testing.expectEqual(@as(?u64, null), test_launch.timeout(&.{"--test-timeout"}));
 }
 
 /// Polls until the run ends, for three minutes at most.
