@@ -1,6 +1,7 @@
-//! A text tab's query: a row above the text that takes a search, a line
-//! number, a replacement or a path for a command, as the RAD Debugger's
-//! views take their commands' input.
+//! A view's query: a row above a text tab's text that takes a search, a
+//! line number, a replacement or a path for a command, or above a
+//! designer's surface or the Files view's rows (a filter, a name), as the
+//! RAD Debugger's views take their commands' input.
 //!
 //! After the "query extension" of `rd_view_ui` and the opening of a view's
 //! query in `rd_frame` (`src/raddbg/raddbg_core.c`), commit d33d0a49 of
@@ -27,6 +28,10 @@ pub const Kind = enum {
     save_as,
     new_form,
     rename,
+    filter,
+    rename_file,
+    new_file,
+    new_folder,
 
     pub fn displayName(self: Kind) []const u8 {
         return switch (self) {
@@ -38,7 +43,10 @@ pub const Kind = enum {
             .open_project => "Open Project",
             .save_as => "Save As",
             .new_form => "New Form",
-            .rename => "Rename To",
+            .rename, .rename_file => "Rename To",
+            .filter => "Filter",
+            .new_file => "New File",
+            .new_folder => "New Folder",
         };
     }
 
@@ -47,7 +55,10 @@ pub const Kind = enum {
     }
 
     pub fn isPath(self: Kind) bool {
-        return self == .open or self == .open_project or self == .save_as or self == .new_form;
+        return switch (self) {
+            .open, .open_project, .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder => true,
+            .search, .search_backwards, .goto_line, .replace, .rename => false,
+        };
     }
 };
 

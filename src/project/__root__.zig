@@ -18,4 +18,5 @@ test {
     _ = @import("_test/problems.zig");
     _ = @import("_test/locations.zig");
     _ = @import("_test/build.zig");
+    _ = @import("_test/tree.zig");
 }

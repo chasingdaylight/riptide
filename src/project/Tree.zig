@@ -1,11 +1,19 @@
 //! A project's folder as a tree: each folder read when it is first opened,
-//! folders first, then files, by name; entries beginning with a dot left
-//! out. Read again on request, keeping which folders are open.
+//! folders first, then files, by name; `.git` left out. An entry whose
+//! name begins with a dot is hidden, and one a `.gitignore` of the
+//! project names (the folder's or one above it, the nearest deciding, as
+//! git reads them; rstd's `text.gitignore`) is ignored, as is all under an
+//! ignored folder; both are shown or left out as asked. Rows can be
+//! filtered by their names, every folder read for it but those hidden or
+//! ignored. Read again on request, keeping which folders are open.
 
 const std = @import("std");
+const rstd = @import("rstd");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
+const fuzzy = rstd.rgl.drawlist.fuzzy;
+const gitignore = rstd.text.gitignore;
 const path = Io.Dir.path;
 
 const Tree = @This();
@@ -18,10 +26,30 @@ pub const Node = struct {
     loaded: bool = false,
     failed: bool = false,
     children: []Node = &.{},
+    /// Its name begins with a dot.
+    hidden: bool = false,
+    /// A `.gitignore` names it or a folder above it; as of the last `rows`.
+    ignored: bool = false,
+    /// A folder's own `.gitignore`, once read.
+    ignore: gitignore.Ignore = .{},
 };
 
-/// A node shown: its depth below the root's entries and its path.
-pub const Row = struct { node: *Node, depth: usize, path: []const u8 };
+/// A node shown: its depth below the root's entries, its path, and
+/// whether its entries are shown after it.
+pub const Row = struct { node: *Node, depth: usize, path: []const u8, expanded: bool = false };
+
+/// What `rows` shows.
+pub const Options = struct {
+    /// The hidden and ignored entries, too.
+    show_ignored: bool = true,
+    /// The files whose names match it (`fuzzy.find`) and the folders on
+    /// their way, open; all rows when empty.
+    filter: []const u8 = "",
+};
+
+/// The `.gitignore` of a folder above the entries, and where the paths
+/// below it begin in their path from the root.
+const Scope = struct { ignore: gitignore.Ignore, start: usize };
 
 arena: std.heap.ArenaAllocator,
 /// The folder, as given.
@@ -51,29 +79,80 @@ pub fn join(arena: Allocator, dir: []const u8, name: []const u8) Allocator.Error
 
 /// The rows shown: the entries of each open folder after it, read as
 /// they are first shown, or again when the tree is stale; paths in `arena`.
-pub fn rows(self: *Tree, arena: Allocator, io: ?Io) Allocator.Error![]const Row {
+pub fn rows(self: *Tree, arena: Allocator, io: ?Io, options: Options) Allocator.Error![]const Row {
     var out: std.ArrayList(Row) = .empty;
     if (io) |i| if (self.stale) try self.reload(i);
     if (io) |i| try self.load(i, &self.root, self.root_path);
-    try self.collect(arena, io, &out, &self.root, self.root_path, 0);
+    var scopes: std.ArrayList(Scope) = .empty;
+    const walk: Walk = .{ .tree = self, .arena = arena, .io = io, .out = &out, .scopes = &scopes, .options = options };
+    _ = try walk.folder(&self.root, self.root_path, "", 0, false);
     return out.items;
 }
 
-fn collect(self: *Tree, arena: Allocator, io: ?Io, out: *std.ArrayList(Row), dir: *Node, dir_path: []const u8, depth: usize) Allocator.Error!void {
-    for (dir.children) |*n| {
-        const p = try join(arena, dir_path, n.name);
-        try out.append(arena, .{ .node = n, .depth = depth, .path = p });
-        if (!n.is_dir or !n.open) continue;
-        if (io) |i| try self.load(i, n, p);
-        try self.collect(arena, io, out, n, p, depth + 1);
-    }
-}
+const Walk = struct {
+    tree: *Tree,
+    arena: Allocator,
+    io: ?Io,
+    out: *std.ArrayList(Row),
+    scopes: *std.ArrayList(Scope),
+    options: Options,
 
-/// Reads the entries of the folder `n` at `dir_path` unless they have been.
+    /// Appends the rows of the entries of `dir`, at `dir_path`, `rel` from
+    /// the root with `/` between names; whether any matched the filter.
+    fn folder(w: Walk, dir: *Node, dir_path: []const u8, rel: []const u8, depth: usize, ignored: bool) Allocator.Error!bool {
+        const scoped = dir.ignore.rules.len != 0;
+        if (scoped) try w.scopes.append(w.arena, .{ .ignore = dir.ignore, .start = if (rel.len == 0) 0 else rel.len + 1 });
+        defer if (scoped) {
+            _ = w.scopes.pop();
+        };
+        const filtering = w.options.filter.len != 0;
+        var any = false;
+        for (dir.children) |*n| {
+            const r = if (rel.len == 0) n.name else try std.mem.concat(w.arena, u8, &.{ rel, "/", n.name });
+            n.ignored = ignored or w.ignores(r, n.is_dir);
+            const out_of_sight = n.hidden or n.ignored;
+            if (out_of_sight and !w.options.show_ignored) continue;
+            const p = try join(w.arena, dir_path, n.name);
+            const at = w.out.items.len;
+            const descend = n.is_dir and if (filtering) !out_of_sight else n.open;
+            try w.out.append(w.arena, .{ .node = n, .depth = depth, .path = p, .expanded = descend });
+            var matched = !filtering or (try fuzzy.find(w.arena, w.options.filter, n.name)).all();
+            if (descend) {
+                if (w.io) |i| try w.tree.load(i, n, p);
+                if (try w.folder(n, p, r, depth + 1, n.ignored)) matched = true;
+            }
+            if (matched) any = true else w.out.shrinkRetainingCapacity(at);
+        }
+        return any;
+    }
+
+    /// Whether the nearest `.gitignore` that speaks of `rel` ignores it.
+    fn ignores(w: Walk, rel: []const u8, is_dir: bool) bool {
+        var i = w.scopes.items.len;
+        while (i > 0) {
+            i -= 1;
+            const s = w.scopes.items[i];
+            if (s.ignore.match(rel[s.start..], is_dir)) |v| return v;
+        }
+        return false;
+    }
+};
+
+/// Reads the entries of the folder `n` at `dir_path` unless they have
+/// been, and its `.gitignore`.
 fn load(self: *Tree, io: Io, n: *Node, dir_path: []const u8) Allocator.Error!void {
     if (n.loaded) return;
     n.loaded = true;
     n.children = try self.read(io, dir_path, &n.failed);
+    for (n.children) |c| if (!c.is_dir and std.mem.eql(u8, c.name, ".gitignore")) {
+        const a = self.arena.allocator();
+        const file = try join(a, if (dir_path.len == 0) "." else dir_path, c.name);
+        const text = Io.Dir.cwd().readFileAlloc(io, file, a, .limited(1 << 20)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => break,
+        };
+        n.ignore = try .parse(a, text);
+    };
 }
 
 /// The entries of the folder at `dir_path`, sorted; none when it cannot
@@ -91,8 +170,8 @@ fn read(self: *Tree, io: Io, dir_path: []const u8, failed: *bool) Allocator.Erro
     while (it.next(io) catch null) |e| {
         const is_dir = e.kind == .directory;
         if (!is_dir and e.kind != .file and e.kind != .sym_link) continue;
-        if (e.name.len != 0 and e.name[0] == '.') continue;
-        try list.append(a, .{ .name = try a.dupe(u8, e.name), .is_dir = is_dir });
+        if (std.mem.eql(u8, e.name, ".git")) continue;
+        try list.append(a, .{ .name = try a.dupe(u8, e.name), .is_dir = is_dir, .hidden = e.name.len != 0 and e.name[0] == '.' });
     }
     std.mem.sort(Node, list.items, {}, lessThan);
     return list.items;
