@@ -52,6 +52,9 @@ menu_bar: cmds.MenuBar = .{},
 /// The panel a split made since the panels were last built, which grows
 /// from where it was split.
 split_new: ?Id = null,
+/// The panel drawn in front of the others, which fade while it is zoomed:
+/// the one zoomed last, kept while the zoom undoes (`panel_hoist_cfg_id`).
+hoist: Id = 0,
 
 pub fn init(gpa: Allocator, tree: *Tree, rules: []const View.Rule, queue: *cmds.Queue, specs: []const cmds.Spec) Frame {
     return .{ .gpa = gpa, .tree = tree, .rules = rules, .states = .init(gpa), .queue = queue, .specs = specs };
@@ -88,6 +91,7 @@ pub fn run(self: *Frame, c: cmds.Cmd) Allocator.Error!bool {
     if (try commands.run(self.tree, c)) {
         // a split succeeded when it focused a panel it made
         if (isSplit(c.name) and self.tree.focused.id >= next_id) self.split_new = self.tree.focused.id;
+        if (isZoom(c.name)) self.hoist = c.regs.panel;
         return true;
     }
     if (View.ruleFromName(self.rules, c.name)) |rule| {
@@ -130,12 +134,30 @@ pub fn build(self: *Frame, ui: *State, content: Bounds) core.Error!void {
     try self.drag.tooltip(self, ui);
     const changing = try boundaries.build(self, ui, content);
     try self.animate(ui, content, changing);
-    if (content.max.x > content.min.x and content.max.y > content.min.y) {
-        var it: ?*Panel = self.tree.root;
-        while (it) |p| : (it = p.nextPre(self.tree.root)) try leaf.build(self, ui, content, p, changing);
-    }
+    if (content.max.x > content.min.x and content.max.y > content.min.y) try self.leaves(ui, content, changing);
     try menus.tabMenu(self, ui);
     self.drag.endFrame(ui);
+}
+
+/// Builds the leaves: the panel in front first, then the others, which
+/// fade out while it is zoomed and in while the zoom undoes.
+fn leaves(self: *Frame, ui: *State, content: Bounds, changing: bool) core.Error!void {
+    const tree = self.tree;
+    if (tree.zoom_root) |z| self.hoist = z.id;
+    const zoomed: f32 = if (tree.zoom_root != null) 1 else 0;
+    const zoom_t = try ui.animate(.fromString(.zero, "panel_zoom_t"), zoomed, .{ .initial = zoomed });
+    const front = tree.panelFromId(self.hoist);
+    if (front) |f| {
+        var it: ?*Panel = f;
+        while (it) |p| : (it = p.nextPre(f)) try leaf.build(self, ui, content, p, changing);
+    }
+    _ = try ui.push(.transparency, zoom_t);
+    defer _ = ui.pop(.transparency);
+    var it: ?*Panel = tree.root;
+    while (it) |p| : (it = p.nextPre(tree.root)) {
+        if (front) |f| if (p.isWithin(f)) continue;
+        try leaf.build(self, ui, content, p, changing);
+    }
 }
 
 /// Whether the panels jump to their places this frame rather than move.
@@ -151,14 +173,22 @@ fn animate(self: *Frame, ui: *State, content: Bounds, changing: bool) core.Error
     const dim = content.size();
     if (dim.x > 0 and dim.y > 0) {
         const reset = resizing or self.resetting(changing);
-        if (self.split_new) |id| if (!reset) if (self.tree.panelFromId(id)) |p| try growFromSplit(ui, content, self.tree.root, p);
+        if (self.split_new) |id| if (!reset) if (self.tree.panelFromId(id)) |p| try growFromSplit(ui, content, self.tree, p);
         self.split_new = null;
         var it: ?*Panel = self.tree.root;
         while (it) |p| : (it = p.nextPre(self.tree.root)) {
-            _ = try panelRectPct(ui, p, targetPct(content, self.tree.root, p), reset);
+            _ = try panelRectPct(ui, p, targetPct(content, self.tree, p), reset);
         }
     }
     self.layout_reset = false;
+}
+
+fn isZoom(name: []const u8) bool {
+    const kind = std.meta.stringToEnum(commands.Kind, name) orelse return false;
+    return switch (kind) {
+        .zoom_panel, .unzoom_panel, .toggle_zoom_panel => true,
+        else => false,
+    };
 }
 
 fn isSplit(name: []const u8) bool {
@@ -173,23 +203,27 @@ fn isSplit(name: []const u8) bool {
 /// sibling before it is now, or else at the near edge of the one after,
 /// so that it grows from the place it was split from (the animation
 /// rectangle `SplitPanel` sets up in `rd_frame`).
-fn growFromSplit(ui: *State, content: Bounds, root: *const Panel, panel: *const Panel) core.Error!void {
+fn growFromSplit(ui: *State, content: Bounds, tree: *const Tree, panel: *const Panel) core.Error!void {
     const axis = (panel.parent orelse return).split_axis;
-    var start = targetPct(content, root, panel);
+    var start = targetPct(content, tree, panel);
     if (panel.prev) |prev| {
-        start = try panelRectPct(ui, prev, targetPct(content, root, prev), false);
+        start = try panelRectPct(ui, prev, targetPct(content, tree, prev), false);
         core.axisPtr(&start.min, axis).* = core.axisComponent(start.max, axis);
     }
     if (panel.next) |next| {
-        start = try panelRectPct(ui, next, targetPct(content, root, next), false);
+        start = try panelRectPct(ui, next, targetPct(content, tree, next), false);
         core.axisPtr(&start.max, axis).* = core.axisComponent(start.min, axis);
     }
     _ = try panelRectPct(ui, panel, start, true);
 }
 
-/// `panel`'s place as fractions of the content's size.
-pub fn targetPct(content: Bounds, root: *const Panel, panel: *const Panel) Bounds {
-    const px = Panel.targetRect(content, root, panel);
+/// `panel`'s place as fractions of the content's size: the zoomed panel
+/// fills it, and the panels in it share it.
+pub fn targetPct(content: Bounds, tree: *const Tree, panel: *const Panel) Bounds {
+    const zoom = tree.zoom_root;
+    const in_zoom = if (zoom) |z| panel.isWithin(z) else false;
+    const is_zoom = if (zoom) |z| z == panel else false;
+    const px = if (is_zoom) content else Panel.targetRect(content, if (in_zoom) tree.navRoot() else tree.root, panel);
     const dim = content.size();
     return .{
         .min = .{ .x = px.min.x / dim.x, .y = px.min.y / dim.y },

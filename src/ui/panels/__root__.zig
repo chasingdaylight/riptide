@@ -14,6 +14,7 @@ pub const View = @import("View.zig");
 
 test {
     _ = @import("_test/tree.zig");
+    _ = @import("_test/zoom.zig");
     _ = @import("_test/frame.zig");
     _ = @import("_test/drag.zig");
     _ = @import("_test/config.zig");

@@ -246,3 +246,25 @@ test "frame: a new panel grows from the edge of the panel it was split from" {
     for (0..60) |_| try f.step();
     try testing.expect(across_y0 > try animated(&f, across.id, "y0") + 0.1);
 }
+
+test "frame: the focused panel's zoom button zooms it over the others, which fade, and back" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    for (0..6) |_| try f.step();
+    const c = f.right.tabs.items[0];
+    const a = f.left.tabs.items[0];
+    // only the focused panel has the button
+    try testing.expectError(error.TestUnexpectedResult, f.box("{s}##zoom_panel_button_{d}", .{ "\u{25A1}", f.right.id }));
+    try f.click(.left, (try f.box("{s}##zoom_panel_button_{d}", .{ "\u{25A1}", f.left.id })).rect.center());
+    try testing.expectEqual(f.left, f.tree.zoom_root);
+    for (0..60) |_| try f.step();
+    // the left panel fills the content, and the right one is not built
+    try testing.expectApproxEqAbs(@as(f32, 396), (try f.box("panel_box_{d}", .{f.left.id})).rect.size().x, 8);
+    try testing.expectError(error.TestUnexpectedResult, f.box("tab_{d}", .{c.id}));
+    try testing.expect((try f.box("tab_{d}", .{a.id})).rect.size().x > 0);
+    try f.click(.left, (try f.box("{s}##zoom_panel_button_{d}", .{ "\u{25A0}", f.left.id })).rect.center());
+    try testing.expectEqual(null, f.tree.zoom_root);
+    for (0..60) |_| try f.step();
+    _ = try f.box("tab_{d}", .{c.id});
+}
