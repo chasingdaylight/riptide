@@ -1,6 +1,7 @@
 ; RIPTIDE's own folds query for C, written for tree-sitter-c v0.24.1, which
 ; has none (riptide#169). Kept up with the grammar's nodes when it is bumped.
 ; A capture folds from its first line to its last, when they differ.
+; cspell:ignore elifdef -- the grammar's node for C23's #elifdef
 
 [
   ; function bodies and other blocks
