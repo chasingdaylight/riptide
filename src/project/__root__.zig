@@ -8,6 +8,7 @@ pub const Project = @import("Project.zig");
 pub const Settings = @import("Settings.zig");
 pub const Tree = @import("Tree.zig");
 pub const files = @import("files.zig");
+pub const locations = @import("locations.zig");
 pub const problems = @import("problems.zig");
 pub const steps = @import("steps.zig");
 
@@ -15,5 +16,6 @@ test {
     _ = @import("_test/project.zig");
     _ = @import("_test/parts.zig");
     _ = @import("_test/problems.zig");
+    _ = @import("_test/locations.zig");
     _ = @import("_test/build.zig");
 }
