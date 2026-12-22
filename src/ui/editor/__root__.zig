@@ -1,18 +1,23 @@
 //! The editor: a buffer of rstd's `text` shown and edited as the RAD
-//! Debugger shows its code (docs/design.md, "The editor"; riptide#28).
+//! Debugger shows its code (docs/design.md, "The editor"; riptide#28),
+//! and what floats over it: completion, the call helper and hover.
 
 const folds = @import("folds.zig");
 const highlight = @import("highlight.zig");
-const notes = @import("notes.zig");
 const view = @import("view.zig");
 
+pub const call_helper = @import("call_helper.zig");
+pub const completion_list = @import("completion_list.zig");
 pub const find = @import("find.zig");
+pub const hover_box = @import("hover_box.zig");
 pub const keys = @import("keys.zig");
 pub const motion = @import("motion.zig");
+pub const notes = @import("notes.zig");
 
 pub const State = view.State;
 pub const Params = view.Params;
 pub const Result = view.Result;
+pub const Hover = view.Hover;
 pub const build = view.build;
 
 pub const CodeColor = highlight.CodeColor;
@@ -25,6 +30,7 @@ pub const Fold = folds.Fold;
 pub const Folder = folds.Folder;
 
 test {
+    _ = @import("_test/assist.zig");
     _ = @import("_test/find.zig");
     _ = @import("_test/folds.zig");
     _ = @import("_test/keys.zig");

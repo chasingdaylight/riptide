@@ -4,11 +4,13 @@
 //! error at the word) or `odd` (a warning), so that a client that sends a
 //! wrong change sees wrong diagnostics. It answers `initialize` (with
 //! incremental changes) and `shutdown`, logs a message when it starts,
-//! asks the client for its configuration once, and exits at `exit`.
+//! asks the client for its configuration once, and exits at `exit`; it
+//! answers completion, hover and signature help (`fake_features.zig`).
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
 const apply = @import("apply.zig").apply;
+const fake_features = @import("fake_features.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -62,11 +64,13 @@ const Server = struct {
             .response => {},
             .request => |r| {
                 if (std.mem.eql(u8, r.method, "initialize")) {
-                    try self.send(try jsonrpc.response(self.gpa, r.id, .{ .capabilities = .{ .textDocumentSync = 2 }, .serverInfo = .{ .name = "fake" } }));
+                    try self.send(try jsonrpc.response(self.gpa, r.id, .{ .capabilities = fake_features.capabilities, .serverInfo = .{ .name = "fake" } }));
                     try self.send(try jsonrpc.notification(self.gpa, "window/logMessage", .{ .type = 3, .message = "fake server started" }));
                     try self.send(try jsonrpc.request(self.gpa, .{ .string = "config-1" }, "workspace/configuration", .{ .items = &[_]struct { section: []const u8 }{.{ .section = "fake" }} }));
                 } else if (std.mem.eql(u8, r.method, "shutdown")) {
                     try self.send(try jsonrpc.response(self.gpa, r.id, null));
+                } else if (try self.feature(arena.allocator(), r.method, r.params)) |raw| {
+                    try self.respondRaw(r.id, raw);
                 } else {
                     try self.send(try jsonrpc.errorResponse(self.gpa, r.id, jsonrpc.method_not_found, r.method));
                 }
@@ -99,6 +103,31 @@ const Server = struct {
             },
         }
         return true;
+    }
+
+    /// The result of a request for a language feature, as JSON text in
+    /// `arena`; null for a method that is none.
+    fn feature(self: *Server, arena: Allocator, method: []const u8, params: ?Value) !?[]const u8 {
+        const answers = [_]struct { []const u8, *const fn (Allocator, []const u8, lsp.types.Position) Allocator.Error![]const u8 }{
+            .{ "textDocument/completion", fake_features.completion },
+            .{ "textDocument/hover", fake_features.hover },
+            .{ "textDocument/signatureHelp", fake_features.signatureHelp },
+        };
+        for (answers) |a| {
+            if (!std.mem.eql(u8, method, a[0])) continue;
+            const p = params orelse return "null";
+            const uri = str(field(field(p, "textDocument") orelse return "null", "uri") orelse return "null") orelse return "null";
+            const text = self.docs.get(uri) orelse return "null";
+            return try a[1](arena, text, try lsp.types.position(field(p, "position") orelse return "null"));
+        }
+        return null;
+    }
+
+    /// Answers request `id` with `raw`, a result as JSON text.
+    fn respondRaw(self: *Server, id: jsonrpc.Id, raw: []const u8) !void {
+        const id_text = try std.json.Stringify.valueAlloc(self.gpa, id, .{});
+        defer self.gpa.free(id_text);
+        try self.send(try std.mem.concat(self.gpa, u8, &.{ "{\"jsonrpc\":\"2.0\",\"id\":", id_text, ",\"result\":", raw, "}" }));
     }
 
     fn put(self: *Server, uri: []const u8, text: []u8) !void {

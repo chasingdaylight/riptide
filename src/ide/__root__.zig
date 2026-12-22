@@ -38,4 +38,5 @@ test {
     _ = @import("_test/palette_items.zig");
     _ = @import("_test/build.zig");
     _ = @import("_test/language_servers.zig");
+    _ = @import("_test/assist.zig");
 }

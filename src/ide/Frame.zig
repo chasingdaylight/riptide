@@ -8,8 +8,11 @@
 //! is `top_bar.zig`.
 
 const std = @import("std");
+const Assist = @import("assist/Assist.zig");
+const assist_floating = @import("assist/floating.zig");
 const availability = @import("availability.zig");
 const build_commands = @import("build_commands.zig");
+const code_commands = @import("code_commands.zig");
 const commands = @import("commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
@@ -89,6 +92,9 @@ servers: language_servers.Servers,
 /// The build's problems and the servers', and the one gone to last.
 problem_list: problems.List,
 problem_cursor: problems.Cursor = .{},
+/// What the language servers say as code is written: completion, the
+/// call helper and hover.
+assist: Assist,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -159,6 +165,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .output = output,
         .servers = .init(gpa),
         .problem_list = .init(gpa),
+        .assist = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -182,6 +189,7 @@ pub fn deinit(self: *Frame) void {
     self.font_settings.deinit();
     self.theme_settings.deinit();
     self.output.deinit();
+    self.assist.deinit();
     self.problem_list.deinit();
     self.servers.deinit();
     self.projects.deinit();
@@ -230,6 +238,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     }
     if (self.lister.open) self.text_edit_mode = true;
     self.panel_frame.query_open = self.lister.open;
+    try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);
     try self.bottomBar(s, bottom_bar);
     try self.panel_frame.build(s, content);
@@ -251,6 +260,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try self.projects.poll();
     try build_commands.poll(self);
     try language_servers.poll(self, arena);
+    try self.assist.poll(self);
     _ = try problems.list(self);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
@@ -294,6 +304,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.meta.stringToEnum(build_commands.Kind, c.name)) |kind| {
             try build_commands.run(self, kind, c.regs.string, arena);
+            continue;
+        }
+        if (std.meta.stringToEnum(code_commands.Kind, c.name)) |kind| {
+            try code_commands.run(self, kind, c.regs.tab, arena);
             continue;
         }
         if (std.meta.stringToEnum(design_commands.Kind, c.name)) |kind| {

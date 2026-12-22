@@ -1,0 +1,95 @@
+//! The fake server's language features, from a document's text: completion
+//! (three fixed items, one with an edit over the word before the cursor),
+//! hover (the word under the cursor), and signature help (the call the
+//! cursor is in, each call taking `a: u8` and `b: u8`).
+
+const std = @import("std");
+const lsp = @import("rstd").lsp;
+
+const Allocator = std.mem.Allocator;
+const Position = lsp.types.Position;
+const Range = lsp.types.Range;
+
+/// What the server offers.
+pub const capabilities = .{
+    .textDocumentSync = 2,
+    .completionProvider = .{ .triggerCharacters = &[_][]const u8{"."} },
+    .hoverProvider = true,
+    .signatureHelpProvider = .{ .triggerCharacters = &[_][]const u8{ "(", "," } },
+};
+
+fn isWord(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
+}
+
+/// The range of the word around byte `at` of `text`, from its start to
+/// `end`, its end or `at`.
+fn wordAt(text: []const u8, at: usize, whole: bool) struct { start: usize, end: usize } {
+    var a = at;
+    while (a > 0 and isWord(text[a - 1])) a -= 1;
+    var b = at;
+    if (whole) while (b < text.len and isWord(text[b])) {
+        b += 1;
+    };
+    return .{ .start = a, .end = b };
+}
+
+fn rangeOf(text: []const u8, a: usize, b: usize) Range {
+    return .{ .start = lsp.types.positionOf(text, a), .end = lsp.types.positionOf(text, b) };
+}
+
+/// The answer to `textDocument/completion` at `p`.
+pub fn completion(arena: Allocator, text: []const u8, p: Position) Allocator.Error![]const u8 {
+    const at = lsp.types.offsetOf(text, p);
+    const w = wordAt(text, at, false);
+    const Edit = struct { range: Range, newText: []const u8 };
+    const Item = struct { label: []const u8, kind: u8, detail: []const u8 = "", documentation: ?[]const u8 = null, textEdit: ?Edit = null };
+    const items = [_]Item{
+        .{ .label = "alpha", .kind = 3, .detail = "fn alpha(a: u8, b: u8) void", .documentation = "The first.", .textEdit = .{ .range = rangeOf(text, w.start, at), .newText = "alpha" } },
+        .{ .label = "alphabet", .kind = 6, .detail = "const alphabet: []const u8" },
+        .{ .label = "beta", .kind = 14 },
+    };
+    return std.json.Stringify.valueAlloc(arena, .{ .isIncomplete = false, .items = items }, .{ .emit_null_optional_fields = false });
+}
+
+/// The answer to `textDocument/hover` at `p`: the word there, or null.
+pub fn hover(arena: Allocator, text: []const u8, p: Position) Allocator.Error![]const u8 {
+    const w = wordAt(text, lsp.types.offsetOf(text, p), true);
+    if (w.end == w.start) return "null";
+    return std.json.Stringify.valueAlloc(arena, .{
+        .contents = .{ .kind = "plaintext", .value = try arena.print("word {s}", .{text[w.start..w.end]}) },
+        .range = rangeOf(text, w.start, w.end),
+    }, .{});
+}
+
+/// The answer to `textDocument/signatureHelp` at `p`: the call whose
+/// parenthesis is open before it on its line, or null.
+pub fn signatureHelp(arena: Allocator, text: []const u8, p: Position) Allocator.Error![]const u8 {
+    const at = lsp.types.offsetOf(text, p);
+    const line_start = if (std.mem.findScalarLast(u8, text[0..at], '\n')) |n| n + 1 else 0;
+    var depth: usize = 0;
+    var commas: u32 = 0;
+    var i = at;
+    const open = while (i > line_start) {
+        i -= 1;
+        switch (text[i]) {
+            ')' => depth += 1,
+            '(' => if (depth == 0) break i else {
+                depth -= 1;
+            },
+            ',' => if (depth == 0) {
+                commas += 1;
+            },
+            else => {},
+        }
+    } else return "null";
+    const name = wordAt(text, open, false);
+    if (name.start == open) return "null";
+    const label = try arena.print("{s}(a: u8, b: u8)", .{text[name.start..open]});
+    const Param = struct { label: []const u8 };
+    return std.json.Stringify.valueAlloc(arena, .{
+        .signatures = &[_]struct { label: []const u8, parameters: []const Param }{.{ .label = label, .parameters = &.{ .{ .label = "a: u8" }, .{ .label = "b: u8" } } }},
+        .activeSignature = 0,
+        .activeParameter = commas,
+    }, .{});
+}

@@ -10,6 +10,7 @@
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const code_colors = @import("code_colors.zig");
+const assist = @import("assist/follow.zig");
 const documents = @import("documents.zig");
 const problems = @import("problems.zig");
 const query_bar = @import("query_bar.zig");
@@ -66,10 +67,12 @@ pub fn build(ctx: Context) core.Error!void {
     const dim = ctx.rect.size();
     const row_h = if (q.open) s.topPxHeight() else 0;
 
+    var panel_focused = false;
     {
         _ = try s.push(.focus_active, .on);
         defer _ = s.pop(.focus_active);
         if (s.isFocusActive()) {
+            panel_focused = true;
             fr.text_edit_mode = true;
             // Return accepts in the query, and types a new line in the text
             fr.text_edit_multiline = !q.open or q.contents_focused;
@@ -113,7 +116,10 @@ pub fn build(ctx: Context) core.Error!void {
             .folder = code_colors.folder(d),
             .notes = try problems.notesOf(fr, s.buildArena(), d.path),
         };
+        const before = assist.before(&d.buf);
+        const focused = panel_focused and text_focus != .off;
         const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
+        try assist.follow(fr, s, ctx.tab.id, d, focused, r, before);
         if (r.font_step != 0) st.font_size = std.math.clamp(size + @as(f32, @floatFromInt(r.font_step)), 6, 72);
         // frames go on while a parse runs, to take its tree when it ends
         if (d.syntax) |*sy| if (sy.parsing()) {

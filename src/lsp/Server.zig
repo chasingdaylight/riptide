@@ -16,6 +16,7 @@ const Process = @import("../project/Process.zig");
 const sync = @import("sync.zig");
 const samePath = @import("../project/CompileCommands.zig").samePath;
 const Problem = @import("../project/problems.zig").Problem;
+const Requests = @import("Requests.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -27,6 +28,7 @@ const Server = @This();
 
 pub const State = enum { initializing, running, shutting_down, ended };
 pub const End = Process.End;
+pub const Answer = Requests.Answer;
 
 /// The most of `log` kept; past it, its older half is dropped.
 pub const max_log = 1 << 20;
@@ -72,6 +74,12 @@ log: std.ArrayList(u8) = .empty,
 end: ?End = null,
 /// Why its output could not be read, which ended it.
 broken: ?lsp.base.Reader.Error = null,
+/// The client's requests that wait for their answers.
+requests: Requests = .{},
+/// What the server offers (`InitializeResult.capabilities`), in
+/// `caps_arena`, once it initialized.
+capabilities: Value = .null,
+caps_arena: ?std.heap.ArenaAllocator = null,
 
 /// Starts `argv` in the folder `root`, which is absolute, and asks it to
 /// initialize for that folder, as a server of `language_id`.
@@ -98,12 +106,18 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, root: []const u8,
             .textDocument = .{
                 .synchronization = .{ .dynamicRegistration = false, .didSave = false },
                 .publishDiagnostics = .{ .relatedInformation = false },
+                .completion = .{ .completionItem = .{ .snippetSupport = false, .documentationFormat = plain } },
+                .hover = .{ .contentFormat = plain },
+                .signatureHelp = .{ .signatureInformation = .{ .documentationFormat = plain, .parameterInformation = .{ .labelOffsetSupport = true }, .activeParameterSupport = true } },
             },
             .general = .{ .positionEncodings = &[_][]const u8{"utf-16"} },
         },
     }));
     return self;
 }
+
+/// The text formats the client shows: plain text alone.
+const plain: []const []const u8 = &.{"plaintext"};
 
 fn nextId(self: *Server) i64 {
     defer self.next_id += 1;
@@ -137,6 +151,8 @@ pub fn finish(self: *Server) void {
     self.reader.deinit(gpa);
     self.output.deinit(gpa);
     self.log.deinit(gpa);
+    self.requests.deinit(gpa);
+    if (self.caps_arena) |*a| a.deinit();
     gpa.destroy(self);
 }
 
@@ -155,10 +171,31 @@ pub fn shutdown(self: *Server) Allocator.Error!void {
     try self.send(try jsonrpc.request(self.gpa, .{ .number = id }, "shutdown", null));
 }
 
+/// Asks the server `method` with `params`: the ID to take its answer by,
+/// or null while it does not run.
+pub fn request(self: *Server, method: []const u8, params: anytype) Allocator.Error!?i64 {
+    if (self.state != .running) return null;
+    const id = self.nextId();
+    try self.requests.add(self.gpa, id);
+    try self.send(try jsonrpc.request(self.gpa, .{ .number = id }, method, params));
+    return id;
+}
+
+/// The answer to request `id`, once it came; the caller owns it.
+pub fn take(self: *Server, id: i64) ?Answer {
+    return self.requests.take(id);
+}
+
+/// Forgets request `id`, telling the server when it still waits that its
+/// answer is no longer wanted.
+pub fn cancel(self: *Server, id: i64) Allocator.Error!void {
+    if (self.requests.drop(id) and self.state == .running) try self.send(try jsonrpc.notification(self.gpa, "$/cancelRequest", .{ .id = id }));
+}
+
 /// Handles what the server sent since the last call; true when its
-/// diagnostics or its state changed.
+/// diagnostics or its state changed, or an answer came.
 pub fn poll(self: *Server) Allocator.Error!bool {
-    const before = .{ self.diagnostics_version, self.state };
+    const before = .{ self.diagnostics_version, self.state, self.requests.answered };
     try self.process.takeErrors(self.gpa, &self.log);
     self.output.clearRetainingCapacity();
     const end = try self.process.take(self.gpa, &self.output);
@@ -187,25 +224,37 @@ pub fn poll(self: *Server) Allocator.Error!bool {
         std.mem.copyForwards(u8, self.log.items[0..keep.len], keep);
         self.log.shrinkRetainingCapacity(keep.len);
     }
-    return before[0] != self.diagnostics_version or before[1] != self.state;
+    return before[0] != self.diagnostics_version or before[1] != self.state or before[2] != self.requests.answered;
 }
 
 const HandleError = Allocator.Error || jsonrpc.ParseError || types.ReadError;
 
 fn handle(self: *Server, body: []const u8) HandleError!void {
     var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
-    defer arena_state.deinit();
+    // the arena of an answer, or of the capabilities, is kept
+    var kept = false;
+    defer if (!kept) arena_state.deinit();
     const arena = arena_state.allocator();
     switch (try jsonrpc.parse(arena, body)) {
         .response => |r| {
             const id = r.id orelse return;
             if (id.eql(.{ .number = self.initialize_id }) and self.state == .initializing) {
-                if (r.result) |res| self.sync_kind = types.syncKind(res);
+                if (r.result) |res| {
+                    self.sync_kind = types.syncKind(res);
+                    if (res == .object) if (res.object.get("capabilities")) |caps| {
+                        self.capabilities = caps;
+                        self.caps_arena = arena_state;
+                        kept = true;
+                    };
+                }
                 self.state = .running;
                 try self.send(try jsonrpc.notification(self.gpa, "initialized", jsonrpc.empty));
-            } else if (self.shutdown_id) |s| if (id.eql(.{ .number = s })) {
+            } else if (self.shutdown_id != null and id.eql(.{ .number = self.shutdown_id orelse 0 })) {
                 try self.send(try jsonrpc.notification(self.gpa, "exit", null));
-            };
+            } else if (id == .number) {
+                const result: Value = if (r.err != null) .null else r.result orelse .null;
+                kept = self.requests.answer(id.number, .{ .arena = arena_state, .result = result, .failed = r.err != null });
+            }
         },
         .request => |r| try self.answer(r.id, r.method, r.params),
         .notification => |n| {
@@ -358,11 +407,19 @@ pub fn appendProblems(self: *const Server, arena: Allocator, out: *std.ArrayList
         };
         for (f.list) |d| {
             const at = d.range.start;
-            const column = if (text) |t| types.byteColumn(lineOf(t, at.line), at.character) else at.character;
+            const line = if (text) |t| lineOf(t, at.line) else "";
+            const column = if (text != null) types.byteColumn(line, at.character) else at.character;
+            // its end where it ends on the line it starts on
+            const end = d.range.end;
+            const end_column: u32 = if (end.line != at.line or end.character <= at.character) 0 else if (text != null)
+                std.math.lossyCast(u32, types.byteColumn(line, end.character)) +| 1
+            else
+                end.character +| 1;
             try out.append(arena, .{
                 .path = try arena.dupe(u8, f.path),
                 .line = at.line +| 1,
                 .column = std.math.lossyCast(u32, column) +| 1,
+                .end_column = end_column,
                 .severity = switch (d.severity orelse .@"error") {
                     .@"error" => .@"error",
                     .warning => .warning,

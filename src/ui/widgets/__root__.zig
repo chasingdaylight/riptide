@@ -20,6 +20,7 @@ const scroll_list = @import("scroll_list.zig");
 const special = @import("special.zig");
 const table = @import("table.zig");
 const toggle_switch = @import("toggle_switch.zig");
+const floating = @import("floating.zig");
 
 pub const divider = basic.divider;
 pub const label = basic.label;
@@ -37,6 +38,10 @@ pub const sortHeader = special.sortHeader;
 
 pub const paneBegin = pane.paneBegin;
 pub const paneEnd = pane.paneEnd;
+
+pub const floatingContainer = floating.container;
+pub const floatingTextBox = floating.textBox;
+pub const insideWindow = floating.insideWindow;
 
 pub const scrollBar = scroll_bar.scrollBar;
 

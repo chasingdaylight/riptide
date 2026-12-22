@@ -57,13 +57,12 @@ pub fn list(fr: *Frame) Allocator.Error![]const Problem {
     _ = l.arena.reset(.retain_capacity);
     const a = l.arena.allocator();
     var out: std.ArrayList(Problem) = .empty;
-    for (build) |p| try out.append(a, .{
-        .path = try a.dupe(u8, p.path),
-        .line = p.line,
-        .column = p.column,
-        .severity = p.severity,
-        .message = try a.dupe(u8, p.message),
-    });
+    for (build) |p| {
+        var copy = p;
+        copy.path = try a.dupe(u8, p.path);
+        copy.message = try a.dupe(u8, p.message);
+        try out.append(a, copy);
+    }
     try fr.servers.appendProblems(a, &out);
     l.items = out.items;
     return l.items;
@@ -93,7 +92,13 @@ pub fn notesOf(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![
     var out: std.ArrayList(ui.editor.Note) = .empty;
     for (all) |p| {
         if (!samePath(try fr.projects.absolute(arena, io, p.path), here)) continue;
-        try out.append(arena, .{ .line = p.line -| 1, .severity = severityOf(p.severity), .message = p.message });
+        try out.append(arena, .{
+            .line = p.line -| 1,
+            .severity = severityOf(p.severity),
+            .message = p.message,
+            .start = p.column -| 1,
+            .end = if (p.end_column != 0) p.end_column - 1 else null,
+        });
     }
     return out.items;
 }
