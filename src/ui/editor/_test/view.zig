@@ -1,0 +1,120 @@
+//! Tests: an editor of a long buffer builds the rows in view alone, takes
+//! typing while focused, scrolls by the wheel, goes to a line, and puts the
+//! cursor where it is clicked.
+
+const std = @import("std");
+const text = @import("rstd").text;
+const font = @import("rstd").rgl.font.cache;
+const core = @import("../../core/__root__.zig");
+const editor = @import("../__root__.zig");
+const fonts = @import("../../core/_test/fonts.zig");
+const harness = @import("../../core/_test/harness.zig");
+
+const testing = std.testing;
+const Buffer = text.Buffer;
+const Harness = harness.Harness;
+
+const Fixture = struct {
+    cache: font.Cache,
+    h: Harness,
+    buf: Buffer,
+    st: editor.State = .{},
+    code: font.Tag = undefined,
+
+    fn init(self: *Fixture, rows: usize) !void {
+        self.st = .{};
+        self.cache = .init(testing.allocator);
+        errdefer self.cache.deinit();
+        self.code = try fonts.open(&self.cache, fonts.consolas);
+        var t: std.ArrayList(u8) = .empty;
+        defer t.deinit(testing.allocator);
+        for (0..rows) |i| try t.print(testing.allocator, "line {d}\n", .{i});
+        self.buf = try .initText(testing.allocator, t.items);
+        self.h = .init(&self.cache);
+        self.h.size = .{ .x = 600, .y = 400 };
+    }
+
+    fn deinit(self: *Fixture) void {
+        self.h.deinit();
+        self.buf.deinit();
+        self.cache.deinit();
+    }
+
+    fn frame(self: *Fixture, focused: bool) !editor.Result {
+        const ui = try self.h.begin();
+        _ = try ui.push(.font_size, 12);
+        defer _ = ui.pop(.font_size);
+        _ = try ui.push(.focus_active, if (focused) .none else .off);
+        defer _ = ui.pop(.focus_active);
+        _ = try ui.setNext(.fixed_width, 600);
+        _ = try ui.setNext(.fixed_height, 400);
+        _ = try ui.setNext(.child_layout_axis, .y);
+        const host = try ui.buildBoxFromString(0, "host");
+        _ = try ui.push(.parent, host);
+        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12 }, "ed");
+        _ = ui.pop(.parent);
+        try self.h.end();
+        return r;
+    }
+
+    /// How many line boxes were built.
+    fn lineBoxes(self: *Fixture) usize {
+        var n: usize = 0;
+        const root = self.h.state.rootBox() orelse return 0;
+        var it: ?*core.Box = root;
+        while (it) |b| : (it = b.recDfPre(root).next) {
+            if (b.custom_draw != null) n += 1;
+        }
+        return n;
+    }
+};
+
+test "editor: only the rows in view are built, and typing edits while focused" {
+    var fx: Fixture = undefined;
+    try fx.init(100_000);
+    defer fx.deinit();
+    _ = try fx.frame(true);
+    _ = try fx.frame(true);
+    try testing.expect(fx.lineBoxes() < 40);
+    try fx.h.push(.{ .kind = .text, .string = "x" });
+    const r = try fx.frame(true);
+    try testing.expect(r.edited);
+    try testing.expectEqual(@as(u8, 'x'), fx.buf.byteAt(0));
+    try fx.h.push(.{ .kind = .text, .string = "y" });
+    _ = try fx.frame(false);
+    try testing.expectEqual(@as(u8, 'l'), fx.buf.byteAt(1));
+}
+
+test "editor: going to a line puts the cursor there and the view on it" {
+    var fx: Fixture = undefined;
+    try fx.init(10_000);
+    defer fx.deinit();
+    _ = try fx.frame(true);
+    fx.st.goto_line = 5000;
+    _ = try fx.frame(true);
+    try testing.expectEqual(fx.buf.lineStart(4999), fx.buf.primarySelection().cursor);
+    try testing.expect(@abs(fx.st.scroll.y.idx - 4999) < 30);
+}
+
+test "editor: the wheel scrolls, and a click puts the cursor" {
+    var fx: Fixture = undefined;
+    try fx.init(1000);
+    defer fx.deinit();
+    _ = try fx.frame(true);
+    _ = try fx.frame(true);
+    try fx.h.moveMouse(300, 100);
+    try fx.h.push(.{ .kind = .scroll, .delta_2f32 = .{ .x = 0, .y = 3 } });
+    _ = try fx.frame(true);
+    try testing.expect(fx.st.scroll.y.idx > 0);
+    // settle, then click the start of a row's text
+    for (0..30) |_| _ = try fx.frame(true);
+    const row = fx.st.scroll.y.idx + 2;
+    try fx.h.moveMouse(300, 100);
+    try fx.h.press(.left);
+    const r = try fx.frame(true);
+    try fx.h.release(.left);
+    _ = try fx.frame(true);
+    try testing.expect(r.pressed);
+    const c = fx.buf.primarySelection().cursor;
+    try testing.expect(@abs(@as(i64, @intCast(fx.buf.lineOf(c))) - row) <= 3);
+}
