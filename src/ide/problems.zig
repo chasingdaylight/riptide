@@ -171,7 +171,7 @@ fn openAt(fr: *Frame, path: []const u8, line: u32, column: u32, arena: Allocator
 
 /// The path to open `path` by: that of the document that is the same
 /// file, if one is open, so that its tab is the one shown.
-fn openPath(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
+pub fn openPath(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
     const io = fr.io orelse return path;
     const want = try fr.projects.absolute(arena, io, path);
     for (fr.documents.list.items) |d| {

@@ -165,6 +165,10 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 try fr.queue.push(@tagName(q.kind), .{ .tab = tab.id, .string = q.text() });
                 q.close();
             },
+            .rename => {
+                try fr.queue.push("rename_symbol", .{ .tab = tab.id, .string = q.text() });
+                q.close();
+            },
             // a designer tab's
             .save_as, .new_form => q.close(),
         },

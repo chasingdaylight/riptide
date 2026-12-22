@@ -12,6 +12,7 @@ const Frame = @import("../Frame.zig");
 const Allocator = std.mem.Allocator;
 const Language = project_mod.Settings.Language;
 const features = @import("rstd").lsp.features;
+const Position = @import("rstd").lsp.types.Position;
 const Server = lsp.Server;
 
 /// A request sent: whose server, and its ID.
@@ -43,10 +44,16 @@ pub fn current(fr: *Frame, arena: Allocator, doc: *Document) Allocator.Error!?st
 /// document and the position as its parameters; null where no server runs
 /// for it.
 pub fn at(fr: *Frame, arena: Allocator, doc: *Document, off: u64, method: []const u8) Allocator.Error!?Pending {
+    const w = (try where(fr, arena, doc, off)) orelse return null;
+    const id = (try w.server.request(method, .{ .textDocument = .{ .uri = w.uri }, .position = w.position })) orelse return null;
+    return .{ .lang = w.lang, .id = id };
+}
+
+/// Byte `off` of `doc` as its server has it: the server, with the text as
+/// it is now, the document's URI there and the position.
+pub fn where(fr: *Frame, arena: Allocator, doc: *Document, off: u64) Allocator.Error!?struct { server: *Server, lang: Language, uri: []const u8, position: Position } {
     const c = (try current(fr, arena, doc)) orelse return null;
-    const position = try lsp.positions.positionAt(arena, &doc.buf, off);
-    const id = (try c.server.request(method, .{ .textDocument = .{ .uri = c.uri }, .position = position })) orelse return null;
-    return .{ .lang = c.lang, .id = id };
+    return .{ .server = c.server, .lang = c.lang, .uri = c.uri, .position = try lsp.positions.positionAt(arena, &doc.buf, off) };
 }
 
 /// The answer to `p`, once it came; the caller owns it. Null meanwhile,
