@@ -16,6 +16,7 @@ const ui_events = @import("ui_events.zig");
 
 const core = ui.core;
 const font = rstd.rgl.font.cache;
+const clipboard = rstd.windows.clipboard;
 const present = rstd.windows.present;
 const rgl = rstd.rgl;
 const win32 = rstd.win32.everything;
@@ -47,9 +48,9 @@ const Window = struct {
 var window: Window = undefined;
 
 /// Opens the window and returns the program's exit code when it is
-/// closed; says on `out` which font is missing, if one is. The layout is
-/// read from the user's file at `user_path` and written back to it at the
-/// end.
+/// closed; says on `out` which font is missing, if one is. The layout and
+/// the key bindings are read from the user's file at `user_path` and
+/// written back to it at the end.
 pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
@@ -63,11 +64,11 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
             else => return err,
         };
     }
-    var layout_arena: std.heap.ArenaAllocator = .init(gpa);
-    defer layout_arena.deinit();
-    const layout = if (user_path) |p| try ide.user_file.load(layout_arena.allocator(), io, p) else null;
+    var user_arena: std.heap.ArenaAllocator = .init(gpa);
+    defer user_arena.deinit();
+    const user = if (user_path) |p| try ide.user_file.load(user_arena.allocator(), io, p) else null;
     var frame_ui: ide.Frame = undefined;
-    try frame_ui.init(gpa, fonts, layout);
+    try frame_ui.init(gpa, fonts, user);
     defer frame_ui.deinit();
     var qpc_per_s: win32.LARGE_INTEGER = undefined;
     _ = win32.QueryPerformanceFrequency(&qpc_per_s);
@@ -111,9 +112,9 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         _ = win32.DispatchMessageW(&msg);
     }
     if (user_path) |p| {
-        const text = try ui.panels.config.write(gpa, frame_ui.tree);
+        const text = try frame_ui.userText(gpa);
         defer gpa.free(text);
-        ide.user_file.save(io, p, text) catch |err| try out.print("riptide ui: the layout was not saved to {s}: {s}\n", .{ p, @errorName(err) });
+        ide.user_file.save(io, p, text) catch |err| try out.print("riptide ui: the layout and key bindings were not saved to {s}: {s}\n", .{ p, @errorName(err) });
     }
     if (window.failure) |err| return err;
     return @intCast(msg.wParam & 0xff);
@@ -193,8 +194,9 @@ fn frame(hwnd: win32.HWND) !void {
     }
     const surface = &w.surface;
 
-    // the commands asked for last frame run first, as the reference's do
-    try w.ide_frame.runCommands();
+    // the events become commands, which run with those asked for last frame
+    const events_arena = w.input.events_arena.allocator();
+    try w.ide_frame.beginFrame(&w.input.events, events_arena);
     if (w.ide_frame.exit_requested) {
         _ = win32.DestroyWindow(hwnd);
         return;
@@ -210,10 +212,16 @@ fn frame(hwnd: win32.HWND) !void {
         .double_click_time = @as(f32, @floatFromInt(win32.GetDoubleClickTime())) / 1000,
         .theme = ui.dark_theme.theme,
         .animation_info = ui.Input.animationInfo(dt),
+        .clipboard_text = try pastedText(events_arena),
     }));
     try w.ide_frame.build(&w.state, @floatFromInt(win32.GetDpiForWindow(hwnd)));
     try w.state.endBuild();
     w.input.endFrame();
+    if (w.state.output.clipboard_text) |text| clipboard.setText(w.gpa, hwnd, text) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        // a clipboard another program holds, or bad text, copies nothing
+        else => {},
+    };
 
     _ = w.frame_arena.reset(.retain_capacity);
     const arena = w.frame_arena.allocator();
@@ -227,6 +235,18 @@ fn frame(hwnd: win32.HWND) !void {
         _ = win32.SetCursor(win32.LoadCursorW(null, cursorName(c)));
     };
     if (w.state.animating() or w.ide_frame.queue.pending()) redraw(hwnd);
+}
+
+/// The clipboard's text when an event pastes, in `arena`; none when it
+/// cannot be had.
+fn pastedText(arena: Allocator) Allocator.Error!?[]const u8 {
+    for (window.input.events.nodes.items) |n| if (n.v.flags & core.event_flag.paste != 0) {
+        return clipboard.getText(arena, window.hwnd) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => null,
+        };
+    };
+    return null;
 }
 
 fn push(ev: core.Event) void {
@@ -257,7 +277,8 @@ fn modifiers() core.wm.Modifiers {
     if (win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0) out |= m.ctrl;
     if (win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0) out |= m.shift;
     if (win32.GetKeyState(@backingInt(win32.VK_MENU)) < 0) out |= m.alt;
-    return out;
+    // and those pressed through messages, which Windows does not count when posted
+    return out | window.input.modifiers;
 }
 
 fn clientOrigin(hwnd: win32.HWND) core.PointF32 {

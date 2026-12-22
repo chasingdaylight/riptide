@@ -19,6 +19,7 @@ const Tree = @import("Tree.zig");
 
 const Allocator = std.mem.Allocator;
 const Node = metadesk.Node;
+const node = Node.new;
 
 pub const ReadError = Allocator.Error || error{NoPanels};
 
@@ -97,10 +98,4 @@ fn writePanel(arena: Allocator, tree: *const Tree, panel: *const Panel, dst: *No
     }
     if (panel.tab_side == .max) _ = try node(arena, dst, "tabs_on_bottom");
     if (tree.focused == panel) _ = try node(arena, dst, "selected");
-}
-
-fn node(arena: Allocator, parent: ?*Node, string: []const u8) Allocator.Error!*Node {
-    const n = try Node.create(arena, .main, 0, string, string, 0);
-    if (parent) |p| p.pushChild(n);
-    return n;
 }

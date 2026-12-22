@@ -1,9 +1,9 @@
-//! The user's file, where `riptide ui` keeps the layout between runs:
+//! The user's file, where `riptide ui` keeps its settings between runs:
 //! `%APPDATA%\riptide\default.riptide_user` unless another is named, as the
 //! RAD Debugger keeps its windows in `%APPDATA%\raddbg\default.raddbg_user`
 //! (`rd_init`, `src/raddbg/raddbg_core.c`, commit d33d0a49 of
-//! EpicGames/raddebugger). It holds the layout as config text
-//! (`panels.config`).
+//! EpicGames/raddebugger). It holds the layout and the key bindings as
+//! config text (`panels.config`, `commands.KeyMap`).
 
 const std = @import("std");
 
