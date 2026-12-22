@@ -19,6 +19,7 @@ const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
 const file_tabs = @import("file_tabs.zig");
 const files_view = @import("files_view.zig");
+const font_settings_mod = @import("font_settings.zig");
 const properties_view = @import("properties_view.zig");
 const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
@@ -91,6 +92,14 @@ exit_requested: bool = false,
 close_asked: ?unsaved.Closing = null,
 /// The answer to that question, for the close to go on.
 close_answer: ?unsaved.CloseAnswer = null,
+/// The user's theme, and the fonts their file names.
+theme_settings: ui.themes.Settings,
+font_settings: font_settings_mod.Settings,
+/// Built from `theme_settings` in one of `theme_arenas`; the other holds
+/// the one before, which the last build used.
+theme: core.Theme = .{},
+theme_arenas: [2]std.heap.ArenaAllocator,
+theme_arena: u1 = 0,
 /// The command last run that is listed, or what it said, for the status bar.
 status: []const u8 = "Ready",
 status_buf: [512]u8 = undefined,
@@ -112,7 +121,18 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         error.OutOfMemory => return error.OutOfMemory,
         error.NoPanels => try default_layout.build(gpa),
     } else try default_layout.build(gpa);
+    var theme_settings = if (user) |text| try ui.themes.Settings.read(gpa, text) else ui.themes.Settings.init(gpa);
+    errdefer theme_settings.deinit();
+    var fonts_named = if (user) |text| try font_settings_mod.read(gpa, text) else font_settings_mod.Settings{ .gpa = gpa };
+    errdefer fonts_named.deinit();
+    var theme_arenas: [2]std.heap.ArenaAllocator = .{ .init(gpa), .init(gpa) };
+    errdefer for (&theme_arenas) |*a| a.deinit();
+    const theme = try theme_settings.build(theme_arenas[0].allocator());
     self.* = .{
+        .theme_settings = theme_settings,
+        .font_settings = fonts_named,
+        .theme = theme,
+        .theme_arenas = theme_arenas,
         .fonts = fonts,
         .tree = tree,
         .panel_frame = undefined,
@@ -128,8 +148,20 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.panel_frame.availability = availability.of(self);
 }
 
+/// Builds `theme` from `theme_settings`, keeping the one before for the
+/// build that may still read it.
+fn applyTheme(self: *Frame) Allocator.Error!void {
+    self.theme_arena ^= 1;
+    const arena = &self.theme_arenas[self.theme_arena];
+    _ = arena.reset(.retain_capacity);
+    self.theme = try self.theme_settings.build(arena.allocator());
+}
+
 pub fn deinit(self: *Frame) void {
     const gpa = self.panel_frame.gpa;
+    for (&self.theme_arenas) |*a| a.deinit();
+    self.font_settings.deinit();
+    self.theme_settings.deinit();
     self.browser.deinit();
     self.placements.deinit(gpa);
     self.designs.deinit();
@@ -208,6 +240,17 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         if (ui.commands.Spec.fromName(&commands.table, c.name)) |spec| if (spec.list_in_ui) {
             self.status = spec.display_name;
         };
+        switch (try ui.themes.commands.run(&self.theme_settings, &self.lister, c)) {
+            .not_theme => {},
+            .listed => {
+                self.panel_frame.menu_bar.leave();
+                continue;
+            },
+            .set => {
+                try self.applyTheme();
+                continue;
+            },
+        }
         if (self.lister.run(c)) {
             // a query takes the keyboard from the menu bar
             self.panel_frame.menu_bar.leave();
@@ -356,13 +399,18 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
     self.status = self.status_buf[0..n];
 }
 
-/// The user file's config text: the layout, then the key bindings.
+/// The user file's config text: the layout, the key bindings, the theme
+/// and the fonts.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
     const bindings = try self.key_map.write(gpa);
     defer gpa.free(bindings);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings });
+    const theme = try self.theme_settings.write(gpa);
+    defer gpa.free(theme);
+    const fonts = try self.font_settings.write(gpa);
+    defer gpa.free(fonts);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts });
 }
 
 /// What the lister and binding buttons read and change.

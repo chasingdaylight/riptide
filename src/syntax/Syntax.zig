@@ -7,6 +7,7 @@ const std = @import("std");
 const ts = @import("tree_sitter");
 const text = @import("rstd").text;
 const languages = @import("languages.zig");
+const Job = @import("Job.zig");
 const Query = @import("Query.zig");
 
 const Allocator = std.mem.Allocator;
@@ -16,10 +17,19 @@ const Range = text.Range;
 const Syntax = @This();
 
 pub const Error = error{ParseFailed};
+pub const UpdateError = Error || Allocator.Error;
 
 language: Language,
+/// The job's while one parses.
 parser: *ts.TSParser,
+/// The tree the queries read: the last parsed, edited to the text since.
 tree: ?*ts.TSTree = null,
+/// Texts at least this long are parsed on a thread of their own.
+async_min_bytes: u64 = 1 << 20,
+/// The parse running on its own thread, if any.
+job: ?*Job = null,
+/// Counts the trees taken, for what is computed from one.
+generation: u64 = 0,
 
 /// Panics if the grammar does not suit the runtime, which the build fixes.
 pub fn init(language: Language) Error!Syntax {
@@ -28,9 +38,17 @@ pub fn init(language: Language) Error!Syntax {
     return .{ .language = language, .parser = parser };
 }
 
+/// Waits for a job that parses.
 pub fn deinit(self: *Syntax) void {
+    if (self.job) |job| if (job.finish()) |t| ts.ts_tree_delete(t);
     if (self.tree) |t| ts.ts_tree_delete(t);
     ts.ts_parser_delete(self.parser);
+}
+
+/// Whether a parse runs on its own thread: the tree is behind the text
+/// until a later `update` takes the parse's.
+pub fn parsing(self: *const Syntax) bool {
+    return self.job != null;
 }
 
 fn point(p: text.Point) ts.TSPoint {
@@ -47,25 +65,74 @@ fn read(payload: ?*anyopaque, byte: u32, _: ts.TSPoint, bytes_read: [*c]u32) cal
 
 /// Brings the tree up to `buf`'s text: its changes, which this clears,
 /// are given to the old tree, and the text parsed again from it; the first
-/// time, parsed whole. `buf` keeps its changes (`track_changes`).
-pub fn update(self: *Syntax, buf: *Buffer) Error!void {
+/// time, parsed whole. `buf` keeps its changes (`track_changes`). A text
+/// of `async_min_bytes` or more is parsed on a thread of its own, from a
+/// copy: meanwhile the tree is the last one, edited to the text, and the
+/// first `update` after the parse ends takes its tree, given the edits
+/// made since, and parses again if there were any.
+pub fn update(self: *Syntax, buf: *Buffer) UpdateError!void {
+    if (self.job) |job| {
+        try job.since.ensureUnusedCapacity(job.gpa, buf.changes.items.len);
+        for (buf.changes.items) |c| {
+            const e = edit(c);
+            if (self.tree) |t| ts.ts_tree_edit(t, &e);
+            job.since.appendAssumeCapacity(e);
+        }
+        buf.changes.clearRetainingCapacity();
+        if (!job.finished()) return;
+        self.job = null;
+        const again = job.since.items.len != 0;
+        self.take(job.finish() orelse return error.ParseFailed);
+        // the new tree has the edits; the text since is parsed again
+        if (again) try self.start(buf);
+        return;
+    }
     if (self.tree != null and buf.changes.items.len == 0) return;
     if (self.tree) |t| for (buf.changes.items) |c| {
-        const e: ts.TSInputEdit = .{
-            .start_byte = @intCast(c.start),
-            .old_end_byte = @intCast(c.old_end),
-            .new_end_byte = @intCast(c.new_end),
-            .start_point = point(c.start_point),
-            .old_end_point = point(c.old_end_point),
-            .new_end_point = point(c.new_end_point),
-        };
+        const e = edit(c);
         ts.ts_tree_edit(t, &e);
     };
     buf.changes.clearRetainingCapacity();
+    if (buf.len() >= self.async_min_bytes) return self.start(buf);
+    try self.parseHere(buf);
+}
+
+fn edit(c: text.Change) ts.TSInputEdit {
+    return .{
+        .start_byte = @intCast(c.start),
+        .old_end_byte = @intCast(c.old_end),
+        .new_end_byte = @intCast(c.new_end),
+        .start_point = point(c.start_point),
+        .old_end_point = point(c.old_end_point),
+        .new_end_point = point(c.new_end_point),
+    };
+}
+
+fn parseHere(self: *Syntax, buf: *Buffer) Error!void {
     const input: ts.TSInput = .{ .payload = buf, .read = read, .encoding = ts.TSInputEncodingUTF8, .decode = null };
-    const new = ts.ts_parser_parse(self.parser, self.tree, input) orelse return error.ParseFailed;
+    self.take(ts.ts_parser_parse(self.parser, self.tree, input) orelse return error.ParseFailed);
+}
+
+fn take(self: *Syntax, new: *ts.TSTree) void {
     if (self.tree) |t| ts.ts_tree_delete(t);
     self.tree = new;
+    self.generation +%= 1;
+}
+
+/// Starts a job on a copy of `buf`'s text; where no thread can be had,
+/// parses here.
+fn start(self: *Syntax, buf: *Buffer) UpdateError!void {
+    const gpa = buf.gpa;
+    const copy = try buf.slice(gpa, .{ .min = 0, .max = buf.len() });
+    const old = if (self.tree) |t| ts.ts_tree_copy(t) else null;
+    self.job = Job.start(gpa, self.parser, old, copy) catch |err| {
+        if (old) |t| ts.ts_tree_delete(t);
+        gpa.free(copy);
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.parseHere(buf),
+        }
+    };
 }
 
 /// A node's bytes captured by a query, with the capture's ID.

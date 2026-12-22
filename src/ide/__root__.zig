@@ -5,6 +5,7 @@ pub const commands = @import("commands.zig");
 pub const default_bindings = @import("default_bindings.zig");
 pub const default_layout = @import("default_layout.zig");
 pub const views = @import("views.zig");
+pub const font_settings = @import("font_settings.zig");
 pub const Frame = @import("Frame.zig");
 pub const unsaved = @import("unsaved.zig");
 pub const user_file = @import("user_file.zig");
@@ -20,6 +21,7 @@ test {
     _ = @import("_test/menu_bar.zig");
     _ = @import("_test/focus_panel.zig");
     _ = @import("_test/user_file.zig");
+    _ = @import("_test/themes.zig");
     _ = @import("_test/code_colors.zig");
     _ = @import("_test/query.zig");
     _ = @import("_test/text.zig");

@@ -3,7 +3,6 @@
 
 const std = @import("std");
 const core = @import("../../ui/core/__root__.zig");
-const dark_theme = @import("../../ui/dark_theme.zig");
 const fonts = @import("../../ui/core/_test/fonts.zig");
 const harness = @import("../../ui/core/_test/harness.zig");
 const Frame = @import("../Frame.zig");
@@ -24,7 +23,7 @@ pub const Fixture = struct {
         const code = try fonts.open(&self.cache, fonts.consolas);
         try self.frame.init(testing.allocator, .{ .main = main, .code = code }, null);
         self.h = .init(&self.cache);
-        self.h.theme = dark_theme.theme;
+        self.h.theme = self.frame.theme;
     }
 
     pub fn deinit(self: *Fixture) void {
@@ -44,6 +43,7 @@ pub const Fixture = struct {
 
     pub fn step(self: *Fixture) !void {
         try self.frame.beginFrame(&self.h.events, self.h.events_arena.allocator());
+        self.h.theme = self.frame.theme;
         const ui = try self.h.begin();
         try self.frame.build(ui, 96);
         try self.h.end();

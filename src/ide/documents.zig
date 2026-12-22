@@ -20,6 +20,8 @@ pub const Document = struct {
     /// The folds of the text at the buffer's version `folds_version`.
     folds: []editor.Fold = &.{},
     folds_version: ?u64 = null,
+    /// The syntax tree they were read from (`Syntax.generation`).
+    folds_tree: u64 = 0,
 };
 
 /// What keeps a file from being read.

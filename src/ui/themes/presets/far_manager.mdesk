@@ -1,0 +1,64 @@
+// The RAD Debugger's "Far Manager" theme, from `RD_ThemePresetTable`
+// (`src/raddbg/raddbg.mdesk`), commit d33d0a49 of EpicGames/raddebugger;
+// MIT, Copyright (c) Epic Games Tools. Copied as it is; edit it only to
+// follow that table.
+theme:
+{
+  theme_color:{tags: background, value: 0x000080ff}
+  theme_color:{tags: "pop background", value: 0x8080ff}
+  theme_color:{tags: "fresh background", value: 0x31393dff}
+  theme_color:{tags: "match background", value: 0x31393dff}
+  theme_color:{tags: border, value: 0x8080ff}
+  theme_color:{tags: text, value: 0xffffffff}
+  theme_color:{tags: "weak text", value: 0xffffffff}
+  theme_color:{tags: "good text", value: 0x00ff00ff}
+  theme_color:{tags: "neutral text", value: 0x00ffffff}
+  theme_color:{tags: "bad text", value: 0xff0000ff}
+  theme_color:{tags: hover, value: 0xffffffff}
+  theme_color:{tags: "focus overlay", value: 0xffff0012}
+  theme_color:{tags: "focus border", value: 0xffff00ff}
+  theme_color:{tags: cursor, value: 0xffff00ff}
+  theme_color:{tags: selection, value: 0xffff0018}
+  theme_color:{tags: "inactive background", value: 0x0000002f}
+  theme_color:{tags: drop_shadow, value: 0x0000007f}
+  theme_color:{tags: "good_pop background", value: 0x6c17ff}
+  theme_color:{tags: "good_pop border", value: 0x6c17ff}
+  theme_color:{tags: "bad_pop background", value: 0xff0000ff}
+  theme_color:{tags: code_default, value: 0xffffffff}
+  theme_color:{tags: code_symbol, value: 0xffffff}
+  theme_color:{tags: code_type, value: 0x00ff00ff}
+  theme_color:{tags: code_local, value: 0x00ffffff}
+  theme_color:{tags: code_register, value: 0xff00ffff}
+  theme_color:{tags: code_keyword, value: 0xffffffff}
+  theme_color:{tags: code_delimiter_or_operator, value: 0xffffffff}
+  theme_color:{tags: code_numeric, value: 0xffff00ff}
+  theme_color:{tags: code_numeric_alt_digit_group, value: 0xffff00ff}
+  theme_color:{tags: code_string, value: 0xffff00ff}
+  theme_color:{tags: code_meta, value: 0xff0000ff}
+  theme_color:{tags: code_comment, value: 0x008080ff}
+  theme_color:{tags: line_info_0, value: 0x8080ff}
+  theme_color:{tags: line_info_1, value: 0x800080ff}
+  theme_color:{tags: line_info_2, value: 0x800000ff}
+  theme_color:{tags: line_info_3, value: 0x08000ff}
+  theme_color:{tags: thread_0, value: 0xffff00ff}
+  theme_color:{tags: thread_1, value: 0x00ff00ff}
+  theme_color:{tags: thread_unwound, value: 0x00ffffff}
+  theme_color:{tags: thread_error, value: 0xff0000ff}
+  theme_color:{tags: breakpoint, value: 0xff0000ff}
+  theme_color:{tags: "menu_bar background", value: 0x008080ff}
+  theme_color:{tags: "menu_bar border", value: 0x8080ff}
+  theme_color:{tags: "scroll_bar background", value: 0x008080ff}
+  theme_color:{tags: "implicit background", value: 0x00000000}
+  theme_color:{tags: "implicit border", value: 0x00000000}
+  theme_color:{tags: "hollow background", value: 0x00000000}
+  theme_color:{tags: "hollow border", value: 0xffffff1f}
+  theme_color:{tags: "tab background", value: 0x8080ff}
+  theme_color:{tags: "tab border", value: 0x8080ff}
+  theme_color:{tags: "tab inactive background", value:0}
+  theme_color:{tags: "tab auto background", value: 0x800000ff}
+  theme_color:{tags: "tab auto border", value: 0x8080ff}
+  theme_color:{tags: "tab auto inactive background", value: 0x300000ff}
+  theme_color:{tags: "tab auto inactive border", value: 0x8080ff}
+  theme_color:{tags: "drop_site background", value: 0x80ff}
+  theme_color:{tags: "drop_site border", value: 0xffffff}
+}

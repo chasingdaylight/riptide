@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const core = @import("../../core/__root__.zig");
-const dark_theme = @import("../../dark_theme.zig");
+const themes = @import("../../themes/__root__.zig");
 const fonts = @import("../../core/_test/fonts.zig");
 const harness = @import("../../core/_test/harness.zig");
 const widgets = @import("../../widgets/__root__.zig");
@@ -41,6 +41,7 @@ pub const Fixture = struct {
     left: *Panel,
     right: *Panel,
     main: font.Tag,
+    theme_arena: std.heap.ArenaAllocator,
 
     /// A tree of two panels side by side: tabs a and b on the left, c on
     /// the right.
@@ -49,7 +50,10 @@ pub const Fixture = struct {
         errdefer self.cache.deinit();
         const main = try fonts.open(&self.cache, fonts.segoe);
         self.h = .init(&self.cache);
-        self.h.theme = dark_theme.theme;
+        self.theme_arena = .init(testing.allocator);
+        errdefer self.theme_arena.deinit();
+        const none: themes.Settings = .init(testing.allocator);
+        self.h.theme = try none.build(self.theme_arena.allocator());
         self.tree = try .init(testing.allocator, .x);
         self.left = self.tree.root;
         self.right = try self.tree.split(self.left, .right);
@@ -69,6 +73,7 @@ pub const Fixture = struct {
         self.tree.deinit();
         self.h.deinit();
         self.cache.deinit();
+        self.theme_arena.deinit();
     }
 
     /// A frame built; the commands it asks for wait.

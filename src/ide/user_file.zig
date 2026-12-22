@@ -2,8 +2,9 @@
 //! `%APPDATA%\riptide\default.riptide_user` unless another is named, as the
 //! RAD Debugger keeps its windows in `%APPDATA%\raddbg\default.raddbg_user`
 //! (`rd_init`, `src/raddbg/raddbg_core.c`, commit d33d0a49 of
-//! EpicGames/raddebugger). It holds the layout and the key bindings as
-//! config text (`panels.config`, `commands.KeyMap`).
+//! EpicGames/raddebugger). It holds the layout, the key bindings, the theme
+//! and the fonts as config text (`panels.config`, `commands.KeyMap`,
+//! `themes.Settings`, `font_settings`).
 
 const std = @import("std");
 
