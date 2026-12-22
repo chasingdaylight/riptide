@@ -224,7 +224,7 @@ The port, in the order it is built. The sizes are the reference's lines of C, he
 | --- | --- | --- | --- | --- |
 | PE images | the readers of `pe` and `coff` (not their writers, which are its linker's) | 6,100 | rstd (`rstd.pe`) | #233 |
 | PDB files | the readers of `msf` and `pdb` | 2,800 | rstd (`rstd.pdb`) | #234 |
-| CodeView | the readers of `codeview` | 9,000 | rstd | #235 |
+| CodeView | the readers of `codeview` | 9,000 | rstd (`rstd.codeview`) | #235 |
 | RDI, its reader | `lib_rdi`, `rdi` | 8,200 | rstd | #236 |
 | RDI, its maker | `lib_rdi_make`, `rdi_make` | 7,500 | rstd | #237 |
 | PDB to RDI | `rdi_from_pdb`, `rdi_from_codeview`; run by `riptide rdi` | 6,500 | rstd; the command in `src/debug` | #238 to #240 |
