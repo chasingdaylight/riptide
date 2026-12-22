@@ -39,15 +39,15 @@ test "tokens: identifiers, numbers, strings, maximum munch of symbols" {
     defer f.deinit();
     // `<<=` is not among the reference's symbols: it is `<<` and `=`
     const text = "a->b <<= 0x1F + 'c' \"s\\\"t\" 1.5e3 ns::f<int> -- rest";
-    const toks = try eval.token.fromText(f.arena.allocator(), text);
+    const tokens = try eval.token.fromText(f.arena.allocator(), text);
     const want = [_]struct { core.TokenKind, []const u8 }{
         .{ .identifier, "a" },  .{ .symbol, "->" },             .{ .identifier, "b" },
         .{ .symbol, "<<" },     .{ .symbol, "=" },              .{ .numeric, "0x1F" },
         .{ .symbol, "+" },      .{ .char_literal, "'c'" },      .{ .string_literal, "\"s\\\"t\"" },
         .{ .numeric, "1.5e3" }, .{ .identifier, "ns::f<int>" },
     };
-    try testing.expectEqual(want.len, toks.len);
-    for (want, toks) |w, t| {
+    try testing.expectEqual(want.len, tokens.len);
+    for (want, tokens) |w, t| {
         try testing.expectEqual(w[0], t.kind);
         try testing.expectEqualStrings(w[1], eval.token.str(text, t));
     }

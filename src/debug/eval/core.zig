@@ -6,6 +6,7 @@
 //! Trees end in nil nodes (`expr_nil`, `irnode_nil`), as in the reference:
 //! a node's missing child, sibling or reference is the nil node, never
 //! null, and the nil nodes are never written.
+// cspell:ignore irext irnode irtree vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -89,7 +90,7 @@ pub const MsgList = struct {
     }
 
     /// `e_msgf`.
-    pub fn pushf(list: *MsgList, a: Allocator, kind: MsgKind, range: Range, comptime fmt: []const u8, args: anytype) Allocator.Error!void {
+    pub fn pushPrint(list: *MsgList, a: Allocator, kind: MsgKind, range: Range, comptime fmt: []const u8, args: anytype) Allocator.Error!void {
         try list.push(a, kind, range, try a.print(fmt, args));
     }
 
@@ -386,8 +387,8 @@ pub const IrExtFn = *const fn (c: *Ctx, a: Allocator, expr: *Expr, irtree: *cons
 pub const AccessFn = *const fn (c: *Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *Expr, lhs_irtree: *const IrTreeAndType) Error!IrTreeAndType;
 /// `E_TYPE_EXPAND_INFO_FUNCTION_SIG`.
 pub const ExpandInfoFn = *const fn (c: *Ctx, a: Allocator, eval: Eval, filter: []const u8) Error!TypeExpandInfo;
-/// `E_TYPE_EXPAND_RANGE_FUNCTION_SIG`: fills `evals_out`, one per index.
-pub const ExpandRangeFn = *const fn (c: *Ctx, a: Allocator, user_data: ?*anyopaque, eval: Eval, filter: []const u8, idx_range: Range, evals_out: []Eval) Error!void;
+/// `E_TYPE_EXPAND_RANGE_FUNCTION_SIG`: fills `out`, one evaluation per index.
+pub const ExpandRangeFn = *const fn (c: *Ctx, a: Allocator, user_data: ?*anyopaque, eval: Eval, filter: []const u8, idx_range: Range, out: []Eval) Error!void;
 /// `E_TYPE_EXPAND_ID_FROM_NUM_FUNCTION_SIG`.
 pub const ExpandIdFromNumFn = *const fn (user_data: ?*anyopaque, num: u64) u64;
 /// `E_TYPE_EXPAND_NUM_FROM_ID_FUNCTION_SIG`.

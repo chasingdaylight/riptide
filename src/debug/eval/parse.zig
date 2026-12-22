@@ -148,7 +148,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                 if (t.kind == .identifier and std.mem.eql(u8, ts, "cast")) cast: {
                     const open = token.at(tokens, it + 1);
                     if (!std.mem.eql(u8, token.str(text, open), "(")) {
-                        try result.msgs.pushf(a, .malformed_input, t.range, "Expected `(` following `cast`.", .{});
+                        try result.msgs.pushPrint(a, .malformed_input, t.range, "Expected `(` following `cast`.", .{});
                         break :cast;
                     }
                     it += 2;
@@ -156,10 +156,10 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                     result.msgs.concatInPlace(&type_parse.msgs);
                     it = type_parse.last_token;
                     if (!isSym(text, token.at(tokens, it), ")")) {
-                        try result.msgs.pushf(a, .malformed_input, t.range, "Missing `)`.", .{});
+                        try result.msgs.pushPrint(a, .malformed_input, t.range, "Missing `)`.", .{});
                     }
                     if (type_parse.expr == nil) {
-                        try result.msgs.pushf(a, .malformed_input, t.range, "Expected type in `cast(...)`.", .{});
+                        try result.msgs.pushPrint(a, .malformed_input, t.range, "Expected type in `cast(...)`.", .{});
                     } else {
                         kind = .cast;
                         prec = 2;
@@ -214,7 +214,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                         atom_is_maybe_cast = true;
                         got_new_atom = true;
                         if (!isSym(text, token.at(tokens, it), ")")) {
-                            try result.msgs.pushf(a, .malformed_input, t.range, "Missing `)`.", .{});
+                            try result.msgs.pushPrint(a, .malformed_input, t.range, "Missing `)`.", .{});
                         } else {
                             it += 1;
                         }
@@ -232,7 +232,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                         it = nested.last_token;
                         got_new_atom = true;
                         if (nested.expr == nil) {
-                            try result.msgs.pushf(a, .malformed_input, t.range, "Expected expression following `[`.", .{});
+                            try result.msgs.pushPrint(a, .malformed_input, t.range, "Expected expression following `[`.", .{});
                         } else {
                             const type_expr = try expr_.push(a, .type_ident, t.range);
                             type_expr.type_key = try keys.consPtr(c, c.base.primary_module.arch, keys.basic(.u64), 1, 0);
@@ -244,7 +244,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                             expr_.pushChild(atom, cast);
                         }
                         if (!isSym(text, token.at(tokens, it), "]")) {
-                            try result.msgs.pushf(a, .malformed_input, t.range, "Missing `]`.", .{});
+                            try result.msgs.pushPrint(a, .malformed_input, t.range, "Missing `]`.", .{});
                         } else {
                             it += 1;
                         }
@@ -274,7 +274,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                                 atom.disambiguator = token.str(text, num);
                                 it += 2;
                             } else {
-                                try result.msgs.pushf(a, .malformed_input, num.range, "Expected disambiguating number after `#`.", .{});
+                                try result.msgs.pushPrint(a, .malformed_input, num.range, "Expected disambiguating number after `#`.", .{});
                             }
                         }
                     }
@@ -315,7 +315,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                             atom.value.int = if (raw.len > 0) raw[0] else 0;
                             got_new_atom = true;
                         } else {
-                            try result.msgs.pushf(a, .malformed_input, t.range, "Malformed character literal.", .{});
+                            try result.msgs.pushPrint(a, .malformed_input, t.range, "Malformed character literal.", .{});
                         }
                     }
                 }
@@ -363,7 +363,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                     expr_.pushChild(atom, rhs);
                     it += 1;
                 } else {
-                    try result.msgs.pushf(a, .malformed_input, t.range, "Missing member name after `{s}`.", .{ts});
+                    try result.msgs.pushPrint(a, .malformed_input, t.range, "Missing member name after `{s}`.", .{ts});
                 }
             }
             if (isSym(text, t, "[")) {
@@ -379,7 +379,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                     expr_.pushChild(atom, idx_parse.expr);
                 }
                 if (!isSym(text, token.at(tokens, it), "]")) {
-                    try result.msgs.pushf(a, .malformed_input, t.range, "Unclosed `[`.", .{});
+                    try result.msgs.pushPrint(a, .malformed_input, t.range, "Unclosed `[`.", .{});
                 } else {
                     it += 1;
                 }
@@ -403,7 +403,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                 atom = call;
                 const close = token.at(tokens, it);
                 if (!isSym(text, close, ")")) {
-                    try result.msgs.pushf(a, .malformed_input, t.range, "Unclosed `(`.", .{});
+                    try result.msgs.pushPrint(a, .malformed_input, t.range, "Unclosed `(`.", .{});
                     call.range.max = text.len;
                 } else {
                     call.range = call.range.join(close.range);
@@ -416,7 +416,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                 result.msgs.concatInPlace(&type_parse.msgs);
                 it = type_parse.last_token;
                 if (type_parse.expr == nil) {
-                    try result.msgs.pushf(a, .malformed_input, t.range, "Expected type following `as`.", .{});
+                    try result.msgs.pushPrint(a, .malformed_input, t.range, "Expected type following `as`.", .{});
                 } else {
                     const rhs = atom;
                     atom = try expr_.push(a, .cast, t.range);
@@ -442,7 +442,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                 expr_.pushChild(atom, rhs);
             }
         } else if (prefixes.items.len != 0) {
-            try result.msgs.pushf(a, .malformed_input, prefixes.items[prefixes.items.len - 1].range, "Missing expression.", .{});
+            try result.msgs.pushPrint(a, .malformed_input, prefixes.items[prefixes.items.len - 1].range, "Missing expression.", .{});
         }
 
         // binary operators and the ternary
@@ -468,11 +468,11 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                     it = rhs_parse.last_token;
                     if (rhs_parse.expr == nil and bin_kind == .mul) {
                         // an unfinished `*` is a pointer type
-                        const ptee = atom;
+                        const target = atom;
                         atom = try expr_.push(a, .ptr, t.range);
-                        expr_.pushChild(atom, ptee);
+                        expr_.pushChild(atom, target);
                     } else if (rhs_parse.expr == nil) {
-                        try result.msgs.pushf(a, .malformed_input, t.range, "Missing right-hand-side of `{s}`.", .{ts});
+                        try result.msgs.pushPrint(a, .malformed_input, t.range, "Missing right-hand-side of `{s}`.", .{ts});
                     } else {
                         const lhs = atom;
                         atom = try expr_.push(a, bin_kind, t.range);
@@ -486,12 +486,12 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                 var mid = try fromTokens(c, a, text, tokens, it, max_precedence, 1);
                 it = mid.last_token;
                 result.msgs.concatInPlace(&mid.msgs);
-                if (mid.expr == nil) try result.msgs.pushf(a, .malformed_input, t.range, "Expected expression after `?`.", .{});
+                if (mid.expr == nil) try result.msgs.pushPrint(a, .malformed_input, t.range, "Expected expression after `?`.", .{});
                 var got_colon = false;
                 var colon: Token = .{};
                 const colon_maybe = token.at(tokens, it);
                 if (!isSym(text, colon_maybe, ":")) {
-                    try result.msgs.pushf(a, .malformed_input, t.range, "Expected `:` after `?`.", .{});
+                    try result.msgs.pushPrint(a, .malformed_input, t.range, "Expected `:` after `?`.", .{});
                 } else {
                     got_colon = true;
                     colon = colon_maybe;
@@ -501,7 +501,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                 if (got_colon) {
                     it = rhs.last_token;
                     result.msgs.concatInPlace(&rhs.msgs);
-                    if (rhs.expr == nil) try result.msgs.pushf(a, .malformed_input, colon.range, "Expected expression after `:`.", .{});
+                    if (rhs.expr == nil) try result.msgs.pushPrint(a, .malformed_input, colon.range, "Expected expression after `:`.", .{});
                 }
                 if (atom != nil and mid.expr != nil and rhs.expr != nil) {
                     const lhs = atom;

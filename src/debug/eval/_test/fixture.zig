@@ -1,6 +1,6 @@
 //! What the evaluator's tests share: a context over the debug information
 //! of one of rstd's test programs, converted from its PDB in the test.
-// cspell:ignore frompdb
+// cspell:ignore frompdb vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

@@ -3,6 +3,7 @@
 //! codes. Ported from the RAD Debugger's `eval/eval.mdesk` (whose metagen
 //! writes `eval/generated/eval.meta.h` and `eval.meta.c`) at d33d0a49 (MIT;
 //! Epic Games Tools); written out here by hand as plain data, not generated.
+// cspell:ignore bswap grtr lref rref symbolof
 
 /// `E_TokenKind`.
 pub const TokenKind = enum(u8) {

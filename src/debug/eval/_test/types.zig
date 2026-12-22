@@ -113,8 +113,8 @@ test "constructed types: pointers, arrays, their sizes, names and matches" {
     try testing.expectEqual(@as(u64, 16), keys.byteSizeFromKey(c, arr));
     const parr = try keys.consPtr(c, .x64, arr, 1, 0);
     try testing.expectEqualStrings("int32 (*)[4]", try f.typeString(parr));
-    const arrp = try keys.consArray(c, try keys.consPtr(c, .x64, keys.basic(.u8), 1, 0), 3, 0);
-    try testing.expectEqualStrings("uint8 *[3]", try f.typeString(arrp));
+    const ptr_array = try keys.consArray(c, try keys.consPtr(c, .x64, keys.basic(.u8), 1, 0), 3, 0);
+    try testing.expectEqualStrings("uint8 *[3]", try f.typeString(ptr_array));
     const many = try keys.consPtr(c, .x64, keys.basic(.u8), 16, 0);
     try testing.expectEqualStrings("uint8 *.16", try f.typeString(many));
 

@@ -4,6 +4,7 @@
 //! `eval/eval_types.c` ("type key traversal", "type comparisons",
 //! `e_default_expansion_type_from_key`, `e_expand_rule_from_type_key`) at
 //! d33d0a49 (MIT; Epic Games Tools).
+// cspell:ignore lref rref
 
 const std = @import("std");
 const core = @import("../core.zig");
