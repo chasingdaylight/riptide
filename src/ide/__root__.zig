@@ -12,5 +12,6 @@ test {
     _ = @import("_test/frame.zig");
     _ = @import("_test/keys.zig");
     _ = @import("_test/palette.zig");
+    _ = @import("_test/menus.zig");
     _ = @import("_test/user_file.zig");
 }

@@ -21,7 +21,8 @@ const flag = core.box_flag;
 const tab_menu_key = "###tab_menu";
 
 /// A command's button: its display name, from `frame`'s table, or else a
-/// view's title or the name (`rd_cmd_spec_button`).
+/// view's title or the name, and its bindings at the right when `frame`
+/// has them (`rd_cmd_spec_button`). The bindings take their own clicks.
 pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8) core.Error!core.Signal {
     const title = if (cmds.Spec.fromName(frame.specs, name)) |s|
         s.display_name
@@ -32,8 +33,28 @@ pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8) core.Error!c
     _ = try ui.push(.parent, box);
     _ = try ui.push(.pref_height, .pct(1, 0));
     _ = try ui.spacer(ui.em(1, 1));
-    _ = try ui.setNext(.pref_width, .textDim(10, 1));
-    _ = try widgets.label(ui, title);
+    {
+        _ = try ui.push(.pref_width, .textDim(10, 1));
+        defer _ = ui.pop(.pref_width);
+        _ = try widgets.label(ui, title);
+        _ = try ui.spacer(.pct(1, 0));
+        if (frame.bindings) |ctx| {
+            _ = try ui.setNext(.flags, flag.clickable);
+            _ = try ui.setNext(.group_key, .zero);
+            _ = try ui.push(.pref_width, .childrenSum(1));
+            _ = try ui.push(.font_size, ui.top(.font_size) * 0.95);
+            _ = try ui.pushTag("weak");
+            defer {
+                _ = ui.popTag();
+                _ = ui.pop(.font_size);
+                _ = ui.pop(.pref_width);
+            }
+            _ = try ui.namedRowBegin("###bindings");
+            try cmds.binding_buttons.bindingButtons(ui, ctx, name, "", std.math.maxInt(usize), .{ .add_new = true });
+            _ = ui.namedRowEnd();
+        }
+    }
+    _ = try ui.spacer(ui.em(1, 1));
     _ = ui.pop(.pref_height);
     _ = ui.pop(.parent);
     return ui.signalFromBox(box);

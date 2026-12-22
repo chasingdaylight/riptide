@@ -280,8 +280,12 @@ fn addButton(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: 
     if (sig.hovering() and !ui.anyCtxMenuIsOpen()) {
         try ui.tooltipBegin();
         ui.tooltip_anchor_key = box.key;
+        _ = try ui.setNext(.pref_width, .childrenSum(1));
+        _ = try ui.rowBegin();
         _ = try ui.setNext(.pref_width, .textDim(10, 1));
         _ = try ui.buildBoxFromString(flag.draw_text, "Open New Tab");
+        if (frame.bindings) |ctx| try cmds.binding_buttons.bindingButtons(ui, ctx, cmds.Lister.open_tab, "", 1, .{ .no_edit = true });
+        _ = ui.rowEnd();
         try ui.tooltipEnd();
     }
 }
