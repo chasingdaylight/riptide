@@ -39,11 +39,12 @@ pub const TabState = struct {
     settings: text_settings.State = .{},
 };
 
-/// The document of `tab`: its file, read when first shown.
-pub fn document(fr: *Frame, tab: *const Tab) documents.OpenError!*documents.Document {
+/// The document of `tab`: its file, read when first shown; null while a
+/// large file is read on a thread of its own.
+pub fn document(fr: *Frame, tab: *const Tab) documents.OpenError!?*documents.Document {
     if (fr.documents.find(tab.expr)) |d| return d;
     const io = fr.io orelse return error.CannotRead;
-    return fr.documents.open(io, tab.expr);
+    return fr.documents.request(io, tab.expr);
 }
 
 fn frameOf(user: ?*anyopaque) ?*Frame {
@@ -94,7 +95,13 @@ pub fn build(ctx: Context) core.Error!void {
         const outcome = try query_bar.build(s, q, .{ .min = .{ .x = 0, .y = 0 }, .max = .{ .x = dim.x, .y = row_h } }, fr.fonts.main, fr.fonts.code);
         try answer(fr, ctx.tab, st, doc, outcome);
     }
-    const d = doc orelse return if (failed) |err| missing(ctx, err) else message(ctx, "No file is open in this tab.");
+    const d = doc orelse {
+        if (failed) |err| return missing(ctx, err);
+        if (ctx.tab.expr.len == 0) return message(ctx, "No file is open in this tab.");
+        // frames go on while the file is read, to show it when it is
+        s.is_animating = true;
+        return message(ctx, try s.buildArena().print("Reading \"{s}\".", .{ctx.tab.expr}));
+    };
 
     const size = if (st.font_size == 0) main_size else st.font_size;
     const bar_h = main_size * 2;
