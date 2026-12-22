@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
+const annotations = @import("annotations.zig");
 const core = @import("../core/__root__.zig");
 const debug_margins = @import("debug_margins.zig");
 const margin = @import("margin.zig");
@@ -84,6 +85,10 @@ pub const Params = struct {
     debug: ?[]const debug_margins.Mark = null,
     /// Each of those margins' width.
     margin_width: f32 = 0,
+    /// The notes of the column before the numbers, by line, and its width;
+    /// no column for a width of 0.
+    annotations: []const annotations.Annotation = &.{},
+    annotation_width: f32 = 0,
 
     /// The width of the debugger's margins together; 0 without them.
     fn marginsWidth(self: *const Params) f32 {
@@ -139,9 +144,9 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
     _ = try ui.push(.focus_active, .off);
     defer _ = ui.pop(.focus_active);
 
-    // the debugger's margins, the line numbers, then their background
+    // the debugger's margins, the notes, the line numbers, then their background
     const margins_w = p.marginsWidth();
-    const gutter = margins_w + p.line_num_width;
+    const gutter = margins_w + p.annotation_width + p.line_num_width;
     var debug_click: ?debug_margins.Click = null;
     if (p.debug) |marks| debug_click = try debug_margins.build(ui, top, .{
         .marks = marks,
@@ -153,11 +158,21 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         .font = p.font,
         .font_size = p.font_size,
     });
+    if (p.annotation_width > 0) try annotations.build(ui, .{
+        .notes = p.annotations,
+        .rows = p.rows,
+        .parts = p.parts,
+        .line_height = p.line_height,
+        .width = p.annotation_width,
+        .float_off = p.margin_float_off + margins_w,
+        .font = p.font,
+        .font_size = p.font_size,
+    });
     var fold: ?u64 = null;
     if (p.line_num_width > 0) {
         _ = try ui.pushTag("floating");
         defer _ = ui.popTag();
-        _ = try ui.setNext(.fixed_x, @floor(p.margin_float_off + margins_w));
+        _ = try ui.setNext(.fixed_x, @floor(p.margin_float_off + margins_w + p.annotation_width));
         _ = try ui.setNext(.pref_width, .px(p.line_num_width, 1));
         _ = try ui.setNext(.pref_height, .px(all_height, 1));
         _ = try ui.setNext(.flags, flag.draw_side_right);
