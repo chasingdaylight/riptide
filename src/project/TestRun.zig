@@ -10,6 +10,8 @@
 //! `results`, `log` and `end` under `mutex`; the interface takes them with
 //! `snapshot` and `takeLog`.
 
+// cspell:ignore Uncancelable
+
 const std = @import("std");
 const results_mod = @import("test_results.zig");
 const binary = @import("test_run/binary.zig");
@@ -193,7 +195,6 @@ pub fn startProcess(self: *TestRun, argv: []const []const u8) (Allocator.Error |
     o.split_errors = true;
     return Process.start(self.gpa, self.io, argv, o);
 }
-
 
 fn runAll(self: *TestRun) Allocator.Error!Process.End {
     const built = (try configure.build(self, self.options.argv)) orelse return if (self.stopping()) .stopped else .{ .exited = 1 };
