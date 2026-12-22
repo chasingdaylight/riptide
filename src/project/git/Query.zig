@@ -36,13 +36,25 @@ pub fn prefix(arena: Allocator, folder: []const u8) Allocator.Error![]const []co
 
 /// Runs `git` with `args` in `folder`, which is absolute.
 pub fn start(gpa: Allocator, io: Io, folder: []const u8, args: []const []const u8, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!Query {
+    return startFed(gpa, io, folder, args, null, options);
+}
+
+/// Runs `git` with `args` in `folder`, which is absolute, with `input`, if
+/// given, as its standard input (`blame --contents -`).
+pub fn startFed(gpa: Allocator, io: Io, folder: []const u8, args: []const []const u8, input: ?[]const u8, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!Query {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const argv = try std.mem.concat(arena.allocator(), []const u8, &.{ try prefix(arena.allocator(), folder), args });
     var o = options;
     o.split_errors = true;
-    o.input = false;
-    return .{ .gpa = gpa, .process = try Process.start(gpa, io, argv, o) };
+    o.input = input != null;
+    const process = try Process.start(gpa, io, argv, o);
+    errdefer process.finish();
+    if (input) |bytes| {
+        try process.write(bytes);
+        process.closeInput();
+    }
+    return .{ .gpa = gpa, .process = process };
 }
 
 /// Takes what came; how it ended, once it has, its output kept in the

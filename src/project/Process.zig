@@ -124,6 +124,15 @@ pub fn write(self: *Process, bytes: []const u8) Allocator.Error!void {
     self.input_ready.signal(self.io);
 }
 
+/// Closes standard input once what was given is written; what is given
+/// after is dropped.
+pub fn closeInput(self: *Process) void {
+    self.mutex.lockUncancelable(self.io);
+    defer self.mutex.unlock(self.io);
+    self.input_closed = true;
+    self.input_ready.broadcast(self.io);
+}
+
 /// Moves the output that came since the last call to the end of `out`;
 /// how the process ended, null while it runs.
 pub fn take(self: *Process, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!?End {
