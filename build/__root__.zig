@@ -26,8 +26,9 @@ pub fn build(b: *std.Build) !void {
     // rstd (vendor/rstd): rgl draws the interface; no Vulkan back end yet
     const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none });
     rstd_mod.addImportToModule(mod);
-    // reads forms (src/code)
+    // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
     mod.addImport("tree_sitter", tree_sitter.module(b, target, optimize));
+    mod.addImport("tree_sitter_queries", tree_sitter.queriesModule(b));
 
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
     b.installArtifact(exe);
