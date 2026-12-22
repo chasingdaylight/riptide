@@ -113,6 +113,7 @@ pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) 
         session.setFormHandler(event, trimmed) catch |err| return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             error.BadName => try arena.print("\"{s}\" cannot name a function: " ++ bad_name ++ ".", .{trimmed}),
+            error.Clash => clash(arena, session, trimmed, .function),
         };
         return null;
     };
@@ -121,6 +122,7 @@ pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) 
             error.OutOfMemory => error.OutOfMemory,
             error.BadName => try arena.print("\"{s}\" cannot name a function: " ++ bad_name ++ ".", .{trimmed}),
             error.NoSuchEvent => try arena.print("A {s} has no such event.", .{session.controls.items[index].kind.info().label}),
+            error.Clash => clash(arena, session, trimmed, .function),
         };
         return null;
     }
@@ -130,12 +132,22 @@ pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) 
                 error.OutOfMemory => error.OutOfMemory,
                 error.BadName => try arena.print("\"{s}\" cannot be a name: " ++ bad_name ++ ".", .{trimmed}),
                 error.DuplicateName => try arena.print("Another control is named \"{s}\".", .{trimmed}),
+                error.Clash => clash(arena, session, trimmed, .control),
             };
             return null;
         },
         .text => setText(arena, session, index, text),
         else => null,
     };
+}
+
+/// Why C refuses `name` for a control or a function
+fn clash(arena: Allocator, session: *const Session, name: []const u8, as: Session.NameUse) Allocator.Error!?[]const u8 {
+    var out: std.Io.Writer.Allocating = .init(arena);
+    const with = session.cClashOf(name, as) orelse return "";
+    with.say(&out.writer, name) catch return error.OutOfMemory;
+    out.writer.writeByte('.') catch return error.OutOfMemory;
+    return out.written();
 }
 
 fn setText(arena: Allocator, session: *Session, index: ?usize, text: []const u8) Allocator.Error!?[]const u8 {

@@ -59,6 +59,9 @@ pub fn find(reader: *Reader, body: Node, header: Node) read.Error!read.Found {
         if (!syntax.is(braces.*, "initializer_list")) return reader.fail(braces.*, "a row is {{ fields }}, not {s}", .{reader.text(braces.*)});
     }
 
+    const description_declarator = syntax.field(description_node, "declarator") orelse return reader.fail(description_node, "the form has no name", .{});
+    const description_name = reader.text(description_declarator);
+
     // the description names the table and its size
     const description_value = syntax.field(description_node, "value") orelse return reader.fail(description_node, "the form has no fields", .{});
     if (!syntax.is(description_value, "initializer_list")) return reader.fail(description_value, "the form is {{ fields }}", .{});
@@ -113,7 +116,16 @@ pub fn find(reader: *Reader, body: Node, header: Node) read.Error!read.Found {
         .prefix = if (std.mem.endsWith(u8, count, "COUNT")) count[0 .. count.len - "COUNT".len] else "",
         .prototypes = scan.prototypes.items,
         .prototype_anchor = anchor,
+        .c_names = try own(reader.arena, &.{ table_name, description_name }, scan.defines.items),
     };
+}
+
+/// The names the form's files declare besides its controls, count and handlers
+fn own(arena: std.mem.Allocator, body: []const []const u8, defines: []const []const u8) error{OutOfMemory}![]const []const u8 {
+    const all = try arena.alloc([]const u8, body.len + defines.len);
+    @memcpy(all[0..body.len], body);
+    @memcpy(all[body.len..], defines);
+    return all;
 }
 
 /// Whether the declaration's type is the type named `name`
@@ -128,6 +140,8 @@ const Scan = struct {
     count: []const u8,
     enumeration: ?Node = null,
     prototypes: std.ArrayList(Layout.Prototype) = .empty,
+    /// The names of the header's macros, its guard among them
+    defines: std.ArrayList([]const u8) = .empty,
     /// The end of the line of `extern const RiptideFormDesc NAME_form;`
     extern_end: ?u32 = null,
 
@@ -136,6 +150,8 @@ const Scan = struct {
         for (try syntax.children(self.reader.arena, node)) |c| {
             if (syntax.is(c, "preproc_ifdef") or syntax.is(c, "preproc_if")) {
                 try self.walk(c);
+            } else if (syntax.is(c, "preproc_def")) {
+                if (syntax.field(c, "name")) |name| try self.defines.append(self.reader.arena, self.reader.text(name));
             } else if (syntax.is(c, "enum_specifier")) {
                 self.enumerationOf(c);
             } else if (syntax.is(c, "declaration")) {

@@ -13,6 +13,7 @@ const Source = @import("Source.zig");
 const literal = @import("literal.zig");
 const read_c = @import("read_c.zig");
 const read_zig = @import("read_zig.zig");
+const standard = @import("standard.zig");
 const syntax = @import("syntax.zig");
 
 const ts = syntax.ts;
@@ -71,6 +72,8 @@ pub const Found = struct {
     prefix: []const u8 = "",
     prototypes: []const Layout.Prototype = &.{},
     prototype_anchor: u32 = 0,
+    /// C: the names the files declare besides the controls, the count and the handlers
+    c_names: []const []const u8 = &.{},
 };
 
 /// A tab order's list as each language's finder gives it
@@ -350,9 +353,10 @@ pub const Reader = struct {
         }
         try self.tabCount(form.tab_order, tab_count, found.description);
         if (self.language == .c) {
-            if (form.cClash()) |clash| {
+            if (form.cClash(.{ .own = found.c_names, .standard = &standard.c_names })) |clash| {
+                const at = clash.control orelse return self.fail(found.description, "{f}", .{Form.Problem{ .c_clash = clash }});
                 self.part = found.rows.part;
-                return self.fail(found.row_nodes[clash.control], "{f}", .{Form.Problem{ .c_clash = clash }});
+                return self.fail(found.row_nodes[at], "{f}", .{Form.Problem{ .c_clash = clash }});
             }
         }
         return .{
@@ -370,6 +374,7 @@ pub const Reader = struct {
                 .prototypes = found.prototypes,
                 .prototype_anchor = found.prototype_anchor,
             },
+            .c_names = found.c_names,
         };
     }
 };

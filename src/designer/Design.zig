@@ -73,7 +73,9 @@ pub fn open(gpa: Allocator, io: Io, file: []const u8) Allocator.Error!Opened {
     };
     const exists = if (Io.Dir.cwd().access(io, where.paths[0], .{})) true else |_| false;
     if (!exists) {
-        const session: Session = try .init(gpa, &new_form);
+        var session: Session = try .init(gpa, &new_form);
+        errdefer session.deinit();
+        session.c_names = try namesOf(arena, &where, null);
         return .{ .design = .{ .gpa = gpa, .session = session, .file_arena = arena_state, .where = where, .base = null } };
     }
     var diagnostic: read.Diagnostic = .{};
@@ -87,7 +89,8 @@ pub fn open(gpa: Allocator, io: Io, file: []const u8) Allocator.Error!Opened {
         arena_state.deinit();
         return .{ .failed = message };
     };
-    const session: Session = try .init(gpa, &source.form);
+    var session: Session = try .init(gpa, &source.form);
+    session.c_names = try namesOf(arena, &where, &source);
     return .{ .design = .{ .gpa = gpa, .session = session, .file_arena = arena_state, .where = where, .base = source } };
 }
 
@@ -125,6 +128,7 @@ pub fn moveTo(self: *Design, file: []const u8, arena: Allocator) Allocator.Error
             return try arena.print("{s} is no name of a form's file: " ++ form_files ++ ".", .{file});
         },
     };
+    self.session.c_names = try namesOf(state.allocator(), &where, null);
     self.file_arena.deinit();
     self.file_arena = state;
     self.where = where;
@@ -141,10 +145,10 @@ pub fn save(self: *Design, io: Io, arena: Allocator) Allocator.Error!?[]const u8
     const a = state.allocator();
     const where = try copyPaths(a, old_where);
     const form = self.session.current();
-    const clash = if (where.language == .c) form.cClash() else null;
+    const base = if (self.base) |*b| b.* else try files.new(a, &where);
+    const clash = if (where.language == .c) form.cClash(base.cNames()) else null;
     const found = form.problem() orelse if (clash) |c| Form.Problem{ .c_clash = c } else null;
     if (found) |problem| return try arena.print("The form was not saved: {f}.", .{problem});
-    const base = if (self.base) |*b| b.* else try files.new(a, &where);
     const written = files.update(a, &base, &form) catch |err| return switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         error.CommentInTheWay => try arena.print("The form was not saved: a comment stands between two names or rows of {s} written on one line; put each on a line of its own.", .{where.paths[0]}),
@@ -159,8 +163,18 @@ pub fn save(self: *Design, io: Io, arena: Allocator) Allocator.Error!?[]const u8
     state = .init(self.gpa);
     self.where = where;
     self.base = written;
+    self.session.c_names = try namesOf(self.file_arena.allocator(), &where, &written);
     self.session.markSaved();
     return null;
+}
+
+/// C: what the form's controls and handlers may not be named, by the files
+/// read or, without them, the ones the template would write; null for Zig
+fn namesOf(arena: Allocator, where: *const files.Paths, base: ?*const Source) Allocator.Error!?Form.CNames {
+    if (where.language != .c) return null;
+    if (base) |b| return b.cNames();
+    const fresh = try files.new(arena, where);
+    return fresh.cNames();
 }
 
 fn copyPaths(arena: Allocator, where: *const files.Paths) Allocator.Error!files.Paths {
