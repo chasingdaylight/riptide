@@ -6,8 +6,8 @@
 //! (`rd_watch_row_info_from_row`, `rd_info_from_watch_row_cell`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools,
 //! for the rows RIPTIDE's collections make: the reference's command rows
-//! and buttons, table lenses, visualizer cells and value editing are not
-//! here.
+//! and buttons, table lenses, visualizer cells and the editing of values
+//! other than a settings entry's text are not here.
 // cspell:ignore irtree cfgs
 
 const std = @import("std");
@@ -134,10 +134,12 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
         try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = row.eval, .pct = 0.65 });
     } else {
-        // the debugger's own text does not expand into characters
-        if (isMeta(space.kind) and value_type.kind == .array) info.can_expand = false;
+        // the debugger's own text does not expand into characters; a
+        // settings entry's is edited in place
+        const own_text = isMeta(space.kind) and value_type.kind == .array;
+        if (own_text) info.can_expand = false;
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
-        try cells.append(a, .{ .eval = row.eval, .pct = 0.65 });
+        try cells.append(a, .{ .flags = .{ .can_edit = own_text and space.kind == Evaluator.space_kind.meta_cfg }, .eval = row.eval, .pct = 0.65 });
     }
     for (cells.items) |*cell| {
         if (cell.kind == .eval and cell.flags.expr and cell.flags.no_eval and info.expr_is_editable) cell.flags.can_edit = true;

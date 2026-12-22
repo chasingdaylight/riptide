@@ -3,7 +3,8 @@
 //! the stopped thread's frames, a click or Return on one selecting it and
 //! going to its line; Registers, the selected frame's; Threads, Processes
 //! and Modules, the engine's, a thread's row selecting it; Breakpoints and
-//! Targets, the project's, each with its switch. After the views of those
+//! Targets, the project's, each with its switch and its text fields
+//! edited in place. After the views of those
 //! names of the RAD Debugger (`RD_WatchTabFastPathTable` of
 //! `src/raddbg/raddbg.mdesk`, `rd_view_ui` of `src/raddbg/raddbg_core.c`),
 //! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
@@ -16,6 +17,7 @@ const text_view = @import("../../text_view.zig");
 const Frame = @import("../../Frame.zig");
 const Evaluator = @import("../Evaluator.zig");
 const collections = @import("../collections.zig");
+const schemas = @import("../schemas.zig");
 const snapshot = @import("../snapshot.zig");
 const table = @import("table.zig");
 
@@ -96,6 +98,31 @@ fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
         try changeEntry(fr, ref, null);
         ev.invalidate();
     }
+    if (out.committed) |e| if (e.watch == null and e.value.space.kind == Evaluator.space_kind.meta_cfg) {
+        if (snapshot.cfgOfSpace(e.value.space)) |ref| try setField(fr, ref, e.value.space.u64s[1], e.text);
+        ev.invalidate();
+    };
+}
+
+/// Member `member` of breakpoint or target `ref` given `text`, as
+/// `rd_commit_eval_value_string` writes a settings entry's value.
+fn setField(fr: *Frame, ref: snapshot.CfgRef, member: u64, text: []const u8) core.Error!void {
+    const io = fr.io orelse return;
+    const m = schemas.member(ref.schema, member) orelse return;
+    const entry = entryOf(ref) orelse return;
+    const p = try fr.projects.get(io);
+    p.setEntryField(io, entry, ref.index, m.name, text) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),
+    };
+}
+
+fn entryOf(ref: snapshot.CfgRef) ?project.debugging.Entry {
+    return switch (ref.schema) {
+        .breakpoint => .breakpoint,
+        .target => .target,
+        else => null,
+    };
 }
 
 /// Breakpoint or target `ref` enabled or disabled, or taken out where
@@ -103,11 +130,7 @@ fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
 fn changeEntry(fr: *Frame, ref: snapshot.CfgRef, on: ?bool) core.Error!void {
     const io = fr.io orelse return;
     const p = try fr.projects.get(io);
-    const entry: project.debugging.Entry = switch (ref.schema) {
-        .breakpoint => .breakpoint,
-        .target => .target,
-        else => return,
-    };
+    const entry = entryOf(ref) orelse return;
     const kept = if (on) |o| p.setEntryEnabled(io, entry, ref.index, o) else p.removeEntry(io, entry, ref.index);
     kept catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -128,10 +151,11 @@ pub fn buildWatch(ctx: Context) core.Error!void {
     const fr = frameOf(ctx) orelse return;
     const out = try build(ctx, fr, "query:watches");
     const io = fr.io orelse return;
-    if (out.committed == null and out.deleted == null) return;
+    const watch: ?table.Committed = if (out.committed) |e| (if (e.watch != null) e else null) else null;
+    if (watch == null and out.deleted == null) return;
     const p = try fr.projects.get(io);
-    const kept = if (out.committed) |e|
-        p.setWatch(io, watchIndex(e.watch, p.settings.debugging.watches.items.len), e.text)
+    const kept = if (watch) |e|
+        p.setWatch(io, watchIndex(e.watch orelse return, p.settings.debugging.watches.items.len), e.text)
     else
         p.removeWatch(io, @intCast(out.deleted orelse return));
     kept catch |err| switch (err) {
