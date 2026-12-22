@@ -5,10 +5,12 @@
 //! floating over the text (`floating.zig`); and the semantic tokens of
 //! the documents shown (`semantic.zig`); going to definitions and
 //! references, renaming, the workspace's symbols (`navigate.zig`), the
-//! outline (`outline.zig`) and formatting (`format.zig`).
+//! outline (`outline.zig`), formatting (`format.zig`) and code actions
+//! (`actions.zig`).
 
 const std = @import("std");
 const rstd = @import("rstd");
+const actions_mod = @import("actions.zig");
 const ask = @import("ask.zig");
 const format_mod = @import("format.zig");
 const navigate = @import("navigate.zig");
@@ -93,6 +95,8 @@ symbols: navigate.Symbols = .{},
 outline: outline_mod.Outline = .{},
 /// A formatting asked for.
 format: format_mod.Format = .{},
+/// The code actions asked for, or listed.
+actions: actions_mod.Actions = .{},
 /// The servers' starts counted when last polled (`Servers.starts`).
 starts_seen: u64 = 0,
 
@@ -109,6 +113,7 @@ pub fn deinit(self: *Assist) void {
     navigate.deinit(self.gpa, &self.nav, &self.symbols);
     self.outline.deinit(self.gpa);
     self.format.deinit(self.gpa);
+    self.actions.deinit(self.gpa);
 }
 
 fn drop(a: *?Answer) void {
@@ -148,6 +153,8 @@ pub fn closeAll(self: *Assist, fr: *Frame) Allocator.Error!void {
     try self.closeCompletion(fr);
     try self.closeCall(fr);
     try self.closeHover(fr);
+    // an answer still to come is listed once the lister closes, for its own file alone
+    if (self.actions.open) try actions_mod.close(fr);
     self.cursor_anchor = null;
 }
 
@@ -177,6 +184,7 @@ pub fn poll(self: *Assist, fr: *Frame, arena: Allocator) Allocator.Error!void {
     try navigate.poll(fr, arena);
     try outline_mod.poll(fr);
     try format_mod.poll(fr, arena);
+    try actions_mod.poll(fr);
 }
 
 fn takeCompletion(self: *Assist, fr: *Frame, a: Answer) Allocator.Error!void {
