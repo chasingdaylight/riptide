@@ -100,3 +100,19 @@ pub fn stopWith(f: *Fixture, p: *Process, ip: u64, options: eval.scope.Options) 
         .spaces = p.hooks(),
     }, options);
 }
+
+/// prog_scale stopped with `p` at a point {3, -4, 2.5} and an array of the
+/// squares of 0 to 7 at `heap + 0x100`.
+pub fn stopInScale(f: *Fixture, p: *Process, options: eval.scope.Options) !void {
+    p.setReg("rbp", stack);
+    try p.pokeInt(f.a(), u64, stack - 8, heap);
+    var point: [16]u8 = undefined;
+    std.mem.writeInt(i32, point[0..4], 3, .little);
+    std.mem.writeInt(i32, point[4..8], -4, .little);
+    std.mem.writeInt(u64, point[8..16], @bitCast(@as(f64, 2.5)), .little);
+    try p.poke(f.a(), heap, &point);
+    var squares: [4 * 8]u8 = undefined;
+    for (0..8) |i| std.mem.writeInt(u32, squares[i * 4 ..][0..4], @intCast(i * i), .little);
+    try p.poke(f.a(), heap + 0x100, &squares);
+    try stopWith(f, p, try ipIn(f, "prog_scale"), options);
+}
