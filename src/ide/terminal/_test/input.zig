@@ -8,7 +8,7 @@ const testing = std.testing;
 const m = core.wm.modifier;
 
 /// The bytes of `events` for the shell, and the events left.
-fn taken(events: []const core.Event, want: []const u8, left: usize) !void {
+fn taken(events: []const core.Event, selected: bool, want: []const u8, left: usize) !void {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -16,7 +16,7 @@ fn taken(events: []const core.Event, want: []const u8, left: usize) !void {
     for (events) |e| _ = try list.push(a, e);
     var out: std.ArrayList(u8) = .empty;
     var enter = false;
-    try input.take(a, &list, .{}, &out, &enter);
+    try input.take(a, &list, .{}, selected, &out, &enter);
     try testing.expectEqualStrings(want, out.items);
     try testing.expectEqual(left, list.count);
 }
@@ -32,7 +32,7 @@ test "ide terminal input: text, special keys and Ctrl with a letter go to the sh
         .{ .kind = .press, .key = .c, .modifiers = m.ctrl },
         .{ .kind = .press, .key = .left, .modifiers = m.ctrl },
         .{ .kind = .press, .key = .x, .modifiers = m.ctrl | m.alt },
-    }, "ls\r\x1b[A\x03\x1b[1;5D", 1);
+    }, false, "ls\r\x1b[A\x03\x1b[1;5D", 1);
 }
 
 test "ide terminal input: Ctrl+Shift, Alt alone, paste keys and releases are left to the interface" {
@@ -43,7 +43,15 @@ test "ide terminal input: Ctrl+Shift, Alt alone, paste keys and releases are lef
         .{ .kind = .press, .key = .insert, .modifiers = m.shift },
         .{ .kind = .press, .key = .alt },
         .{ .kind = .release, .key = .a },
-    }, "", 6);
+    }, false, "", 6);
+}
+
+test "ide terminal input: Ctrl+C copies while text is selected" {
+    try taken(&.{
+        .{ .kind = .press, .key = .c, .modifiers = m.ctrl },
+        .{ .kind = .press, .key = .c, .modifiers = m.ctrl | m.shift },
+        .{ .kind = .text, .string = "a" },
+    }, true, "a", 2);
 }
 
 test "ide terminal input: pasted lines end with Return, inside marks if asked for" {

@@ -39,9 +39,27 @@ test "terminal pty: a line written reaches the shell; closing ends one that stil
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     p.resize(.{ .columns = 60, .rows = 10 });
-    p.write("yes\r");
+    try p.write("yes\r");
     try testing.expect(try waitFor(p, &out, "got-yes"));
     // it waits for a second line, which never comes
     try testing.expectEqual(@as(?u32, null), p.exitCode());
     p.close();
+}
+
+test "terminal pty: a large write to a shell that does not read holds up neither the writer nor closing" {
+    const st = terminal_pty.starter(&testing.io);
+    // ends by itself after half a minute should the test fail to end it
+    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c ping -n 30 127.0.0.1", "", .{ .columns = 40, .rows = 5 }, null);
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    const big = try gpa.alloc(u8, 8 << 20);
+    defer gpa.free(big);
+    @memset(big, 'x');
+    const t0 = std.Io.Clock.awake.now(testing.io);
+    try p.write(big);
+    try p.write(big);
+    try testing.expect(try waitFor(p, &out, "127.0.0.1"));
+    p.close();
+    const ms = t0.durationTo(std.Io.Clock.awake.now(testing.io)).toMilliseconds();
+    try testing.expect(ms < 10_000);
 }

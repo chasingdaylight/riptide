@@ -1,8 +1,10 @@
 //! The Terminal view's shells as the window starts them (#297): each in a
 //! pseudo console of its own (`rstd.windows.pseudoconsole`), in a job that
 //! ends it and what it started when the tab is closed. A thread reads the
-//! console's output; another waits for the shell to end, then closes the
-//! console, which ends the output once the last of it is read.
+//! console's output, another writes its input as it is given, so that a
+//! shell that does not read holds up no one, and a third waits for the
+//! shell to end, then closes the console, which ends the output once the
+//! last of it is read and the input's writes.
 const std = @import("std");
 const rstd = @import("rstd");
 const ide = @import("../ide/__root__.zig");
@@ -26,6 +28,7 @@ const Shell = struct {
     wake: ?Wake,
     reader: std.Thread = undefined,
     watcher: std.Thread = undefined,
+    writer: std.Thread = undefined,
     mutex: Io.Mutex = .init,
     /// Under `mutex`.
     output: std.ArrayList(u8) = .empty,
@@ -33,6 +36,12 @@ const Shell = struct {
     ended: bool = false,
     /// Set by the watcher once it closed the console; under `mutex`.
     console_closed: bool = false,
+    /// What waits to be written to the console's input; under `mutex`.
+    input: std.ArrayList(u8) = .empty,
+    /// Set when the writer is to end; under `mutex`.
+    closing: bool = false,
+    /// Signaled when there is input to write, and at `closing`.
+    input_ready: Io.Condition = .init,
 
     fn read(self: *Shell) void {
         var buf: [8192]u8 = undefined;
@@ -49,6 +58,40 @@ const Shell = struct {
         self.ended = true;
         self.mutex.unlock(self.io);
         self.wakeUp();
+    }
+
+    fn writeInput(self: *Shell) void {
+        var chunk: std.ArrayList(u8) = .empty;
+        defer chunk.deinit(self.gpa);
+        while (true) {
+            self.mutex.lockUncancelable(self.io);
+            while (self.input.items.len == 0 and !self.closing) self.input_ready.waitUncancelable(self.io, &self.mutex);
+            if (self.closing) {
+                self.mutex.unlock(self.io);
+                return;
+            }
+            // the bytes change hands, and are written without the lock
+            std.mem.swap(std.ArrayList(u8), &chunk, &self.input);
+            self.mutex.unlock(self.io);
+            // fails once the console is closed
+            if (!writeAll(self.console.input, chunk.items)) {
+                self.mutex.lockUncancelable(self.io);
+                self.closing = true;
+                self.input.clearRetainingCapacity();
+                self.mutex.unlock(self.io);
+                return;
+            }
+            chunk.clearRetainingCapacity();
+        }
+    }
+
+    /// Lets the writer end and waits for it.
+    fn endWriter(self: *Shell) void {
+        self.mutex.lockUncancelable(self.io);
+        self.closing = true;
+        self.input_ready.broadcast(self.io);
+        self.mutex.unlock(self.io);
+        self.writer.join();
     }
 
     fn watch(self: *Shell) void {
@@ -90,6 +133,8 @@ fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []cons
     const self = try gpa.create(Shell);
     errdefer gpa.destroy(self);
     self.* = .{ .gpa = gpa, .io = io_ptr.*, .console = console, .process = process, .job = job, .wake = wake };
+    self.writer = std.Thread.spawn(.{}, Shell.writeInput, .{self}) catch return error.CannotStart;
+    errdefer self.endWriter();
     self.reader = std.Thread.spawn(.{}, Shell.read, .{self}) catch return error.CannotStart;
     self.watcher = std.Thread.spawn(.{}, Shell.watch, .{self}) catch {
         // the reader ends with the console
@@ -118,15 +163,25 @@ fn take(ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Erro
     self.output.clearRetainingCapacity();
 }
 
-fn write(ctx: *anyopaque, bytes: []const u8) void {
+fn write(ctx: *anyopaque, bytes: []const u8) Allocator.Error!void {
     const self = shellOf(ctx);
+    self.mutex.lockUncancelable(self.io);
+    defer self.mutex.unlock(self.io);
+    if (self.closing) return;
+    try self.input.appendSlice(self.gpa, bytes);
+    self.input_ready.signal(self.io);
+}
+
+/// Whether all of `bytes` were written to `pipe`.
+fn writeAll(pipe: rstd.win32.foundation.HANDLE, bytes: []const u8) bool {
     var rest = bytes;
     while (rest.len != 0) {
         var n: u32 = 0;
         const chunk: u32 = @intCast(@min(rest.len, 1 << 16));
-        if (kernel32.WriteFile(self.console.input, rest.ptr, chunk, &n, null) == 0 or n == 0) return;
+        if (kernel32.WriteFile(pipe, rest.ptr, chunk, &n, null) == 0 or n == 0) return false;
         rest = rest[n..];
     }
+    return true;
 }
 
 fn resize(ctx: *anyopaque, size: Pty.Size) void {
@@ -150,12 +205,15 @@ fn close(ctx: *anyopaque) void {
     // ending the job ends the shell, then the watcher closes the console and the output ends
     self.job.terminate(1);
     self.watcher.join();
+    // the console's input is closed with it: a write held up fails
+    self.endWriter();
     self.reader.join();
     self.job.close();
     _ = kernel32.CloseHandle(self.console.input);
     _ = kernel32.CloseHandle(self.console.output);
     self.process.close();
     self.output.deinit(self.gpa);
+    self.input.deinit(self.gpa);
     self.gpa.destroy(self);
 }
 

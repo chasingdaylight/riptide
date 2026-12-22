@@ -37,6 +37,8 @@ const ask_close = win32.WM_APP + 1;
 /// Sent by the threads that run processes for the project when they have
 /// something for the interface.
 const wake_message = win32.WM_APP + 2;
+/// The timer of a frame a view asked for later (`Frame.redraw_in_us`).
+const redraw_timer: usize = 1;
 
 /// Without blur in the software renderer, floating backgrounds are made
 /// opaque (the reference's `opaque_backgrounds` setting) to stay legible.
@@ -101,6 +103,9 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     frame_ui.projects.process_options.group = process_group.group;
     frame_ui.terminals.starter = terminal_pty.starter(&io);
     frame_ui.terminals.wake = .{ .func = wake };
+    // INFINITE: the caret does not blink
+    const blink = win32.GetCaretBlinkTime();
+    frame_ui.terminals.blink_ms = if (blink == std.math.maxInt(u32)) 0 else blink;
     frame_ui.shell = .{ .recycle = rstd.windows.shell.recycle, .open = rstd.windows.shell.openWithDefault, .reveal = rstd.windows.shell.showInExplorer };
     if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);
     if (open) |path| try frame_ui.openFile(path);
@@ -170,6 +175,11 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         },
         win32.WM_ERASEBKGND => return 1,
         wake_message => {
+            redraw(hwnd);
+            return 0;
+        },
+        win32.WM_TIMER => if (wparam == redraw_timer) {
+            _ = win32.KillTimer(hwnd, redraw_timer);
             redraw(hwnd);
             return 0;
         },
@@ -316,6 +326,8 @@ fn frame(hwnd: win32.HWND) !void {
         _ = win32.SetCursor(win32.LoadCursorW(null, cursorName(c)));
     };
     if (w.state.animating() or w.ide_frame.queue.pending()) redraw(hwnd);
+    // the same timer again, if it still runs
+    if (w.ide_frame.redraw_in_us) |us| _ = win32.SetTimer(hwnd, redraw_timer, @intCast(std.math.clamp(us / 1000, 1, std.math.maxInt(u32))), null);
 }
 
 /// Whether the window may close: nothing has changes not saved, or the
