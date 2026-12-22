@@ -44,6 +44,9 @@ typedef struct RiptideFormDesc {
     const WCHAR *title;
     int width;
     int height;
+    // the smallest the user may make the client area; 0 for no limit
+    int min_width;
+    int min_height;
     const RiptideControl *controls;
     int count;
     // the order the Tab key takes the controls in, by their places in the

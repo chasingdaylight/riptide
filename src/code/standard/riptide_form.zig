@@ -33,6 +33,9 @@ pub const Form = struct {
     title: []const u8 = "",
     width: i32 = 480,
     height: i32 = 320,
+    /// The smallest the user may make the client area; 0 for no limit
+    min_width: i32 = 0,
+    min_height: i32 = 0,
     controls: []const Control = &.{},
     /// The order the Tab key takes the controls in, by their places in the
     /// table (see `tabOrder`); empty for the table's order
@@ -85,8 +88,8 @@ pub const Instance = struct {
         var title: [max_text:0]u16 = undefined;
         const dpi = win32.GetDpiForSystem();
         var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scale(self.desc.width, dpi), .bottom = scale(self.desc.height, dpi) };
-        _ = win32.AdjustWindowRectExForDpi(&rect, win32.WS_OVERLAPPEDWINDOW, 0, win32.WS_EX_CONTROLPARENT, dpi);
-        const made = win32.CreateWindowExW(win32.WS_EX_CONTROLPARENT, class_name, try wide(&title, self.desc.title), win32.WS_OVERLAPPEDWINDOW, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, null, instance, self);
+        _ = win32.AdjustWindowRectExForDpi(&rect, window_style, 0, window_ex_style, dpi);
+        const made = win32.CreateWindowExW(window_ex_style, class_name, try wide(&title, self.desc.title), window_style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, null, instance, self);
         if (made == null) return error.CreateFailed;
         _ = win32.ShowWindow(self.hwnd, show);
         _ = win32.UpdateWindow(self.hwnd);
@@ -154,6 +157,8 @@ pub const Instance = struct {
 };
 
 const class_name = std.unicode.utf8ToUtf16LeStringLiteral("RiptideForm");
+const window_style = win32.WS_OVERLAPPEDWINDOW;
+const window_ex_style = win32.WS_EX_CONTROLPARENT;
 /// The ID of a form's first control; the others follow in the table's order
 const first_id = 1001;
 /// The longest text of a control or title, in UTF-16 units
@@ -227,6 +232,17 @@ fn controls(form: *Instance) bool {
     return true;
 }
 
+/// Keeps the window no smaller than the form's minimum client area
+fn minimum(form: *const Instance, limits: *win32.MINMAXINFO) void {
+    const desc = form.desc;
+    if (desc.min_width <= 0 and desc.min_height <= 0) return;
+    const dpi = win32.GetDpiForWindow(form.hwnd);
+    var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scale(desc.min_width, dpi), .bottom = scale(desc.min_height, dpi) };
+    _ = win32.AdjustWindowRectExForDpi(&rect, window_style, 0, window_ex_style, dpi);
+    if (desc.min_width > 0) limits.ptMinTrackSize.x = rect.right - rect.left;
+    if (desc.min_height > 0) limits.ptMinTrackSize.y = rect.bottom - rect.top;
+}
+
 /// The handler the row at `index` names for the notification `code`, if any
 fn handler(form: *const Instance, index: usize, code: u32) ?Handler {
     if (index >= form.desc.controls.len) return null;
@@ -259,6 +275,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
                     return 0;
                 }
             }
+        },
+        win32.WM_GETMINMAXINFO => {
+            minimum(form, @ptrFromInt(@as(usize, @bitCast(lparam))));
+            return 0;
         },
         win32.WM_DESTROY => {
             if (form.font) |font| _ = win32.DeleteObject(font);

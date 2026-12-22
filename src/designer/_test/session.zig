@@ -77,3 +77,15 @@ test "a new control is named after the form's prefix and never takes an ID again
     try std.testing.expect(try session.undo());
     try std.testing.expectEqual(6, session.controls.items[try session.add(.label, 0, 0)].id);
 }
+
+test "the form's minimum size is one step" {
+    var session: Session = try .init(std.testing.allocator, &.{});
+    defer session.deinit();
+    try session.setMinSize(200, -5);
+    try std.testing.expectEqual(200, session.form.min_width);
+    try std.testing.expectEqual(0, session.form.min_height);
+    try std.testing.expect(session.dirty());
+    try std.testing.expect(try session.undo());
+    try std.testing.expectEqual(0, session.form.min_width);
+    try std.testing.expect(!session.dirty());
+}

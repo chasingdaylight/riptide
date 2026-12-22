@@ -84,6 +84,7 @@ The description's fields:
 | --- | --- | --- |
 | `title` | The window's title | empty |
 | `width`, `height` | The size of the window's client area | 480 by 320 |
+| `min_width`, `min_height` | The smallest the user may make the client area | no limit (0) |
 | `controls` | The table | required |
 | `count` | C only: the enumeration's last name | required in C |
 | `tab_order` | The order the Tab key takes the controls in: each control's name once, `riptide_form.tabOrder(Control, &.{ .name, ... })` in Zig, `(const int[]){HELLO_NAME, ...}` in C | the rows' order |
@@ -140,7 +141,7 @@ They give, the same in both languages:
 - a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
 - `create`, which makes the window and its controls, scaled to the window's DPI, and shows it, and `run`, the message loop, which returns the exit code;
 - with a tab order of its own, `run` moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does, and `create` gives the focus to the first such; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in;
-- the window procedure, which calls the function a control's row names for the event that happened.
+- the window procedure, which calls the function a control's row names for the event that happened, and keeps the window no smaller than the form's minimum size.
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
 

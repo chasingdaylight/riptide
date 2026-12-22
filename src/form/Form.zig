@@ -12,6 +12,9 @@ title: []const u8 = "",
 /// The size of the client area
 width: u16 = 480,
 height: u16 = 320,
+/// The smallest the user may make the client area; 0 for no limit
+min_width: u16 = 0,
+min_height: u16 = 0,
 /// What the names of new controls begin with: C's carry the form's prefix
 /// in capitals (`HELLO_BUTTON1`), Zig's none (`button1`)
 prefix: []const u8 = "",
@@ -143,6 +146,7 @@ pub fn find(form: *const Form, name: []const u8) ?usize {
 /// addresses of their strings
 pub fn same(a: *const Form, b: *const Form) bool {
     if (!std.mem.eql(u8, a.title, b.title) or a.width != b.width or a.height != b.height) return false;
+    if (a.min_width != b.min_width or a.min_height != b.min_height) return false;
     if (a.controls.len != b.controls.len) return false;
     for (a.controls, b.controls) |*x, *y| {
         if (!sameControl(x, y)) return false;

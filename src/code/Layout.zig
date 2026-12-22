@@ -17,7 +17,7 @@ pub const List = struct {
 
 /// The fields a row or the form's description can have, in the order the
 /// designer writes them
-pub const Field = enum { title, kind, text, x, y, width, height, click, change, select, controls, count, tab_order, tab_count };
+pub const Field = enum { title, kind, text, x, y, width, height, click, change, select, min_width, min_height, controls, count, tab_order, tab_count };
 
 /// A field of a struct literal as written
 pub const Entry = struct {

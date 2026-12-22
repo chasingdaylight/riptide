@@ -93,6 +93,28 @@ test "the form's title and size" {
     try expectWritten(a, &zig, &form, body, "");
 }
 
+test "the form's minimum size: changed, taken out and added" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "hello/hello.form.zig", "hello/hello.form.c" }) |path| {
+        const source = try example(a, path);
+        var form = source.form;
+        form.min_width = 300;
+        form.min_height = 0;
+        var body = try replace(a, source.texts[0], ".min_width = 340", ".min_width = 300");
+        body = try replace(a, body, "    .min_height = 150,\n", "");
+        try expectWritten(a, &source, &form, body, source.texts[1]);
+
+        // one the form did not have comes after its size
+        const written = try files.update(a, &source, &form);
+        form.min_width = 0;
+        form.min_height = 120;
+        body = try replace(a, body, ".min_width = 300,\n", ".min_height = 120,\n");
+        try expectWritten(a, &written, &form, body, source.texts[1]);
+    }
+}
+
 test "a handler set and cleared" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();

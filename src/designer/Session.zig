@@ -6,12 +6,13 @@
 const std = @import("std");
 
 const Form = @import("../form/Form.zig");
-const kinds = @import("../form/kinds.zig");
 const History = @import("History.zig");
 const Selection = @import("Selection.zig");
-const arrange = @import("arrange.zig");
+const adding = @import("session/adding.zig");
+const arranging = @import("session/arranging.zig");
 const geometry = @import("geometry.zig");
-const order = @import("order.zig");
+const ordering = @import("session/ordering.zig");
+const properties = @import("session/properties.zig");
 
 const Session = @This();
 
@@ -34,6 +35,29 @@ pub const Hit = struct { index: usize, part: geometry.Part };
 
 pub const NameError = error{ BadName, DuplicateName, OutOfMemory };
 pub const HandlerError = error{ BadName, NoSuchEvent, OutOfMemory };
+
+// what the session does, by concern, in files of their own
+pub const add = adding.add;
+pub const selected = adding.selected;
+pub const paste = adding.paste;
+pub const duplicateSelected = adding.duplicateSelected;
+pub const tabOrder = ordering.tabOrder;
+pub const setTabOrder = ordering.setTabOrder;
+pub const place = arranging.place;
+pub const removeSelected = arranging.removeSelected;
+pub const moveSelected = arranging.moveSelected;
+pub const restack = ordering.restack;
+pub const reorder = ordering.reorder;
+pub const canAlign = arranging.canAlign;
+pub const canSpace = arranging.canSpace;
+pub const alignSelected = arranging.alignSelected;
+pub const spaceSelected = arranging.spaceSelected;
+pub const rename = properties.rename;
+pub const setText = properties.setText;
+pub const resizeForm = properties.resizeForm;
+pub const setMinSize = properties.setMinSize;
+pub const handler = properties.handler;
+pub const setHandler = properties.setHandler;
 
 /// A session on a copy of `form`, which is taken as its file holds it. Its
 /// controls keep their IDs, which a new control's never repeat.
@@ -135,21 +159,21 @@ fn restore(session: *Session, target: History.Target) error{OutOfMemory}!void {
 
 /// Notes what is selected before a change, unless a step is open, whose
 /// start says it
-fn mark(session: *Session) error{OutOfMemory}!void {
+pub fn mark(session: *Session) error{OutOfMemory}!void {
     if (session.open > 0) return;
     session.before.clearRetainingCapacity();
     try session.before.appendSlice(session.gpa, session.selection.items.items);
 }
 
 /// Records the form as a step, unless a step is open or nothing changed
-fn commit(session: *Session) error{OutOfMemory}!void {
+pub fn commit(session: *Session) error{OutOfMemory}!void {
     if (session.open > 0 or session.recorded()) return;
     const form = session.current();
     try session.history.record(session.gpa, &form, session.before.items, session.selection.items.items);
 }
 
 /// Records a change that left the selection as it was
-fn commitKept(session: *Session) error{OutOfMemory}!void {
+pub fn commitKept(session: *Session) error{OutOfMemory}!void {
     try session.mark();
     try session.commit();
 }
@@ -198,143 +222,6 @@ pub fn hit(session: *const Session, x: i32, y: i32) ?Hit {
     return null;
 }
 
-/// Adds a control of `kind` with its top left corner near the point, names
-/// it after its kind (after the form's prefix, in capitals, when it has
-/// one), selects it and returns its index
-pub fn add(session: *Session, kind: kinds.Kind, x: i32, y: i32) error{OutOfMemory}!usize {
-    try session.mark();
-    const arena = session.arena.allocator();
-    const info = kind.info();
-    const text, const name = try session.freeName(kind);
-    try session.controls.append(arena, .{
-        .id = session.next_id,
-        .kind = kind,
-        .name = name,
-        .text = if (kind == .textbox or kind == .listbox or kind == .combobox) "" else text,
-        .x = std.math.lossyCast(i16, geometry.snap(x)),
-        .y = std.math.lossyCast(i16, geometry.snap(y)),
-        .width = info.width,
-        .height = info.height,
-    });
-    session.next_id += 1;
-    const index = session.controls.items.len - 1;
-    try session.selection.only(session.gpa, index);
-    try session.keepTabOrder();
-    try session.commit();
-    return index;
-}
-
-// the first name free on the form of `kind` and a number (`button3`, or
-// `HELLO_BUTTON3` with a prefix), and that word as a new control's text
-fn freeName(session: *Session, kind: kinds.Kind) error{OutOfMemory}!struct { []const u8, []const u8 } {
-    const a = session.arena.allocator();
-    const prefix = session.form.prefix;
-    var n: usize = 1;
-    while (true) : (n += 1) {
-        const text = try a.print("{t}{d}", .{ kind, n });
-        const name = if (prefix.len == 0) text else try std.ascii.allocUpperString(a, try a.print("{s}{s}", .{ prefix, text }));
-        if (session.current().find(name) == null) return .{ text, name };
-    }
-}
-
-/// The selected controls, in their order on the form, allocated with
-/// `gpa`; their strings are the session's
-pub fn selected(session: *const Session, gpa: std.mem.Allocator) error{OutOfMemory}![]Form.Control {
-    const picked = try gpa.alloc(Form.Control, session.selection.count());
-    var n: usize = 0;
-    for (session.controls.items, 0..) |control, i| {
-        if (!session.selection.contains(i)) continue;
-        picked[n] = control;
-        n += 1;
-    }
-    return picked;
-}
-
-/// Adds copies of `controls` after the others, as one step, and selects
-/// them. Each keeps its name when no control of the form has it and it begins
-/// with the form's prefix, and else gets a free one as a new control does; together they move down and right
-/// by two steps of the grid while one would lie where a control already is.
-pub fn paste(session: *Session, controls: []const Form.Control) error{OutOfMemory}!void {
-    if (controls.len == 0) return;
-    try session.mark();
-    const arena = session.arena.allocator();
-    const step = 2 * geometry.grid;
-    const had = session.controls.items.len;
-    var offset: i32 = 0;
-    // each round moves past at least one control in the way
-    for (0..had + 1) |_| {
-        if (!session.covers(controls, offset)) break;
-        offset += step;
-    }
-    try session.controls.ensureUnusedCapacity(arena, controls.len);
-    try session.selection.items.ensureTotalCapacity(session.gpa, controls.len);
-    session.selection.clear();
-    for (controls) |control| {
-        var copy = control;
-        copy.id = session.next_id;
-        const keep = Form.isName(control.name) and std.mem.startsWith(u8, control.name, session.form.prefix) and session.current().find(control.name) == null;
-        copy.name = if (keep)
-            try arena.dupe(u8, control.name)
-        else
-            (try session.freeName(control.kind))[1];
-        copy.text = try arena.dupe(u8, control.text);
-        for (&copy.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
-        copy.x = std.math.lossyCast(i16, @as(i32, control.x) + offset);
-        copy.y = std.math.lossyCast(i16, @as(i32, control.y) + offset);
-        session.controls.appendAssumeCapacity(copy);
-        session.next_id += 1;
-        session.selection.items.appendAssumeCapacity(session.controls.items.len - 1);
-    }
-    try session.keepTabOrder();
-    try session.commit();
-}
-
-// whether one of `controls`, moved by `offset` both ways, has its corner
-// where a control of the form has its own
-fn covers(session: *const Session, controls: []const Form.Control, offset: i32) bool {
-    for (controls) |c| {
-        for (session.controls.items) |o| {
-            if (@as(i32, c.x) + offset == o.x and @as(i32, c.y) + offset == o.y) return true;
-        }
-    }
-    return false;
-}
-
-/// Pastes copies of the selected controls beside them, as one step
-pub fn duplicateSelected(session: *Session) error{OutOfMemory}!void {
-    const picked = try session.selected(session.gpa);
-    defer session.gpa.free(picked);
-    try session.paste(picked);
-}
-
-/// The tab order, the controls' IDs, allocated with `gpa`
-pub fn tabOrder(session: *const Session, gpa: std.mem.Allocator) error{OutOfMemory}![]u32 {
-    return order.tabIds(gpa, session.controls.items, session.form.tab_order);
-}
-
-/// Makes `ids`, each control's ID once, the tab order, as one step; a form
-/// without one of its own gets one unless `ids` is the rows' order
-pub fn setTabOrder(session: *Session, ids: []const u32) error{OutOfMemory}!void {
-    const now = try session.tabOrder(session.gpa);
-    defer session.gpa.free(now);
-    if (std.mem.eql(u32, now, ids)) return;
-    session.form.tab_order = try session.arena.allocator().dupe(u32, ids);
-    try session.commitKept();
-}
-
-// keeps a tab order of the form's own in step with its controls after
-// some were added or removed; none is left when no control is
-fn keepTabOrder(session: *Session) error{OutOfMemory}!void {
-    const ids = session.form.tab_order orelse return;
-    session.form.tab_order = if (session.controls.items.len == 0) null else try order.keptInStep(session.arena.allocator(), session.controls.items, ids);
-}
-
-/// Puts the control at `index` where `r` says
-pub fn place(session: *Session, index: usize, r: geometry.Rect) error{OutOfMemory}!void {
-    try session.mark();
-    if (session.put(index, r)) try session.commit();
-}
-
 /// The control the properties show and alignment follows: the one picked last
 pub fn primary(session: *const Session) ?usize {
     return session.selection.primary();
@@ -365,157 +252,4 @@ pub fn selectTouching(session: *Session, band: geometry.Rect, keep: bool) error{
     for (session.controls.items, 0..) |*control, i| {
         if (band.touches(rect(control)) and !session.selection.contains(i)) try session.selection.pick(session.gpa, i);
     }
-}
-
-/// Removes the selected controls
-pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
-    if (session.selection.count() == 0) return;
-    try session.mark();
-    // highest first, so that each index still names its control
-    const doomed = try session.gpa.dupe(usize, session.selection.items.items);
-    defer session.gpa.free(doomed);
-    std.mem.sort(usize, doomed, {}, std.sort.desc(usize));
-    for (doomed) |i| _ = session.controls.orderedRemove(i);
-    session.selection.clear();
-    try session.keepTabOrder();
-    try session.commit();
-}
-
-/// Moves the selected controls together by `dx` and `dy` pixels
-pub fn moveSelected(session: *Session, dx: i32, dy: i32) error{OutOfMemory}!void {
-    try session.mark();
-    for (session.selection.items.items) |i| {
-        var r = rect(&session.controls.items[i]);
-        r.x += dx;
-        r.y += dy;
-        _ = session.put(i, r);
-    }
-    try session.commit();
-}
-
-/// Moves the selected controls in the drawing order (see `order.Move`), as
-/// one step; the tab order stays as it was
-pub fn restack(session: *Session, how: order.Move) error{OutOfMemory}!void {
-    const new = try order.moved(session.gpa, session.controls.items.len, session.selection.items.items, how);
-    defer session.gpa.free(new);
-    // the rows' order was the tab order until now
-    if (session.form.tab_order == null) {
-        for (new, 0..) |from, to| {
-            if (from != to) break;
-        } else return;
-        session.form.tab_order = try order.tabIds(session.arena.allocator(), session.controls.items, null);
-    }
-    try session.reorder(new);
-}
-
-/// Puts the controls in the order `new` gives, the old index of each in its
-/// new place, as one step; the same controls stay selected. Panics when
-/// `new` is not a permutation of the controls, which is a bug of the caller.
-pub fn reorder(session: *Session, new: []const usize) error{OutOfMemory}!void {
-    const items = session.controls.items;
-    if (new.len != items.len) @panic("Session.reorder: wrong length");
-    const old = try session.gpa.dupe(Form.Control, items);
-    defer session.gpa.free(old);
-    const went = try session.gpa.alloc(usize, items.len);
-    defer session.gpa.free(went);
-    try session.mark();
-    for (new, items, 0..) |from, *slot, to| {
-        slot.* = old[from];
-        went[from] = to;
-    }
-    for (session.selection.items.items) |*i| i.* = went[i.*];
-    try session.commit();
-}
-
-/// Whether enough controls are selected to align them
-pub fn canAlign(session: *const Session) bool {
-    return session.selection.count() >= arrange.align_needs;
-}
-
-/// Whether enough controls are selected to space them
-pub fn canSpace(session: *const Session) bool {
-    return session.selection.count() >= arrange.space_needs;
-}
-
-/// Lines up `edge` of each selected control with the primary's, as one
-/// step. Does nothing when fewer than two are selected.
-pub fn alignSelected(session: *Session, edge: arrange.Edge) error{OutOfMemory}!void {
-    if (!session.canAlign()) return;
-    const lead = session.selection.primary() orelse return;
-    const to = rect(&session.controls.items[lead]);
-    try session.mark();
-    for (session.selection.items.items) |i| _ = session.put(i, arrange.aligned(rect(&session.controls.items[i]), to, edge));
-    try session.commit();
-}
-
-/// Spaces the selected controls evenly along `axis` (see `arrange.space`),
-/// as one step. Does nothing when fewer than three are selected.
-pub fn spaceSelected(session: *Session, axis: arrange.Axis) error{OutOfMemory}!void {
-    if (!session.canSpace()) return;
-    const picked = session.selection.items.items;
-    const rects = try session.gpa.alloc(geometry.Rect, picked.len);
-    defer session.gpa.free(rects);
-    for (picked, rects) |i, *r| r.* = rect(&session.controls.items[i]);
-    try arrange.space(session.gpa, rects, axis);
-    try session.mark();
-    for (picked, rects) |i, r| _ = session.put(i, r);
-    try session.commit();
-}
-
-/// Sets the control's rectangle, kept within what a form holds. Returns
-/// whether it changed.
-fn put(session: *Session, index: usize, r: geometry.Rect) bool {
-    const control = &session.controls.items[index];
-    var placed = control.*;
-    placed.x = std.math.lossyCast(i16, r.x);
-    placed.y = std.math.lossyCast(i16, r.y);
-    placed.width = std.math.lossyCast(u16, @max(r.width, geometry.min_size));
-    placed.height = std.math.lossyCast(u16, @max(r.height, geometry.min_size));
-    if (std.meta.eql(placed, control.*)) return false;
-    control.* = placed;
-    return true;
-}
-
-/// Names the control at `index`
-pub fn rename(session: *Session, index: usize, name: []const u8) NameError!void {
-    if (std.mem.eql(u8, session.controls.items[index].name, name)) return;
-    if (!Form.isName(name)) return error.BadName;
-    if (session.current().find(name) != null) return error.DuplicateName;
-    session.controls.items[index].name = try session.arena.allocator().dupe(u8, name);
-    try session.commitKept();
-}
-
-/// Sets the text of the control at `index`, or the form's title when `index` is null
-pub fn setText(session: *Session, index: ?usize, text: []const u8) error{ InvalidUtf8, OutOfMemory }!void {
-    const target = if (index) |i| &session.controls.items[i].text else &session.form.title;
-    if (std.mem.eql(u8, target.*, text)) return;
-    if (!std.unicode.utf8ValidateSlice(text)) return error.InvalidUtf8;
-    target.* = try session.arena.allocator().dupe(u8, text);
-    try session.commitKept();
-}
-
-/// Sets the size of the form's client area
-pub fn resizeForm(session: *Session, width: i32, height: i32) error{OutOfMemory}!void {
-    const w = std.math.lossyCast(u16, @max(width, geometry.min_size));
-    const h = std.math.lossyCast(u16, @max(height, geometry.min_size));
-    if (w == session.form.width and h == session.form.height) return;
-    session.form.width = w;
-    session.form.height = h;
-    try session.commitKept();
-}
-
-/// The name of the function that handles `event` of the control at `index`; empty for none
-pub fn handler(session: *const Session, index: usize, event: kinds.Event) []const u8 {
-    return session.controls.items[index].handlers.get(event);
-}
-
-/// Names the function that handles `event` of the control at `index`;
-/// an empty name takes the handler away
-pub fn setHandler(session: *Session, index: usize, event: kinds.Event, function: []const u8) HandlerError!void {
-    const control = &session.controls.items[index];
-    if (std.mem.eql(u8, control.handlers.get(event), function)) return;
-    if (!control.kind.info().has(event)) return error.NoSuchEvent;
-    if (function.len != 0 and !Form.isName(function)) return error.BadName;
-    control.handlers.set(event, try session.arena.allocator().dupe(u8, function));
-    try session.commitKept();
 }

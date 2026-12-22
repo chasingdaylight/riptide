@@ -2,6 +2,8 @@
 #include "riptide_form.h"
 
 static const WCHAR riptide_class[] = L"RiptideForm";
+static const DWORD riptide_style = WS_OVERLAPPEDWINDOW;
+static const DWORD riptide_ex_style = WS_EX_CONTROLPARENT;
 
 // the ID of a form's first control; the others follow in the table's order
 enum { RIPTIDE_FIRST_ID = 1001, RIPTIDE_FONT_POINTS = 9, RIPTIDE_NO_EVENT = -1 };
@@ -51,6 +53,17 @@ static BOOL riptide_controls(RiptideForm *form) {
         SendMessageW(control, WM_SETFONT, (WPARAM)form->font, TRUE);
     }
     return TRUE;
+}
+
+// Keeps the window no smaller than the form's minimum client area
+static void riptide_minimum(const RiptideForm *form, MINMAXINFO *info) {
+    const RiptideFormDesc *desc = form->desc;
+    if (desc->min_width <= 0 && desc->min_height <= 0) return;
+    UINT dpi = GetDpiForWindow(form->hwnd);
+    RECT rect = {0, 0, riptide_scale(desc->min_width, dpi), riptide_scale(desc->min_height, dpi)};
+    AdjustWindowRectExForDpi(&rect, riptide_style, FALSE, riptide_ex_style, dpi);
+    if (desc->min_width > 0) info->ptMinTrackSize.x = rect.right - rect.left;
+    if (desc->min_height > 0) info->ptMinTrackSize.y = rect.bottom - rect.top;
 }
 
 // The handler the row at `index` names for the notification `code`, or NULL
@@ -123,6 +136,9 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         }
         break;
     }
+    case WM_GETMINMAXINFO:
+        riptide_minimum(form, (MINMAXINFO *)lparam);
+        return 0;
     case WM_DESTROY:
         if (form->font != NULL) DeleteObject(form->font);
         form->font = NULL;
@@ -134,8 +150,6 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
 }
 
 BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
-    const DWORD style = WS_OVERLAPPEDWINDOW;
-    const DWORD ex_style = WS_EX_CONTROLPARENT;
     WNDCLASSEXW wc = {0};
     wc.cbSize = sizeof wc;
     wc.lpfnWndProc = riptide_proc;
@@ -148,8 +162,8 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
 
     UINT dpi = GetDpiForSystem();
     RECT rect = {0, 0, riptide_scale(form->desc->width, dpi), riptide_scale(form->desc->height, dpi)};
-    AdjustWindowRectExForDpi(&rect, style, FALSE, ex_style, dpi);
-    if (CreateWindowExW(ex_style, riptide_class, form->desc->title != NULL ? form->desc->title : L"", style,
+    AdjustWindowRectExForDpi(&rect, riptide_style, FALSE, riptide_ex_style, dpi);
+    if (CreateWindowExW(riptide_ex_style, riptide_class, form->desc->title != NULL ? form->desc->title : L"", riptide_style,
             CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, NULL, instance, form) == NULL) {
         return FALSE;
     }
