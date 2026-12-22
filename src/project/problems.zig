@@ -17,6 +17,9 @@ pub const Problem = struct {
     line: u32,
     /// 1-based, in bytes; 1 when the compiler gave none.
     column: u32 = 1,
+    /// Where it ends on its line, 1-based, in bytes, past its last; 0
+    /// where it is not known.
+    end_column: u32 = 0,
     severity: Severity,
     message: []const u8,
 };

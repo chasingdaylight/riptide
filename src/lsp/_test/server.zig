@@ -4,6 +4,7 @@
 const std = @import("std");
 const build_options = @import("build_options");
 const Server = @import("../Server.zig");
+const lsp = @import("rstd").lsp;
 const Problem = @import("../../project/problems.zig").Problem;
 
 const testing = std.testing;
@@ -101,6 +102,74 @@ test "lsp server: life, changes and diagnostics" {
     try waitFor(server, {}, ended);
     const end = server.end orelse return error.TestExpectedEnd;
     try testing.expectEqual(Server.End{ .exited = 0 }, end);
+}
+
+fn answered(id: i64, s: *Server) bool {
+    for (s.requests.list.items) |p| if (p.id == id) return p.answer != null;
+    return false;
+}
+
+/// Asks `method` at `position` of `uri` and waits for the answer.
+fn ask(server: *Server, method: []const u8, uri: []const u8, position: lsp.types.Position) !Server.Answer {
+    const id = (try server.request(method, .{ .textDocument = .{ .uri = uri }, .position = position })) orelse return error.TestNotRunning;
+    try waitFor(server, id, answered);
+    return server.take(id) orelse error.TestExpectedAnswer;
+}
+
+test "lsp server: requests and their answers" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    const root = try std.process.currentPathAlloc(io, gpa);
+    defer gpa.free(root);
+    const path = try Io.Dir.path.join(gpa, &.{ root, "f.zig" });
+    defer gpa.free(path);
+
+    const server = try Server.start(gpa, io, &.{build_options.fake_lsp_exe}, root, "zig", .{});
+    defer server.finish();
+    try waitFor(server, {}, running);
+    // what it offers
+    try testing.expect(lsp.features.provides(server.capabilities, "hoverProvider"));
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const triggers = try lsp.features.characters(a, server.capabilities, "signatureHelpProvider", "triggerCharacters");
+    try testing.expectEqual(2, triggers.len);
+
+    try server.update(path, 1, "const x = al;\nfoo(1, bar\n");
+    const uri = server.opened()[0].uri;
+
+    var c = try ask(server, "textDocument/completion", uri, .{ .line = 0, .character = 12 });
+    defer c.deinit();
+    const list = try lsp.features.completionList(c.arena.allocator(), c.result);
+    try testing.expectEqual(3, list.items.len);
+    const edit = list.items[0].edit orelse return error.TestExpectedEdit;
+    try testing.expectEqual(10, edit.range.start.character);
+
+    var h = try ask(server, "textDocument/hover", uri, .{ .line = 1, .character = 8 });
+    defer h.deinit();
+    const hover = (try lsp.features.hover(h.arena.allocator(), h.result)) orelse return error.TestExpectedHover;
+    try testing.expectEqualStrings("word bar", hover.contents.value);
+
+    var s = try ask(server, "textDocument/signatureHelp", uri, .{ .line = 1, .character = 10 });
+    defer s.deinit();
+    const help = (try lsp.features.signatureHelp(s.arena.allocator(), s.result)) orelse return error.TestExpectedHelp;
+    const act = help.active() orelse return error.TestExpectedSignature;
+    try testing.expectEqualStrings("foo(a: u8, b: u8)", act.signature.label);
+    try testing.expectEqual(1, act.parameter orelse return error.TestExpectedParameter);
+
+    // a method it does not have is an error; a request canceled is forgotten
+    var e = try ask(server, "textDocument/unknown", uri, .{ .line = 0, .character = 0 });
+    defer e.deinit();
+    try testing.expect(e.failed);
+    const id = (try server.request("textDocument/hover", .{ .textDocument = .{ .uri = uri }, .position = lsp.types.Position{ .line = 0, .character = 0 } })) orelse return error.TestNotRunning;
+    try server.cancel(id);
+    try testing.expect(!server.requests.has(id));
+    for (0..10) |_| {
+        _ = try server.poll();
+        try io.sleep(.fromMilliseconds(10), .awake);
+    }
+    try testing.expect(server.take(id) == null);
+    try testing.expectEqual(0, server.requests.list.items.len);
 }
 
 fn ended(_: void, s: *Server) bool {
