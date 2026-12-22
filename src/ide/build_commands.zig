@@ -26,12 +26,13 @@ const Allocator = std.mem.Allocator;
 const Regs = ui.commands.Regs;
 const Spec = ui.commands.Spec;
 
-pub const Kind = enum { build, run_program, run_tests, stop_build, select_configuration, show_compile_command, next_problem, prev_problem, clear_output, find_code_location };
+pub const Kind = enum { build, run_program, run_tests, list_tests, stop_build, select_configuration, show_compile_command, next_problem, prev_problem, clear_output, find_code_location };
 
 pub const specs = [_]Spec{
     .{ .name = "build", .display_name = "Build", .description = "Builds the project with its build's step.", .search_tags = "compile,make,zig" },
     .{ .name = "run_program", .display_name = "Run Program", .description = "Builds the project and runs its program with its build's run step.", .search_tags = "start,launch,execute" },
     .{ .name = "run_tests", .display_name = "Run Tests", .description = "Runs the build's test step and shows what it says of the tests in the Tests view.", .search_tags = "test,unit,check,zig build test" },
+    .{ .name = "list_tests", .display_name = "List Tests", .description = "Builds the binaries of the build's test step and lists their tests in the Tests view without running them.", .search_tags = "test,unit,list,discover" },
     .{ .name = "stop_build", .display_name = "Stop Build", .description = "Stops the build or the program that runs.", .search_tags = "cancel,kill,abort" },
     .{ .name = "select_configuration", .display_name = "Select Configuration", .description = "Makes one of the project's build configurations current: the options build and run_program pass to the build.", .search_tags = "configuration,debug,release,optimize,target,options,arguments" },
     .{ .name = "show_compile_command", .display_name = "Show Compile Command", .description = "Shows in the Output view the command compile_commands.json gives the C file shown, and the folder it runs in.", .search_tags = "compile,command,flags,clang,compile_commands" },
@@ -46,8 +47,8 @@ comptime {
 }
 
 /// The Build menu's commands, and their letters.
-pub const menu = [_][]const u8{ "build", "run_program", "run_tests", "stop_build", "select_configuration", "show_compile_command", "", "next_problem", "prev_problem", "", "clear_output" };
-pub const menu_codepoints = [_]u21{ 'b', 'r', 't', 's', 'o', 'm', 0, 'n', 'p', 0, 'c' };
+pub const menu = [_][]const u8{ "build", "run_program", "run_tests", "list_tests", "stop_build", "select_configuration", "show_compile_command", "", "next_problem", "prev_problem", "", "clear_output" };
+pub const menu_codepoints = [_]u21{ 'b', 'r', 't', 'l', 's', 'o', 'm', 0, 'n', 'p', 0, 'c' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -62,6 +63,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error
         .build => try start(fr, .build, arena),
         .run_program => try start(fr, .run, arena),
         .run_tests => try start(fr, .@"test", arena),
+        .list_tests => try start(fr, .list_tests, arena),
         .stop_build => {
             const p = &(fr.projects.current orelse return);
             if (!p.build.running()) return fr.setStatus("Nothing is building");
@@ -89,8 +91,8 @@ fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator) Allocator.E
     switch (kind) {
         .build => fr.setStatus("Building"),
         .run => fr.setStatus("Running"),
-        .@"test" => {
-            fr.setStatus("Running the tests");
+        .@"test", .list_tests => {
+            fr.setStatus(if (kind == .list_tests) "Listing the tests" else "Running the tests");
             _ = try view_tabs.show(fr, tests_view.name);
             return;
         },
@@ -121,9 +123,13 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     const how = try output_mod.endLine(fr.output.buf.gpa, e, p.build.argv);
     defer fr.output.buf.gpa.free(how);
     fr.setStatus(how);
-    if (p.build.kind == .@"test") {
-        try fr.tests.take(p.build.output.items, p.root);
-        if (fr.tests.value.summary.len != 0) fr.setStatus(fr.tests.value.summary);
+    if (p.build.tests_ended != fr.tests.seen) {
+        fr.tests.seen = p.build.tests_ended;
+        try fr.tests.take(p.build.tests);
+        var a: std.heap.ArenaAllocator = .init(fr.output.buf.gpa);
+        defer a.deinit();
+        const counts = try project_mod.test_results.line(a.allocator(), p.build.tests.counts());
+        fr.setStatus(try a.allocator().print("Tests: {s}", .{counts}));
     }
 }
 

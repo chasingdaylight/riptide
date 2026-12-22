@@ -215,7 +215,7 @@ pub fn startBuild(self: *Project, io: Io, kind: Build.Kind, options: Process.Opt
     const step = switch (kind) {
         .build => self.settings.build_step,
         .run => self.settings.runStep(),
-        .@"test" => self.settings.testStep(),
+        .@"test", .list_tests => self.settings.testStep(),
     };
     try self.build.start(io, kind, self.zig(), step, self.settings.current(), self.root, options);
 }

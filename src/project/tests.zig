@@ -5,8 +5,8 @@
 //! project's files it names.
 
 const std = @import("std");
-const CompileCommands = @import("CompileCommands.zig");
 const locations = @import("locations.zig");
+const test_results = @import("test_results.zig");
 
 const Allocator = std.mem.Allocator;
 const Location = locations.Location;
@@ -89,7 +89,7 @@ pub fn parse(arena: Allocator, output: []const u8, root: []const u8) Allocator.E
             const body = if (std.mem.startsWith(u8, next, indent)) next[indent.len..] else std.mem.trimStart(u8, next, " \t");
             try text.appendSlice(arena, std.mem.trimEnd(u8, body, "\r"));
         }
-        try failures.append(arena, .{ .name = f.name, .kind = f.kind, .text = text.items, .place = try placeIn(arena, text.items, root) });
+        try failures.append(arena, .{ .name = f.name, .kind = f.kind, .text = text.items, .place = try test_results.placeIn(arena, text.items, root) });
     }
     return .{ .summary = summary, .steps = steps.items, .failures = failures.items };
 }
@@ -141,22 +141,4 @@ fn failureHead(line: []const u8) ?Head {
         return .{ .name = body[0..i], .kind = k, .rest = rest };
     };
     return null;
-}
-
-/// The first place in `text` in a file under `root`, or the first place.
-fn placeIn(arena: Allocator, text: []const u8, root: []const u8) Allocator.Error!?Location {
-    var first: ?Location = null;
-    var it = std.mem.splitScalar(u8, text, '\n');
-    while (it.next()) |line| for (try locations.find(arena, line)) |l| {
-        if (under(root, l.path)) return l;
-        if (first == null) first = l;
-    };
-    return first;
-}
-
-/// Whether `path` is in the folder `root`, as Windows compares paths.
-fn under(root: []const u8, path: []const u8) bool {
-    if (root.len == 0 or path.len <= root.len) return false;
-    if (!CompileCommands.samePath(root, path[0..root.len])) return false;
-    return path[root.len] == '\\' or path[root.len] == '/';
 }
