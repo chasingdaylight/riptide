@@ -38,12 +38,41 @@ test "forms that say the same" {
 test "C's names that are two things" {
     var close: Form.Control = .{ .kind = .button, .name = "F_CLOSE", .width = 1, .height = 1 };
     const other: Form.Control = .{ .kind = .button, .name = "F_OK", .width = 1, .height = 1 };
-    try std.testing.expectEqual(null, (Form{ .prefix = "F_", .controls = &.{ close, other } }).cClash());
+    try std.testing.expectEqual(null, (Form{ .prefix = "F_", .controls = &.{ close, other } }).cClash(.{}));
     close.handlers.set(.click, "F_OK");
-    const clash = (Form{ .prefix = "F_", .controls = &.{ other, close } }).cClash().?;
+    const clash = (Form{ .prefix = "F_", .controls = &.{ other, close } }).cClash(.{}).?;
     try std.testing.expectEqual(1, clash.control);
     try std.testing.expectEqualStrings("F_OK", clash.name);
     try std.testing.expectEqual(.function, clash.with);
     const count: Form.Control = .{ .kind = .button, .name = "F_COUNT", .width = 1, .height = 1 };
-    try std.testing.expectEqual(.count, (Form{ .prefix = "F_", .controls = &.{count} }).cClash().?.with);
+    try std.testing.expectEqual(.count, (Form{ .prefix = "F_", .controls = &.{count} }).cClash(.{}).?.with);
+}
+
+test "C's names that the form's files or the standard header declare" {
+    const names: Form.CNames = .{ .own = &.{ "f_form", "f_controls", "F_FORM_H" }, .standard = &.{ "RiptideForm", "riptide_run" } };
+    var ok: Form.Control = .{ .kind = .button, .name = "F_OK", .width = 1, .height = 1 };
+    try std.testing.expectEqual(null, (Form{ .prefix = "F_", .controls = &.{ok} }).cClash(names));
+    ok.handlers.set(.click, "f_form");
+    var clash = (Form{ .prefix = "F_", .controls = &.{ok} }).cClash(names).?;
+    try std.testing.expectEqual(.declared, clash.with);
+    try std.testing.expectEqual(0, clash.control);
+    ok.handlers.set(.click, "");
+    ok.name = "riptide_run";
+    try std.testing.expectEqual(.standard, (Form{ .prefix = "F_", .controls = &.{ok} }).cClash(names).?.with);
+    // the form's own handler, which no row holds
+    var form: Form = .{ .prefix = "F_" };
+    form.handlers.set(.load, "F_FORM_H");
+    clash = form.cClash(names).?;
+    try std.testing.expectEqual(null, clash.control);
+    try std.testing.expectEqual(.declared, clash.with);
+    // a name given to a control or a function, as the designer checks it
+    ok.name = "F_OK";
+    ok.handlers.set(.click, "done");
+    const one: Form = .{ .prefix = "F_", .controls = &.{ok} };
+    try std.testing.expectEqual(.function, one.cClashOf(names, "done", .control).?);
+    try std.testing.expectEqual(null, one.cClashOf(names, "done", .name));
+    try std.testing.expectEqual(.function, one.cClashOf(names, "F_OK", .function).?);
+    try std.testing.expectEqual(.count, one.cClashOf(names, "F_COUNT", .control).?);
+    try std.testing.expectEqual(.standard, one.cClashOf(names, "RiptideForm", .function).?);
+    try std.testing.expectEqual(null, one.cClashOf(names, "F_CANCEL", .control));
 }

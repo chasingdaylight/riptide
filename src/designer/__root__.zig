@@ -16,6 +16,7 @@ pub const tab_order_mode = @import("tab_order_mode.zig");
 test {
     _ = geometry;
     _ = @import("_test/arrange.zig");
+    _ = @import("_test/c_names.zig");
     _ = @import("_test/design.zig");
     _ = @import("_test/form_handles.zig");
     _ = @import("_test/group.zig");

@@ -12,6 +12,7 @@ pub const template = @import("template.zig");
 pub const write = @import("write.zig");
 
 test {
+    _ = @import("_test/c_names.zig");
     _ = @import("_test/clip.zig");
     _ = @import("_test/common_controls.zig");
     _ = @import("_test/read.zig");
