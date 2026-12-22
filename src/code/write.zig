@@ -12,15 +12,19 @@ const Source = @import("Source.zig");
 const edit = @import("edit.zig");
 const list = @import("list.zig");
 const literal = @import("literal.zig");
+const menus = @import("../form/menu.zig");
 const read = @import("read.zig");
 const read_c = @import("read_c.zig");
 const read_zig = @import("read_zig.zig");
+const write_menu = @import("write_menu.zig");
 
 const Edit = edit.Edit;
 const Field = Layout.Field;
 const Writer = std.Io.Writer;
 
-pub const Error = list.Error;
+/// `CommentInMenu`: the menu changed and its value holds a comment, which
+/// writing it again would lose
+pub const Error = list.Error || error{CommentInMenu};
 
 /// The texts of `source`'s files (in `Layout.Part`'s order) edited to hold
 /// `form`, whose controls are matched with the rows by their IDs. `form`
@@ -126,7 +130,7 @@ const Writing = struct {
             .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => literal.boolean(w, true),
             .alignment => literal.tag(w, language, c.alignment),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
-            .title, .min_width, .min_height, .load, .resize, .controls, .count, .tab_order, .tab_count => unreachable,
+            .title, .letter, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }
@@ -254,6 +258,24 @@ const Writing = struct {
             try self.set(init, formEventField(event), if (now.len == 0) null else out.written());
         }
         try self.tabOrder(old, new);
+        try self.menu(old, new);
+    }
+
+    /// The menu, written again whole when it changed, and C's count
+    fn menu(self: *Writing, old: *const Form, new: *const Form) Error!void {
+        if (menus.same(old.menu, new.menu)) return;
+        if (self.source.layout.menu_comments) return error.CommentInMenu;
+        const init = &self.source.layout.description;
+        const c = self.source.language == .c;
+        if (new.menu.len == 0) {
+            try self.set(init, .menu, null);
+            if (c) try self.set(init, .menu_count, null);
+            return;
+        }
+        const t = self.text(init.part);
+        const indent = if (init.entries.len != 0) list.indentAt(t, init.entries[0].whole.start) else "    ";
+        try self.set(init, .menu, try write_menu.value(self.arena, self.source.language, new.menu, indent));
+        if (c) try self.set(init, .menu_count, try self.print("{d}", .{write_menu.topCount(new.menu)}));
     }
 
     /// The edits of the tab order: its list, in place, and C's count
@@ -367,16 +389,21 @@ fn usesHandler(form: *const Form, function: []const u8) bool {
     return false;
 }
 
-/// The functions `form` names, the form's handlers then each control's,
-/// empty ones among them
+/// The functions `form` names, the form's handlers, each control's, then
+/// the menu's, empty ones among them
 const HandlerNames = struct {
     form: *const Form,
-    /// 0 for the form's own, then 1 + the control's index
+    /// 0 for the form's own, then 1 + the control's index, then the menu's
     owner: usize = 0,
     at: usize = 0,
 
     fn next(self: *HandlerNames) ?[]const u8 {
         while (true) {
+            if (self.owner > self.form.controls.len) {
+                if (self.at >= self.form.menu.len) return null;
+                self.at += 1;
+                return self.form.menu[self.at - 1].click;
+            }
             const values: []const []const u8 = if (self.owner == 0) &self.form.handlers.values else if (self.owner <= self.form.controls.len) &self.form.controls[self.owner - 1].handlers.values else return null;
             if (self.at < values.len) {
                 self.at += 1;

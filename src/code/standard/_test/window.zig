@@ -14,7 +14,7 @@ const Instance = riptide_form.Instance;
 const Control = enum { name, ok, cancel, slider, date, list, note, status };
 
 /// How often each handler was called; the form's `user` points to one
-const Log = struct { load: u32 = 0, resize: u32 = 0, click: u32 = 0, change: u32 = 0, slid: u32 = 0, picked: u32 = 0, select: u32 = 0, double_click: u32 = 0 };
+const Log = struct { load: u32 = 0, resize: u32 = 0, click: u32 = 0, change: u32 = 0, slid: u32 = 0, picked: u32 = 0, select: u32 = 0, double_click: u32 = 0, menu: u32 = 0 };
 
 fn logOf(form: *Instance) *Log {
     return @ptrCast(@alignCast(form.user orelse @panic("the test's form has no log")));
@@ -43,6 +43,9 @@ fn selected(form: *Instance) void {
 fn doubled(form: *Instance) void {
     logOf(form).double_click += 1;
 }
+fn chose(form: *Instance) void {
+    logOf(form).menu += 1;
+}
 
 const desc: riptide_form.Form = .{
     .title = "standard test",
@@ -52,6 +55,16 @@ const desc: riptide_form.Form = .{
     .min_height = 150,
     .load = loaded,
     .resize = resized,
+    .menu = &.{
+        .{ .text = "File", .letter = 'F', .items = &.{
+            .{ .text = "Open & save", .letter = 's', .click = chose },
+            .{ .separator = true },
+            .{ .text = "More", .items = &.{
+                .{ .text = "Deeper", .letter = 'D', .click = chose },
+            } },
+        } },
+        .{ .text = "Help", .letter = 'H', .click = chose },
+    },
     .controls = &.{
         .{ .kind = .textbox, .x = 10, .y = 12, .width = 120, .height = 23, .change = changed },
         .{ .kind = .button, .text = "OK", .x = 10, .y = 44, .width = 80, .height = 26, .default_button = true, .click = clicked },
@@ -256,7 +269,7 @@ test "the window is kept no smaller than the form's minimum" {
     var limits = std.mem.zeroes(win32.MINMAXINFO);
     _ = made.send(win32.WM_GETMINMAXINFO, 0, @bitCast(@intFromPtr(&limits)));
     var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scaled(desc.min_width, dpi), .bottom = scaled(desc.min_height, dpi) };
-    _ = win32.AdjustWindowRectExForDpi(&rect, win32.WS_OVERLAPPEDWINDOW, 0, win32.WS_EX_CONTROLPARENT, dpi);
+    _ = win32.AdjustWindowRectExForDpi(&rect, win32.WS_OVERLAPPEDWINDOW, 1, win32.WS_EX_CONTROLPARENT, dpi);
     try testing.expectEqual(rect.right - rect.left, limits.ptMinTrackSize.x);
     try testing.expectEqual(rect.bottom - rect.top, limits.ptMinTrackSize.y);
     _ = try made.done();
@@ -270,6 +283,45 @@ test "the window is kept no smaller than the form's minimum" {
     limits.ptMinTrackSize = .{ .x = 7, .y = 9 };
     _ = made.send(win32.WM_GETMINMAXINFO, 0, @bitCast(@intFromPtr(&limits)));
     try testing.expectEqual(win32.POINT{ .x = 7, .y = 9 }, limits.ptMinTrackSize);
+    _ = try made.done();
+}
+
+/// Expects the item at `place` of `menu` to have the text `want`, with its `&`
+fn expectLabel(menu: ?win32.HMENU, place: u32, want: []const u8) !void {
+    var buf: [64]u16 = undefined;
+    const len = win32.GetMenuStringW(menu, place, @ptrCast(&buf), buf.len, win32.MF_BYPOSITION);
+    var utf8: [128]u8 = undefined;
+    const n = try std.unicode.utf16LeToUtf8(&utf8, buf[0..@intCast(len)]);
+    try testing.expectEqualStrings(want, utf8[0..n]);
+}
+
+test "the menu is made from the description, and its items call their handlers" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    const bar = win32.GetMenu(made.form.hwnd);
+    try testing.expect(bar != null);
+    try testing.expectEqual(2, win32.GetMenuItemCount(bar));
+    try expectLabel(bar, 0, "&File");
+    try expectLabel(bar, 1, "&Help");
+    const file = win32.GetSubMenu(bar, 0);
+    try testing.expectEqual(3, win32.GetMenuItemCount(file));
+    // a word that begins with the letter takes the mark, and `&` is doubled
+    try expectLabel(file, 0, "Open && &save");
+    try expectLabel(win32.GetSubMenu(file, 2), 0, "&Deeper");
+    // the IDs count the items depth first from 0x4000; a menu's command has no lparam
+    for ([_]usize{ 1, 4, 5 }, 1..) |index, calls| {
+        _ = made.send(win32.WM_COMMAND, 0x4000 + index, 0);
+        try testing.expectEqual(calls, made.log.menu);
+    }
+    // the separator and the items that open a submenu do nothing
+    for ([_]usize{ 0, 2, 3, 6 }) |index| _ = made.send(win32.WM_COMMAND, 0x4000 + index, 0);
+    try testing.expectEqual(3, made.log.menu);
+    // the client area is the form's size, below the menu bar
+    const dpi = win32.GetDpiForWindow(made.form.hwnd);
+    var client: win32.RECT = undefined;
+    _ = win32.GetClientRect(made.form.hwnd, &client);
+    try testing.expectEqual(scaled(desc.width, dpi), client.right);
+    try testing.expectEqual(scaled(desc.height, dpi), client.bottom);
     _ = try made.done();
 }
 

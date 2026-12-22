@@ -12,6 +12,7 @@ const Layout = @import("Layout.zig");
 const Source = @import("Source.zig");
 const literal = @import("literal.zig");
 const read_c = @import("read_c.zig");
+const read_menu = @import("read_menu.zig");
 const read_zig = @import("read_zig.zig");
 const standard = @import("standard.zig");
 const syntax = @import("syntax.zig");
@@ -199,7 +200,7 @@ pub const Reader = struct {
         };
     }
 
-    fn boolean(self: *Reader, node: Node) Error!bool {
+    pub fn boolean(self: *Reader, node: Node) Error!bool {
         return literal.readBoolean(self.text(node)) catch self.fail(node, "true or false was expected, not {s}", .{self.text(node)});
     }
 
@@ -208,7 +209,7 @@ pub const Reader = struct {
     }
 
     /// The name of the function an event's value names
-    fn handler(self: *Reader, node: Node) Error![]const u8 {
+    pub fn handler(self: *Reader, node: Node) Error![]const u8 {
         const t = self.text(node);
         const function = switch (self.language) {
             .zig => if (syntax.is(node, "field_expression") and std.mem.startsWith(u8, t, literal.handlers_name ++ ".")) t[literal.handlers_name.len + 1 ..] else "",
@@ -253,7 +254,7 @@ pub const Reader = struct {
             .sorted => c.flags.setPresent(.sorted, try self.boolean(value)),
             .alignment => c.alignment = literal.readTag(kinds.Alignment, self.language, self.text(value)) catch return self.fail(value, "an alignment is left, center or right, not {s}", .{self.text(value)}),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
-            .title, .min_width, .min_height, .load, .resize, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            .title, .letter, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
@@ -325,6 +326,8 @@ pub const Reader = struct {
         var form: Form = .{ .controls = controls, .prefix = found.prefix };
         var tab_value: ?Node = null;
         var tab_count: ?Node = null;
+        var menu_value: ?Node = null;
+        var menu_count: ?Node = null;
         for (description.entries, values) |entry, value| switch (entry.field) {
             .title => form.title = try self.string(value),
             .width => form.width = try self.number(u16, value),
@@ -336,6 +339,8 @@ pub const Reader = struct {
             .controls, .count => {},
             .tab_order => tab_value = value,
             .tab_count => tab_count = value,
+            .menu => menu_value = value,
+            .menu_count => menu_count = value,
             else => return self.fail(value, "the form's description has no field \"{t}\"", .{entry.field}),
         };
         var tab_list: ?Layout.List = null;
@@ -352,6 +357,9 @@ pub const Reader = struct {
             tab_names = spans;
         }
         try self.tabCount(form.tab_order, tab_count, found.description);
+        if (menu_value) |value| {
+            form.menu = try read_menu.readMenu(self, value, menu_count, found.description);
+        } else if (menu_count) |node| return self.fail(node, "the form has no menu for .menu_count to count", .{});
         if (self.language == .c) {
             if (form.cClash(.{ .own = found.c_names, .standard = &standard.c_names })) |clash| {
                 const at = clash.control orelse return self.fail(found.description, "{f}", .{Form.Problem{ .c_clash = clash }});
@@ -373,6 +381,7 @@ pub const Reader = struct {
                 .tab_names = tab_names,
                 .prototypes = found.prototypes,
                 .prototype_anchor = found.prototype_anchor,
+                .menu_comments = if (menu_value) |value| read_menu.hasComment(value) else false,
             },
             .c_names = found.c_names,
         };

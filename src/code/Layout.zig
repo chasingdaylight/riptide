@@ -15,9 +15,9 @@ pub const List = struct {
     items: []const Span,
 };
 
-/// The fields a row or the form's description can have, in the order the
+/// The fields a row, a menu item or the form's description can have, in the order the
 /// designer writes them
-pub const Field = enum { title, kind, text, x, y, width, height, disabled, hidden, read_only, password, multiline, default_button, sorted, alignment, click, change, select, double_click, got_focus, lost_focus, min_width, min_height, load, resize, controls, count, tab_order, tab_count };
+pub const Field = enum { title, kind, text, letter, separator, x, y, width, height, disabled, hidden, read_only, password, multiline, default_button, sorted, alignment, click, change, select, double_click, got_focus, lost_focus, items, min_width, min_height, load, resize, menu, menu_count, controls, count, tab_order, tab_count };
 
 /// A field of a struct literal as written
 pub const Entry = struct {
@@ -57,6 +57,8 @@ description: Init,
 tab_order: ?List = null,
 /// The names in it, each without Zig's `.`
 tab_names: []const Span = &.{},
+/// Whether the menu's value holds a comment, which writing it again would lose
+menu_comments: bool = false,
 /// C: the handlers' declarations in the header
 prototypes: []const Prototype = &.{},
 /// C: where a new declaration goes: the end of the line of the last, or of the description's `extern`

@@ -159,7 +159,7 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
                 const language = if (d.where) |where| where.language else .zig;
                 out.copy = clip.write(arena, language, picked) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
-                    error.CommentInTheWay, error.Unwritable => return .{ .took = true, .why = "The controls could not be written as a form's file. This is a bug of RIPTIDE." },
+                    error.CommentInTheWay, error.CommentInMenu, error.Unwritable => return .{ .took = true, .why = "The controls could not be written as a form's file. This is a bug of RIPTIDE." },
                 };
             }
             if (evt.flags & ef.delete != 0) {

@@ -7,8 +7,10 @@ static const WCHAR riptide_class[] = L"RiptideForm";
 static const DWORD riptide_style = WS_OVERLAPPEDWINDOW;
 static const DWORD riptide_ex_style = WS_EX_CONTROLPARENT;
 
-// the ID of a form's first control; the others follow in the table's order
-enum { RIPTIDE_FIRST_ID = 1001, RIPTIDE_FONT_POINTS = 9, RIPTIDE_NO_EVENT = -1 };
+// the ID of a form's first control, the others following in the table's
+// order, and of its first menu item, the others following depth first; the
+// longest menu item's text, in UTF-16 units
+enum { RIPTIDE_FIRST_ID = 1001, RIPTIDE_FIRST_MENU_ID = 0x4000, RIPTIDE_MAX_TEXT = 1024, RIPTIDE_FONT_POINTS = 9, RIPTIDE_NO_EVENT = -1 };
 
 // What a kind of control is in Win32
 typedef struct RiptideInfo {
@@ -146,9 +148,78 @@ static void riptide_minimum(const RiptideForm *form, MINMAXINFO *info) {
     if (desc->min_width <= 0 && desc->min_height <= 0) return;
     UINT dpi = GetDpiForWindow(form->hwnd);
     RECT rect = {0, 0, riptide_scale(desc->min_width, dpi), riptide_scale(desc->min_height, dpi)};
-    AdjustWindowRectExForDpi(&rect, riptide_style, FALSE, riptide_ex_style, dpi);
+    AdjustWindowRectExForDpi(&rect, riptide_style, GetMenu(form->hwnd) != NULL, riptide_ex_style, dpi);
     if (desc->min_width > 0) info->ptMinTrackSize.x = rect.right - rect.left;
     if (desc->min_height > 0) info->ptMinTrackSize.y = rect.bottom - rect.top;
+}
+
+static WCHAR riptide_lower(WCHAR c) {
+    return c >= L'A' && c <= L'Z' ? (WCHAR)(c - L'A' + L'a') : c;
+}
+
+// Where the & before `letter` goes in `text`, before any tab, or -1
+static int riptide_mark_at(const WCHAR *text, char letter) {
+    if (letter == 0) return -1;
+    int first = -1;
+    for (int i = 0; text[i] != 0 && text[i] != L'\t'; i++) {
+        if (riptide_lower(text[i]) != riptide_lower((WCHAR)letter)) continue;
+        if (i == 0 || text[i - 1] == L' ') return i;
+        if (first < 0) first = i;
+    }
+    return first;
+}
+
+// A menu item's text as Windows takes it, in `buf`: & before `letter` where a
+// word begins with it, else at its first place, and each & of the text
+// doubled; FALSE when it is too long
+static BOOL riptide_menu_label(WCHAR buf[RIPTIDE_MAX_TEXT], const WCHAR *text, char letter) {
+    int at = riptide_mark_at(text, letter);
+    int len = 0;
+    for (int i = 0; text[i] != 0; i++) {
+        int extra = i == at || text[i] == L'&';
+        if (len + extra + 1 > RIPTIDE_MAX_TEXT - 1) return FALSE;
+        if (extra) buf[len++] = L'&';
+        buf[len++] = text[i];
+    }
+    buf[len] = 0;
+    return TRUE;
+}
+
+// Adds `count` items to `menu`; `next` counts the items, depth first, for their IDs
+static BOOL riptide_fill_menu(HMENU menu, const RiptideMenuItem *items, int count, int *next) {
+    for (int i = 0; i < count; i++) {
+        const RiptideMenuItem *item = &items[i];
+        UINT_PTR id = (UINT_PTR)(RIPTIDE_FIRST_MENU_ID + (*next)++);
+        if (item->separator) {
+            if (!AppendMenuW(menu, MF_SEPARATOR, 0, NULL)) return FALSE;
+            continue;
+        }
+        WCHAR text[RIPTIDE_MAX_TEXT];
+        if (!riptide_menu_label(text, item->text != NULL ? item->text : L"", item->letter)) return FALSE;
+        if (item->items == NULL || item->count <= 0) {
+            if (!AppendMenuW(menu, MF_STRING, id, text)) return FALSE;
+            continue;
+        }
+        HMENU sub = CreatePopupMenu();
+        if (sub == NULL) return FALSE;
+        if (!riptide_fill_menu(sub, item->items, item->count, next) || !AppendMenuW(menu, MF_POPUP, (UINT_PTR)sub, text)) {
+            DestroyMenu(sub);
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+// The item that is `target`th of `items`, depth first, counting from `next`, or NULL
+static const RiptideMenuItem *riptide_menu_item(const RiptideMenuItem *items, int count, int target, int *next) {
+    for (int i = 0; i < count; i++) {
+        if (*next == target) return &items[i];
+        (*next)++;
+        if (items[i].items == NULL) continue;
+        const RiptideMenuItem *found = riptide_menu_item(items[i].items, items[i].count, target, next);
+        if (found != NULL) return found;
+    }
+    return NULL;
 }
 
 // The handler the row at `index` names for the notification `code`, or NULL
@@ -252,6 +323,13 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_CREATE:
         return riptide_controls(form) ? 0 : -1;
     case WM_COMMAND: {
+        // from the menu
+        if (lparam == 0 && HIWORD(wparam) == 0 && LOWORD(wparam) >= RIPTIDE_FIRST_MENU_ID) {
+            int next = 0;
+            const RiptideMenuItem *item = riptide_menu_item(form->desc->menu, form->desc->menu_count, LOWORD(wparam) - RIPTIDE_FIRST_MENU_ID, &next);
+            if (item != NULL && item->click != NULL) item->click(form);
+            return 0;
+        }
         RiptideHandler handler = riptide_handler(form, (int)LOWORD(wparam) - RIPTIDE_FIRST_ID, HIWORD(wparam));
         if (handler != NULL) {
             handler(form);
@@ -315,11 +393,22 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
     InitCommonControlsEx(&icc);
     if (RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return FALSE;
 
+    HMENU bar = NULL;
+    if (form->desc->menu != NULL && form->desc->menu_count > 0) {
+        int next = 0;
+        bar = CreateMenu();
+        if (bar == NULL) return FALSE;
+        if (!riptide_fill_menu(bar, form->desc->menu, form->desc->menu_count, &next)) {
+            DestroyMenu(bar);
+            return FALSE;
+        }
+    }
     UINT dpi = GetDpiForSystem();
     RECT rect = {0, 0, riptide_scale(form->desc->width, dpi), riptide_scale(form->desc->height, dpi)};
-    AdjustWindowRectExForDpi(&rect, riptide_style, FALSE, riptide_ex_style, dpi);
+    AdjustWindowRectExForDpi(&rect, riptide_style, bar != NULL, riptide_ex_style, dpi);
     if (CreateWindowExW(riptide_ex_style, riptide_class, form->desc->title != NULL ? form->desc->title : L"", riptide_style,
-            CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, NULL, instance, form) == NULL) {
+            CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, bar, instance, form) == NULL) {
+        if (bar != NULL) DestroyMenu(bar);
         return FALSE;
     }
     if (form->desc->load != NULL) form->desc->load(form);
