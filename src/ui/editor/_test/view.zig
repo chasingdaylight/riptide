@@ -1,6 +1,6 @@
 //! Tests: an editor of a long buffer builds the rows in view alone, takes
-//! typing while focused, scrolls by the wheel, goes to a line, and puts the
-//! cursor where it is clicked.
+//! typing while focused, scrolls by the wheel, goes to a line, puts the
+//! cursor where it is clicked, and marks unusual characters.
 
 const std = @import("std");
 const text = @import("rstd").text;
@@ -22,10 +22,12 @@ pub const Fixture = struct {
     st: editor.State = .{},
     code: font.Tag = undefined,
     folder: ?editor.Folder = null,
+    unusual: bool = false,
 
     pub fn init(self: *Fixture, rows: usize) !void {
         self.st = .{};
         self.folder = null;
+        self.unusual = false;
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
         self.code = try fonts.open(&self.cache, fonts.consolas);
@@ -54,13 +56,14 @@ pub const Fixture = struct {
         _ = try ui.setNext(.child_layout_axis, .y);
         const host = try ui.buildBoxFromString(0, "host");
         _ = try ui.push(.parent, host);
-        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder }, "ed");
+        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder, .unusual = self.unusual }, "ed");
         _ = ui.pop(.parent);
         try self.h.end();
         return r;
     }
 
-    /// How many line boxes were built.
+    /// How many boxes were built that draw their own: the lines, and the
+    /// margin's dots.
     fn lineBoxes(self: *Fixture) usize {
         var n: usize = 0;
         const root = self.h.state.rootBox() orelse return 0;
@@ -120,4 +123,17 @@ test "editor: the wheel scrolls, and a click puts the cursor" {
     try testing.expect(r.pressed);
     const c = fx.buf.primarySelection().cursor;
     try testing.expect(@abs(@as(i64, @intCast(fx.buf.lineOf(c))) - row) <= 3);
+}
+
+test "editor: unusual characters put a dot beside their line's number" {
+    var fx: Fixture = undefined;
+    try fx.init(20);
+    defer fx.deinit();
+    try fx.buf.replace(.{ .min = 0, .max = 0 }, "a\u{200b}b ");
+    _ = try fx.frame(false);
+    _ = try fx.frame(false);
+    const plain = fx.lineBoxes();
+    fx.unusual = true;
+    _ = try fx.frame(false);
+    try testing.expectEqual(plain + 1, fx.lineBoxes());
 }

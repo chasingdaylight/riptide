@@ -121,6 +121,7 @@ pub fn build(ctx: Context) core.Error!void {
             .font = fr.fonts.code,
             .font_size = main_size,
             .line_numbers = text_settings.lineNumbers(ctx.tab),
+            .unusual = text_settings.markUnusual(ctx.tab),
             .tab_width = try whitespace.tabWidth(fr),
             .indent = indent.unit(),
             .search = if (q.open and q.kind.isSearch()) q.text() else "",

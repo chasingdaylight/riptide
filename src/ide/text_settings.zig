@@ -1,6 +1,7 @@
 //! A text tab's own settings, after the tab's font size: whether its lines
-//! are numbered, its indentation, and whether saving trims its lines' ends
-//! (#282), kept with the tab in the layout.
+//! are numbered, whether unusual characters are marked (#279), its
+//! indentation, and whether saving trims its lines' ends (#282), kept with
+//! the tab in the layout.
 //!
 //! After the `text` schema (`show_line_numbers`, default 1;
 //! `src/raddbg/raddbg.mdesk`), commit d33d0a49 of EpicGames/raddebugger;
@@ -18,7 +19,7 @@ const widgets = ui.widgets;
 const Context = ui.panels.View.Context;
 const Tab = ui.panels.Tab;
 
-pub const settings: ui.panels.View.Settings = .{ .rows = 3, .build = build };
+pub const settings: ui.panels.View.Settings = .{ .rows = 4, .build = build };
 
 /// The tab's setting of whether its lines are numbered.
 pub const line_numbers_setting = "show_line_numbers";
@@ -27,6 +28,16 @@ pub const line_numbers_setting = "show_line_numbers";
 pub fn lineNumbers(tab: *const Tab) bool {
     const v = tab.setting(line_numbers_setting) orelse return true;
     return !(v.len == 1 and v[0] == '0');
+}
+
+/// The tab's setting of whether characters outside plain ASCII, and
+/// invisible ones, are marked (#279).
+pub const unusual_setting = "mark_unusual_characters";
+
+/// Whether `tab` marks unusual characters: yes unless its setting is 0.
+pub fn markUnusual(tab: *const Tab) bool {
+    const v = tab.setting(unusual_setting) orelse return true;
+    return !std.mem.eql(u8, v, "0");
 }
 
 /// The indentation choices of the tab, as its setting writes them, and
@@ -48,6 +59,13 @@ pub fn build(ctx: Context) core.Error!void {
         const on = lineNumbers(ctx.tab);
         const sig = try widgets.toggleSwitch(s, on, "###show_line_numbers");
         if (sig.pressed()) try ctx.setSetting(line_numbers_setting, if (on) "0" else "1");
+    }
+    {
+        try ui.panels.TabSettings.rowBegin(s, "Unusual Characters");
+        defer _ = s.rowEnd();
+        const on = markUnusual(ctx.tab);
+        const sig = try widgets.toggleSwitch(s, on, "###mark_unusual_characters");
+        if (sig.pressed()) try ctx.setSetting(unusual_setting, if (on) "0" else "1");
     }
     {
         try ui.panels.TabSettings.rowBegin(s, "Indentation");

@@ -61,6 +61,9 @@ pub const Params = struct {
     indent: []const u8 = "    ",
     /// Notes on lines, in any order.
     notes: []const notes_mod.Note = &.{},
+    /// Marks the characters outside plain ASCII, and invisible ones, with a
+    /// tint and their lines with a dot in the margin.
+    unusual: bool = false,
 };
 
 pub const Result = struct {
@@ -174,12 +177,18 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const marks = try arena.alloc(slice_mod.Mark, if (params.folder != null) count else 0);
     const severities = try arena.alloc(?notes_mod.Severity, if (params.notes.len != 0) count else 0);
     const underlines = try arena.alloc([]const notes_mod.Underline, severities.len);
+    const unusual = try arena.alloc([]const text.unusual.Mark, if (params.unusual) count else 0);
     for (lines, ranges, rows, 0..) |*l, *r, *line, i| {
         line.* = hidden.lineOf(@intCast(first + @as(i64, @intCast(i))));
         r.* = buf.lineRange(line.*);
         l.* = try buf.slice(arena, r.*);
         st.widest_px = @max(st.widest_px, @as(f32, @floatFromInt(r.len())) * big_glyph);
     }
+    if (unusual.len != 0) for (unusual, lines) |*u, l| {
+        var found: std.ArrayList(text.unusual.Mark) = .empty;
+        try text.unusual.find(arena, l, &found);
+        u.* = found.items;
+    };
     if (marks.len != 0) for (marks, rows) |*mk, line| {
         mk.* = if (folds_mod.find(all_folds, line) == null) .none else if (st.closed.has(line)) .closed else .open;
     };
@@ -232,6 +241,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .marks = marks,
             .severities = severities,
             .underlines = underlines,
+            .unusual = unusual,
             .digits = digits + 1,
             .lines = lines,
             .ranges = ranges,
