@@ -11,6 +11,7 @@ const build_commands = @import("build_commands.zig");
 const code_commands = @import("code_commands.zig");
 const file_actions = @import("file_actions.zig");
 const find_in_files = @import("find_in_files.zig");
+const new_project = @import("new_project.zig");
 const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
 const design_commands = @import("design_commands.zig");
@@ -83,10 +84,10 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ line_commands.specs ++ whitespace.specs ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ whitespace.specs ++ view_specs;
 
 /// The File menu's commands.
-pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "open_project", "open_recent_project", "project_settings", "", "exit" };
+pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "new_project", "open_project", "open_recent_project", "project_settings", "", "exit" };
 
 /// The View menu's commands: the views', and the switch between a
 /// form's text and its designer.
@@ -101,7 +102,7 @@ pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_
 
 /// The letters of the File menu's commands: the reference's for Open, the
 /// projects' and Exit.
-pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'p', 'r', 't', 0, 'x' };
+pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'w', 'p', 'r', 't', 0, 'x' };
 
 /// The letters of the View menu's commands.
 pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 'o', 'r', 'i', 'z', 'l', 'w', 'u', 'e', 0, 'c', 'd' };
