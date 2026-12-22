@@ -13,7 +13,7 @@ enum { T_NAME, T_OK, T_CANCEL, T_SLIDER, T_DATE, T_LIST, T_NOTE, T_STATUS, T_COU
 
 // How often each handler was called; the form's `user` points to one
 typedef struct Log {
-    int load, resize, click, change, slid, picked, select, double_click;
+    int load, resize, click, change, slid, picked, select, double_click, menu;
 } Log;
 
 static Log *log_of(RiptideForm *form) {
@@ -43,6 +43,9 @@ static void selected(RiptideForm *form) {
 static void doubled(RiptideForm *form) {
     log_of(form)->double_click++;
 }
+static void chose(RiptideForm *form) {
+    log_of(form)->menu++;
+}
 
 static const RiptideControl rows[T_COUNT] = {
     [T_NAME] = {.kind = RIPTIDE_TEXTBOX, .x = 10, .y = 12, .width = 120, .height = 23, .change = changed},
@@ -63,6 +66,17 @@ static const RiptideFormDesc desc = {
     .min_height = 150,
     .load = loaded,
     .resize = resized,
+    .menu = (const RiptideMenuItem[]){
+        { .text = L"File", .letter = 'F', .items = (const RiptideMenuItem[]){
+            { .text = L"Open & save", .letter = 's', .click = chose },
+            { .separator = true },
+            { .text = L"More", .items = (const RiptideMenuItem[]){
+                { .text = L"Deeper", .letter = 'D', .click = chose },
+            }, .count = 1 },
+        }, .count = 3 },
+        { .text = L"Help", .letter = 'H', .click = chose },
+    },
+    .menu_count = 2,
     .controls = rows,
     .count = T_COUNT,
     .tab_order = (const int[]){T_SLIDER, T_OK, T_NAME, T_CANCEL, T_DATE, T_LIST, T_NOTE, T_STATUS},
@@ -265,7 +279,7 @@ static void minimum(void) {
     MINMAXINFO limits = {0};
     send_form(&made, WM_GETMINMAXINFO, 0, (LPARAM)&limits);
     RECT rect = {0, 0, MulDiv(desc.min_width, (int)dpi, 96), MulDiv(desc.min_height, (int)dpi, 96)};
-    AdjustWindowRectExForDpi(&rect, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_CONTROLPARENT, dpi);
+    AdjustWindowRectExForDpi(&rect, WS_OVERLAPPEDWINDOW, TRUE, WS_EX_CONTROLPARENT, dpi);
     CHECK(limits.ptMinTrackSize.x == rect.right - rect.left);
     CHECK(limits.ptMinTrackSize.y == rect.bottom - rect.top);
     done(&made);
@@ -280,6 +294,44 @@ static void minimum(void) {
     kept.ptMinTrackSize.y = 9;
     send_form(&made, WM_GETMINMAXINFO, 0, (LPARAM)&kept);
     CHECK(kept.ptMinTrackSize.x == 7 && kept.ptMinTrackSize.y == 9);
+    done(&made);
+}
+
+// Checks the item at `place` of `menu` has the text `want`, with its &
+static void label_is(HMENU menu, UINT place, const WCHAR *want) {
+    WCHAR buf[64];
+    GetMenuStringW(menu, place, buf, 64, MF_BYPOSITION);
+    CHECK(wcscmp(buf, want) == 0);
+}
+
+static void menu(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    HMENU bar = GetMenu(made.form.hwnd);
+    CHECK(bar != NULL);
+    CHECK(GetMenuItemCount(bar) == 2);
+    label_is(bar, 0, L"&File");
+    label_is(bar, 1, L"&Help");
+    HMENU file = GetSubMenu(bar, 0);
+    CHECK(GetMenuItemCount(file) == 3);
+    // a word that begins with the letter takes the mark, and & is doubled
+    label_is(file, 0, L"Open && &save");
+    label_is(GetSubMenu(file, 2), 0, L"&Deeper");
+    // the IDs count the items depth first from 0x4000; a menu's command has no lparam
+    const int called[] = {1, 4, 5};
+    for (int i = 0; i < 3; i++) {
+        send_form(&made, WM_COMMAND, 0x4000 + called[i], 0);
+        CHECK(made.log.menu == i + 1);
+    }
+    // the separator and the items that open a submenu do nothing
+    const int quiet[] = {0, 2, 3, 6};
+    for (int i = 0; i < 4; i++) send_form(&made, WM_COMMAND, 0x4000 + quiet[i], 0);
+    CHECK(made.log.menu == 3);
+    // the client area is the form's size, below the menu bar
+    UINT dpi = GetDpiForWindow(made.form.hwnd);
+    RECT client;
+    GetClientRect(made.form.hwnd, &client);
+    CHECK(client.right == MulDiv(desc.width, (int)dpi, 96) && client.bottom == MulDiv(desc.height, (int)dpi, 96));
     done(&made);
 }
 
@@ -319,6 +371,7 @@ int main(void) {
     dpi_change();
     status_bar();
     minimum();
+    menu();
     tab_order();
     closing();
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);

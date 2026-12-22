@@ -13,6 +13,11 @@ pub const form: riptide_form.Form = .{
     .min_width = 340,
     .min_height = 150,
     .load = handlers.greet,
+    .menu = &.{
+        .{ .text = "File", .letter = 'F', .items = &.{
+            .{ .text = "Close", .letter = 'C', .click = handlers.close },
+        } },
+    },
     .controls = &.{
         .{ .kind = .label, .text = "Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
         .{ .kind = .textbox, .x = 100, .y = 17, .width = 224, .height = 23, .change = handlers.greet },

@@ -100,7 +100,7 @@ test "a handler set and cleared" {
     cs[4].handlers.set(.click, "");
     form.controls = cs;
     var body = try replace(a, zig.texts[0], ".width = 120, .height = 20 },", ".width = 120, .height = 20, .click = handlers.toggle },");
-    body = try replace(a, body, ", .click = handlers.close", "");
+    body = try replace(a, body, ".height = 26, .click = handlers.close", ".height = 26");
     try expectWritten(a, &zig, &form, body, "");
 
     // C declares the new handler and drops the one no row names
@@ -111,8 +111,9 @@ test "a handler set and cleared" {
     ccs[4].handlers.set(.click, "");
     form.controls = ccs;
     body = try replace(a, c.texts[0], ".width = 120, .height = 20 },", ".width = 120, .height = 20, .click = hello_toggle },");
-    body = try replace(a, body, ", .click = hello_close", "");
-    const header = try replace(a, c.texts[1], "void hello_close(RiptideForm *form);\n", "void hello_toggle(RiptideForm *form);\n");
+    body = try replace(a, body, ".height = 26, .click = hello_close", ".height = 26");
+    // the menu still names hello_close
+    const header = try replace(a, c.texts[1], "void hello_close(RiptideForm *form);\n", "void hello_close(RiptideForm *form);\nvoid hello_toggle(RiptideForm *form);\n");
     try expectWritten(a, &c, &form, body, header);
 }
 
@@ -134,7 +135,7 @@ test "a control added, removed and moved takes its row, name and comments" {
     var body = try replace(a, rows, loud_row, "");
     body = try replace(a, body, greeting_row, "");
     body = try replace(a, body, "    .controls = &.{\n", "    .controls = &.{\n" ++ loud_row);
-    body = try replace(a, body, "handlers.close },\n", "handlers.close },\n        .{ .kind = .button, .text = \"OK\", .x = 1, .y = 2, .width = 88, .height = 26, .click = handlers.ok },\n");
+    body = try replace(a, body, ".height = 26, .click = handlers.close },\n", ".height = 26, .click = handlers.close },\n        .{ .kind = .button, .text = \"OK\", .x = 1, .y = 2, .width = 88, .height = 26, .click = handlers.ok },\n");
     body = try replace(a, body, "enum { prompt, name, loud, greeting, close }", "enum { loud, prompt, name, close, ok }");
     body = try replace(a, body, ".prompt, .name, .loud, .greeting, .close", ".prompt, .name, .close, .loud, .ok");
     try expectWritten(a, &zig, &form, body, "");
@@ -151,7 +152,7 @@ test "a control added, removed and moved takes its row, name and comments" {
     body = try replace(a, c.texts[0], c_loud, "");
     body = try replace(a, body, "    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L\"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20, .alignment = RIPTIDE_CENTER },\n", "");
     body = try replace(a, body, "[HELLO_COUNT] = {\n", "[HELLO_COUNT] = {\n" ++ c_loud);
-    body = try replace(a, body, ".click = hello_close },\n", ".click = hello_close },\n    [HELLO_OK] = { .kind = RIPTIDE_BUTTON, .text = L\"OK\", .x = 1, .y = 2, .width = 88, .height = 26, .click = hello_ok },\n");
+    body = try replace(a, body, ".height = 26, .click = hello_close },\n", ".height = 26, .click = hello_close },\n    [HELLO_OK] = { .kind = RIPTIDE_BUTTON, .text = L\"OK\", .x = 1, .y = 2, .width = 88, .height = 26, .click = hello_ok },\n");
     body = try replace(a, body, "HELLO_PROMPT, HELLO_NAME, HELLO_LOUD, HELLO_GREETING, HELLO_CLOSE", "HELLO_PROMPT, HELLO_NAME, HELLO_CLOSE, HELLO_LOUD, HELLO_OK");
     var header = try replace(a, c.texts[1], "    // read when the name changes; a click alone does nothing\n    HELLO_LOUD,\n", "");
     header = try replace(a, header, "    HELLO_GREETING,\n", "");
@@ -269,6 +270,7 @@ test "a form without controls" {
     form = c.form;
     form.controls = &.{};
     form.tab_order = null;
+    form.menu = &.{};
     const c_empty = try files.update(a, &c, &form);
     try testing.expect(std.mem.find(u8, c_empty.texts[0], "[HELLO_COUNT] = {};\n") != null);
     try testing.expect(std.mem.find(u8, c_empty.texts[1], "enum {\n    HELLO_COUNT\n};\n") != null);

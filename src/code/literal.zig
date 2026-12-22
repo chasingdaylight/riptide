@@ -71,7 +71,12 @@ pub fn handler(writer: *Writer, language: Language, function: []const u8) Writer
     }
 }
 
-pub const ValueError = error{ NotAString, NotAWideString, BadEscape, NotUtf8, NotAWholeNumber, OutOfRange, NotAKind, NotAName, NotABoolean, NotAHandler, OutOfMemory };
+/// A menu item's letter, an ASCII letter or digit: `'F'`, in both languages
+pub fn letter(writer: *Writer, c: u8) Writer.Error!void {
+    try writer.print("'{c}'", .{c});
+}
+
+pub const ValueError = error{ NotAString, NotAWideString, BadEscape, NotUtf8, NotAWholeNumber, OutOfRange, NotAKind, NotAName, NotABoolean, NotAHandler, NotALetter, OutOfMemory };
 
 /// The text of a string literal of `language`, `literal` as written, in UTF-8
 pub fn readString(arena: std.mem.Allocator, language: Language, literal: []const u8) ValueError![]const u8 {
@@ -176,4 +181,10 @@ pub fn readBoolean(text: []const u8) ValueError!bool {
     if (std.mem.eql(u8, text, "true")) return true;
     if (std.mem.eql(u8, text, "false")) return false;
     return error.NotABoolean;
+}
+
+/// A letter or digit in quotes, `'F'`
+pub fn readLetter(text: []const u8) ValueError!u8 {
+    if (text.len != 3 or text[0] != '\'' or text[2] != '\'' or !std.ascii.isAlphanumeric(text[1])) return error.NotALetter;
+    return text[1];
 }

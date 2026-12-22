@@ -4,6 +4,7 @@
 const std = @import("std");
 
 const kinds = @import("kinds.zig");
+pub const menus = @import("menu.zig");
 
 const Form = @This();
 
@@ -24,6 +25,8 @@ controls: []const Control = &.{},
 /// The order the Tab key takes the controls in, by their IDs; null for the
 /// order of `controls`, which is always the drawing order
 tab_order: ?[]const u32 = null,
+/// The menu bar's items, depth first; empty for none
+menu: []const menus.Item = &.{},
 
 /// The name of the function that handles each event; empty for none
 pub const Handlers = std.EnumArray(kinds.Event, []const u8);
@@ -71,6 +74,7 @@ pub const Problem = union(enum) {
     bad_tab_order,
     /// C only: a name that is also another thing's (see `cClash`)
     c_clash: Clash,
+    bad_menu: menus.Problem,
 
     pub fn format(self: Problem, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
@@ -86,6 +90,7 @@ pub const Problem = union(enum) {
             .too_many_controls => try writer.print("more than {d} controls", .{max_controls}),
             .bad_tab_order => try writer.writeAll("the tab order does not name each control once"),
             .c_clash => |c| try c.with.say(writer, c.name),
+            .bad_menu => |m| try m.fault.say(writer, m.index),
         }
     }
 };
@@ -144,6 +149,10 @@ pub fn cClash(form: *const Form, names: CNames) ?Clash {
         if (function.len == 0) continue;
         if (form.cClashOf(names, function, .function)) |with| return .{ .control = form.find(function), .name = function, .with = with };
     }
+    for (form.menu) |item| {
+        if (item.click.len == 0) continue;
+        if (form.cClashOf(names, item.click, .function)) |with| return .{ .control = form.find(item.click), .name = item.click, .with = with };
+    }
     return null;
 }
 
@@ -156,6 +165,7 @@ pub fn cClashOf(form: *const Form, names: CNames, name: []const u8, as: enum { c
     if (form.prefix.len != 0 and std.mem.startsWith(u8, name, form.prefix) and std.mem.eql(u8, name[form.prefix.len..], "COUNT")) return .count;
     if (as == .name) return null;
     for (form.handlers.values) |function| if (std.mem.eql(u8, function, name)) return .function;
+    for (form.menu) |item| if (std.mem.eql(u8, item.click, name)) return .function;
     for (form.controls) |*control| {
         for (control.handlers.values) |function| if (std.mem.eql(u8, function, name)) return .function;
     }
@@ -178,6 +188,10 @@ pub fn problem(form: *const Form) ?Problem {
     if (form.tab_order) |ids| {
         if (!isOrder(form.controls, ids)) return .bad_tab_order;
     }
+    for (form.menu) |item| {
+        if (item.click.len != 0 and !isName(item.click)) return .{ .bad_name = item.click };
+    }
+    if (menus.problem(form.menu)) |p| return .{ .bad_menu = p };
     return null;
 }
 
@@ -220,7 +234,7 @@ pub fn same(a: *const Form, b: *const Form) bool {
     for (a.controls, b.controls) |*x, *y| {
         if (!sameControl(x, y)) return false;
     }
-    return sameTabOrder(a, b);
+    return sameTabOrder(a, b) and menus.same(a.menu, b.menu);
 }
 
 // whether the two tab orders name the same controls, by their names

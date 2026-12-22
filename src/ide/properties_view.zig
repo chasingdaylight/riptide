@@ -4,11 +4,13 @@
 //! Debugger's settings rows: a name, and a line edit, a toggle switch or a
 //! choice. A line edit is edited after a double click or Return, and
 //! Return sets the property; what keeps it from being set goes to the
-//! status bar.
+//! status bar. Below the form's own, the menu editor: a row an item, the
+//! buttons that change the menu, and the selected item's fields.
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const kinds = @import("../form/kinds.zig");
+const menu_properties = @import("../designer/menu_properties.zig");
 const properties = @import("../designer/properties.zig");
 const text_view = @import("text_view.zig");
 const Design = @import("../designer/Design.zig");
@@ -30,6 +32,8 @@ pub const TabState = struct {
     edit: widgets.Edit = .{ .buffer = &.{} },
     /// A field was being edited at the last build
     editing: bool = false,
+    /// The menu item selected in the menu editor
+    menu_at: ?usize = null,
 };
 
 const Row = union(enum) {
@@ -37,6 +41,11 @@ const Row = union(enum) {
     field: Field,
     alignment,
     flag: kinds.Flag,
+    menu_heading,
+    menu_item: usize,
+    /// The first or second row of the menu editor's buttons
+    menu_buttons: u1,
+    menu_field: menu_properties.Field,
 };
 
 fn frameOf(ctx: Context) ?*Frame {
@@ -58,6 +67,15 @@ pub fn build(ctx: Context) core.Error!void {
     for (std.enums.values(Field)) |f| if (properties.shown(session, f)) try rows.append(arena, .{ .field = f });
     if (properties.alignment(session) != null) try rows.append(arena, .alignment);
     for (std.enums.values(kinds.Flag)) |f| if (properties.hasFlag(session, f)) try rows.append(arena, .{ .flag = f });
+    if (session.primary() == null) {
+        if (st.menu_at) |at| {
+            if (at >= session.form.menu.len) st.menu_at = null;
+        }
+        try rows.append(arena, .menu_heading);
+        for (0..session.form.menu.len) |i| try rows.append(arena, .{ .menu_item = i });
+        try rows.appendSlice(arena, &.{ .{ .menu_buttons = 0 }, .{ .menu_buttons = 1 } });
+        for (std.enums.values(menu_properties.Field)) |f| if (menu_properties.shown(session, st.menu_at, f)) try rows.append(arena, .{ .menu_field = f });
+    }
 
     _ = try s.push(.focus_active, .on);
     const focused = s.isFocusActive();
@@ -156,6 +174,49 @@ fn row(fr: *Frame, s: *core.State, d: *Design, st: *TabState, r: Row) core.Error
                 d.changed();
             }
             return .{ .pressed = sig.pressed() };
+        },
+        .menu_heading => {
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            _ = try widgets.label(s, "Menu");
+        },
+        .menu_item => |i| {
+            const item = &session.form.menu[i];
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            if (st.menu_at == i) _ = try s.setNextTag("pop");
+            const sig = try widgets.button(s, try arena.print("{s}###menu_item_{d}", .{ try menu_properties.rowText(arena, item), i }));
+            if (sig.clicked()) st.menu_at = i;
+            return .{ .pressed = sig.pressed() };
+        },
+        .menu_buttons => |half| {
+            var out: Outcome = .{};
+            _ = try s.push(.pref_width, s.em(6, 1));
+            defer _ = s.pop(.pref_width);
+            const ops = std.enums.values(menu_properties.Op);
+            const first: usize = if (half == 0) 0 else 4;
+            for (ops[first..][0..4], menu_properties.op_labels[first..][0..4]) |op, label| {
+                const sig = try widgets.button(s, try arena.print("{s}###menu_op_{t}", .{ label, op }));
+                out.pressed = out.pressed or sig.pressed();
+                if (sig.clicked()) {
+                    const done = try menu_properties.apply(session, st.menu_at, op);
+                    st.menu_at = done.index;
+                    if (done.why) |why| fr.setStatus(why);
+                    d.changed();
+                }
+            }
+            return out;
+        },
+        .menu_field => |f| {
+            const at = st.menu_at orelse return .{};
+            try nameCell(s, menu_properties.labels[@backingInt(f)]);
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            const value = try menu_properties.value(arena, session, at, f);
+            const key = try arena.print("###menu_field_{t}", .{f});
+            const sig = try widgets.lineEdit(s, &st.edit, value, key);
+            if (sig.committed()) {
+                if (try menu_properties.set(arena, session, at, f, st.edit.text())) |why| fr.setStatus(why);
+                d.changed();
+            }
+            return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
         },
     }
     return .{};

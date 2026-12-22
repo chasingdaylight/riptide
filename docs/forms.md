@@ -87,6 +87,8 @@ The description's fields:
 | `min_width`, `min_height` | The smallest the user may make the client area | no limit (0) |
 | `load` | The function called once the form's controls are made, before the window is first shown | none |
 | `resize` | The function called when the client area changed size while the window is shown | none |
+| `menu` | The menu bar: its items, each with its submenu (see Menus) | none |
+| `menu_count` | C only: how many items the menu bar has | required in C with `menu` |
 | `controls` | The table | required |
 | `count` | C only: the enumeration's last name | required in C |
 | `tab_order` | The order the Tab key takes the controls in: each control's name once, `riptide_form.tabOrder(Control, &.{ .name, ... })` in Zig, `(const int[]){HELLO_NAME, ...}` in C | the rows' order |
@@ -138,6 +140,44 @@ A progress bar's and a slider's range and position, a list view's columns and it
 
 A status bar keeps along the form's bottom edge, the form's width and its own height: the designer places it there whenever the form changes, so its row's `x` is 0, its `y` the form's height less its own, its `width` the form's; the window procedure sends it `WM_SIZE` when the form is sized, and it places itself. Its text is that of its first part; more parts are the program's to set (`SB_SETPARTS`, `SB_SETTEXTW`).
 
+### Menus
+
+A form's menu bar is a list of items, written in the description after `resize`; an item that opens a submenu lists that submenu's items in its own `items`, and so on:
+
+```zig
+.menu = &.{
+    .{ .text = "File", .letter = 'F', .items = &.{
+        .{ .text = "Open", .letter = 'O', .click = handlers.open },
+        .{ .separator = true },
+        .{ .text = "Close", .letter = 'C', .click = handlers.close },
+    } },
+},
+```
+
+```c
+.menu = (const RiptideMenuItem[]){
+    { .text = L"File", .letter = 'F', .items = (const RiptideMenuItem[]){
+        { .text = L"Open", .letter = 'O', .click = hello_open },
+        { .separator = true },
+        { .text = L"Close", .letter = 'C', .click = hello_close },
+    }, .count = 3 },
+},
+.menu_count = 1,
+```
+
+An item's fields:
+
+| Field | Meaning | When left out |
+| --- | --- | --- |
+| `text` | Its text, plain: no `&` marks the letter, and a `&` in it is shown as one | empty |
+| `letter` | The letter or digit Alt picks it by, one its text has (`'F'`, in either case): the standard files mark it where a word begins with it, else at its first place | none |
+| `separator` | A line between items, with no other field | `false` |
+| `click` | The function that handles a click on it; an item that opens a submenu has none | none |
+| `items` | Its submenu, written as the menu bar is; never empty | none |
+| `count` | C only: how many items `items` holds | required in C with `items` |
+
+The standard files make the menu bar when they make the window, the client area keeping the form's size below it, and give the items the IDs `0x4000` and on, counting every item depth first; a click on an item calls its `click`. A C form's header declares the items' handlers with the others. Items go seven submenus deep at most, and a menu holds at most 1024 items.
+
 ## How the designer reads and writes it
 
 The designer reads the file with tree-sitter and never guesses: anything it cannot read (an expression, a macro, a field it does not know, a row out of the enumeration's order) is an error that names the file and the line, the form does not open, and the file is left as it is. `riptide check FORM...` reads forms as the designer does, for a build step or CI.
@@ -148,7 +188,8 @@ It saves by editing the text where the form changed, and leaves everything else 
 - a renamed control changes its name in the enumeration, and in C its row's name;
 - a new control adds a name to the enumeration and a row to the table, after the others; a removed one takes its name and row out; a control moved in the drawing order moves its name and row;
 - the tab order's list is edited as the enumeration is: a renamed control changes its name in it, a new one is added at its end, a removed one taken out, a reordered list moves its names with their comments, and C's count follows; the designer adds the list, after the last field before it, the first time a change needs one (a new tab order, or a control moved in the drawing order of a form whose tab order was its rows'), and takes it out when the form loses its last control;
-- in C, a function the description or the table names for the first time is declared in the header, after the last declaration, and the declaration of one they no longer name is taken out.
+- in C, a function the description or the table names for the first time is declared in the header, after the last declaration, and the declaration of one they no longer name is taken out;
+- a changed menu is written again whole, in the layout above, and C's `menu_count` with it; a menu emptied takes both out. A comment in the menu would be lost that way, so while the menu holds one, the designer saves nothing that changes the menu and says so.
 
 A comment belongs to the name or the row it stands on or directly above, and moves or goes with it. A list written on one line (Zig's `enum { prompt, name, close }`) is kept on one line; when a comment stands between two of its items, its items can be renamed but none added, removed or moved, and the designer says so and saves nothing. Before it writes, the designer reads what it would write and compares it with the form; when they differ, it saves nothing. A new form is written from a template, in the layout of the examples above.
 
@@ -162,7 +203,7 @@ They give, the same in both languages:
 - a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
 - `create`, which registers the common controls' window classes (`InitCommonControlsEx`), makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, shows the window as its `show` says, and, when that made the window active, gives the focus to the first control Tab reaches (a form made hidden, `SW_HIDE`, or shown without activating takes no focus), and `run`, the message loop, which returns the exit code;
 - with a tab order of its own, `run` moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in; `nextTabStop` (C's `riptide_next_tab_stop`) says which control Tab or Shift+Tab takes the focus to from a control, by either order;
-- the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, places the status bars along the bottom when the window is sized, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
+- the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, calls a menu item's `click` when it is clicked, places the status bars along the bottom when the window is sized, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
 

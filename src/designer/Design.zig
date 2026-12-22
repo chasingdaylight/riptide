@@ -152,6 +152,7 @@ pub fn save(self: *Design, io: Io, arena: Allocator) Allocator.Error!?[]const u8
     const written = files.update(a, &base, &form) catch |err| return switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         error.CommentInTheWay => try arena.print("The form was not saved: a comment stands between two names or rows of {s} written on one line; put each on a line of its own.", .{where.paths[0]}),
+        error.CommentInMenu => try arena.print("The form was not saved: the menu changed, and {s} has a comment in it, which writing the menu again would lose; take the comment out of the menu first.", .{where.paths[0]}),
         error.Unwritable => try arena.print("The form was not saved: what RIPTIDE would write into {s} does not read back as the form. This is a bug of RIPTIDE; the file was left as it is.", .{where.paths[0]}),
     };
     files.store(io, Io.Dir.cwd(), &where, &written, if (self.base) |*b| b else null) catch |err| {

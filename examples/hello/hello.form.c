@@ -18,6 +18,12 @@ const RiptideFormDesc hello_form = {
     .min_width = 340,
     .min_height = 150,
     .load = hello_greet,
+    .menu = (const RiptideMenuItem[]){
+        { .text = L"File", .letter = 'F', .items = (const RiptideMenuItem[]){
+            { .text = L"Close", .letter = 'C', .click = hello_close },
+        }, .count = 1 },
+    },
+    .menu_count = 1,
     .controls = hello_controls,
     .count = HELLO_COUNT,
     .tab_order = (const int[]){HELLO_PROMPT, HELLO_NAME, HELLO_LOUD, HELLO_GREETING, HELLO_CLOSE},
