@@ -29,6 +29,8 @@ hosts: std.ArrayList(*Host) = .empty,
 
 /// The windows' classes are registered until `deinit`.
 pub fn init(gpa: Allocator, instance: ?win32.HINSTANCE, parent: win32.HWND) Surfaces {
+    // the window classes of the common controls a form may show
+    _ = win32.InitCommonControlsEx(&.{ .dwSize = @sizeOf(win32.INITCOMMONCONTROLSEX), .dwICC = .{ .PROGRESS_CLASS = 1, .BAR_CLASSES = 1, .DATE_CLASSES = 1, .LISTVIEW_CLASSES = 1, .TREEVIEW_CLASSES = 1 } });
     surface.register(instance);
     return .{ .gpa = gpa, .instance = instance, .parent = parent };
 }

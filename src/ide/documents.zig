@@ -54,6 +54,16 @@ pub const Documents = struct {
         return null;
     }
 
+    /// Forgets the document of `path` unless it has changes not saved, for
+    /// the next `open` to read the file again.
+    pub fn forgetSaved(self: *Documents, path: []const u8) void {
+        const d = self.find(path) orelse return;
+        if (d.buf.isModified()) return;
+        const i = std.mem.findScalar(*Document, self.list.items, d) orelse return;
+        _ = self.list.orderedRemove(i);
+        self.destroy(d);
+    }
+
     /// The document of `path`, read from the file if it is not open.
     pub fn open(self: *Documents, io: Io, path: []const u8) OpenError!*Document {
         if (self.find(path)) |d| return d;

@@ -13,6 +13,8 @@ const m = core.wm.modifier;
 
 fn openMenu(f: *Fixture, name: []const u8) !void {
     try f.init();
+    // wide enough for every menu's name
+    f.h.size = .{ .x = 800, .y = 600 };
     for (0..3) |_| try f.step();
     try f.click(.left, name);
     for (0..6) |_| try f.step();

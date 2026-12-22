@@ -85,6 +85,13 @@ pub fn setTabExpr(self: *Tree, tab: *Tab, expr: []const u8) Allocator.Error!void
     tab.expr = copy;
 }
 
+/// Sets the view `tab` shows its expression in.
+pub fn setTabView(self: *Tree, tab: *Tab, view: []const u8) Allocator.Error!void {
+    const copy = try self.gpa.dupe(u8, view);
+    self.gpa.free(tab.view);
+    tab.view = copy;
+}
+
 fn destroyTab(self: *Tree, tab: *Tab) void {
     if (tab.expr.len != 0) self.gpa.free(tab.expr);
     self.gpa.free(tab.view);

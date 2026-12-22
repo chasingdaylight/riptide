@@ -1,0 +1,180 @@
+//! The designer's commands, on the form of the tab they run in, and what
+//! the interface library's editing commands (cut, copy, paste, delete,
+//! select all, the arrows) do to a form, which they reach as events.
+
+const std = @import("std");
+const clip = @import("../code/clip.zig");
+const geometry = @import("../designer/geometry.zig");
+const tab_order_mode = @import("../designer/tab_order_mode.zig");
+const ui = @import("../ui/__root__.zig");
+const Design = @import("../designer/Design.zig");
+
+const Allocator = std.mem.Allocator;
+const Event = ui.core.Event;
+const Spec = ui.commands.Spec;
+const ef = ui.core.event_flag;
+
+/// The designer's own commands; each is queued by its tag's name.
+pub const Kind = enum {
+    duplicate,
+    align_lefts,
+    align_centers,
+    align_rights,
+    align_tops,
+    align_middles,
+    align_bottoms,
+    space_across,
+    space_down,
+    bring_to_front,
+    send_to_back,
+    bring_forward,
+    send_backward,
+    tab_order,
+    view_code,
+    view_designer,
+};
+
+pub const specs = [_]Spec{
+    .{ .name = "duplicate", .display_name = "Duplicate", .description = "Adds copies of the selected controls beside them.", .search_tags = "designer,copy,clone" },
+    .{ .name = "align_lefts", .display_name = "Align Lefts", .description = "Aligns the left edges of the selected controls with the first one's.", .search_tags = "designer,format" },
+    .{ .name = "align_centers", .display_name = "Align Centers", .description = "Aligns the centers of the selected controls across with the first one's.", .search_tags = "designer,format" },
+    .{ .name = "align_rights", .display_name = "Align Rights", .description = "Aligns the right edges of the selected controls with the first one's.", .search_tags = "designer,format" },
+    .{ .name = "align_tops", .display_name = "Align Tops", .description = "Aligns the top edges of the selected controls with the first one's.", .search_tags = "designer,format" },
+    .{ .name = "align_middles", .display_name = "Align Middles", .description = "Aligns the centers of the selected controls down with the first one's.", .search_tags = "designer,format" },
+    .{ .name = "align_bottoms", .display_name = "Align Bottoms", .description = "Aligns the bottom edges of the selected controls with the first one's.", .search_tags = "designer,format" },
+    .{ .name = "space_across", .display_name = "Space Evenly Across", .description = "Spaces the selected controls evenly from left to right.", .search_tags = "designer,format,distribute" },
+    .{ .name = "space_down", .display_name = "Space Evenly Down", .description = "Spaces the selected controls evenly from top to bottom.", .search_tags = "designer,format,distribute" },
+    .{ .name = "bring_to_front", .display_name = "Bring To Front", .description = "Draws the selected controls over all others.", .search_tags = "designer,order,raise" },
+    .{ .name = "send_to_back", .display_name = "Send To Back", .description = "Draws the selected controls under all others.", .search_tags = "designer,order,lower" },
+    .{ .name = "bring_forward", .display_name = "Bring Forward", .description = "Draws the selected controls one step further up.", .search_tags = "designer,order,raise" },
+    .{ .name = "send_backward", .display_name = "Send Backward", .description = "Draws the selected controls one step further down.", .search_tags = "designer,order,lower" },
+    .{ .name = "tab_order", .display_name = "Tab Order", .description = "Turns tab-order mode on or off: clicks give the controls their places in the tab order.", .search_tags = "designer,order,focus" },
+    .{ .name = "view_code", .display_name = "View Code", .description = "Shows the form of the current designer tab as text.", .search_tags = "designer,text,source,switch" },
+    .{ .name = "view_designer", .display_name = "View Designer", .description = "Shows the form's file of the current text tab in the designer.", .search_tags = "designer,form,switch" },
+};
+
+comptime {
+    for (specs, @typeInfo(Kind).@"enum".field_names) |s, n| std.debug.assert(std.mem.eql(u8, s.name, n));
+}
+
+/// The Edit menu's commands, which act on text or on a form.
+pub const edit_menu = [_][]const u8{ "undo", "redo", "", "cut", "copy", "paste", "duplicate", "delete_single", "select_all" };
+
+/// The Format menu's commands.
+pub const format_menu = [_][]const u8{
+    "align_lefts",  "align_centers", "align_rights", "",               "align_tops",   "align_middles", "align_bottoms", "",
+    "space_across", "space_down",    "",             "bring_to_front", "send_to_back", "bring_forward", "send_backward", "",
+    "tab_order",
+};
+
+/// Runs `kind` on `d`, but for the view switches, which are not about one
+/// form. Nothing is done while the mouse works on the form, nor in
+/// tab-order mode but leaving it.
+pub fn run(d: *Design, kind: Kind) Allocator.Error!void {
+    if (d.busy) return;
+    if (d.tab_order and kind != .tab_order) return;
+    const session = &d.session;
+    switch (kind) {
+        .duplicate => try session.duplicateSelected(),
+        .align_lefts => try session.alignSelected(.lefts),
+        .align_centers => try session.alignSelected(.centers),
+        .align_rights => try session.alignSelected(.rights),
+        .align_tops => try session.alignSelected(.tops),
+        .align_middles => try session.alignSelected(.middles),
+        .align_bottoms => try session.alignSelected(.bottoms),
+        .space_across => try session.spaceSelected(.across),
+        .space_down => try session.spaceSelected(.down),
+        .bring_to_front => try session.restack(.front),
+        .send_to_back => try session.restack(.back),
+        .bring_forward => try session.restack(.forward),
+        .send_backward => try session.restack(.backward),
+        .tab_order => return tab_order_mode.toggle(d),
+        .view_code, .view_designer => return,
+    }
+    d.changed();
+}
+
+/// Undoes or redoes a step of `d`, unless the mouse works on it.
+pub fn undo(d: *Design, which: enum { undo, redo }) Allocator.Error!void {
+    if (d.busy) return;
+    const done = switch (which) {
+        .undo => try d.session.undo(),
+        .redo => try d.session.redo(),
+    };
+    // the step's selection would not show in tab-order mode
+    if (d.tab_order) d.session.selectNone();
+    if (done) d.changed();
+}
+
+/// What an event did to a form.
+pub const Effect = struct {
+    /// Whether the form took the event.
+    took: bool = false,
+    /// The text to put on the clipboard.
+    copy: ?[]const u8 = null,
+    /// Why it did nothing.
+    why: ?[]const u8 = null,
+};
+
+/// Applies `evt` to `d`, an event of the editing commands: a copy writes
+/// the selected controls as text in `arena`, a paste reads its string,
+/// the arrows nudge by the grid, select all selects every control, and
+/// cancel leaves tab-order mode and puts the tool down.
+pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Effect {
+    const session = &d.session;
+    if (evt.kind == .press and evt.slot == .cancel) {
+        if (!d.tab_order and d.tool == null) return .{};
+        tab_order_mode.leave(d);
+        d.tool = null;
+        d.changed();
+        return .{ .took = true };
+    }
+    const editing = evt.kind == .edit or (evt.kind == .text and evt.flags & ef.paste != 0) or evt.kind == .navigate;
+    if (!editing) return .{};
+    if (d.busy or d.tab_order) return .{ .took = true };
+    switch (evt.kind) {
+        .edit => {
+            var out: Effect = .{ .took = true };
+            if (session.selection.count() == 0) return out;
+            if (evt.flags & ef.copy != 0) {
+                const picked = try session.selected(arena);
+                const language = if (d.where) |where| where.language else .zig;
+                out.copy = clip.write(arena, language, picked) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.CommentInTheWay, error.Unwritable => return .{ .took = true, .why = "The controls could not be written as a form's file. This is a bug of RIPTIDE." },
+                };
+            }
+            if (evt.flags & ef.delete != 0) {
+                try session.removeSelected();
+                d.changed();
+            }
+            return out;
+        },
+        .text => {
+            const controls = clip.parse(arena, evt.string) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.NotAForm => return .{ .took = true, .why = "The clipboard holds no controls: its text is not a form's file." },
+            };
+            try session.paste(controls);
+            d.changed();
+            return .{ .took = true };
+        },
+        .navigate => {
+            const delta = evt.delta_2s32;
+            switch (evt.delta_unit orelse return .{}) {
+                // select all is a jump to the start, then one to the end that keeps the mark
+                .whole => if (evt.flags & ef.keep_mark != 0 and delta.x == 1 and delta.y == 0) {
+                    try session.selectAll();
+                    d.changed();
+                },
+                .char => if (evt.flags & ef.keep_mark == 0 and session.selection.count() > 0) {
+                    try session.moveSelected(delta.x * geometry.grid, delta.y * geometry.grid);
+                    d.changed();
+                },
+                else => return .{},
+            }
+            return .{ .took = true };
+        },
+        else => return .{},
+    }
+}

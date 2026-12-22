@@ -6,7 +6,9 @@
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
+const design_commands = @import("design_commands.zig");
 const text_view = @import("text_view.zig");
+const Design = @import("../designer/Design.zig");
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -52,6 +54,7 @@ pub fn build(ctx: Context) core.Error!void {
         if (s.isFocusActive()) {
             fr.last_design_tab = ctx.tab.id;
             fr.last_text_panel = ctx.tab.panel.id;
+            try takeEvents(s, fr, d);
         }
     }
     // a press on the surface focuses the panel, as one on a view does
@@ -60,4 +63,17 @@ pub fn build(ctx: Context) core.Error!void {
         try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
     }
     try fr.placements.append(fr.panel_frame.gpa, .{ .design = d, .rect = ctx.rect });
+}
+
+/// Applies the editing commands' events to the form (`design_commands.apply`).
+fn takeEvents(s: *core.State, fr: *Frame, d: *Design) core.Error!void {
+    var it: ?*core.EventNode = null;
+    while (s.nextEvent(it)) |n| {
+        it = n;
+        const effect = try design_commands.apply(s.buildArena(), d, &n.v);
+        if (!effect.took) continue;
+        s.eatEvent(n);
+        if (effect.copy) |text| s.output.clipboard_text = text;
+        if (effect.why) |why| fr.setStatus(why);
+    }
 }

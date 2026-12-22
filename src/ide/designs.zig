@@ -73,6 +73,37 @@ pub const Designs = struct {
         return e;
     }
 
+    /// Reads the form that has the file `path` again, unless it has changes
+    /// not saved, keeping the place of an entry open so that what shows it
+    /// shows the new form. Returns why the file gives no form, in `arena`,
+    /// leaving an entry open as it was.
+    pub fn reload(self: *Designs, io: Io, arena: Allocator, path: []const u8) Allocator.Error!?[]const u8 {
+        const e = self.find(path) orelse {
+            const new = try self.open(io, path);
+            return switch (new.opened) {
+                .design => null,
+                .failed => |why| try arena.dupe(u8, why),
+            };
+        };
+        const was = e.design() orelse {
+            self.retry(e);
+            return self.reload(io, arena, path);
+        };
+        if (was.session.dirty() or was.busy) return null;
+        var fresh = try Design.open(self.gpa, io, e.path);
+        switch (fresh) {
+            // the surface sees a change
+            .design => |*d| d.changes = was.changes +% 1,
+            .failed => |why| {
+                defer self.gpa.free(why);
+                return try arena.dupe(u8, why);
+            },
+        }
+        was.deinit();
+        e.opened = fresh;
+        return null;
+    }
+
     /// Forgets a file that gave no form, for the next `open` to read it again.
     pub fn retry(self: *Designs, e: *Entry) void {
         if (e.opened != .failed) return;
