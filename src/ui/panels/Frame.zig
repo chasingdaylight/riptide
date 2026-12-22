@@ -49,6 +49,9 @@ drag: Drag = .{},
 query_open: bool = false,
 /// The menu bar's keyboard state; no panel has the focus while it is focused.
 menu_bar: cmds.MenuBar = .{},
+/// The panel a split made since the panels were last built, which grows
+/// from where it was split.
+split_new: ?Id = null,
 
 pub fn init(gpa: Allocator, tree: *Tree, rules: []const View.Rule, queue: *cmds.Queue, specs: []const cmds.Spec) Frame {
     return .{ .gpa = gpa, .tree = tree, .rules = rules, .states = .init(gpa), .queue = queue, .specs = specs };
@@ -81,7 +84,12 @@ pub fn run(self: *Frame, c: cmds.Cmd) Allocator.Error!bool {
         .focus_panel, .focus_panel_right, .focus_panel_left, .focus_panel_up, .focus_panel_down => self.menu_bar.leave(),
         else => {},
     };
-    if (try commands.run(self.tree, c)) return true;
+    const next_id = self.tree.next_id;
+    if (try commands.run(self.tree, c)) {
+        // a split succeeded when it focused a panel it made
+        if (isSplit(c.name) and self.tree.focused.id >= next_id) self.split_new = self.tree.focused.id;
+        return true;
+    }
     if (View.ruleFromName(self.rules, c.name)) |rule| {
         var regs = c.regs;
         regs.string = rule.name;
@@ -143,12 +151,40 @@ fn animate(self: *Frame, ui: *State, content: Bounds, changing: bool) core.Error
     const dim = content.size();
     if (dim.x > 0 and dim.y > 0) {
         const reset = resizing or self.resetting(changing);
+        if (self.split_new) |id| if (!reset) if (self.tree.panelFromId(id)) |p| try growFromSplit(ui, content, self.tree.root, p);
+        self.split_new = null;
         var it: ?*Panel = self.tree.root;
         while (it) |p| : (it = p.nextPre(self.tree.root)) {
             _ = try panelRectPct(ui, p, targetPct(content, self.tree.root, p), reset);
         }
     }
     self.layout_reset = false;
+}
+
+fn isSplit(name: []const u8) bool {
+    const kind = std.meta.stringToEnum(commands.Kind, name) orelse return false;
+    return switch (kind) {
+        .new_panel_left, .new_panel_up, .new_panel_right, .new_panel_down, .split_panel => true,
+        else => false,
+    };
+}
+
+/// Starts `panel`'s rectangle as a sliver at the far edge of where the
+/// sibling before it is now, or else at the near edge of the one after,
+/// so that it grows from the place it was split from (the animation
+/// rectangle `SplitPanel` sets up in `rd_frame`).
+fn growFromSplit(ui: *State, content: Bounds, root: *const Panel, panel: *const Panel) core.Error!void {
+    const axis = (panel.parent orelse return).split_axis;
+    var start = targetPct(content, root, panel);
+    if (panel.prev) |prev| {
+        start = try panelRectPct(ui, prev, targetPct(content, root, prev), false);
+        core.axisPtr(&start.min, axis).* = core.axisComponent(start.max, axis);
+    }
+    if (panel.next) |next| {
+        start = try panelRectPct(ui, next, targetPct(content, root, next), false);
+        core.axisPtr(&start.max, axis).* = core.axisComponent(start.min, axis);
+    }
+    _ = try panelRectPct(ui, panel, start, true);
 }
 
 /// `panel`'s place as fractions of the content's size.
