@@ -1,4 +1,5 @@
 //! The kinds of control a form can hold, and what the designer shows of each
+// cspell:ignore msctls
 
 const std = @import("std");
 
@@ -12,6 +13,8 @@ pub const Kind = enum {
     textbox,
     listbox,
     combobox,
+    progressbar,
+    slider,
 
     pub fn info(kind: Kind) *const Info {
         return &table[@backingInt(kind)];
@@ -80,6 +83,8 @@ pub const Info = struct {
     flags: []const Flag = &.{},
     /// Whether it lines up its text (`Alignment`)
     aligns: bool = false,
+    /// Whether a new one shows its name as its text
+    caption: bool = true,
     /// The size of a new control, in pixels at 96 DPI
     width: u16,
     height: u16,
@@ -144,9 +149,13 @@ const table = [_]Info{
     // BS_GROUPBOX
     .{ .label = "Group box", .class = "BUTTON", .style = 0x0007, .width = 200, .height = 120 },
     // ES_AUTOHSCROLL
-    .{ .label = "Text box", .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{ .change, .got_focus, .lost_focus }, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
+    .{ .label = "Text box", .caption = false, .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{ .change, .got_focus, .lost_focus }, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
     // LBS_NOTIFY, LBS_NOINTEGRALHEIGHT
-    .{ .label = "List box", .class = "LISTBOX", .style = ws_tabstop | ws_vscroll | 0x0001 | 0x0100, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 100 },
+    .{ .label = "List box", .caption = false, .class = "LISTBOX", .style = ws_tabstop | ws_vscroll | 0x0001 | 0x0100, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 100 },
     // CBS_DROPDOWNLIST
-    .{ .label = "Combo box", .class = "COMBOBOX", .style = ws_tabstop | ws_vscroll | 0x0003, .events = &.{ .select, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 200 },
+    .{ .label = "Combo box", .caption = false, .class = "COMBOBOX", .style = ws_tabstop | ws_vscroll | 0x0003, .events = &.{ .select, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 200 },
+    // PROGRESS_CLASS, from the common controls
+    .{ .label = "Progress bar", .caption = false, .class = "msctls_progress32", .style = 0, .width = 160, .height = 20 },
+    // TRACKBAR_CLASS, from the common controls
+    .{ .label = "Slider", .caption = false, .class = "msctls_trackbar32", .style = ws_tabstop, .events = &.{.change}, .width = 160, .height = 30 },
 };

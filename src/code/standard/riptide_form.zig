@@ -8,7 +8,7 @@ const std = @import("std");
 const win32 = @import("win32").everything;
 
 /// The kinds of control a form's table holds
-pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox };
+pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider };
 
 /// How a label lines up its text
 pub const Alignment = enum { left, center, right };
@@ -92,6 +92,8 @@ pub const Instance = struct {
     /// Makes the form's window and its controls and shows it as `show` says
     pub fn create(self: *Instance, instance: ?win32.HINSTANCE, show: win32.SHOW_WINDOW_CMD) CreateError!void {
         if (self.controls.len < self.desc.controls.len) return error.TooFewHandles;
+        // the window classes of the common controls
+        _ = win32.InitCommonControlsEx(&.{ .dwSize = @sizeOf(win32.INITCOMMONCONTROLSEX), .dwICC = .{ .PROGRESS_CLASS = 1, .BAR_CLASSES = 1 } });
         const wc: win32.WNDCLASSEXW = .{
             .cbSize = @sizeOf(win32.WNDCLASSEXW),
             .style = .{},
@@ -218,6 +220,9 @@ fn info(kind: Kind) Info {
         .textbox => .{ .class = "EDIT", .style = tabstop | bits(win32.ES_AUTOHSCROLL), .ex_style = edge, .change = win32.EN_CHANGE, .got_focus = win32.EN_SETFOCUS, .lost_focus = win32.EN_KILLFOCUS },
         .listbox => .{ .class = "LISTBOX", .style = tabstop | bits(win32.WS_VSCROLL) | bits(win32.LBS_NOTIFY) | bits(win32.LBS_NOINTEGRALHEIGHT), .ex_style = edge, .select = win32.LBN_SELCHANGE, .double_click = win32.LBN_DBLCLK, .got_focus = win32.LBN_SETFOCUS, .lost_focus = win32.LBN_KILLFOCUS },
         .combobox => .{ .class = "COMBOBOX", .style = tabstop | bits(win32.WS_VSCROLL) | bits(win32.CBS_DROPDOWNLIST), .select = win32.CBN_SELCHANGE, .got_focus = win32.CBN_SETFOCUS, .lost_focus = win32.CBN_KILLFOCUS },
+        .progressbar => .{ .class = win32.PROGRESS_CLASS, .style = 0 },
+        // its changes come as WM_HSCROLL
+        .slider => .{ .class = win32.TRACKBAR_CLASS, .style = tabstop },
     };
 }
 
@@ -346,6 +351,17 @@ fn handler(form: *const Instance, index: usize, code: u32) ?Handler {
     return null;
 }
 
+/// The handler of a slider's `change`, when `lparam`, from WM_HSCROLL, is a
+/// slider that moved
+fn slid(form: *const Instance, lparam: win32.LPARAM, code: u16) ?Handler {
+    // every move ends with TB_ENDTRACK, which is not one more
+    if (lparam == 0 or code == win32.TB_ENDTRACK) return null;
+    const id = win32.GetDlgCtrlID(@ptrFromInt(@as(usize, @bitCast(lparam))));
+    if (id < first_id or id - first_id >= form.desc.controls.len) return null;
+    const row = &form.desc.controls[@intCast(id - first_id)];
+    return if (row.kind == .slider) row.change else null;
+}
+
 fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     const stored: ?*Instance = @ptrFromInt(@as(usize, @bitCast(win32.GetWindowLongPtrW(hwnd, win32.GWLP_USERDATA))));
     const found = if (message == win32.WM_NCCREATE) created: {
@@ -374,6 +390,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         win32.WM_DPICHANGED => {
             rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
+            return 0;
+        },
+        win32.WM_HSCROLL => if (slid(form, lparam, @truncate(wparam))) |handle| {
+            handle(form);
             return 0;
         },
         win32.WM_SIZE => if (form.desc.resize) |resize| {

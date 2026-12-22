@@ -18,6 +18,8 @@ typedef enum RiptideKind {
     RIPTIDE_TEXTBOX,
     RIPTIDE_LISTBOX,
     RIPTIDE_COMBOBOX,
+    RIPTIDE_PROGRESSBAR,
+    RIPTIDE_SLIDER,
 } RiptideKind;
 
 // How a label lines up its text

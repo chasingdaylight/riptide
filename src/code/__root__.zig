@@ -13,6 +13,7 @@ pub const write = @import("write.zig");
 
 test {
     _ = @import("_test/clip.zig");
+    _ = @import("_test/common_controls.zig");
     _ = @import("_test/read.zig");
     _ = @import("_test/settings.zig");
     _ = @import("_test/events.zig");

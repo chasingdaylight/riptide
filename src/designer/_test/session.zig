@@ -133,3 +133,15 @@ test "the form's handlers, each one step, and the new events of controls" {
     try std.testing.expectEqualStrings("", session.formHandler(.resize));
     try std.testing.expectEqualStrings("start", session.formHandler(.load));
 }
+
+test "a new progress bar or slider shows no text" {
+    var session: Session = try .init(std.testing.allocator, &.{});
+    defer session.deinit();
+    const bar = try session.add(.progressbar, 0, 0);
+    const slider = try session.add(.slider, 0, 40);
+    const button = try session.add(.button, 0, 80);
+    try std.testing.expectEqualStrings("", session.controls.items[bar].text);
+    try std.testing.expectEqualStrings("", session.controls.items[slider].text);
+    try std.testing.expect(session.controls.items[button].text.len != 0);
+    try std.testing.expectEqualStrings("progressbar1", session.controls.items[bar].name);
+}

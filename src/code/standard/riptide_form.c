@@ -1,6 +1,8 @@
 // RIPTIDE's standard form code; see riptide_form.h.
 #include "riptide_form.h"
 
+#include <commctrl.h>
+
 static const WCHAR riptide_class[] = L"RiptideForm";
 static const DWORD riptide_style = WS_OVERLAPPEDWINDOW;
 static const DWORD riptide_ex_style = WS_EX_CONTROLPARENT;
@@ -34,6 +36,9 @@ static const RiptideInfo riptide_infos[] = {
     {L"EDIT", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, EN_CHANGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, EN_SETFOCUS, EN_KILLFOCUS, 0},
     {L"LISTBOX", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, LBN_SELCHANGE, LBN_DBLCLK, LBN_SETFOCUS, LBN_KILLFOCUS, 0},
     {L"COMBOBOX", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, CBN_SELCHANGE, RIPTIDE_NO_EVENT, CBN_SETFOCUS, CBN_KILLFOCUS, 0},
+    {PROGRESS_CLASSW, 0, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    // its changes come as WM_HSCROLL
+    {TRACKBAR_CLASSW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
 };
 
 static int riptide_scale(int value, UINT dpi) {
@@ -146,6 +151,17 @@ static RiptideHandler riptide_handler(const RiptideForm *form, int index, int co
     return NULL;
 }
 
+// The handler of a slider's `change`, when `control`, from WM_HSCROLL, is a
+// slider that moved, or NULL
+static RiptideHandler riptide_slid(const RiptideForm *form, HWND control, int code) {
+    // every move ends with TB_ENDTRACK, which is not one more
+    if (control == NULL || code == TB_ENDTRACK) return NULL;
+    int index = GetDlgCtrlID(control) - RIPTIDE_FIRST_ID;
+    if (index < 0 || index >= form->desc->count) return NULL;
+    const RiptideControl *row = &form->desc->controls[index];
+    return row->kind == RIPTIDE_SLIDER ? row->change : NULL;
+}
+
 // The window of the control at `place` in the table, or NULL
 static HWND riptide_window(const RiptideForm *form, int place) {
     if (place < 0 || place >= form->desc->count) return NULL;
@@ -214,6 +230,14 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_DPICHANGED:
         riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
         return 0;
+    case WM_HSCROLL: {
+        RiptideHandler handle = riptide_slid(form, (HWND)lparam, LOWORD(wparam));
+        if (handle != NULL) {
+            handle(form);
+            return 0;
+        }
+        break;
+    }
     case WM_SIZE:
         if (form->desc->resize != NULL && IsWindowVisible(hwnd)) form->desc->resize(form);
         break;
@@ -239,6 +263,9 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     wc.lpszClassName = riptide_class;
+    // the window classes of the common controls
+    INITCOMMONCONTROLSEX icc = {sizeof icc, ICC_PROGRESS_CLASS | ICC_BAR_CLASSES};
+    InitCommonControlsEx(&icc);
     if (RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return FALSE;
 
     UINT dpi = GetDpiForSystem();
