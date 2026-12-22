@@ -1,0 +1,220 @@
+//! What the project keeps for the debugger: its targets and its
+//! breakpoints, as the RAD Debugger's project file keeps them (the
+//! `target` and `breakpoint` schemas of `src/raddbg/raddbg.mdesk`, and
+//! `RD_CmdKind_ToggleBreakpoint` and `RD_CmdKind_RelocateCfg` of
+//! `src/raddbg/raddbg_core.c`, commit d33d0a49 of EpicGames/raddebugger;
+//! MIT, Copyright (c) Epic Games Tools). Paths are kept as the file gives
+//! them; those put in the project's folder are made relative to it.
+
+const std = @import("std");
+const metadesk = @import("rstd").metadesk;
+const settings_text = @import("../ide/settings_text.zig");
+
+const Allocator = std.mem.Allocator;
+const Node = metadesk.Node;
+const path = std.Io.Dir.path;
+
+/// A program to debug; `target` of the reference.
+pub const Target = struct {
+    label: []const u8 = "",
+    executable: []const u8 = "",
+    arguments: []const u8 = "",
+    working_directory: []const u8 = "",
+    entry_point: []const u8 = "",
+    /// Launched by `run` with the other enabled ones; with none enabled, the
+    /// only target is.
+    enabled: bool = false,
+};
+
+/// A place to stop: a file's line (`source_location`, `PATH:LINE:COLUMN`)
+/// or an address expression (`address_location`); `breakpoint` of the
+/// reference.
+pub const Breakpoint = struct {
+    label: []const u8 = "",
+    file: []const u8 = "",
+    /// 1-based; 0 for an address breakpoint.
+    line: u32 = 0,
+    column: u32 = 0,
+    address: []const u8 = "",
+    condition: []const u8 = "",
+    enabled: bool = true,
+};
+
+pub const Debugging = struct {
+    arena: std.heap.ArenaAllocator,
+    targets: std.ArrayList(Target) = .empty,
+    breakpoints: std.ArrayList(Breakpoint) = .empty,
+
+    pub fn init(gpa: Allocator) Debugging {
+        return .{ .arena = .init(gpa) };
+    }
+
+    pub fn deinit(self: *Debugging) void {
+        self.arena.deinit();
+    }
+
+    /// The targets and breakpoints of config text's `root`.
+    pub fn read(self: *Debugging, root: *const Node) Allocator.Error!void {
+        const a = self.arena.allocator();
+        var it = root.first;
+        while (it) |n| : (it = n.next) {
+            if (std.mem.eql(u8, n.string, "target")) {
+                try self.targets.append(a, .{
+                    .label = try field(a, n, "label"),
+                    .executable = try field(a, n, "executable"),
+                    .arguments = try field(a, n, "arguments"),
+                    .working_directory = try field(a, n, "working_directory"),
+                    .entry_point = try field(a, n, "entry_point"),
+                    .enabled = flag(try field(a, n, "enabled"), false),
+                });
+            } else if (std.mem.eql(u8, n.string, "breakpoint")) {
+                const loc = parseLocation(try field(a, n, "source_location"));
+                try self.breakpoints.append(a, .{
+                    .label = try field(a, n, "label"),
+                    .file = loc.file,
+                    .line = loc.line,
+                    .column = loc.column,
+                    .address = try field(a, n, "address_location"),
+                    .condition = try field(a, n, "condition"),
+                    .enabled = flag(try field(a, n, "enabled"), true),
+                });
+            }
+        }
+    }
+
+    /// The targets and breakpoints as config text.
+    pub fn write(self: *const Debugging, arena: Allocator) Allocator.Error![]const u8 {
+        var parts: std.ArrayList([]const u8) = .empty;
+        for (self.targets.items) |t| {
+            const n = try Node.new(arena, null, "target");
+            try put(arena, n, "label", t.label);
+            try put(arena, n, "executable", t.executable);
+            try put(arena, n, "arguments", t.arguments);
+            try put(arena, n, "working_directory", t.working_directory);
+            try put(arena, n, "entry_point", t.entry_point);
+            try put(arena, n, "enabled", if (t.enabled) "1" else "0");
+            try parts.append(arena, try metadesk.text(arena, n));
+        }
+        for (self.breakpoints.items) |b| {
+            const n = try Node.new(arena, null, "breakpoint");
+            try put(arena, n, "label", b.label);
+            if (b.file.len != 0 and b.line != 0) {
+                try put(arena, n, "source_location", try arena.print("{s}:{d}:{d}", .{ b.file, b.line, b.column }));
+            }
+            try put(arena, n, "address_location", b.address);
+            try put(arena, n, "condition", b.condition);
+            if (!b.enabled) try put(arena, n, "enabled", "0");
+            try parts.append(arena, try metadesk.text(arena, n));
+        }
+        return std.mem.concat(arena, u8, parts.items);
+    }
+
+    /// The breakpoint on line `line` of `file` with no condition, by index;
+    /// the files taken from `folder` where relative.
+    pub fn findLine(self: *const Debugging, scratch: Allocator, folder: []const u8, file: []const u8, line: u32) Allocator.Error!?usize {
+        const want = try normalized(scratch, folder, file);
+        for (self.breakpoints.items, 0..) |b, i| {
+            if (b.line != line or b.condition.len != 0 or b.file.len == 0) continue;
+            if (std.mem.eql(u8, try normalized(scratch, folder, b.file), want)) return i;
+        }
+        return null;
+    }
+
+    /// `RD_CmdKind_ToggleBreakpoint` on a file's line: takes out the one
+    /// there, else puts one there; whether one was put.
+    pub fn toggleLine(self: *Debugging, scratch: Allocator, folder: []const u8, file: []const u8, line: u32, column: u32) Allocator.Error!bool {
+        if (try self.findLine(scratch, folder, file, line)) |i| {
+            _ = self.breakpoints.orderedRemove(i);
+            return false;
+        }
+        const a = self.arena.allocator();
+        try self.breakpoints.append(a, .{ .file = try a.dupe(u8, file), .line = line, .column = column });
+        return true;
+    }
+
+    /// `RD_CmdKind_ToggleBreakpoint` on an address or a procedure's name.
+    pub fn toggleAddress(self: *Debugging, expr: []const u8) Allocator.Error!bool {
+        for (self.breakpoints.items, 0..) |b, i| {
+            if (b.condition.len == 0 and std.mem.eql(u8, b.address, expr)) {
+                _ = self.breakpoints.orderedRemove(i);
+                return false;
+            }
+        }
+        const a = self.arena.allocator();
+        try self.breakpoints.append(a, .{ .address = try a.dupe(u8, expr) });
+        return true;
+    }
+};
+
+/// A `source_location`: `PATH:LINE:COLUMN`, or `PATH:LINE`; no line where
+/// it ends in neither.
+pub const Location = struct { file: []const u8 = "", line: u32 = 0, column: u32 = 0 };
+
+pub fn parseLocation(s: []const u8) Location {
+    const last = number(s) orelse return .{ .file = s };
+    const before = s[0 .. s.len - last.len - 1];
+    if (number(before)) |line| {
+        return .{ .file = before[0 .. before.len - line.len - 1], .line = parse(line), .column = parse(last) };
+    }
+    return .{ .file = before, .line = parse(last) };
+}
+
+/// The digits after the last colon of `s`, if that is all there is after it.
+fn number(s: []const u8) ?[]const u8 {
+    const i = std.mem.findScalarLast(u8, s, ':') orelse return null;
+    // a drive letter's colon is not a line's
+    if (i < 2) return null;
+    const digits = s[i + 1 ..];
+    if (digits.len == 0) return null;
+    for (digits) |c| if (!std.ascii.isDigit(c)) return null;
+    return digits;
+}
+
+fn parse(s: []const u8) u32 {
+    return std.fmt.parseInt(u32, s, 10) catch 0;
+}
+
+fn field(arena: Allocator, n: *const Node, name: []const u8) Allocator.Error![]const u8 {
+    return try settings_text.value(arena, n, name) orelse "";
+}
+
+fn flag(v: []const u8, default: bool) bool {
+    if (v.len == 0) return default;
+    return !std.mem.eql(u8, v, "0");
+}
+
+fn put(arena: Allocator, parent: *Node, name: []const u8, v: []const u8) Allocator.Error!void {
+    if (v.len == 0) return;
+    const n = try Node.new(arena, parent, name);
+    _ = try Node.new(arena, n, v);
+}
+
+/// `p` resolved, in lower case with forward slashes, to compare paths;
+/// taken from `folder` unless absolute.
+pub fn normalized(arena: Allocator, folder: []const u8, p: []const u8) Allocator.Error![]const u8 {
+    const r = if (path.isAbsolute(p) or folder.len == 0) try path.resolveAlloc(arena, &.{p}) else try path.resolveAlloc(arena, &.{ folder, p });
+    for (r) |*c| c.* = if (c.* == '\\') '/' else std.ascii.toLower(c.*);
+    return r;
+}
+
+/// `p` taken from `folder` unless absolute, in `arena`.
+pub fn absolute(arena: Allocator, folder: []const u8, p: []const u8) Allocator.Error![]const u8 {
+    if (p.len == 0 or path.isAbsolute(p) or folder.len == 0) return p;
+    return path.resolveAlloc(arena, &.{ folder, p });
+}
+
+/// `p` relative to `folder` when it is in it, with forward slashes, as the
+/// project file keeps paths.
+pub fn relative(arena: Allocator, folder: []const u8, p: []const u8) Allocator.Error![]const u8 {
+    if (p.len == 0 or folder.len == 0 or !path.isAbsolute(p)) return p;
+    const full = try normalized(arena, "", p);
+    const base = std.mem.trimEnd(u8, try normalized(arena, "", folder), "/");
+    if (full.len <= base.len + 1 or !std.mem.startsWith(u8, full, base) or full[base.len] != '/') return p;
+    // the file's own case, from the original
+    const resolved = try path.resolveAlloc(arena, &.{p});
+    const rel = resolved[base.len + 1 ..];
+    for (rel) |*c| {
+        if (c.* == '\\') c.* = '/';
+    }
+    return rel;
+}

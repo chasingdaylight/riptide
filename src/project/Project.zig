@@ -12,6 +12,7 @@ const CompileCommands = @import("CompileCommands.zig");
 const Build = @import("Build.zig");
 const Process = @import("Process.zig");
 const Settings = @import("Settings.zig");
+const debugging = @import("debugging.zig");
 const Tree = @import("Tree.zig");
 
 const Allocator = std.mem.Allocator;
@@ -126,6 +127,19 @@ pub fn saveSettings(self: *const Project, io: Io) SaveError!void {
     const a = scratch.allocator();
     const text = try self.settings.write(a);
     Io.Dir.cwd().writeFile(io, .{ .sub_path = try self.settingsPath(a), .data = text }) catch return error.CannotWrite;
+}
+
+/// Puts a breakpoint on line `line` of `file`, or takes out the one there,
+/// and writes the settings; whether one was put. The file is kept relative
+/// to the folder when it is in it.
+pub fn toggleBreakpoint(self: *Project, io: Io, file: []const u8, line: u32, column: u32) SaveError!bool {
+    var scratch: std.heap.ArenaAllocator = .init(self.gpa);
+    defer scratch.deinit();
+    const a = scratch.allocator();
+    const kept = try debugging.relative(a, self.root, file);
+    const put = try self.settings.debugging.toggleLine(a, self.root, kept, line, column);
+    try self.saveSettings(io);
+    return put;
 }
 
 /// Reads the settings file again, after it was written.

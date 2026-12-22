@@ -1,0 +1,102 @@
+//! Tests: the debugger's targets and breakpoints in the project's settings,
+//! read, written back and toggled (#250).
+
+const std = @import("std");
+const debugging = @import("../debugging.zig");
+const Settings = @import("../Settings.zig");
+
+const testing = std.testing;
+
+const text =
+    \\target:
+    \\{
+    \\  executable: "zig-out/bin/app.exe"
+    \\  arguments: "--fast \"a b\""
+    \\  working_directory: "C:/work"
+    \\  enabled: 1
+    \\}
+    \\target: { executable: "C:/other.exe" }
+    \\breakpoint: { source_location: "src/main.zig:12:5" }
+    \\breakpoint: { source_location: "C:/abs/x.c:7", enabled: 0 }
+    \\breakpoint: { address_location: "main", condition: "x == 1" }
+    \\
+;
+
+test "project debugging: targets and breakpoints read from the settings" {
+    var s: Settings = try .read(testing.allocator, text);
+    defer s.deinit();
+    const d = &s.debugging;
+    try testing.expectEqual(@as(usize, 2), d.targets.items.len);
+    try testing.expectEqualStrings("zig-out/bin/app.exe", d.targets.items[0].executable);
+    try testing.expectEqualStrings("--fast \"a b\"", d.targets.items[0].arguments);
+    try testing.expectEqualStrings("C:/work", d.targets.items[0].working_directory);
+    try testing.expect(d.targets.items[0].enabled and !d.targets.items[1].enabled);
+    try testing.expectEqual(@as(usize, 3), d.breakpoints.items.len);
+    const b = d.breakpoints.items;
+    try testing.expectEqualStrings("src/main.zig", b[0].file);
+    try testing.expectEqual(@as(u32, 12), b[0].line);
+    try testing.expectEqual(@as(u32, 5), b[0].column);
+    try testing.expect(b[0].enabled);
+    try testing.expectEqualStrings("C:/abs/x.c", b[1].file);
+    try testing.expectEqual(@as(u32, 7), b[1].line);
+    try testing.expect(!b[1].enabled);
+    try testing.expectEqualStrings("main", b[2].address);
+    try testing.expectEqualStrings("x == 1", b[2].condition);
+    try testing.expectEqual(@as(u32, 0), b[2].line);
+}
+
+test "project debugging: written and read back the same" {
+    var s: Settings = try .read(testing.allocator, text);
+    defer s.deinit();
+    const out = try s.write(testing.allocator);
+    defer testing.allocator.free(out);
+    var again: Settings = try .read(testing.allocator, out);
+    defer again.deinit();
+    const a = &s.debugging;
+    const b = &again.debugging;
+    try testing.expectEqual(a.targets.items.len, b.targets.items.len);
+    for (a.targets.items, b.targets.items) |x, y| {
+        try testing.expectEqualStrings(x.executable, y.executable);
+        try testing.expectEqualStrings(x.arguments, y.arguments);
+        try testing.expectEqual(x.enabled, y.enabled);
+    }
+    try testing.expectEqual(a.breakpoints.items.len, b.breakpoints.items.len);
+    for (a.breakpoints.items, b.breakpoints.items) |x, y| {
+        try testing.expectEqualStrings(x.file, y.file);
+        try testing.expectEqual(x.line, y.line);
+        try testing.expectEqualStrings(x.address, y.address);
+        try testing.expectEqualStrings(x.condition, y.condition);
+        try testing.expectEqual(x.enabled, y.enabled);
+    }
+}
+
+test "project debugging: a line's breakpoint toggled, whatever the path's case and slashes" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var d: debugging.Debugging = .init(testing.allocator);
+    defer d.deinit();
+    try testing.expect(try d.toggleLine(a, "C:/proj", "src/main.zig", 4, 1));
+    try testing.expect(try d.toggleLine(a, "C:/proj", "src/main.zig", 9, 1));
+    try testing.expectEqual(@as(?usize, 1), try d.findLine(a, "C:/proj", "C:\\PROJ\\src\\Main.zig", 9));
+    try testing.expect(!try d.toggleLine(a, "C:/proj", "c:/proj/src/main.zig", 4, 1));
+    try testing.expectEqual(@as(usize, 1), d.breakpoints.items.len);
+    try testing.expectEqual(@as(u32, 9), d.breakpoints.items[0].line);
+    try testing.expect(try d.toggleAddress("deb_inner"));
+    try testing.expect(!try d.toggleAddress("deb_inner"));
+    try testing.expectEqual(@as(usize, 1), d.breakpoints.items.len);
+}
+
+test "project debugging: a path in the folder is kept relative to it" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqualStrings("src/Main.zig", try debugging.relative(a, "C:\\Proj", "c:\\proj\\src\\Main.zig"));
+    try testing.expectEqualStrings("D:/elsewhere/x.c", try debugging.relative(a, "C:/proj", "D:/elsewhere/x.c"));
+    try testing.expectEqualStrings("C:/projector/x.c", try debugging.relative(a, "C:/proj", "C:/projector/x.c"));
+    const loc = debugging.parseLocation("C:/a/b.c:10:2");
+    try testing.expectEqualStrings("C:/a/b.c", loc.file);
+    try testing.expectEqual(@as(u32, 10), loc.line);
+    try testing.expectEqual(@as(u32, 2), loc.column);
+    try testing.expectEqual(@as(u32, 0), debugging.parseLocation("C:/a/b.c").line);
+}

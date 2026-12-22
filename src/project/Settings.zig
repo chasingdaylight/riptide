@@ -5,13 +5,16 @@
 //! steps that build and run it, the language servers, and the project's
 //! own theme and colors, as the RAD Debugger's project has (`theme` and
 //! `theme_colors` of its project schema), and how its texts are indented and
-//! saved (#282, #291). A setting the file does not give keeps its default.
+//! saved (#282, #291), and the debugger's targets and breakpoints, as the
+//! reference's project keeps them (#250). A setting the file does not give
+//! keeps its default.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
 const whitespace = @import("rstd").text.whitespace;
 const settings_text = @import("../ide/settings_text.zig");
 const ThemeSettings = @import("../ui/themes/Settings.zig");
+const Debugging = @import("debugging.zig").Debugging;
 
 const Allocator = std.mem.Allocator;
 const Indent = whitespace.Indent;
@@ -47,6 +50,8 @@ tab_width: u8 = 4,
 trim_trailing_whitespace: bool = true,
 /// Whether saving a text formats it through its language server first.
 format_on_save: bool = false,
+/// The debugger's targets and breakpoints (#250).
+debugging: Debugging,
 
 /// The string settings, by name.
 const strings = [_][]const u8{ "zig", "build_step", "run_step", "zig_server", "c_server" };
@@ -71,11 +76,12 @@ pub fn indentName(indent: ?Indent) []const u8 {
 }
 
 pub fn init(gpa: Allocator) Settings {
-    return .{ .gpa = gpa, .theme = .init(gpa) };
+    return .{ .gpa = gpa, .theme = .init(gpa), .debugging = .init(gpa) };
 }
 
 pub fn deinit(self: *Settings) void {
     inline for (strings) |name| self.gpa.free(@field(self, name));
+    self.debugging.deinit();
     self.theme.deinit();
 }
 
@@ -117,6 +123,7 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     }
     if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = !std.mem.eql(u8, v, "0");
     if (try settings_text.value(arena, parsed.root, "format_on_save")) |v| self.format_on_save = !std.mem.eql(u8, v, "0");
+    try self.debugging.read(parsed.root);
     return self;
 }
 
@@ -136,5 +143,6 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
         try settings_text.setting(arena, "format_on_save", if (self.format_on_save) "1" else "0"),
     });
     try parts.append(arena, try self.theme.write(arena));
+    try parts.append(arena, try self.debugging.write(arena));
     return std.mem.concat(gpa, u8, parts.items);
 }
