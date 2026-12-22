@@ -9,6 +9,7 @@ const std = @import("std");
 const files_mod = @import("files.zig");
 const steps_mod = @import("steps.zig");
 const CompileCommands = @import("CompileCommands.zig");
+const Build = @import("Build.zig");
 const Process = @import("Process.zig");
 const Settings = @import("Settings.zig");
 const Tree = @import("Tree.zig");
@@ -42,6 +43,8 @@ steps: Steps = .none,
 steps_arena: std.heap.ArenaAllocator,
 listing: ?*Process = null,
 listing_output: std.ArrayList(u8) = .empty,
+/// The last run of the build, or the one going on.
+build: Build,
 /// Every file, listed when first asked for.
 files_arena: std.heap.ArenaAllocator,
 all_files: ?[]const []const u8 = null,
@@ -69,10 +72,12 @@ pub fn open(gpa: Allocator, io: Io, root: []const u8) Allocator.Error!Project {
         .compile_commands = db,
         .steps_arena = .init(gpa),
         .files_arena = .init(gpa),
+        .build = .init(gpa),
     };
 }
 
 pub fn deinit(self: *Project) void {
+    self.build.deinit();
     if (self.listing) |p| p.finish();
     self.listing_output.deinit(self.gpa);
     self.files_arena.deinit();
@@ -176,6 +181,16 @@ pub fn defaultStep(self: *const Project) ?[]const u8 {
     };
     for (list) |s| if (s.default) return s.name;
     return null;
+}
+
+/// Starts the build's step that builds the project (`build_step`, the
+/// default step when empty) or the one that runs its program (`runStep`).
+pub fn startBuild(self: *Project, io: Io, kind: Build.Kind, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
+    const step = switch (kind) {
+        .build => self.settings.build_step,
+        .run => self.settings.runStep(),
+    };
+    try self.build.start(io, kind, self.zig(), step, self.root, options);
 }
 
 /// Every file of the folder (`files.list`), listed when first asked for.
