@@ -1,13 +1,16 @@
 //! Tests: the project built from the IDE by the Zig that runs these tests,
 //! on a small project that prints and fails on purpose: its output in the
 //! Output view's text, its problem listed, as a note on its line, and gone
-//! to; a place in a file found by `find_code_location`.
+//! to; a place in a file found by `find_code_location`; the Build menu's
+//! commands grayed while they have nothing to act on.
 
 const std = @import("std");
+const availability = @import("../availability.zig");
 const frame_test = @import("frame.zig");
 const broken = @import("../../project/_test/build.zig");
 const problems = @import("../problems.zig");
 const text_view = @import("../text_view.zig");
+const Availability = @import("../../ui/commands/Availability.zig");
 
 const testing = std.testing;
 const Io = std.Io;
@@ -22,6 +25,11 @@ fn waitBuilt(f: *Fixture) !void {
         try (Io.Clock.Duration{ .raw = .fromMilliseconds(20), .clock = .awake }).sleep(testing.io);
     }
     return error.Timeout;
+}
+
+/// Whether the command `name` can run, as the menus and the palette show it.
+fn enabled(f: *Fixture, name: []const u8) bool {
+    return Availability.of(availability.of(&f.frame), name).enabled;
 }
 
 /// The cursor's row and column in the focused text tab.
@@ -58,6 +66,8 @@ test "ide build: a failing build's output, its problem as a note, and going to i
     const found = try problems.list(&f.frame);
     try testing.expect(found.len >= 1);
     try testing.expectEqual(problems.Severity.@"error", found[0].severity);
+    try testing.expect(enabled(&f, "next_problem") and enabled(&f, "prev_problem") and enabled(&f, "clear_output"));
+    try testing.expect(!enabled(&f, "stop_build"));
 
     // the next problem opens its file at its line and column, its note on the line
     try f.frame.queue.push("next_problem", .{});
@@ -82,6 +92,8 @@ test "ide build: a failing build's output, its problem as a note, and going to i
     try f.step();
     try testing.expectEqual(@as(u64, 0), f.frame.output.buf.len());
     try testing.expectEqual(@as(usize, 0), (try problems.list(&f.frame)).len);
+    try testing.expect(!enabled(&f, "next_problem") and !enabled(&f, "prev_problem") and !enabled(&f, "clear_output"));
+    try testing.expect(enabled(&f, "build") and enabled(&f, "run_program"));
     try f.frame.queue.push("next_problem", .{});
     try f.step();
     try testing.expectEqualStrings("No problems", f.frame.status);
@@ -112,6 +124,7 @@ test "ide build: find_code_location, stop_build with nothing building, a folder 
     const t = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings(text_view.name, t.view);
 
+    try testing.expect(!enabled(&f, "stop_build"));
     try f.frame.queue.push("stop_build", .{});
     try f.step();
     try testing.expectEqualStrings("Nothing is building", f.frame.status);
