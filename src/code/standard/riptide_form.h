@@ -60,6 +60,15 @@ typedef struct RiptideForm RiptideForm;
 
 // A function that handles an event of a form's control
 typedef void (*RiptideHandler)(RiptideForm *form);
+// A function that says whether the form may close
+typedef bool (*RiptideCloseHandler)(RiptideForm *form);
+// A function given the virtual-key code of a key pressed in a control,
+// before the control acts on it; it says whether it handled the key, which
+// the control then does not see
+typedef bool (*RiptideKeyHandler)(RiptideForm *form, UINT key);
+// A function given a character typed in a control, a UTF-16 unit; it says
+// whether it handled it, which the control then does not see
+typedef bool (*RiptideCharacterHandler)(RiptideForm *form, WCHAR character);
 
 // A row of a form's table: one control. Positions and sizes are pixels at
 // 96 DPI; riptide_create scales them by the window's DPI.
@@ -93,6 +102,9 @@ typedef struct RiptideControl {
     RiptideHandler double_click;
     RiptideHandler got_focus;
     RiptideHandler lost_focus;
+    // a text box's keys: one pressed, and a character typed
+    RiptideKeyHandler key_down;
+    RiptideCharacterHandler character;
 } RiptideControl;
 
 // The keys a menu item's shortcut can be: letters, digits (RIPTIDE_KEY_D0),
@@ -147,9 +159,11 @@ typedef struct RiptideFormDesc {
     int min_width;
     int min_height;
     // the form's own events' handlers: its controls were made and the window
-    // is about to be shown; its client area changed size while shown
+    // is about to be shown; its client area changed size while shown; it is
+    // about to close, which the handler may refuse
     RiptideHandler load;
     RiptideHandler resize;
+    RiptideCloseHandler closing;
     // the menu bar, and how many items it has; NULL and 0 for none
     const RiptideMenuItem *menu;
     int menu_count;

@@ -473,9 +473,29 @@ static RiptideForm *riptide_form_of(HWND hwnd) {
 
 // Hands a message to the form it is for: a menu item's shortcut, the Tab key
 // and the other keys of a dialog; then to its window
+// Hands a key pressed or a character typed in a control to the handler its
+// row names; returns whether the handler took it
+static BOOL riptide_keyed(RiptideForm *form, const MSG *msg) {
+    if (msg->message != WM_KEYDOWN && msg->message != WM_CHAR) return FALSE;
+    for (int i = 0; i < form->desc->count; i++) {
+        HWND control = form->controls[i];
+        if (control == NULL || (msg->hwnd != control && !IsChild(control, msg->hwnd))) continue;
+        const RiptideControl *row = &form->desc->controls[i];
+        if (msg->message == WM_KEYDOWN) return row->key_down != NULL && row->key_down(form, (UINT)msg->wParam);
+        return row->character != NULL && row->character(form, (WCHAR)msg->wParam);
+    }
+    return FALSE;
+}
+
+// Whether the form may close: what its closing handler says, if it has one
+static BOOL riptide_may_close(RiptideForm *form) {
+    return form->desc->closing == NULL || form->desc->closing(form);
+}
+
 static void riptide_dispatch(MSG *msg) {
     RiptideForm *form = riptide_form_of(msg->hwnd);
     if (form != NULL) {
+        if (riptide_keyed(form, msg)) return;
         if (form->accel != NULL && TranslateAcceleratorW(form->hwnd, form->accel, msg)) return;
         if (riptide_tab(form, msg)) return;
         if (IsDialogMessageW(form->hwnd, msg)) return;
@@ -513,7 +533,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_COMMAND: {
         // Escape in a modal form, as in a dialog box
         if (form->modal && lparam == 0 && LOWORD(wparam) == IDCANCEL) {
-            riptide_close(form, 0);
+            if (riptide_may_close(form)) riptide_close(form, 0);
             return 0;
         }
         // from the menu, or a shortcut (code 1)
@@ -572,6 +592,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         return 0;
     // the close box or Alt+F4: a modal form's owner takes input again first (see riptide_close)
     case WM_CLOSE:
+        if (!riptide_may_close(form)) return 0;
         if (form->modal) riptide_enable_owner(form);
         break;
     }

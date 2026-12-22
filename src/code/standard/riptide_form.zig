@@ -34,6 +34,15 @@ pub const Dock = enum { none, top, bottom, left, right, fill };
 
 /// A function that handles an event of a form's control
 pub const Handler = *const fn (form: *Instance) void;
+/// A function that says whether the form may close
+pub const CloseHandler = *const fn (form: *Instance) bool;
+/// A function given the virtual-key code of a key pressed in a control,
+/// before the control acts on it; it says whether it handled the key, which
+/// the control then does not see
+pub const KeyHandler = *const fn (form: *Instance, key: u16) bool;
+/// A function given a character typed in a control, a UTF-16 unit; it says
+/// whether it handled it, which the control then does not see
+pub const CharacterHandler = *const fn (form: *Instance, character: u16) bool;
 
 /// A row of a form's table: one control. Positions and sizes are pixels at
 /// 96 DPI; `create` scales them by the window's DPI.
@@ -67,6 +76,9 @@ pub const Control = struct {
     double_click: ?Handler = null,
     got_focus: ?Handler = null,
     lost_focus: ?Handler = null,
+    /// A text box's keys: one pressed, and a character typed
+    key_down: ?KeyHandler = null,
+    character: ?CharacterHandler = null,
 };
 
 /// The keys a menu item's shortcut can be: letters, digits (`d0`), function
@@ -185,9 +197,11 @@ pub const Form = struct {
     min_width: i32 = 0,
     min_height: i32 = 0,
     /// The form's own events' handlers: its controls were made and the window
-    /// is about to be shown; its client area changed size while shown
+    /// is about to be shown; its client area changed size while shown; it is
+    /// about to close, which the handler may refuse
     load: ?Handler = null,
     resize: ?Handler = null,
+    closing: ?CloseHandler = null,
     /// The menu bar; empty for none
     menu: []const MenuItem = &.{},
     controls: []const Control = &.{},
@@ -351,6 +365,26 @@ pub const Instance = struct {
             if (style & bits(win32.WS_TABSTOP) != 0 and style & bits(win32.WS_VISIBLE) != 0 and style & bits(win32.WS_DISABLED) == 0) return window;
         }
         return null;
+    }
+
+    /// Hands a key pressed or a character typed in a control to the handler
+    /// its row names; returns whether the handler took it
+    fn keyed(self: *Instance, msg: *const win32.MSG) bool {
+        if (msg.message != win32.WM_KEYDOWN and msg.message != win32.WM_CHAR) return false;
+        for (self.desc.controls, self.controls[0..self.desc.controls.len]) |*row, window| {
+            const box = window orelse continue;
+            if (msg.hwnd != box and win32.IsChild(box, msg.hwnd) == 0) continue;
+            const code: u16 = @truncate(msg.wParam);
+            if (msg.message == win32.WM_KEYDOWN) return if (row.key_down) |handle| handle(self, code) else false;
+            return if (row.character) |handle| handle(self, code) else false;
+        }
+        return false;
+    }
+
+    /// Whether the form may close: what its closing handler says, if it has one
+    fn mayClose(self: *Instance) bool {
+        const closing = self.desc.closing orelse return true;
+        return closing(self);
     }
 
     // the window of the control at `place` in the table, if it has one
@@ -789,6 +823,7 @@ fn slid(form: *const Instance, lparam: win32.LPARAM, code: u16) ?Handler {
 /// key and the other keys of a dialog; then to its window
 fn dispatch(msg: *win32.MSG) void {
     if (formOf(msg.hwnd)) |form| {
+        if (form.keyed(msg)) return;
         if (form.accel != null and win32.TranslateAcceleratorW(form.hwnd, form.accel, msg) != 0) return;
         if (form.tab(msg)) return;
         if (win32.IsDialogMessageW(form.hwnd, msg) != 0) return;
@@ -834,7 +869,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             const code: u16 = @truncate(wparam >> 16);
             // Escape in a modal form, as in a dialog box
             if (form.modal and lparam == 0 and id == @backingInt(win32.IDCANCEL)) {
-                form.close(0);
+                if (form.mayClose()) form.close(0);
                 return 0;
             }
             // from the menu, or a shortcut (code 1)
@@ -888,7 +923,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             return 0;
         },
         // the close box or Alt+F4: a modal form's owner takes input again first (see `close`)
-        win32.WM_CLOSE => if (form.modal) enableOwner(form),
+        win32.WM_CLOSE => {
+            if (!form.mayClose()) return 0;
+            if (form.modal) enableOwner(form);
+        },
         else => {},
     }
     return win32.DefWindowProcW(hwnd, message, wparam, lparam);

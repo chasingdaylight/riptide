@@ -87,6 +87,7 @@ The description's fields:
 | `min_width`, `min_height` | The smallest the user may make the client area | no limit (0) |
 | `load` | The function called once the form's controls are made, before the window is first shown | none |
 | `resize` | The function called when the client area changed size while the window is shown | none |
+| `closing` | The function asked whether the form may close, when its close box, Alt+F4 or (in a modal form) Escape would close it; it returns `false` to keep it open (see "Events and their handlers") | none: the form closes |
 | `menu` | The menu bar: its items, each with its submenu (see Menus) | none |
 | `menu_count` | C only: how many items the menu bar has | required in C with `menu` |
 | `controls` | The table | required |
@@ -112,6 +113,7 @@ A row's fields:
 | `anchor` | The sides of the form it keeps its distance to as the form is resized (see "Anchors and docking"): `.{ .right = true, .bottom = true }` (`RIPTIDE_ANCHOR_RIGHT \| RIPTIDE_ANCHOR_BOTTOM`) | left and top |
 | `dock` | The edge of the form it sticks to, or the room it fills: `.none`, `.top`, `.bottom`, `.left`, `.right`, `.fill` (`RIPTIDE_DOCK_NONE` and so on) | none |
 | `click`, `change`, `select`, `double_click`, `got_focus`, `lost_focus` | The function that handles the event: a click, a change of the text, another entry selected, a double click, the keyboard focus taken or given up | none: the event does nothing |
+| `key_down`, `character` | The function given a key pressed in the control, before the control acts on it, or a character typed in it; it returns whether it handled it, which the control then does not see (see "Events and their handlers") | none: the control takes it |
 
 Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal; `true` or `false`), a kind, an alignment or a dock (`.label`; `RIPTIDE_LABEL`), an anchor (a struct of its sides; C's flags joined with `|`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name. In C, where a control's name and a function's share one namespace with the rest of the files, no control has the name of a function the description or the table names, nor the count's, and neither a control nor a function has a name that the form's files declare (the table's, the description's, a macro of the header, its guard among them) or one of `riptide_form.h`'s (`RiptideForm`, `RIPTIDE_LABEL`, `riptide_create` and the others); the properties refuse such a name, the designer does not save such a form, and the reader says where it is. A clash with a name of the C library or of Windows is the C compiler's to report.
 
@@ -126,7 +128,7 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 | `.checkbox` | `RIPTIDE_CHECKBOX` | Check box | `BUTTON` | `click`, `got_focus`, `lost_focus` | |
 | `.radio` | `RIPTIDE_RADIO` | Radio button | `BUTTON` | `click`, `got_focus`, `lost_focus` | |
 | `.groupbox` | `RIPTIDE_GROUPBOX` | Group box | `BUTTON` | | |
-| `.textbox` | `RIPTIDE_TEXTBOX` | Editable text | `EDIT` | `change`, `got_focus`, `lost_focus` | `read_only`, `password`, `multiline` |
+| `.textbox` | `RIPTIDE_TEXTBOX` | Editable text | `EDIT` | `change`, `got_focus`, `lost_focus`, `key_down`, `character` | `read_only`, `password`, `multiline` |
 | `.listbox` | `RIPTIDE_LISTBOX` | List | `LISTBOX` | `select`, `double_click`, `got_focus`, `lost_focus` | `sorted` |
 | `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select`, `got_focus`, `lost_focus` | `sorted` |
 | `.progressbar` | `RIPTIDE_PROGRESSBAR` | Progress bar, 0 to 100 | `PROGRESS_CLASS` | | |
@@ -221,9 +223,18 @@ They give, the same in both languages:
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. A program may show several forms, each its own instance; closing the last one that is open ends the message loop.
 
+### Events and their handlers
+
+Most handlers are told only that their event happened: they take the form's instance and give nothing back. Three answer:
+
+- `closing`, the description's, is asked before the form closes by its close box, Alt+F4 or, in a modal form, Escape, and returns whether it may; when it returns `false` the form stays open. The program's own `close` (C's `riptide_close`) and `DestroyWindow` do not ask it.
+- `key_down`, a text box's, is given the virtual-key code of each key pressed while the control has the focus (`WM_KEYDOWN`), before the control acts on it, as `u16` (`UINT` in C); `character` is given each character typed (`WM_CHAR`), a UTF-16 unit (`u16`; `WCHAR` in C). Each returns whether it handled what it was given: when it returns `true`, the control does not see it, and a key it took makes no character. `run` and `showModal` hand them over before the menu's shortcuts and Tab.
+
+One function may handle several events only when their handlers take and give the same things; the properties refuse a name that a handler of another signature has, and the designer does not save such a form.
+
 ### In C
 
-`riptide_form.h` and `riptide_form.c` are C11, compile with `-Wall -Wextra -Werror`, and include only `windows.h` and `stdbool.h`, whose `bool` the settings are, and the source `commctrl.h` too; the program links `comctl32` besides `user32` and `gdi32`. The project defines the functions its form's header declares; one that is missing is an error at link time.
+`riptide_form.h` and `riptide_form.c` are C11, compile with `-Wall -Wextra -Werror`, and include only `windows.h` and `stdbool.h`, whose `bool` the settings are, and the source `commctrl.h` too; the program links `comctl32` besides `user32` and `gdi32`. The project defines the functions its form's header declares; one that is missing is an error at link time. The header declares each with the signature of the events it handles (see "Events and their handlers"): `void NAME(RiptideForm *form);` for most, `bool NAME(RiptideForm *form);` for `closing`, `bool NAME(RiptideForm *form, UINT key);` for `key_down` and `bool NAME(RiptideForm *form, WCHAR character);` for `character`; the designer rewrites a declaration whose function comes to handle events of another signature.
 
 ```c
 #include "hello.form.h"
@@ -262,7 +273,7 @@ pub fn main() u8 {
 }
 ```
 
-A handler takes the instance, `fn close(form: *riptide_form.Instance) void`, and finds a control's window with `form.control(hello.Control.name)`.
+A handler takes the instance, `fn close(form: *riptide_form.Instance) void`, and finds a control's window with `form.control(hello.Control.name)`. The handlers that answer take more or give more (see "Events and their handlers"): `closing`'s is `fn (form: *riptide_form.Instance) bool`, `key_down`'s `fn (form: *riptide_form.Instance, key: u16) bool`, and `character`'s `fn (form: *riptide_form.Instance, character: u16) bool`.
 
 Zig cannot type `&.{ .name, .close }` by each form's own enumeration in a description that every form shares, so a tab order is given through `riptide_form.tabOrder(Control, ...)`, which turns the enumeration's tags into the places of their rows at compile time.
 

@@ -11,10 +11,10 @@ const kinds = @import("../form/kinds.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const Field = enum { name, text, x, y, width, height, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, load, resize };
+pub const Field = enum { name, text, x, y, width, height, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
 
 /// In `Field`'s order
-pub const labels = [_][]const u8{ "Name", "Text", "X", "Y", "Width", "Height", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Load", "Resize" };
+pub const labels = [_][]const u8{ "Name", "Text", "X", "Y", "Width", "Height", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
 /// In `kinds.Flag`'s order
 pub const flag_labels = [_][]const u8{ "Disabled", "Hidden", "Read only", "Password", "Multiline", "Default button", "Sorted" };
 /// In `kinds.Alignment`'s order
@@ -37,6 +37,8 @@ fn eventOf(field: Field) ?kinds.Event {
         .double_click => .double_click,
         .got_focus => .got_focus,
         .lost_focus => .lost_focus,
+        .key_down => .key_down,
+        .character => .character,
         else => null,
     };
 }
@@ -45,6 +47,7 @@ fn formEventOf(field: Field) ?kinds.FormEvent {
     return switch (field) {
         .load => .load,
         .resize => .resize,
+        .closing => .closing,
         else => null,
     };
 }
@@ -59,12 +62,12 @@ pub fn heading(arena: Allocator, session: *const Session) Allocator.Error![]cons
 /// Whether `field` is shown for the primary control, or for the form.
 pub fn shown(session: *const Session, field: Field) bool {
     const index = session.primary() orelse return switch (field) {
-        .text, .width, .height, .min_width, .min_height, .load, .resize => true,
+        .text, .width, .height, .min_width, .min_height, .load, .resize, .closing => true,
         else => false,
     };
     if (eventOf(field)) |event| return session.controls.items[index].kind.info().has(event);
     return switch (field) {
-        .min_width, .min_height, .load, .resize => false,
+        .min_width, .min_height, .load, .resize, .closing => false,
         else => true,
     };
 }
@@ -80,6 +83,7 @@ pub fn value(arena: Allocator, session: *const Session, field: Field) Allocator.
         .min_height => arena.print("{d}", .{form.min_height}),
         .load => session.formHandler(.load),
         .resize => session.formHandler(.resize),
+        .closing => session.formHandler(.closing),
         else => "",
     };
     const control = &session.controls.items[index];
@@ -114,6 +118,7 @@ pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) 
             error.OutOfMemory => error.OutOfMemory,
             error.BadName => try arena.print("\"{s}\" cannot name a function: " ++ bad_name ++ ".", .{trimmed}),
             error.Clash => clash(arena, session, trimmed, .function),
+            error.Mismatch => try arena.print(Session.mismatch_message, .{trimmed}),
         };
         return null;
     };
@@ -123,6 +128,7 @@ pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) 
             error.BadName => try arena.print("\"{s}\" cannot name a function: " ++ bad_name ++ ".", .{trimmed}),
             error.NoSuchEvent => try arena.print("A {s} has no such event.", .{session.controls.items[index].kind.info().label}),
             error.Clash => clash(arena, session, trimmed, .function),
+            error.Mismatch => try arena.print(Session.mismatch_message, .{trimmed}),
         };
         return null;
     }
