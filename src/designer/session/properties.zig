@@ -61,6 +61,7 @@ pub fn setHandler(session: *Session, index: usize, event: kinds.Event, function:
     if (!control.kind.info().has(event)) return error.NoSuchEvent;
     if (function.len != 0 and !Form.isName(function)) return error.BadName;
     if (function.len != 0 and session.cClashOf(function, .function) != null) return error.Clash;
+    if (function.len != 0 and session.mismatched(function, event.signature())) return error.Mismatch;
     control.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }
@@ -72,10 +73,11 @@ pub fn formHandler(session: *const Session, event: kinds.FormEvent) []const u8 {
 
 /// Names the function that handles the form's `event`; an empty name takes
 /// the handler away
-pub fn setFormHandler(session: *Session, event: kinds.FormEvent, function: []const u8) error{ BadName, Clash, OutOfMemory }!void {
+pub fn setFormHandler(session: *Session, event: kinds.FormEvent, function: []const u8) error{ BadName, Clash, Mismatch, OutOfMemory }!void {
     if (std.mem.eql(u8, session.form.handlers.get(event), function)) return;
     if (function.len != 0 and !Form.isName(function)) return error.BadName;
     if (function.len != 0 and session.cClashOf(function, .function) != null) return error.Clash;
+    if (function.len != 0 and session.mismatched(function, event.signature())) return error.Mismatch;
     session.form.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }

@@ -145,3 +145,22 @@ test "a new progress bar or slider shows no text" {
     try std.testing.expect(session.controls.items[button].text.len != 0);
     try std.testing.expectEqualStrings("progressbar1", session.controls.items[bar].name);
 }
+
+test "a handler's name already used for events of another signature is refused" {
+    var form: Form = .{ .controls = &.{
+        .{ .kind = .textbox, .name = "name", .width = 40, .height = 20 },
+    } };
+    form.handlers.set(.load, "start");
+    var session: Session = try .init(std.testing.allocator, &form);
+    defer session.deinit();
+    try std.testing.expectError(error.Mismatch, session.setFormHandler(.closing, "start"));
+    try std.testing.expectError(error.Mismatch, session.setHandler(0, .key_down, "start"));
+    try session.setHandler(0, .key_down, "keyed");
+    try std.testing.expectError(error.Mismatch, session.setHandler(0, .character, "keyed"));
+    try session.setHandler(0, .character, "typed");
+    try session.setFormHandler(.closing, "mayClose");
+    // the one use of a name may change to another signature
+    try session.setFormHandler(.load, "");
+    try session.setFormHandler(.closing, "start");
+    try std.testing.expectEqual(null, session.current().problem());
+}

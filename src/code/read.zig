@@ -298,8 +298,8 @@ pub const Reader = struct {
             .alignment => c.alignment = literal.readTag(kinds.Alignment, self.language, self.text(value)) catch return self.fail(value, "an alignment is left, center or right, not {s}", .{self.text(value)}),
             .anchor => c.anchor = try self.anchor(value),
             .dock => c.dock = literal.readDock(self.language, self.text(value)) catch return self.fail(value, "a dock is none, top, bottom, left, right or fill, not {s}", .{self.text(value)}),
-            inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
-            .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
+            .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
@@ -379,7 +379,7 @@ pub const Reader = struct {
             .height => form.height = try self.number(u16, value),
             .min_width => form.min_width = try self.number(u16, value),
             .min_height => form.min_height = try self.number(u16, value),
-            inline .load, .resize => |f| form.handlers.set(@field(kinds.FormEvent, @tagName(f)), try self.handler(value)),
+            inline .load, .resize, .closing => |f| form.handlers.set(@field(kinds.FormEvent, @tagName(f)), try self.handler(value)),
             // the finders checked them
             .controls, .count => {},
             .tab_order => tab_value = value,

@@ -39,6 +39,21 @@ pub const Event = enum {
     got_focus,
     /// The control gave up the keyboard focus
     lost_focus,
+    /// A key was pressed in the control, before the control acts on it; the
+    /// handler takes the key's code and says whether it handled it
+    key_down,
+    /// A character was typed in the control; the handler takes it and says
+    /// whether it handled it
+    character,
+
+    /// What its handler takes and gives back
+    pub fn signature(event: Event) Signature {
+        return switch (event) {
+            .click, .change, .select, .double_click, .got_focus, .lost_focus => .plain,
+            .key_down => .key,
+            .character => .character,
+        };
+    }
 };
 
 /// What a form can tell the project
@@ -47,6 +62,28 @@ pub const FormEvent = enum {
     load,
     /// The window's client area changed size while it was shown
     resize,
+    /// The form is about to close; the handler says whether it may
+    closing,
+
+    /// What its handler takes and gives back
+    pub fn signature(event: FormEvent) Signature {
+        return switch (event) {
+            .load, .resize => .plain,
+            .closing => .close,
+        };
+    }
+};
+
+/// What a handler takes besides the form, and what it gives back
+pub const Signature = enum {
+    /// nothing, and nothing
+    plain,
+    /// nothing, and whether the form may close
+    close,
+    /// a key's code, and whether it handled the key
+    key,
+    /// a character, and whether it handled it
+    character,
 };
 
 /// A setting a control may have besides its name, text, place and handlers;
@@ -200,7 +237,7 @@ const table = [_]Info{
     // BS_GROUPBOX
     .{ .label = "Group box", .class = "BUTTON", .style = 0x0007, .width = 200, .height = 120 },
     // ES_AUTOHSCROLL
-    .{ .label = "Text box", .caption = false, .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{ .change, .got_focus, .lost_focus }, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
+    .{ .label = "Text box", .caption = false, .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{ .change, .got_focus, .lost_focus, .key_down, .character }, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
     // LBS_NOTIFY, LBS_NOINTEGRALHEIGHT
     .{ .label = "List box", .caption = false, .class = "LISTBOX", .style = ws_tabstop | ws_vscroll | 0x0001 | 0x0100, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 100 },
     // CBS_DROPDOWNLIST

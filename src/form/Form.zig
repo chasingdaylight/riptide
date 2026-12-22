@@ -72,6 +72,8 @@ pub const Problem = union(enum) {
     no_alignment: []const u8,
     /// An anchor or a dock on a control that places itself (a status bar)
     places_itself: []const u8,
+    /// A function named for events whose handlers take or give different things
+    mixed_handler: []const u8,
     /// Text that is not UTF-8, in the control named (or the title, when empty)
     bad_text: []const u8,
     too_many_controls,
@@ -89,6 +91,7 @@ pub const Problem = union(enum) {
             .no_such_flag => |f| try writer.print("control \"{s}\" cannot be \"{t}\"", .{ f.control, f.flag }),
             .no_alignment => |name| try writer.print("control \"{s}\" has no alignment", .{name}),
             .places_itself => |name| try writer.print("control \"{s}\" places itself, with no anchor or dock", .{name}),
+            .mixed_handler => |name| try writer.print("function \"{s}\" handles events whose handlers take or give different things", .{name}),
             .bad_text => |name| if (name.len == 0)
                 try writer.writeAll("the title is not UTF-8")
             else
@@ -198,6 +201,68 @@ pub fn problem(form: *const Form) ?Problem {
         if (item.click.len != 0 and !isName(item.click)) return .{ .bad_name = item.click };
     }
     if (menus.problem(form.menu)) |p| return .{ .bad_menu = p };
+    var uses = form.handlerUses();
+    while (uses.next()) |use| {
+        const first = form.signatureOf(use.name) orelse continue;
+        if (first != use.signature) return .{ .mixed_handler = use.name };
+    }
+    return null;
+}
+
+/// A function the form names for an event, and what the event's handlers take and give
+pub const HandlerUse = struct { name: []const u8, signature: kinds.Signature };
+
+/// The functions the form names: its own events', each control's, then
+/// its menu's; none empty
+pub const HandlerUses = struct {
+    form: *const Form,
+    /// 0 for the form's own, then 1 + the control's index, then the menu's
+    owner: usize = 0,
+    at: usize = 0,
+
+    pub fn next(self: *HandlerUses) ?HandlerUse {
+        while (true) {
+            const use = self.step() orelse return null;
+            if (use.name.len != 0) return use;
+        }
+    }
+
+    fn step(self: *HandlerUses) ?HandlerUse {
+        const form = self.form;
+        while (true) {
+            if (self.owner == 0) {
+                const events = std.enums.values(kinds.FormEvent);
+                if (self.at < events.len) {
+                    self.at += 1;
+                    return .{ .name = form.handlers.get(events[self.at - 1]), .signature = events[self.at - 1].signature() };
+                }
+            } else if (self.owner <= form.controls.len) {
+                const events = std.enums.values(kinds.Event);
+                if (self.at < events.len) {
+                    self.at += 1;
+                    return .{ .name = form.controls[self.owner - 1].handlers.get(events[self.at - 1]), .signature = events[self.at - 1].signature() };
+                }
+            } else {
+                if (self.at >= form.menu.len) return null;
+                self.at += 1;
+                return .{ .name = form.menu[self.at - 1].click, .signature = .plain };
+            }
+            self.owner += 1;
+            self.at = 0;
+        }
+    }
+};
+
+pub fn handlerUses(form: *const Form) HandlerUses {
+    return .{ .form = form };
+}
+
+/// What the handlers take and give of the first event `function` handles, if it handles one
+pub fn signatureOf(form: *const Form, function: []const u8) ?kinds.Signature {
+    var uses = form.handlerUses();
+    while (uses.next()) |use| {
+        if (std.mem.eql(u8, use.name, function)) return use.signature;
+    }
     return null;
 }
 

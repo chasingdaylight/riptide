@@ -133,8 +133,8 @@ const Writing = struct {
             .alignment => literal.tag(w, language, c.alignment),
             .anchor => literal.anchor(w, language, c.anchor),
             .dock => literal.dock(w, language, c.dock),
-            inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
-            .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
+            inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
+            .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }
@@ -226,14 +226,14 @@ const Writing = struct {
             .c => w.print("[{s}] = {{ ", .{c.name}),
         }) catch return error.OutOfMemory;
         var first = true;
-        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .click, .change, .select, .double_click, .got_focus, .lost_focus }) |f| {
+        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character }) |f| {
             const omitted = switch (f) {
                 .text => c.text.len == 0,
                 inline .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => |flag| !c.flags.contains(@field(kinds.Flag, @tagName(flag))),
                 .alignment => c.alignment == .left,
                 .anchor => c.anchor.isDefault(),
                 .dock => c.dock == .none,
-                inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |e| c.handlers.get(@field(kinds.Event, @tagName(e))).len == 0,
+                inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |e| c.handlers.get(@field(kinds.Event, @tagName(e))).len == 0,
                 else => false,
             };
             if (omitted) continue;
@@ -342,14 +342,23 @@ const Writing = struct {
         const layout = &self.source.layout;
         var added: Writer.Allocating = .init(self.arena);
         var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
-        var names = handlerNames(new);
-        while (names.next()) |function| {
-            if (function.len == 0 or (try seen.getOrPut(self.arena, function)).found_existing) continue;
-            if (declared(layout.prototypes, function)) continue;
-            added.writer.print("void {s}({s} *form);\n", .{ function, read_c.instance_type }) catch return error.OutOfMemory;
+        var uses = new.handlerUses();
+        while (uses.next()) |use| {
+            if ((try seen.getOrPut(self.arena, use.name)).found_existing) continue;
+            if (declared(layout.prototypes, use.name)) continue;
+            declaration(&added.writer, use) catch return error.OutOfMemory;
         }
         for (layout.prototypes) |p| {
-            if (usesHandler(old, p.name) and !usesHandler(new, p.name)) try self.add(.header, .{ .start = p.line.start, .end = p.line.end, .text = "" });
+            // only those of the form's handlers, and as each is now
+            const was = old.signatureOf(p.name) orelse continue;
+            const now = new.signatureOf(p.name) orelse {
+                try self.add(.header, .{ .start = p.line.start, .end = p.line.end, .text = "" });
+                continue;
+            };
+            if (now == was) continue;
+            var line: Writer.Allocating = .init(self.arena);
+            declaration(&line.writer, .{ .name = p.name, .signature = now }) catch return error.OutOfMemory;
+            try self.add(.header, .{ .start = p.line.start, .end = p.line.end, .text = line.written() });
         }
         if (added.written().len != 0) {
             const block = if (layout.prototypes.len == 0) try self.print("\n{s}", .{added.written()}) else added.written();
@@ -386,43 +395,15 @@ fn declared(prototypes: []const Layout.Prototype, function: []const u8) bool {
     return false;
 }
 
-/// Whether `form` has `function` handle an event, of the form or a control
-fn usesHandler(form: *const Form, function: []const u8) bool {
-    var names = handlerNames(form);
-    while (names.next()) |f| {
-        if (std.mem.eql(u8, f, function)) return true;
+/// C: the declaration of a handler, by what it takes and gives
+fn declaration(w: *Writer, use: Form.HandlerUse) Writer.Error!void {
+    const t = read_c.instance_type;
+    switch (use.signature) {
+        .plain => try w.print("void {s}({s} *form);\n", .{ use.name, t }),
+        .close => try w.print("bool {s}({s} *form);\n", .{ use.name, t }),
+        .key => try w.print("bool {s}({s} *form, UINT key);\n", .{ use.name, t }),
+        .character => try w.print("bool {s}({s} *form, WCHAR character);\n", .{ use.name, t }),
     }
-    return false;
-}
-
-/// The functions `form` names, the form's handlers, each control's, then
-/// the menu's, empty ones among them
-const HandlerNames = struct {
-    form: *const Form,
-    /// 0 for the form's own, then 1 + the control's index, then the menu's
-    owner: usize = 0,
-    at: usize = 0,
-
-    fn next(self: *HandlerNames) ?[]const u8 {
-        while (true) {
-            if (self.owner > self.form.controls.len) {
-                if (self.at >= self.form.menu.len) return null;
-                self.at += 1;
-                return self.form.menu[self.at - 1].click;
-            }
-            const values: []const []const u8 = if (self.owner == 0) &self.form.handlers.values else if (self.owner <= self.form.controls.len) &self.form.controls[self.owner - 1].handlers.values else return null;
-            if (self.at < values.len) {
-                self.at += 1;
-                return values[self.at - 1];
-            }
-            self.owner += 1;
-            self.at = 0;
-        }
-    }
-};
-
-fn handlerNames(form: *const Form) HandlerNames {
-    return .{ .form = form };
 }
 
 /// Whether the struct literal's fields stand on lines of their own

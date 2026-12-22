@@ -11,6 +11,7 @@ const Selection = @import("Selection.zig");
 const adding = @import("session/adding.zig");
 const arranging = @import("session/arranging.zig");
 const geometry = @import("geometry.zig");
+const kinds = @import("../form/kinds.zig");
 const menu_editing = @import("menu_editing.zig");
 const ordering = @import("session/ordering.zig");
 const properties = @import("session/properties.zig");
@@ -41,7 +42,11 @@ pub const Hit = struct { index: usize, part: geometry.Part };
 pub const NameUse = enum { control, function };
 
 pub const NameError = error{ BadName, DuplicateName, Clash, OutOfMemory };
-pub const HandlerError = error{ BadName, NoSuchEvent, Clash, OutOfMemory };
+pub const HandlerError = error{ BadName, NoSuchEvent, Clash, Mismatch, OutOfMemory };
+
+/// Why a function cannot handle an event: it already handles one whose
+/// handlers take or give other things
+pub const mismatch_message = "\"{s}\" already handles an event whose handler takes or gives other things.";
 
 // what the session does, by concern, in files of their own
 pub const add = adding.add;
@@ -226,6 +231,14 @@ pub fn cClashOf(session: *const Session, name: []const u8, as: NameUse) ?Form.Cl
         .control => form.cClashOf(names, name, .control),
         .function => form.cClashOf(names, name, .function),
     };
+}
+
+/// Whether `function` already handles an event whose handlers take or give
+/// other things than `signature`
+pub fn mismatched(session: *const Session, function: []const u8, signature: kinds.Signature) bool {
+    const form = session.current();
+    const now = form.signatureOf(function) orelse return false;
+    return now != signature;
 }
 
 pub fn current(session: *const Session) Form {

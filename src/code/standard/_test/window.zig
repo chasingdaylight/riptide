@@ -14,7 +14,7 @@ const Instance = riptide_form.Instance;
 const Control = enum { name, ok, cancel, slider, date, list, note, status };
 
 /// How often each handler was called; the form's `user` points to one
-const Log = struct { load: u32 = 0, resize: u32 = 0, click: u32 = 0, change: u32 = 0, slid: u32 = 0, picked: u32 = 0, select: u32 = 0, double_click: u32 = 0, menu: u32 = 0 };
+const Log = struct { load: u32 = 0, resize: u32 = 0, click: u32 = 0, change: u32 = 0, slid: u32 = 0, picked: u32 = 0, select: u32 = 0, double_click: u32 = 0, menu: u32 = 0, keys: u32 = 0, characters: u32 = 0, asked_close: u32 = 0 };
 
 fn logOf(form: *Instance) *Log {
     return @ptrCast(@alignCast(form.user orelse @panic("the test's form has no log")));
@@ -45,6 +45,23 @@ fn doubled(form: *Instance) void {
 }
 fn chose(form: *Instance) void {
     logOf(form).menu += 1;
+}
+/// Takes the first Delete, so the text box does not see it
+fn pressed(form: *Instance, key: u16) bool {
+    const log = logOf(form);
+    log.keys += 1;
+    return key == @backingInt(win32.VK_DELETE) and log.keys == 1;
+}
+/// Takes an x, so the text box does not see it
+fn typed(form: *Instance, character: u16) bool {
+    logOf(form).characters += 1;
+    return character == 'x';
+}
+/// Refuses the first time it is asked
+fn mayClose(form: *Instance) bool {
+    const log = logOf(form);
+    log.asked_close += 1;
+    return log.asked_close > 1;
 }
 
 const desc: riptide_form.Form = .{
@@ -467,6 +484,54 @@ test "Tab goes by the tab order, past what takes no focus" {
     // from a control that takes no focus, the next after it
     try testing.expectEqual(made.window(.date), f.nextTabStop(made.window(.cancel), false));
     _ = try made.done();
+}
+
+const keys_desc: riptide_form.Form = .{
+    .title = "keys",
+    .width = 200,
+    .height = 100,
+    .closing = mayClose,
+    .controls = &.{.{ .kind = .textbox, .x = 10, .y = 10, .width = 120, .height = 23, .key_down = pressed, .character = typed }},
+};
+
+/// The text of a control, as UTF-8 in `buffer`
+fn textOf(hwnd: win32.HWND, buffer: []u8) ![]const u8 {
+    var wide: [64]u16 = undefined;
+    const len: usize = @intCast(win32.GetWindowTextW(hwnd, @ptrCast(&wide), wide.len));
+    const n = try std.unicode.utf16LeToUtf8(buffer, wide[0..len]);
+    return buffer[0..n];
+}
+
+test "a text box's keys and characters go to their handlers first, which may take them" {
+    var made: Made = undefined;
+    try made.make(&keys_desc);
+    const box = made.form.controls[0] orelse return error.TestControlNotMade;
+    _ = win32.SetWindowTextW(box, std.unicode.utf8ToUtf16LeStringLiteral("ab"));
+    _ = win32.SendMessageW(box, win32.EM_SETSEL, 0, 0);
+    // the first Delete is taken, the second deletes; the x is taken, the c typed
+    const delete: usize = @backingInt(win32.VK_DELETE);
+    for ([_]u32{ win32.WM_KEYDOWN, win32.WM_KEYDOWN, win32.WM_CHAR, win32.WM_CHAR }, [_]usize{ delete, delete, 'x', 'c' }) |message, wparam| {
+        _ = win32.PostMessageW(box, message, wparam, 0);
+    }
+    win32.PostQuitMessage(0);
+    _ = made.form.run();
+    try testing.expectEqual(2, made.log.keys);
+    try testing.expectEqual(2, made.log.characters);
+    var buffer: [64]u8 = undefined;
+    try testing.expectEqualStrings("cb", try textOf(box, &buffer));
+    _ = try made.done();
+}
+
+test "the closing handler may keep the form open" {
+    var made: Made = undefined;
+    try made.make(&keys_desc);
+    _ = made.send(win32.WM_CLOSE, 0, 0);
+    try testing.expectEqual(1, made.log.asked_close);
+    try testing.expect(made.form.hwnd != null);
+    _ = made.send(win32.WM_CLOSE, 0, 0);
+    try testing.expectEqual(2, made.log.asked_close);
+    try testing.expectEqual(null, made.form.hwnd);
+    try testing.expect(try made.done());
 }
 
 test "closing the form lets go of its window and font" {

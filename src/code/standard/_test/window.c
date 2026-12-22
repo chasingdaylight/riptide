@@ -13,7 +13,7 @@ enum { T_NAME, T_OK, T_CANCEL, T_SLIDER, T_DATE, T_LIST, T_NOTE, T_STATUS, T_COU
 
 // How often each handler was called; the form's `user` points to one
 typedef struct Log {
-    int load, resize, click, change, slid, picked, select, double_click, menu;
+    int load, resize, click, change, slid, picked, select, double_click, menu, keys, characters, asked_close;
 } Log;
 
 static Log *log_of(RiptideForm *form) {
@@ -45,6 +45,23 @@ static void doubled(RiptideForm *form) {
 }
 static void chose(RiptideForm *form) {
     log_of(form)->menu++;
+}
+// Takes the first Delete, so the text box does not see it
+static bool pressed(RiptideForm *form, UINT key) {
+    Log *log = log_of(form);
+    log->keys++;
+    return key == VK_DELETE && log->keys == 1;
+}
+// Takes an x, so the text box does not see it
+static bool typed(RiptideForm *form, WCHAR character) {
+    log_of(form)->characters++;
+    return character == L'x';
+}
+// Refuses the first time it is asked
+static bool may_close(RiptideForm *form) {
+    Log *log = log_of(form);
+    log->asked_close++;
+    return log->asked_close > 1;
 }
 
 static const RiptideControl rows[T_COUNT] = {
@@ -530,6 +547,46 @@ static void tab_order(void) {
     done(&made);
 }
 
+static const RiptideControl keys_rows[] = {
+    {.kind = RIPTIDE_TEXTBOX, .x = 10, .y = 10, .width = 120, .height = 23, .key_down = pressed, .character = typed},
+};
+static const RiptideFormDesc keys_desc = {
+    .title = L"keys", .width = 200, .height = 100, .closing = may_close, .controls = keys_rows, .count = 1,
+};
+
+static void keys(void) {
+    Made made;
+    if (!make(&made, &keys_desc)) return;
+    HWND box = made.controls[0];
+    SetWindowTextW(box, L"ab");
+    SendMessageW(box, EM_SETSEL, 0, 0);
+    // the first Delete is taken, the second deletes; the x is taken, the c typed
+    PostMessageW(box, WM_KEYDOWN, VK_DELETE, 0);
+    PostMessageW(box, WM_KEYDOWN, VK_DELETE, 0);
+    PostMessageW(box, WM_CHAR, L'x', 0);
+    PostMessageW(box, WM_CHAR, L'c', 0);
+    PostQuitMessage(0);
+    riptide_run(&made.form);
+    CHECK(made.log.keys == 2);
+    CHECK(made.log.characters == 2);
+    WCHAR text[16];
+    GetWindowTextW(box, text, 16);
+    CHECK(wcscmp(text, L"cb") == 0);
+    done(&made);
+}
+
+static void asked_to_close(void) {
+    Made made;
+    if (!make(&made, &keys_desc)) return;
+    send_form(&made, WM_CLOSE, 0, 0);
+    CHECK(made.log.asked_close == 1);
+    CHECK(made.form.hwnd != NULL);
+    send_form(&made, WM_CLOSE, 0, 0);
+    CHECK(made.log.asked_close == 2);
+    CHECK(made.form.hwnd == NULL);
+    CHECK(done(&made));
+}
+
 static void closing(void) {
     Made made;
     if (!make(&made, &desc)) return;
@@ -553,6 +610,8 @@ int main(void) {
     owned();
     modal();
     closing();
+    keys();
+    asked_to_close();
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
     return failures;
 }
