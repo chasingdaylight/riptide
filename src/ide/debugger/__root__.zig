@@ -5,10 +5,19 @@ pub const commands = @import("commands.zig");
 pub const frames = @import("frames.zig");
 pub const place = @import("place.zig");
 pub const stack_views = @import("stack_views.zig");
+pub const collections = @import("collections.zig");
+pub const Evaluator = @import("Evaluator.zig");
+pub const watch = struct {
+    pub const cells = @import("watch/cells.zig");
+    pub const table = @import("watch/table.zig");
+    pub const views = @import("watch/views.zig");
+    pub const Tables = @import("watch/Tables.zig");
+};
 pub const Debugger = @import("Debugger.zig");
 pub const Engine = @import("Engine.zig");
 
 test {
     _ = @import("_test/debugger.zig");
     _ = @import("_test/stack_views.zig");
+    _ = @import("_test/watch.zig");
 }

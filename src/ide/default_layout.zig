@@ -30,6 +30,7 @@ pub const text =
     \\    {
     \\      properties: selected
     \\      watch
+    \\      locals
     \\      call_stack
     \\      registers
     \\      output
