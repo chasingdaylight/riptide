@@ -1,6 +1,7 @@
 //! Tests: a Zig file's folds are marked beside its line numbers; a click
 //! on a mark closes the fold, which follows a line added above it and
-//! opens when the cursor goes into it.
+//! opens when the cursor goes into it. A C file's fold, from RIPTIDE's own
+//! query, closes the same way.
 
 const std = @import("std");
 const frame_test = @import("frame.zig");
@@ -67,4 +68,34 @@ test "ide folds: a Zig file's fold closes by its mark, follows an edit, and open
     for (0..2) |_| try f.step();
     try testing.expect(!st.ed.closed.has(2));
     try testing.expect(numberAt(&f, 4) != null);
+}
+
+test "ide folds: a C file's struct body closes by its mark" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    try tmp.dir.writeFile(io, .{ .sub_path = "p.c", .data = "int a;\nstruct point {\n    int x;\n    int y;\n};\nint b;\n" });
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const path = try arena.allocator().print(".zig-cache/tmp/{s}/p.c", .{tmp.sub_path});
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    try f.frame.queue.push("open", .{ .string = path });
+    for (0..3) |_| try f.step();
+    const tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
+    const st = try f.frame.panel_frame.states.get(text_view.TabState, tab.id);
+    const at = numberAt(&f, 2) orelse return error.TestUnexpectedResult;
+    try f.h.moveMouse(at.x, at.y);
+    try f.step();
+    try f.h.press(.left);
+    try f.step();
+    try f.h.release(.left);
+    for (0..2) |_| try f.step();
+    try testing.expect(st.ed.closed.has(1));
+    try testing.expect(numberAt(&f, 3) == null);
+    try testing.expect(numberAt(&f, 5) == null);
+    try testing.expect(numberAt(&f, 6) != null);
 }

@@ -30,13 +30,14 @@ pub const Language = enum {
 
 pub const Kind = enum { highlights, folds, indents };
 
-/// A query's text; empty where the grammar has none (tree-sitter-c has
-/// no folds or indents).
+/// A query's text; empty where there is none (tree-sitter-c has no
+/// indents, and its folds query is RIPTIDE's own).
 fn source(lang: Language, kind: Kind) []const u8 {
     return switch (lang) {
         .c => switch (kind) {
             .highlights => sources.tree_sitter_c_highlights,
-            .folds, .indents => "",
+            .folds => sources.tree_sitter_c_folds,
+            .indents => "",
         },
         .zig => switch (kind) {
             .highlights => sources.tree_sitter_zig_highlights,
