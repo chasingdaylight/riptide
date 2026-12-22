@@ -32,22 +32,29 @@ pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
 
 /// The grammars' queries RIPTIDE reads, by the grammar's name and the
 /// query's (tree-sitter-c has highlights only; tree-sitter-zig has folds
-/// and indents too).
-const queries = [_]struct { grammar: []const u8, name: []const u8 }{
+/// and indents too), and RIPTIDE's own where a grammar has none, taken
+/// from `src/syntax/queries/GRAMMAR/NAME.scm`.
+const queries = [_]struct { grammar: []const u8, name: []const u8, own: bool = false }{
     .{ .grammar = "tree_sitter_c", .name = "highlights" },
+    .{ .grammar = "tree_sitter_c", .name = "folds", .own = true },
     .{ .grammar = "tree_sitter_zig", .name = "highlights" },
     .{ .grammar = "tree_sitter_zig", .name = "folds" },
     .{ .grammar = "tree_sitter_zig", .name = "indents" },
 };
 
 /// The module "tree_sitter_queries": each query of `queries` as a string,
-/// `tree_sitter_zig_folds` and the like, taken from the packages as they are.
+/// `tree_sitter_zig_folds` and the like, taken from the packages as they are
+/// or from RIPTIDE's own.
 pub fn queriesModule(b: *std.Build) *std.Build.Module {
     const wf = b.addWriteFiles();
     var source: []const u8 = "";
     for (queries) |q| {
         const file = b.fmt("{s}_{s}.scm", .{ q.grammar, q.name });
-        _ = wf.addCopyFile(b.dependency(q.grammar, .{}).path(b.fmt("queries/{s}.scm", .{q.name})), file);
+        const path = if (q.own)
+            b.path(b.fmt("src/syntax/queries/{s}/{s}.scm", .{ q.grammar, q.name }))
+        else
+            b.dependency(q.grammar, .{}).path(b.fmt("queries/{s}.scm", .{q.name}));
+        _ = wf.addCopyFile(path, file);
         source = b.fmt("{s}pub const {s}_{s} = @embedFile(\"{s}\");\n", .{ source, q.grammar, q.name, file });
     }
     const root = wf.add("queries.zig", source);

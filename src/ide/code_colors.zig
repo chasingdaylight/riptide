@@ -102,10 +102,10 @@ fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range)
     return out.items;
 }
 
-/// The editor's folder of `d`; null where its grammar has no folds.
+/// The editor's folder of `d`; null without a grammar. C's folds query is
+/// RIPTIDE's own, Zig's its grammar's.
 pub fn folder(d: *Document) ?editor.Folder {
-    const s = d.syntax orelse return null;
-    if (s.language != .zig) return null;
+    if (d.syntax == null) return null;
     return .{ .ctx = d, .folds = folds };
 }
 
