@@ -9,6 +9,7 @@
 //! `raddbg_widgets.c`, `src/config/config_bindings.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
+pub const Availability = @import("Availability.zig");
 pub const Binding = @import("Binding.zig");
 pub const binding_buttons = @import("binding_buttons.zig");
 pub const controls = @import("controls.zig");

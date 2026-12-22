@@ -11,6 +11,7 @@ const std = @import("std");
 const binding_buttons = @import("binding_buttons.zig");
 const core = @import("../core/__root__.zig");
 const widgets = @import("../widgets/__root__.zig");
+const Availability = @import("Availability.zig");
 const Spec = @import("Spec.zig");
 const rstd = @import("rstd");
 
@@ -23,6 +24,8 @@ pub const Context = struct {
     bindings: binding_buttons.Context,
     /// The description's and the bindings' font.
     main_font: ?fnt.Tag = null,
+    /// Whether its command can run, and is on.
+    status: Availability.Status = .{},
 };
 
 /// The row of `spec`, `row_h` tall, highlighted when `selected`; whether
@@ -36,9 +39,14 @@ pub fn row(ui: *State, ctx: Context, spec: *const Spec, needle: []const u8, sele
         _ = ui.pop(.focus_active);
         _ = ui.pop(.focus_hot);
     }
+    if (!ctx.status.enabled) _ = try ui.pushTag("weak");
+    defer if (!ctx.status.enabled) {
+        _ = ui.popTag();
+    };
+    const disabled: core.BoxFlags = if (ctx.status.enabled) 0 else flag.disabled;
     _ = try ui.setNext(.child_layout_axis, .x);
     _ = try ui.setNext(.pref_width, .pct(1, 0));
-    const box = try ui.buildBoxFromPrint(flag.mouse_clickable | flag.click_to_focus | flag.disable_focus_border, "###row_{s}", .{spec.name});
+    const box = try ui.buildBoxFromPrint(disabled | flag.mouse_clickable | flag.click_to_focus | flag.disable_focus_border, "###row_{s}", .{spec.name});
     _ = try ui.push(.parent, box);
     // the row is selected, not its buttons
     _ = try ui.push(.focus_hot, .none);
@@ -46,6 +54,11 @@ pub fn row(ui: *State, ctx: Context, spec: *const Spec, needle: []const u8, sele
 
     // the name and description
     _ = try ui.spacer(ui.em(1, 1));
+    if (ctx.status.checked) |on| {
+        _ = try ui.setNext(.pref_width, ui.em(2, 1));
+        _ = try ui.setNext(.text_alignment, .center);
+        _ = try widgets.label(ui, if (on) Availability.check_mark else "");
+    }
     _ = try ui.setNext(.pref_width, .pct(1, 0));
     _ = try ui.setNext(.child_layout_axis, .y);
     const lhs = try ui.buildBoxFromString(0, "lhs_box");

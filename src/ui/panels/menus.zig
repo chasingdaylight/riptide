@@ -23,16 +23,30 @@ const tab_menu_key = "###tab_menu";
 /// A command's button: its display name, from `frame`'s table, or else a
 /// view's title or the name, and its bindings at the right when `frame`
 /// has them (`rd_cmd_spec_button`). The bindings take their own clicks.
-pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8) core.Error!core.Signal {
+/// One not `status.enabled` is drawn disabled; `check_slot` leaves room
+/// at the left for the mark of a checked one, as the reference does for
+/// its icon.
+pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8, status: cmds.Availability.Status, check_slot: bool) core.Error!core.Signal {
     const title = if (cmds.Spec.fromName(frame.specs, name)) |s|
         s.display_name
     else if (View.ruleFromName(frame.rules, name)) |r| r.title else name;
+    // as the reference's frame wraps a button that cannot run
+    if (!status.enabled) _ = try ui.pushTag("weak");
+    defer if (!status.enabled) {
+        _ = ui.popTag();
+    };
     _ = try ui.setNext(.child_layout_axis, .x);
+    const disabled: core.BoxFlags = if (status.enabled) 0 else flag.disabled;
     const box = try ui.buildBoxFromPrint(flag.draw_border | flag.draw_background | flag.draw_hot_effects |
-        flag.draw_active_effects | flag.clickable, "###cmd_{s}", .{name});
+        flag.draw_active_effects | flag.clickable | disabled, "###cmd_{s}", .{name});
     _ = try ui.push(.parent, box);
     _ = try ui.push(.pref_height, .pct(1, 0));
     _ = try ui.spacer(ui.em(1, 1));
+    if (check_slot) {
+        _ = try ui.setNext(.pref_width, ui.em(2, 1));
+        _ = try ui.setNext(.text_alignment, .center);
+        _ = try widgets.label(ui, if (status.checked orelse false) cmds.Availability.check_mark else "");
+    }
     {
         _ = try ui.push(.pref_width, .textDim(10, 1));
         defer _ = ui.pop(.pref_width);
@@ -62,8 +76,13 @@ pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8) core.Error!c
 
 /// The buttons of the commands `names`, an empty name a divider; the one
 /// clicked is queued to run for the focused panel and its selected tab,
-/// and the menu closes (`rd_cmd_list_menu_buttons`).
+/// and the menu closes (`rd_cmd_list_menu_buttons`); one that cannot run
+/// is not. When one of them can be checked, each has room for the mark.
 pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8) core.Error!void {
+    var check_slot = false;
+    for (names) |name| {
+        if (name.len != 0 and cmds.Availability.of(frame.availability, name).checked != null) check_slot = true;
+    }
     for (names) |name| {
         if (name.len == 0) {
             _ = try ui.pushTag("floating");
@@ -71,7 +90,8 @@ pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8) core
             try widgets.divider(ui, ui.em(1, 1));
             continue;
         }
-        if ((try cmdButton(frame, ui, name)).clicked()) {
+        const status = cmds.Availability.of(frame.availability, name);
+        if ((try cmdButton(frame, ui, name, status, check_slot)).clicked() and status.enabled) {
             try frame.pushRun(name);
             ui.ctxMenuClose();
         }

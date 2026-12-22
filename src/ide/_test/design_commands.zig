@@ -20,7 +20,7 @@ const m = core.wm.modifier;
 
 /// A fixture with the form `name` in a temporary folder open in a
 /// designer tab, which has the focus.
-const Opened = struct {
+pub const Opened = struct {
     tmp: testing.TmpDir,
     arena: std.heap.ArenaAllocator,
     f: Fixture,
@@ -28,7 +28,7 @@ const Opened = struct {
     tab: *Panel.Tab,
     d: *Design,
 
-    fn init(self: *Opened, name: []const u8) !void {
+    pub fn init(self: *Opened, name: []const u8) !void {
         self.tmp = testing.tmpDir(.{});
         errdefer self.tmp.cleanup();
         self.arena = .init(testing.allocator);
@@ -43,13 +43,13 @@ const Opened = struct {
         self.d = self.f.frame.targetDesign() orelse return error.TestUnexpectedResult;
     }
 
-    fn deinit(self: *Opened) void {
+    pub fn deinit(self: *Opened) void {
         self.f.deinit();
         self.arena.deinit();
         self.tmp.cleanup();
     }
 
-    fn run(self: *Opened, name: []const u8) !void {
+    pub fn run(self: *Opened, name: []const u8) !void {
         try self.f.frame.queue.push(name, .{ .tab = self.tab.id });
         try self.f.step();
     }
