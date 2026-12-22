@@ -207,10 +207,14 @@ fn resetHits(fr: *Frame) void {
 fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!?[]const u8 {
     return switch (ev.kind) {
         .started => "Running",
-        // the run that ends with the last process: its exit code says it
-        .stopped => if (d.processes == 0 and (ev.cause == .finished or ev.cause == .@"error")) null else stopWhy(ev),
+        // the run that ends with the last process: its exit code says it;
+        // a run with nothing started: the launch's error says it
+        .stopped => if (d.processes == 0 and (ev.cause == .finished or ev.cause == .@"error"))
+            (if (d.launch_error.items.len != 0) d.launch_error.items else null)
+        else
+            stopWhy(ev),
         .end_proc => try arena.print("The program exited with code {d}", .{ev.u64_code}),
-        .@"error" => try arena.print("The debugger: {s}", .{ev.string}),
+        .@"error" => if (ev.msg_id != 0) ev.string else try arena.print("The debugger: {s}", .{ev.string}),
         else => null,
     };
 }

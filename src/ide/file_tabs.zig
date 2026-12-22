@@ -217,6 +217,7 @@ fn existing(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error!?[]c
 /// query for a path; empty for the working folder.
 fn folder(fr: *Frame, buf: []u8) []const u8 {
     const p = fr.projects.current orelse return "";
+    if (!fr.projects.named) return "";
     const dir = p.root;
     if (dir.len == 0) return "";
     return std.mem.print(buf, "{s}{s}", .{ dir, std.Io.Dir.path.sep_str }) catch dir;
