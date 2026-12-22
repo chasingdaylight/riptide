@@ -11,6 +11,7 @@ const problems_view = @import("problems_view.zig");
 const properties_view = @import("properties_view.zig");
 const server_log = @import("server_log.zig");
 const symbols_view = @import("symbols_view.zig");
+const text_settings = @import("text_settings.zig");
 const text_view = @import("text_view.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const user_settings_view = @import("user_settings_view.zig");
@@ -23,7 +24,7 @@ const Rule = ui.panels.View.Rule;
 
 pub const rules = [_]Rule{
     .{ .name = "files", .title = "Files", .build = files_view.build },
-    .{ .name = text_view.name, .title = "Text", .build = text_view.build, .tab_title = text_view.title },
+    .{ .name = text_view.name, .title = "Text", .build = text_view.build, .tab_title = text_view.title, .settings = text_settings.settings },
     .{ .name = designer_view.name, .title = "Designer", .build = designer_view.build, .tab_title = designer_view.title },
     .{ .name = toolbox_view.name, .title = "Toolbox", .build = toolbox_view.build },
     .{ .name = properties_view.name, .title = "Properties", .build = properties_view.build },
