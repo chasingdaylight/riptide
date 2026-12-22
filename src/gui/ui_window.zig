@@ -92,6 +92,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     try frame_ui.applyTheme();
     frame_ui.projects.process_options.wake = .{ .func = wake };
     frame_ui.projects.process_options.group = process_group.group;
+    frame_ui.shell = .{ .recycle = rstd.windows.shell.recycle, .open = rstd.windows.shell.openWithDefault, .reveal = rstd.windows.shell.showInExplorer };
     if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);
     if (open) |path| try frame_ui.openFile(path);
     var qpc_per_s: win32.LARGE_INTEGER = undefined;
