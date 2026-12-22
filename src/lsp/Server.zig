@@ -1,0 +1,378 @@
+//! A language server, run as a child process (`project.Process`) with its
+//! standard input and output piped: the protocol's life (`initialize`,
+//! `initialized`, `shutdown`, `exit`), the documents it is given
+//! (`didOpen`, `didChange` with the change since the last as one
+//! replacement or the whole text as the server asks, `didClose`), and the
+//! diagnostics it publishes. Its messages are read on the process's thread
+//! and handled by the thread that calls `poll`; what it writes to standard
+//! error, and the messages it logs, are kept in `log`. Requests the server
+//! makes are answered: an empty configuration, and null for the rest a
+//! client may be asked (`window/workDoneProgress/create`,
+//! `client/registerCapability`).
+
+const std = @import("std");
+const lsp = @import("rstd").lsp;
+const Process = @import("../project/Process.zig");
+const sync = @import("sync.zig");
+const samePath = @import("../project/CompileCommands.zig").samePath;
+const Problem = @import("../project/problems.zig").Problem;
+
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
+const Value = std.json.Value;
+const jsonrpc = lsp.jsonrpc;
+const types = lsp.types;
+
+const Server = @This();
+
+pub const State = enum { initializing, running, shutting_down, ended };
+pub const End = Process.End;
+
+/// A document the server has open.
+pub const Doc = struct {
+    path: []u8,
+    uri: []u8,
+    version: i64 = 1,
+    /// The caller's version of the text sent last.
+    seen: u64,
+    /// The text the server has.
+    text: []u8,
+};
+
+/// The diagnostics of one file, in their own arena.
+pub const FileDiagnostics = struct {
+    arena: std.heap.ArenaAllocator,
+    path: []const u8,
+    list: []const types.Diagnostic,
+};
+
+gpa: Allocator,
+io: Io,
+process: *Process,
+reader: lsp.base.Reader = .{},
+output: std.ArrayList(u8) = .empty,
+state: State = .initializing,
+next_id: i64 = 1,
+initialize_id: i64 = 0,
+shutdown_id: ?i64 = null,
+sync_kind: types.SyncKind = .incremental,
+/// The language's ID for `didOpen`: `zig`, `c`.
+language_id: []const u8,
+docs: std.ArrayList(Doc) = .empty,
+diagnostics: std.ArrayList(FileDiagnostics) = .empty,
+/// Counts the changes of `diagnostics`.
+diagnostics_version: u64 = 0,
+/// What the server wrote to standard error, and the messages it logged.
+log: std.ArrayList(u8) = .empty,
+/// How the process ended, once it has.
+end: ?Process.End = null,
+/// Why the protocol broke off, when it did.
+broken: ?anyerror = null,
+
+/// Starts `argv` in the folder `root`, which is absolute, and asks it to
+/// initialize for that folder, as a server of `language_id`.
+pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, root: []const u8, language_id: []const u8, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!*Server {
+    var o = options;
+    o.cwd = root;
+    o.input = true;
+    o.split_errors = true;
+    const self = try gpa.create(Server);
+    errdefer gpa.destroy(self);
+    self.* = .{ .gpa = gpa, .io = io, .process = try Process.start(gpa, io, argv, o), .language_id = language_id };
+    errdefer self.process.finish();
+    const root_uri = try types.fileUri(gpa, root);
+    defer gpa.free(root_uri);
+    self.initialize_id = self.nextId();
+    const Folder = struct { uri: []const u8, name: []const u8 };
+    try self.send(try jsonrpc.request(gpa, .{ .number = self.initialize_id }, "initialize", .{
+        .processId = null,
+        .clientInfo = .{ .name = "RIPTIDE" },
+        .rootUri = root_uri,
+        .rootPath = root,
+        .workspaceFolders = &[_]Folder{.{ .uri = root_uri, .name = Io.Dir.path.basename(root) }},
+        .capabilities = .{
+            .textDocument = .{
+                .synchronization = .{ .dynamicRegistration = false, .didSave = false },
+                .publishDiagnostics = .{ .relatedInformation = false },
+            },
+            .general = .{ .positionEncodings = &[_][]const u8{"utf-16"} },
+        },
+    }));
+    return self;
+}
+
+fn nextId(self: *Server) i64 {
+    defer self.next_id += 1;
+    return self.next_id;
+}
+
+/// Writes the body `body`, which it frees, to the server.
+fn send(self: *Server, body: []u8) Allocator.Error!void {
+    defer self.gpa.free(body);
+    const framed = try lsp.base.frame(self.gpa, body);
+    defer self.gpa.free(framed);
+    try self.process.write(framed);
+}
+
+/// Shuts the server down as the protocol asks, waiting two seconds at
+/// most, then ends the process and frees it all.
+pub fn finish(self: *Server) void {
+    if (self.state == .running or self.state == .initializing) self.shutdown() catch {};
+    // the answer to `shutdown`, then the process's end after `exit`
+    for (0..100) |_| {
+        if (self.state == .ended) break;
+        _ = self.poll() catch break;
+        self.io.sleep(.fromMilliseconds(20), .awake) catch {};
+    }
+    self.process.finish();
+    const gpa = self.gpa;
+    for (self.docs.items) |*d| freeDoc(gpa, d);
+    self.docs.deinit(gpa);
+    for (self.diagnostics.items) |*f| f.arena.deinit();
+    self.diagnostics.deinit(gpa);
+    self.reader.deinit(gpa);
+    self.output.deinit(gpa);
+    self.log.deinit(gpa);
+    gpa.destroy(self);
+}
+
+fn freeDoc(gpa: Allocator, d: *Doc) void {
+    gpa.free(d.path);
+    gpa.free(d.uri);
+    gpa.free(d.text);
+}
+
+/// Asks the server to shut down; `exit` follows its answer.
+pub fn shutdown(self: *Server) Allocator.Error!void {
+    if (self.state == .shutting_down or self.state == .ended) return;
+    const id = self.nextId();
+    self.shutdown_id = id;
+    self.state = .shutting_down;
+    try self.send(try jsonrpc.request(self.gpa, .{ .number = id }, "shutdown", null));
+}
+
+/// Handles what the server sent since the last call; true when its
+/// diagnostics or its state changed.
+pub fn poll(self: *Server) Allocator.Error!bool {
+    const before = .{ self.diagnostics_version, self.state };
+    try self.process.takeErrors(self.gpa, &self.log);
+    self.output.clearRetainingCapacity();
+    const end = try self.process.take(self.gpa, &self.output);
+    if (self.broken == null) {
+        try self.reader.feed(self.gpa, self.output.items);
+        while (true) {
+            const body = (self.reader.next() catch |err| {
+                self.broken = err;
+                break;
+            }) orelse break;
+            self.handle(body) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    self.broken = err;
+                    break;
+                },
+            };
+        }
+    }
+    if (end) |e| {
+        self.end = e;
+        self.state = .ended;
+    }
+    return before[0] != self.diagnostics_version or before[1] != self.state;
+}
+
+const HandleError = Allocator.Error || jsonrpc.ParseError || types.ReadError;
+
+fn handle(self: *Server, body: []const u8) HandleError!void {
+    var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    switch (try jsonrpc.parse(arena, body)) {
+        .response => |r| {
+            const id = r.id orelse return;
+            if (id.eql(.{ .number = self.initialize_id }) and self.state == .initializing) {
+                if (r.result) |res| self.sync_kind = types.syncKind(res);
+                self.state = .running;
+                try self.send(try jsonrpc.notification(self.gpa, "initialized", jsonrpc.empty));
+            } else if (self.shutdown_id) |s| if (id.eql(.{ .number = s })) {
+                try self.send(try jsonrpc.notification(self.gpa, "exit", null));
+            };
+        },
+        .request => |r| try self.answer(r.id, r.method, r.params),
+        .notification => |n| {
+            if (std.mem.eql(u8, n.method, "textDocument/publishDiagnostics")) {
+                const p = try types.publishDiagnostics(arena, n.params orelse return error.BadParams);
+                try self.keepDiagnostics(p);
+            } else if (std.mem.eql(u8, n.method, "window/logMessage") or std.mem.eql(u8, n.method, "window/showMessage")) {
+                const params = n.params orelse return;
+                const msg = switch (params) {
+                    .object => |o| if (o.get("message")) |m| switch (m) {
+                        .string => |s| s,
+                        else => return,
+                    } else return,
+                    else => return,
+                };
+                try self.log.appendSlice(self.gpa, msg);
+                try self.log.append(self.gpa, '\n');
+            }
+        },
+    }
+}
+
+/// Answers a request of the server's.
+fn answer(self: *Server, id: jsonrpc.Id, method: []const u8, params: ?Value) Allocator.Error!void {
+    if (std.mem.eql(u8, method, "workspace/configuration")) {
+        // a null for each item asked for: no settings
+        const n = if (params) |p| switch (p) {
+            .object => |o| if (o.get("items")) |items| switch (items) {
+                .array => |a| a.items.len,
+                else => 0,
+            } else 0,
+            else => 0,
+        } else 0;
+        const nulls = try self.gpa.alloc(?u8, n);
+        defer self.gpa.free(nulls);
+        @memset(nulls, null);
+        return self.send(try std.json.Stringify.valueAlloc(self.gpa, .{ .jsonrpc = "2.0", .id = id, .result = nulls }, .{}));
+    }
+    const known = [_][]const u8{ "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability", "window/showMessageRequest" };
+    for (known) |k| if (std.mem.eql(u8, method, k)) return self.send(try jsonrpc.response(self.gpa, id, null));
+    try self.send(try jsonrpc.errorResponse(self.gpa, id, jsonrpc.method_not_found, method));
+}
+
+/// Keeps the diagnostics `p` gives for its file, in place of those before.
+fn keepDiagnostics(self: *Server, p: types.PublishDiagnostics) Allocator.Error!void {
+    var fd: FileDiagnostics = .{ .arena = .init(self.gpa), .path = "", .list = &.{} };
+    errdefer fd.arena.deinit();
+    const a = fd.arena.allocator();
+    fd.path = try types.pathFromUri(a, p.uri) orelse return fd.arena.deinit();
+    // the document's own spelling, as a server may write its drive or case otherwise
+    for (self.docs.items) |d| if (samePath(d.path, fd.path)) {
+        fd.path = try a.dupe(u8, d.path);
+        break;
+    };
+    const list = try a.alloc(types.Diagnostic, p.diagnostics.len);
+    for (p.diagnostics, list) |d, *o| o.* = .{
+        .range = d.range,
+        .severity = d.severity,
+        .message = try a.dupe(u8, d.message),
+        .source = if (d.source) |s| try a.dupe(u8, s) else null,
+    };
+    fd.list = list;
+    for (self.diagnostics.items, 0..) |*old, i| if (std.mem.eql(u8, old.path, fd.path)) {
+        old.arena.deinit();
+        self.diagnostics_version += 1;
+        if (list.len > 0) {
+            old.* = fd;
+        } else {
+            fd.arena.deinit();
+            _ = self.diagnostics.orderedRemove(i);
+        }
+        return;
+    };
+    // a file without diagnostics is not listed
+    if (list.len == 0) return fd.arena.deinit();
+    try self.diagnostics.append(self.gpa, fd);
+    self.diagnostics_version += 1;
+}
+
+/// Whether the server waits for the text of the file `path` at the
+/// caller's version `seen`: it runs and has not had it.
+pub fn wants(self: *const Server, path: []const u8, seen: u64) bool {
+    if (self.state != .running) return false;
+    for (self.docs.items) |d| if (std.mem.eql(u8, d.path, path)) return d.seen != seen;
+    return true;
+}
+
+/// Gives the server the text of the file `path`, which is absolute, at the
+/// caller's version `seen`: opens it, or sends its change since the last
+/// time. Nothing is sent until the server has initialized.
+pub fn update(self: *Server, path: []const u8, seen: u64, text: []const u8) Allocator.Error!void {
+    if (self.state != .running) return;
+    for (self.docs.items) |*d| if (std.mem.eql(u8, d.path, path)) {
+        d.seen = seen;
+        return self.change(d, text);
+    };
+    var d: Doc = .{ .path = try self.gpa.dupe(u8, path), .uri = &.{}, .text = &.{}, .seen = seen };
+    errdefer freeDoc(self.gpa, &d);
+    d.uri = try types.fileUri(self.gpa, path);
+    d.text = try self.gpa.dupe(u8, text);
+    try self.docs.append(self.gpa, d);
+    try self.send(try jsonrpc.notification(self.gpa, "textDocument/didOpen", .{ .textDocument = .{ .uri = d.uri, .languageId = self.language_id, .version = d.version, .text = text } }));
+}
+
+fn change(self: *Server, d: *Doc, text: []const u8) Allocator.Error!void {
+    const c = sync.change(d.text, text) orelse return;
+    const whole: types.ContentChange = .{ .text = text };
+    const sent = if (self.sync_kind == .full) whole else c;
+    if (self.sync_kind != .none) {
+        d.version += 1;
+        try self.send(try jsonrpc.notification(self.gpa, "textDocument/didChange", .{
+            .textDocument = .{ .uri = d.uri, .version = d.version },
+            .contentChanges = &[_]types.ContentChange{sent},
+        }));
+    }
+    const copy = try self.gpa.dupe(u8, text);
+    self.gpa.free(d.text);
+    d.text = copy;
+}
+
+/// Closes the file `path` on the server, and forgets its diagnostics.
+pub fn close(self: *Server, path: []const u8) Allocator.Error!void {
+    for (self.docs.items, 0..) |*d, i| if (std.mem.eql(u8, d.path, path)) {
+        if (self.state == .running) try self.send(try jsonrpc.notification(self.gpa, "textDocument/didClose", .{ .textDocument = .{ .uri = d.uri } }));
+        var gone = self.docs.swapRemove(i);
+        freeDoc(self.gpa, &gone);
+        break;
+    };
+    for (self.diagnostics.items, 0..) |*f, i| if (std.mem.eql(u8, f.path, path)) {
+        f.arena.deinit();
+        _ = self.diagnostics.swapRemove(i);
+        self.diagnostics_version += 1;
+        break;
+    };
+}
+
+/// The files the server has open.
+pub fn opened(self: *const Server) []const Doc {
+    return self.docs.items;
+}
+
+/// The diagnostics as problems, appended to `out` in `arena`: 1-based
+/// lines and byte columns, in the text the server was sent; information
+/// and hints are notes, and one without a severity an error.
+pub fn appendProblems(self: *const Server, arena: Allocator, out: *std.ArrayList(Problem)) Allocator.Error!void {
+    for (self.diagnostics.items) |f| {
+        var text: ?[]const u8 = null;
+        for (self.docs.items) |d| if (std.mem.eql(u8, d.path, f.path)) {
+            text = d.text;
+        };
+        for (f.list) |d| {
+            const at = d.range.start;
+            const column = if (text) |t| types.byteColumn(lineOf(t, at.line), at.character) else at.character;
+            try out.append(arena, .{
+                .path = try arena.dupe(u8, f.path),
+                .line = at.line +| 1,
+                .column = std.math.lossyCast(u32, column) +| 1,
+                .severity = switch (d.severity orelse .@"error") {
+                    .@"error" => .@"error",
+                    .warning => .warning,
+                    .information, .hint => .note,
+                },
+                .message = try arena.dupe(u8, d.message),
+            });
+        }
+    }
+}
+
+/// Line `n` of `text`, without its break; empty past the end.
+fn lineOf(text: []const u8, n: u32) []const u8 {
+    var it = std.mem.splitScalar(u8, text, '\n');
+    var i: u32 = 0;
+    while (it.next()) |line| : (i += 1) if (i == n) return line;
+    return "";
+}
+
+test {
+    _ = @import("_test/server.zig");
+}

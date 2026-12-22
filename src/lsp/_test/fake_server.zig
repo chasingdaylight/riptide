@@ -1,0 +1,148 @@
+//! A language server for the tests, built by `zig build test`: it keeps
+//! each document's text from `didOpen` and every change of `didChange`,
+//! and publishes a diagnostic for each line of it that holds `bad` (an
+//! error at the word) or `odd` (a warning), so that a client that sends a
+//! wrong change sees wrong diagnostics. It answers `initialize` (with
+//! incremental changes) and `shutdown`, logs a message when it starts,
+//! asks the client for its configuration once, and exits at `exit`.
+
+const std = @import("std");
+const lsp = @import("rstd").lsp;
+const apply = @import("apply.zig").apply;
+
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
+const Value = std.json.Value;
+const jsonrpc = lsp.jsonrpc;
+
+const Server = struct {
+    gpa: Allocator,
+    io: Io,
+    out: Io.File,
+    docs: std.StringArrayHashMapUnmanaged([]u8) = .empty,
+
+    fn send(self: *Server, body: []const u8) !void {
+        defer self.gpa.free(body);
+        const framed = try lsp.base.frame(self.gpa, body);
+        defer self.gpa.free(framed);
+        try self.out.writeStreamingAll(self.io, framed);
+    }
+
+    /// The diagnostics of `uri`'s text.
+    fn publish(self: *Server, uri: []const u8) !void {
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var list: std.ArrayList(lsp.types.Diagnostic) = .empty;
+        if (self.docs.get(uri)) |text| {
+            var lines = std.mem.splitScalar(u8, text, '\n');
+            var n: u32 = 0;
+            while (lines.next()) |line| : (n += 1) {
+                for ([_]struct { []const u8, lsp.types.Severity }{ .{ "bad", .@"error" }, .{ "odd", .warning } }) |w| {
+                    const at = std.mem.find(u8, line, w[0]) orelse continue;
+                    const c = lsp.types.utf16Length(line[0..at]);
+                    try list.append(a, .{
+                        .range = .{ .start = .{ .line = n, .character = c }, .end = .{ .line = n, .character = c + 3 } },
+                        .severity = w[1],
+                        .message = try a.print("{s} on line {d}", .{ w[0], n + 1 }),
+                        .source = "fake",
+                    });
+                }
+            }
+        }
+        try self.send(try jsonrpc.notification(self.gpa, "textDocument/publishDiagnostics", .{ .uri = uri, .diagnostics = list.items }));
+    }
+
+    /// Handles one message; false at `exit`.
+    fn handle(self: *Server, body: []const u8) !bool {
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const msg = try jsonrpc.parse(arena.allocator(), body);
+        switch (msg) {
+            .response => {},
+            .request => |r| {
+                if (std.mem.eql(u8, r.method, "initialize")) {
+                    try self.send(try jsonrpc.response(self.gpa, r.id, .{ .capabilities = .{ .textDocumentSync = 2 }, .serverInfo = .{ .name = "fake" } }));
+                    try self.send(try jsonrpc.notification(self.gpa, "window/logMessage", .{ .type = 3, .message = "fake server started" }));
+                    try self.send(try jsonrpc.request(self.gpa, .{ .string = "config-1" }, "workspace/configuration", .{ .items = &[_]struct { section: []const u8 }{.{ .section = "fake" }} }));
+                } else if (std.mem.eql(u8, r.method, "shutdown")) {
+                    try self.send(try jsonrpc.response(self.gpa, r.id, null));
+                } else {
+                    try self.send(try jsonrpc.errorResponse(self.gpa, r.id, jsonrpc.method_not_found, r.method));
+                }
+            },
+            .notification => |n| {
+                if (std.mem.eql(u8, n.method, "exit")) return false;
+                const params = n.params orelse return true;
+                const doc = field(params, "textDocument") orelse return true;
+                const uri = str(field(doc, "uri") orelse return true) orelse return true;
+                if (std.mem.eql(u8, n.method, "textDocument/didOpen")) {
+                    const text = str(field(doc, "text") orelse return true) orelse return true;
+                    try self.put(uri, try self.gpa.dupe(u8, text));
+                } else if (std.mem.eql(u8, n.method, "textDocument/didChange")) {
+                    const changes = switch (field(params, "contentChanges") orelse return true) {
+                        .array => |l| l.items,
+                        else => return true,
+                    };
+                    for (changes) |c| {
+                        const old = self.docs.get(uri) orelse return true;
+                        const parsed = try std.json.parseFromValueLeaky(lsp.types.ContentChange, arena.allocator(), c, .{ .ignore_unknown_fields = true });
+                        try self.put(uri, try apply(self.gpa, old, parsed));
+                    }
+                } else if (std.mem.eql(u8, n.method, "textDocument/didClose")) {
+                    if (self.docs.fetchSwapRemove(uri)) |kv| {
+                        self.gpa.free(kv.key);
+                        self.gpa.free(kv.value);
+                    }
+                } else return true;
+                try self.publish(uri);
+            },
+        }
+        return true;
+    }
+
+    fn put(self: *Server, uri: []const u8, text: []u8) !void {
+        const gop = try self.docs.getOrPut(self.gpa, uri);
+        if (gop.found_existing) {
+            self.gpa.free(gop.value_ptr.*);
+        } else gop.key_ptr.* = try self.gpa.dupe(u8, uri);
+        gop.value_ptr.* = text;
+    }
+};
+
+fn field(v: Value, name: []const u8) ?Value {
+    return switch (v) {
+        .object => |o| o.get(name),
+        else => null,
+    };
+}
+
+fn str(v: Value) ?[]const u8 {
+    return switch (v) {
+        .string => |s| s,
+        else => null,
+    };
+}
+
+pub fn main(init: std.process.Init) !u8 {
+    const gpa = init.gpa;
+    const io = init.io;
+    var server: Server = .{ .gpa = gpa, .io = io, .out = Io.File.stdout() };
+    defer {
+        for (server.docs.keys(), server.docs.values()) |k, v| {
+            gpa.free(k);
+            gpa.free(v);
+        }
+        server.docs.deinit(gpa);
+    }
+    var reader: lsp.base.Reader = .{};
+    defer reader.deinit(gpa);
+    var buf: [4096]u8 = undefined;
+    const in = Io.File.stdin();
+    while (true) {
+        const n = in.readStreaming(io, &.{&buf}) catch return 1;
+        if (n == 0) return 1;
+        try reader.feed(gpa, buf[0..n]);
+        while (try reader.next()) |body| if (!try server.handle(body)) return 0;
+    }
+}

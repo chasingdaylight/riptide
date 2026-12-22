@@ -12,27 +12,13 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const options = b.addOptions();
-    options.addOption([]const u8, "version", zon.version);
-    // for the tests that compare the examples' generated code with their forms
-    options.addOptionPathUntracked("examples_dir", b.path("examples"));
-    // for the tests that run a build, as there may be no Zig on PATH
-    options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
-
-    const mod = b.createModule(.{
-        .root_source_file = b.path("src/__root__.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    mod.addOptions("build_options", options);
-
     // rstd (vendor/rstd): rgl draws the interface; no Vulkan back end yet
     const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none });
-    rstd_mod.addImportToModule(mod);
-    // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
-    mod.addImport("tree_sitter", tree_sitter.module(b, target, optimize));
-    mod.addImport("tree_sitter_queries", tree_sitter.queriesModule(b));
 
+    // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
+    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize), .queries = tree_sitter.queriesModule(b) };
+
+    const mod = module(b, target, optimize, imports, commonOptions(b));
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
     b.installArtifact(exe);
 
@@ -41,7 +27,14 @@ pub fn build(b: *std.Build) !void {
     run_cmd.addPassthruArgs();
     b.step("run", "Run riptide").dependOn(&run_cmd.step);
 
-    const tests = b.addTest(.{ .name = "riptide-test", .root_module = mod });
+    // a language server for the tests of the LSP client
+    const fake_mod = b.createModule(.{ .root_source_file = b.path("src/lsp/_test/fake_server.zig"), .target = target, .optimize = optimize });
+    rstd_mod.addImportToModule(fake_mod);
+    const fake_lsp = b.addExecutable(.{ .name = "fake-lsp", .root_module = fake_mod });
+    const test_options = commonOptions(b);
+    test_options.addOptionPath("fake_lsp_exe", fake_lsp.getEmittedBin());
+
+    const tests = b.addTest(.{ .name = "riptide-test", .root_module = module(b, target, optimize, imports, test_options) });
     const run_tests = b.addRunArtifact(tests);
     // the tests read the examples, which are not inputs of the step
     run_tests.has_side_effects = true;
@@ -50,4 +43,32 @@ pub fn build(b: *std.Build) !void {
     standard_tests.add(b, test_step, target, optimize, rstd_mod);
 
     try examples.add(b, optimize);
+}
+
+/// The options the program and its tests both have.
+fn commonOptions(b: *std.Build) *std.Build.Step.Options {
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", zon.version);
+    // for the tests that compare the examples' generated code with their forms
+    options.addOptionPathUntracked("examples_dir", b.path("examples"));
+    // for the tests that run a build, as there may be no Zig on PATH
+    options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
+    return options;
+}
+
+/// What RIPTIDE's module imports besides its options.
+const Imports = struct { rstd: rstdbuild.DepModule, tree_sitter: *std.Build.Module, queries: *std.Build.Module };
+
+/// RIPTIDE's module, with `options` as its `build_options`.
+fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, imports: Imports, options: *std.Build.Step.Options) *std.Build.Module {
+    const mod = b.createModule(.{
+        .root_source_file = b.path("src/__root__.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    mod.addOptions("build_options", options);
+    imports.rstd.addImportToModule(mod);
+    mod.addImport("tree_sitter", imports.tree_sitter);
+    mod.addImport("tree_sitter_queries", imports.queries);
+    return mod;
 }
