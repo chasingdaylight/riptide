@@ -1,6 +1,8 @@
 //! The Files view: the working folder's folders and files, folders first;
 //! a click on a folder goes into it (`..` goes back up), and a click on a
-//! file opens it in a text tab.
+//! file opens it in a text tab. The folder is read again when the IDE
+//! writes a file and when the window is activated, which shows files written
+//! since, by RIPTIDE or another program.
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
@@ -41,12 +43,24 @@ pub const Browser = struct {
             name
         else
             try path.join(a, &.{ self.dir, name });
-        // the entries go with the arena; the new folder is kept
+        try self.show(next);
+    }
+
+    /// Reads the folder again at the next build, to show files written in
+    /// it since it was read.
+    pub fn refresh(self: *Browser) Allocator.Error!void {
+        if (!self.loaded) return;
+        try self.show(self.dir);
+    }
+
+    /// Shows the folder `dir`, to be read at the next `load`.
+    fn show(self: *Browser, dir: []const u8) Allocator.Error!void {
+        // the entries go with the arena; the folder is kept
         var fresh: std.heap.ArenaAllocator = .init(self.arena.child_allocator);
         errdefer fresh.deinit();
-        const dir = try fresh.allocator().dupe(u8, next);
+        const kept = try fresh.allocator().dupe(u8, dir);
         self.arena.deinit();
-        self.* = .{ .arena = fresh, .dir = dir };
+        self.* = .{ .arena = fresh, .dir = kept };
     }
 
     /// The path of `name` in the folder shown.
