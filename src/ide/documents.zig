@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const text = @import("rstd").text;
+const syntax = @import("../syntax/__root__.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -11,6 +12,10 @@ const Io = std.Io;
 pub const Document = struct {
     path: []const u8,
     buf: text.Buffer,
+    /// The syntax of a file in a language the editor knows.
+    syntax: ?syntax.Syntax = null,
+    /// The documents' queries.
+    queries: *syntax.Queries,
 };
 
 /// What keeps a file from being read.
@@ -24,17 +29,20 @@ pub const max_bytes = 1 << 30;
 pub const Documents = struct {
     gpa: Allocator,
     list: std.ArrayList(*Document) = .empty,
+    queries: syntax.Queries,
 
     pub fn init(gpa: Allocator) Documents {
-        return .{ .gpa = gpa };
+        return .{ .gpa = gpa, .queries = .init(gpa) };
     }
 
     pub fn deinit(self: *Documents) void {
         for (self.list.items) |d| self.destroy(d);
         self.list.deinit(self.gpa);
+        self.queries.deinit();
     }
 
     fn destroy(self: *Documents, d: *Document) void {
+        if (d.syntax) |*s| s.deinit();
         d.buf.deinit();
         self.gpa.free(d.path);
         self.gpa.destroy(d);
@@ -58,7 +66,8 @@ pub const Documents = struct {
         return self.adopt(path, bytes);
     }
 
-    /// A document of `bytes`, which it takes, as the file `path`.
+    /// A document of `bytes`, which it takes, as the file `path`. `self`
+    /// must not move afterward: the document keeps its queries.
     pub fn adopt(self: *Documents, path: []const u8, bytes: []u8) OpenError!*Document {
         self.list.ensureUnusedCapacity(self.gpa, 1) catch |err| {
             self.gpa.free(bytes);
@@ -68,7 +77,12 @@ pub const Documents = struct {
         errdefer buf.deinit();
         const d = try self.gpa.create(Document);
         errdefer self.gpa.destroy(d);
-        d.* = .{ .path = try self.gpa.dupe(u8, path), .buf = buf };
+        d.* = .{ .path = try self.gpa.dupe(u8, path), .buf = buf, .queries = &self.queries };
+        if (syntax.Language.fromPath(path)) |lang| {
+            // a parser that cannot be made leaves the text plain
+            d.syntax = syntax.Syntax.init(lang) catch null;
+            d.buf.track_changes = d.syntax != null;
+        }
         self.list.appendAssumeCapacity(d);
         return d;
     }

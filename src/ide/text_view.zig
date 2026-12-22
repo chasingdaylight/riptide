@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
+const code_colors = @import("code_colors.zig");
 const documents = @import("documents.zig");
 const query_bar = @import("query_bar.zig");
 const Frame = @import("Frame.zig");
@@ -106,6 +107,8 @@ pub fn build(ctx: Context) core.Error!void {
             .font = fr.fonts.code,
             .font_size = size,
             .search = if (q.open and q.kind.isSearch()) q.text() else "",
+            .highlighter = code_colors.highlighter(d),
+            .indenter = code_colors.indenter(d),
         };
         const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
         if (r.font_step != 0) st.font_size = std.math.clamp(size + @as(f32, @floatFromInt(r.font_step)), 6, 72);

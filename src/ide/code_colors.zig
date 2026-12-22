@@ -1,0 +1,111 @@
+//! A document's colors and indentation from its syntax: the theme's code
+//! colors of tree-sitter's capture names, as the RAD Debugger colors its
+//! tokens (`RD_CodeColorSlot`), and the indentation of the grammar's
+//! indents query.
+
+const std = @import("std");
+const text = @import("rstd").text;
+const documents = @import("documents.zig");
+const editor = @import("../ui/__root__.zig").editor;
+
+const Allocator = std.mem.Allocator;
+const CodeColor = editor.CodeColor;
+const Document = documents.Document;
+const Range = text.Range;
+const Span = editor.Span;
+
+/// The color of a capture, by its name's first parts, the more specific
+/// first; null for text left in the default color.
+pub fn colorOf(name: []const u8) ?CodeColor {
+    const table = [_]struct { []const u8, ?CodeColor }{
+        .{ "variable.parameter", .local },
+        .{ "variable.builtin", .keyword },
+        .{ "variable", null },
+        .{ "property", null },
+        .{ "constant.builtin", .keyword },
+        .{ "constant", .numeric },
+        .{ "boolean", .keyword },
+        .{ "number", .numeric },
+        .{ "string", .string },
+        .{ "character", .string },
+        .{ "comment", .comment },
+        .{ "keyword", .keyword },
+        .{ "function.special", .meta },
+        .{ "function", .symbol },
+        .{ "label", .symbol },
+        .{ "type", .type },
+        .{ "module", .type },
+        .{ "attribute", .meta },
+        .{ "operator", .delimiter_or_operator },
+        .{ "punctuation", .delimiter_or_operator },
+        .{ "delimiter", .delimiter_or_operator },
+    };
+    for (table) |e| {
+        if (std.mem.startsWith(u8, name, e[0]) and (name.len == e[0].len or name[e[0].len] == '.')) return e[1];
+    }
+    return null;
+}
+
+fn docOf(ctx: *anyopaque) *Document {
+    return @ptrCast(@alignCast(ctx));
+}
+
+/// The editor's highlighter of `d`; null for a language it does not know.
+pub fn highlighter(d: *Document) ?editor.Highlighter {
+    if (d.syntax == null) return null;
+    return .{ .ctx = d, .spans = spans };
+}
+
+/// The editor's indenter of `d`; null where its grammar has no indents.
+pub fn indenter(d: *Document) ?editor.Indenter {
+    const s = d.syntax orelse return null;
+    if (s.language != .zig) return null;
+    return .{ .ctx = d, .indent = indent };
+}
+
+/// The spans of `range`: the tree brought up to the text, then each
+/// capture painted over those before it; for C, whose queries are
+/// tree-sitter's own, the first capture of a node keeps it, and for Zig,
+/// whose queries are Neovim's, the last.
+fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range) Allocator.Error![]const Span {
+    const d = docOf(ctx);
+    const s = if (d.syntax) |*s| s else return &.{};
+    s.update(&d.buf) catch return &.{};
+    const q = (try d.queries.get(s.language, .highlights)) orelse return &.{};
+    const caps = try s.captures(arena, &d.buf, q, range);
+    const n: usize = @intCast(range.len());
+    const paint = try arena.alloc(?CodeColor, n);
+    @memset(paint, null);
+    const first_wins = s.language == .c;
+    var last: Range = .{ .min = 1, .max = 0 };
+    var last_painted = false;
+    for (caps) |c| {
+        const same = c.range.min == last.min and c.range.max == last.max;
+        if (!same) last_painted = false;
+        last = c.range;
+        if (first_wins and same and last_painted) continue;
+        const color = colorOf(q.captureName(c.id)) orelse continue;
+        const lo: usize = @intCast(@max(c.range.min, range.min) - range.min);
+        const hi: usize = @intCast(@min(c.range.max, range.max) -| range.min);
+        if (hi > lo) @memset(paint[lo..hi], color);
+        last_painted = true;
+    }
+    var out: std.ArrayList(Span) = .empty;
+    var i: usize = 0;
+    while (i < n) {
+        const color = paint[i];
+        var j = i + 1;
+        while (j < n and paint[j] == color) j += 1;
+        if (color) |col| try out.append(arena, .{ .range = .{ .min = range.min + i, .max = range.min + j }, .color = col });
+        i = j;
+    }
+    return out.items;
+}
+
+fn indent(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, at: u64, unit: []const u8) Allocator.Error!?[]const u8 {
+    const d = docOf(ctx);
+    const s = if (d.syntax) |*s| s else return null;
+    s.update(&d.buf) catch return null;
+    const q = (try d.queries.get(s.language, .indents)) orelse return null;
+    return s.indentAt(arena, &d.buf, q, at, unit);
+}
