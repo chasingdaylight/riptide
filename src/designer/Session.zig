@@ -11,6 +11,7 @@ const Selection = @import("Selection.zig");
 const adding = @import("session/adding.zig");
 const arranging = @import("session/arranging.zig");
 const geometry = @import("geometry.zig");
+const kinds = @import("../form/kinds.zig");
 const menu_editing = @import("menu_editing.zig");
 const ordering = @import("session/ordering.zig");
 const properties = @import("session/properties.zig");
@@ -41,7 +42,11 @@ pub const Hit = struct { index: usize, part: geometry.Part };
 pub const NameUse = enum { control, function };
 
 pub const NameError = error{ BadName, DuplicateName, Clash, OutOfMemory };
-pub const HandlerError = error{ BadName, NoSuchEvent, Clash, OutOfMemory };
+pub const HandlerError = error{ BadName, NoSuchEvent, Clash, Mismatch, OutOfMemory };
+
+/// Why a function cannot handle an event: it already handles one whose
+/// handlers take or give other things
+pub const mismatch_message = "\"{s}\" already handles an event whose handler takes or gives other things.";
 
 // what the session does, by concern, in files of their own
 pub const add = adding.add;
@@ -69,6 +74,8 @@ pub const formHandler = properties.formHandler;
 pub const setFormHandler = properties.setFormHandler;
 pub const setFlag = properties.setFlag;
 pub const setAlignment = properties.setAlignment;
+pub const setAnchor = properties.setAnchor;
+pub const setDock = properties.setDock;
 
 /// A session on a copy of `form`, which is taken as its file holds it. Its
 /// controls keep their IDs, which a new control's never repeat.
@@ -90,6 +97,7 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
         try session.controls.append(arena, copy);
         session.next_id = @max(session.next_id, control.id + 1);
     }
+    arranging.keepPlaced(&session);
     session.history = try .init(gpa, &session.current());
     return session;
 }
@@ -180,7 +188,7 @@ pub fn mark(session: *Session) error{OutOfMemory}!void {
 
 /// Records the form as a step, unless a step is open or nothing changed
 pub fn commit(session: *Session) error{OutOfMemory}!void {
-    arranging.keepAtBottom(session);
+    arranging.keepPlaced(session);
     if (session.open > 0 or session.recorded()) return;
     const form = session.current();
     try session.history.record(session.gpa, &form, session.before.items, session.selection.items.items);
@@ -223,6 +231,14 @@ pub fn cClashOf(session: *const Session, name: []const u8, as: NameUse) ?Form.Cl
         .control => form.cClashOf(names, name, .control),
         .function => form.cClashOf(names, name, .function),
     };
+}
+
+/// Whether `function` already handles an event whose handlers take or give
+/// other things than `signature`
+pub fn mismatched(session: *const Session, function: []const u8, signature: kinds.Signature) bool {
+    const form = session.current();
+    const now = form.signatureOf(function) orelse return false;
+    return now != signature;
 }
 
 pub fn current(session: *const Session) Form {

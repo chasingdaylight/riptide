@@ -16,6 +16,7 @@ test {
     _ = @import("_test/clip.zig");
     _ = @import("_test/common_controls.zig");
     _ = @import("_test/read.zig");
+    _ = @import("_test/anchors.zig");
     _ = @import("_test/settings.zig");
     _ = @import("_test/events.zig");
     _ = @import("_test/menu.zig");

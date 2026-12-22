@@ -15,9 +15,9 @@ pub const List = struct {
     items: []const Span,
 };
 
-/// The fields a row, a menu item, its shortcut or the form's description can have, in
-/// the order the designer writes them
-pub const Field = enum { title, kind, text, letter, shortcut, key, ctrl, shift, alt, separator, x, y, width, height, disabled, hidden, read_only, password, multiline, default_button, sorted, alignment, click, change, select, double_click, got_focus, lost_focus, items, min_width, min_height, load, resize, menu, menu_count, controls, count, tab_order, tab_count };
+/// The fields a row, its anchor, a menu item, its shortcut or the form's
+/// description can have, in the order the designer writes them
+pub const Field = enum { title, kind, text, letter, shortcut, key, ctrl, shift, alt, separator, x, y, width, height, disabled, hidden, read_only, password, multiline, default_button, sorted, alignment, anchor, left, top, right, bottom, none, dock, click, change, select, double_click, got_focus, lost_focus, key_down, character, items, min_width, min_height, load, resize, closing, menu, menu_count, controls, count, tab_order, tab_count };
 
 /// A field of a struct literal as written
 pub const Entry = struct {
@@ -42,7 +42,7 @@ pub const Init = struct {
     }
 };
 
-/// A declaration of a handler in C's header: `void NAME(RiptideForm *form);`
+/// A declaration of a handler in C's header: `void NAME(RiptideForm *form);` and the like
 pub const Prototype = struct { name: []const u8, line: Span };
 
 /// The enumeration of the controls' names; in C it ends with the count, which is not a control

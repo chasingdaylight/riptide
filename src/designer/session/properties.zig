@@ -61,6 +61,7 @@ pub fn setHandler(session: *Session, index: usize, event: kinds.Event, function:
     if (!control.kind.info().has(event)) return error.NoSuchEvent;
     if (function.len != 0 and !Form.isName(function)) return error.BadName;
     if (function.len != 0 and session.cClashOf(function, .function) != null) return error.Clash;
+    if (function.len != 0 and session.mismatched(function, event.signature())) return error.Mismatch;
     control.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }
@@ -72,10 +73,11 @@ pub fn formHandler(session: *const Session, event: kinds.FormEvent) []const u8 {
 
 /// Names the function that handles the form's `event`; an empty name takes
 /// the handler away
-pub fn setFormHandler(session: *Session, event: kinds.FormEvent, function: []const u8) error{ BadName, Clash, OutOfMemory }!void {
+pub fn setFormHandler(session: *Session, event: kinds.FormEvent, function: []const u8) error{ BadName, Clash, Mismatch, OutOfMemory }!void {
     if (std.mem.eql(u8, session.form.handlers.get(event), function)) return;
     if (function.len != 0 and !Form.isName(function)) return error.BadName;
     if (function.len != 0 and session.cClashOf(function, .function) != null) return error.Clash;
+    if (function.len != 0 and session.mismatched(function, event.signature())) return error.Mismatch;
     session.form.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }
@@ -95,5 +97,23 @@ pub fn setAlignment(session: *Session, index: usize, alignment: kinds.Alignment)
     if (control.alignment == alignment) return;
     if (!control.kind.info().aligns) return error.NoAlignment;
     control.alignment = alignment;
+    try session.commitKept();
+}
+
+/// Sets the sides of the form the control at `index` keeps to
+pub fn setAnchor(session: *Session, index: usize, anchor: kinds.Anchor) error{ PlacesItself, OutOfMemory }!void {
+    const control = &session.controls.items[index];
+    if (std.meta.eql(control.anchor, anchor)) return;
+    if (control.kind.info().bottom) return error.PlacesItself;
+    control.anchor = anchor;
+    try session.commitKept();
+}
+
+/// Sets the edge the control at `index` is docked at, or none
+pub fn setDock(session: *Session, index: usize, dock: kinds.Dock) error{ PlacesItself, OutOfMemory }!void {
+    const control = &session.controls.items[index];
+    if (control.dock == dock) return;
+    if (control.kind.info().bottom) return error.PlacesItself;
+    control.dock = dock;
     try session.commitKept();
 }

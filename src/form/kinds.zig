@@ -39,6 +39,21 @@ pub const Event = enum {
     got_focus,
     /// The control gave up the keyboard focus
     lost_focus,
+    /// A key was pressed in the control, before the control acts on it; the
+    /// handler takes the key's code and says whether it handled it
+    key_down,
+    /// A character was typed in the control; the handler takes it and says
+    /// whether it handled it
+    character,
+
+    /// What its handler takes and gives back
+    pub fn signature(event: Event) Signature {
+        return switch (event) {
+            .click, .change, .select, .double_click, .got_focus, .lost_focus => .plain,
+            .key_down => .key,
+            .character => .character,
+        };
+    }
 };
 
 /// What a form can tell the project
@@ -47,6 +62,28 @@ pub const FormEvent = enum {
     load,
     /// The window's client area changed size while it was shown
     resize,
+    /// The form is about to close; the handler says whether it may
+    closing,
+
+    /// What its handler takes and gives back
+    pub fn signature(event: FormEvent) Signature {
+        return switch (event) {
+            .load, .resize => .plain,
+            .closing => .close,
+        };
+    }
+};
+
+/// What a handler takes besides the form, and what it gives back
+pub const Signature = enum {
+    /// nothing, and nothing
+    plain,
+    /// nothing, and whether the form may close
+    close,
+    /// a key's code, and whether it handled the key
+    key,
+    /// a character, and whether it handled it
+    character,
 };
 
 /// A setting a control may have besides its name, text, place and handlers;
@@ -72,6 +109,50 @@ pub const Flags = std.EnumSet(Flag);
 
 /// How a label lines up its text
 pub const Alignment = enum { left, center, right };
+
+/// The sides of the form a control keeps its distance to as the form is
+/// resized, as Windows Forms has them. An axis with no side named keeps its
+/// start (left, top), or with `none` its place in proportion; both sides
+/// of an axis stretch the control along it.
+pub const Anchor = struct {
+    left: bool = false,
+    top: bool = false,
+    right: bool = false,
+    bottom: bool = false,
+    none: bool = false,
+
+    /// The sides it keeps to
+    pub const Sides = struct { left: bool, top: bool, right: bool, bottom: bool };
+
+    pub fn sides(self: Anchor) Sides {
+        return .{
+            .left = self.left or (!self.right and !self.none),
+            .top = self.top or (!self.bottom and !self.none),
+            .right = self.right,
+            .bottom = self.bottom,
+        };
+    }
+
+    /// The shortest anchor that keeps to `s`: none named for left and top
+    pub fn of(s: Sides) Anchor {
+        const none = (!s.left and !s.right) or (!s.top and !s.bottom);
+        return .{
+            .left = s.left and (s.right or none),
+            .top = s.top and (s.bottom or none),
+            .right = s.right,
+            .bottom = s.bottom,
+            .none = none,
+        };
+    }
+
+    pub fn isDefault(self: Anchor) bool {
+        return std.meta.eql(self, Anchor{});
+    }
+};
+
+/// The edge of the form a control sticks to, across it, or the room it
+/// fills; docked controls take their room in the table's order
+pub const Dock = enum { none, top, bottom, left, right, fill };
 
 /// What a kind of control is
 pub const Info = struct {
@@ -156,7 +237,7 @@ const table = [_]Info{
     // BS_GROUPBOX
     .{ .label = "Group box", .class = "BUTTON", .style = 0x0007, .width = 200, .height = 120 },
     // ES_AUTOHSCROLL
-    .{ .label = "Text box", .caption = false, .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{ .change, .got_focus, .lost_focus }, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
+    .{ .label = "Text box", .caption = false, .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{ .change, .got_focus, .lost_focus, .key_down, .character }, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
     // LBS_NOTIFY, LBS_NOINTEGRALHEIGHT
     .{ .label = "List box", .caption = false, .class = "LISTBOX", .style = ws_tabstop | ws_vscroll | 0x0001 | 0x0100, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 100 },
     // CBS_DROPDOWNLIST

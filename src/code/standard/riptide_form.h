@@ -33,10 +33,42 @@ typedef enum RiptideAlignment {
     RIPTIDE_RIGHT,
 } RiptideAlignment;
 
+// The sides of the form a control keeps its distance to as the form is
+// resized, joined with |, as Windows Forms has them; 0 is left and top. An
+// axis with no side named keeps its start, or with RIPTIDE_ANCHOR_NONE its
+// place in proportion; both sides of an axis stretch the control along it.
+enum RiptideAnchor {
+    RIPTIDE_ANCHOR_LEFT = 1,
+    RIPTIDE_ANCHOR_TOP = 2,
+    RIPTIDE_ANCHOR_RIGHT = 4,
+    RIPTIDE_ANCHOR_BOTTOM = 8,
+    RIPTIDE_ANCHOR_NONE = 16,
+};
+
+// The edge of the form a control sticks to, across it, or the room it fills;
+// docked controls take their room in the table's order
+typedef enum RiptideDock {
+    RIPTIDE_DOCK_NONE,
+    RIPTIDE_DOCK_TOP,
+    RIPTIDE_DOCK_BOTTOM,
+    RIPTIDE_DOCK_LEFT,
+    RIPTIDE_DOCK_RIGHT,
+    RIPTIDE_DOCK_FILL,
+} RiptideDock;
+
 typedef struct RiptideForm RiptideForm;
 
 // A function that handles an event of a form's control
 typedef void (*RiptideHandler)(RiptideForm *form);
+// A function that says whether the form may close
+typedef bool (*RiptideCloseHandler)(RiptideForm *form);
+// A function given the virtual-key code of a key pressed in a control,
+// before the control acts on it; it says whether it handled the key, which
+// the control then does not see
+typedef bool (*RiptideKeyHandler)(RiptideForm *form, UINT key);
+// A function given a character typed in a control, a UTF-16 unit; it says
+// whether it handled it, which the control then does not see
+typedef bool (*RiptideCharacterHandler)(RiptideForm *form, WCHAR character);
 
 // A row of a form's table: one control. Positions and sizes are pixels at
 // 96 DPI; riptide_create scales them by the window's DPI.
@@ -60,6 +92,9 @@ typedef struct RiptideControl {
     bool sorted;
     // a label's
     RiptideAlignment alignment;
+    // how it follows the form's edges when the form is resized: RIPTIDE_ANCHOR_ flags
+    unsigned anchor;
+    RiptideDock dock;
     // the events' handlers; a row that names none does nothing for the event
     RiptideHandler click;
     RiptideHandler change;
@@ -67,6 +102,9 @@ typedef struct RiptideControl {
     RiptideHandler double_click;
     RiptideHandler got_focus;
     RiptideHandler lost_focus;
+    // a text box's keys: one pressed, and a character typed
+    RiptideKeyHandler key_down;
+    RiptideCharacterHandler character;
 } RiptideControl;
 
 // The keys a menu item's shortcut can be: letters, digits (RIPTIDE_KEY_D0),
@@ -121,9 +159,11 @@ typedef struct RiptideFormDesc {
     int min_width;
     int min_height;
     // the form's own events' handlers: its controls were made and the window
-    // is about to be shown; its client area changed size while shown
+    // is about to be shown; its client area changed size while shown; it is
+    // about to close, which the handler may refuse
     RiptideHandler load;
     RiptideHandler resize;
+    RiptideCloseHandler closing;
     // the menu bar, and how many items it has; NULL and 0 for none
     const RiptideMenuItem *menu;
     int menu_count;

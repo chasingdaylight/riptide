@@ -20,6 +20,7 @@ test {
     _ = @import("commands/_test/init.zig");
     _ = @import("form/_test/form.zig");
     _ = @import("form/_test/keys.zig");
+    _ = @import("form/_test/layout.zig");
     _ = @import("gui/ui_events.zig");
     _ = @import("gui/process_group.zig");
 }

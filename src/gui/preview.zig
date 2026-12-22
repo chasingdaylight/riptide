@@ -9,6 +9,7 @@ const rstd = @import("rstd");
 
 const Form = @import("../form/Form.zig");
 const Host = @import("Host.zig");
+const layout = @import("../form/layout.zig");
 const plans = @import("../designer/preview.zig");
 
 const keys = Form.menus.keys;
@@ -33,6 +34,8 @@ const Open = struct {
     children: []?win32.HWND = &.{},
     /// Which children take the focus by Tab, as of the last Tab
     stops: []bool = &.{},
+    /// Where `WM_SIZE` puts the children (`Plan.layOut`)
+    places: []?layout.Rect = &.{},
     font: ?win32.HFONT = null,
 };
 
@@ -54,6 +57,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
     p.children = try a.alloc(?win32.HWND, p.plan.children.len);
     @memset(p.children, null);
     p.stops = try a.alloc(bool, p.plan.children.len);
+    p.places = try a.alloc(?layout.Rect, p.plan.children.len);
     const title = try Host.widen(a, p.plan.title);
     const classes = try a.alloc([:0]const u16, p.plan.children.len);
     const texts = try a.alloc([:0]const u16, p.plan.children.len);
@@ -81,6 +85,8 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         window.* = win32.CreateWindowExW(@bitCast(child.ex_style), class_name, text, @bitCast(child.style), child.x, child.y, child.width, child.height, hwnd, null, instance, null);
         if (window.*) |w| _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
     }
+    // a status bar's height is its own; the docked controls take the rest
+    layOut(p, hwnd);
     // not activated, so the focus stays where the user has it
     _ = win32.ShowWindow(hwnd, win32.SW_SHOWNOACTIVATE);
 }
@@ -191,6 +197,24 @@ fn fill(menu: win32.HMENU, items: []const Form.menus.Item, i: *usize) menus.Appe
     }
 }
 
+// the status bars place themselves along the bottom; the anchored and docked controls follow the form's size
+fn layOut(p: *Open, hwnd: win32.HWND) void {
+    var bottom: i32 = 0;
+    for (p.plan.children, p.children) |child, window| {
+        if (child.kind != .statusbar) continue;
+        _ = win32.SendMessageW(window, win32.WM_SIZE, 0, 0);
+        var r: win32.RECT = undefined;
+        if (child.style & bits(win32.WS_VISIBLE) != 0 and win32.GetWindowRect(window, &r) != 0) bottom += r.bottom - r.top;
+    }
+    var client: win32.RECT = undefined;
+    if (win32.GetClientRect(hwnd, &client) == 0) return;
+    plans.layOut(&p.plan, client.right, client.bottom, bottom, p.places);
+    for (p.places, p.children) |place, window| {
+        const r = place orelse continue;
+        _ = win32.SetWindowPos(window, null, r.x, r.y, r.width, r.height, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    }
+}
+
 fn free(p: *Open) void {
     if (p.font) |f| _ = win32.DeleteObject(f);
     p.arena.deinit();
@@ -201,10 +225,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
     const p = open orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
         win32.WM_NCCREATE => p.hwnd = hwnd,
-        // the status bars place themselves along the bottom
-        win32.WM_SIZE => for (p.plan.children, p.children) |child, window| {
-            if (child.kind == .statusbar) _ = win32.SendMessageW(window, win32.WM_SIZE, 0, 0);
-        },
+        win32.WM_SIZE => if (p.hwnd != null) layOut(p, hwnd),
         win32.WM_GETMINMAXINFO => if (p.hwnd != null and (p.plan.min_width > 0 or p.plan.min_height > 0)) {
             const limits: *win32.MINMAXINFO = @ptrFromInt(@as(usize, @bitCast(lparam)));
             var rect: win32.RECT = .{ .left = 0, .top = 0, .right = p.plan.min_width, .bottom = p.plan.min_height };

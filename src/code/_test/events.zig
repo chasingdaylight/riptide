@@ -100,3 +100,59 @@ test "the form's events read in both languages" {
     const found = problem.problem() orelse return error.TestExpectedProblem;
     try testing.expectEqualDeep(Form.Problem{ .bad_name = "9lives" }, found);
 }
+
+test "key, character and closing handlers, written with their own signatures" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "hello/hello.form.zig", "hello/hello.form.c" }) |path| {
+        const zig = std.mem.endsWith(u8, path, ".zig");
+        const source = try example(a, path);
+        var form = source.form;
+        const changed = try controls(a, &source);
+        changed[1].handlers.set(.key_down, if (zig) "keyed" else "hello_keyed");
+        changed[1].handlers.set(.character, if (zig) "typed" else "hello_typed");
+        form.controls = changed;
+        form.handlers.set(.closing, if (zig) "mayClose" else "hello_may_close");
+        var body = source.texts[0];
+        var header = source.texts[1];
+        if (zig) {
+            body = try replace(a, body, "    .load = handlers.greet,\n", "    .load = handlers.greet,\n    .closing = handlers.mayClose,\n");
+            body = try replace(a, body, ".change = handlers.greet },", ".change = handlers.greet, .key_down = handlers.keyed, .character = handlers.typed },");
+        } else {
+            body = try replace(a, body, "    .load = hello_greet,\n", "    .load = hello_greet,\n    .closing = hello_may_close,\n");
+            body = try replace(a, body, ".change = hello_greet },", ".change = hello_greet, .key_down = hello_keyed, .character = hello_typed },");
+            header = try replace(a, header, "void hello_close(RiptideForm *form);\n", "void hello_close(RiptideForm *form);\n" ++
+                "bool hello_may_close(RiptideForm *form);\n" ++
+                "bool hello_keyed(RiptideForm *form, UINT key);\n" ++
+                "bool hello_typed(RiptideForm *form, WCHAR character);\n");
+        }
+        try expectWritten(a, &source, &form, body, header);
+    }
+}
+
+test "C: a declaration follows its function when the event it handles takes other things" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const source = try example(a, "hello/hello.form.c");
+    var form = source.form;
+    const changed = try controls(a, &source);
+    changed[1].handlers.set(.change, "");
+    form.controls = changed;
+    form.handlers.set(.load, "");
+    form.handlers.set(.closing, "hello_greet");
+    var body = try replace(a, source.texts[0], ", .change = hello_greet", "");
+    body = try replace(a, body, "    .load = hello_greet,\n", "    .closing = hello_greet,\n");
+    const header = try replace(a, source.texts[1], "void hello_greet(RiptideForm *form);\n", "bool hello_greet(RiptideForm *form);\n");
+    try expectWritten(a, &source, &form, body, header);
+}
+
+test "one function cannot handle events that take or give different things" {
+    var form: Form = .{};
+    form.handlers.set(.load, "start");
+    form.handlers.set(.closing, "start");
+    const found = form.problem() orelse return error.TestExpectedProblem;
+    try testing.expectEqualDeep(Form.Problem{ .mixed_handler = "start" }, found);
+    try testing.expectEqual(null, form.signatureOf("nothing"));
+}

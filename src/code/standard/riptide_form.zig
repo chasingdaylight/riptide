@@ -16,8 +16,33 @@ pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listb
 /// How a label lines up its text
 pub const Alignment = enum { left, center, right };
 
+/// The sides of the form a control keeps its distance to as the form is
+/// resized, as Windows Forms has them; none named is left and top. An axis
+/// with no side named keeps its start, or with `none` its place in
+/// proportion; both sides of an axis stretch the control along it.
+pub const Anchor = struct {
+    left: bool = false,
+    top: bool = false,
+    right: bool = false,
+    bottom: bool = false,
+    none: bool = false,
+};
+
+/// The edge of the form a control sticks to, across it, or the room it
+/// fills; docked controls take their room in the table's order
+pub const Dock = enum { none, top, bottom, left, right, fill };
+
 /// A function that handles an event of a form's control
 pub const Handler = *const fn (form: *Instance) void;
+/// A function that says whether the form may close
+pub const CloseHandler = *const fn (form: *Instance) bool;
+/// A function given the virtual-key code of a key pressed in a control,
+/// before the control acts on it; it says whether it handled the key, which
+/// the control then does not see
+pub const KeyHandler = *const fn (form: *Instance, key: u16) bool;
+/// A function given a character typed in a control, a UTF-16 unit; it says
+/// whether it handled it, which the control then does not see
+pub const CharacterHandler = *const fn (form: *Instance, character: u16) bool;
 
 /// A row of a form's table: one control. Positions and sizes are pixels at
 /// 96 DPI; `create` scales them by the window's DPI.
@@ -41,6 +66,9 @@ pub const Control = struct {
     sorted: bool = false,
     /// A label's
     alignment: Alignment = .left,
+    /// How it follows the form's edges when the form is resized
+    anchor: Anchor = .{},
+    dock: Dock = .none,
     /// The events' handlers; a row that names none does nothing for the event
     click: ?Handler = null,
     change: ?Handler = null,
@@ -48,6 +76,9 @@ pub const Control = struct {
     double_click: ?Handler = null,
     got_focus: ?Handler = null,
     lost_focus: ?Handler = null,
+    /// A text box's keys: one pressed, and a character typed
+    key_down: ?KeyHandler = null,
+    character: ?CharacterHandler = null,
 };
 
 /// The keys a menu item's shortcut can be: letters, digits (`d0`), function
@@ -166,9 +197,11 @@ pub const Form = struct {
     min_width: i32 = 0,
     min_height: i32 = 0,
     /// The form's own events' handlers: its controls were made and the window
-    /// is about to be shown; its client area changed size while shown
+    /// is about to be shown; its client area changed size while shown; it is
+    /// about to close, which the handler may refuse
     load: ?Handler = null,
     resize: ?Handler = null,
+    closing: ?CloseHandler = null,
     /// The menu bar; empty for none
     menu: []const MenuItem = &.{},
     controls: []const Control = &.{},
@@ -334,6 +367,26 @@ pub const Instance = struct {
         return null;
     }
 
+    /// Hands a key pressed or a character typed in a control to the handler
+    /// its row names; returns whether the handler took it
+    fn keyed(self: *Instance, msg: *const win32.MSG) bool {
+        if (msg.message != win32.WM_KEYDOWN and msg.message != win32.WM_CHAR) return false;
+        for (self.desc.controls, self.controls[0..self.desc.controls.len]) |*row, window| {
+            const box = window orelse continue;
+            if (msg.hwnd != box and win32.IsChild(box, msg.hwnd) == 0) continue;
+            const code: u16 = @truncate(msg.wParam);
+            if (msg.message == win32.WM_KEYDOWN) return if (row.key_down) |handle| handle(self, code) else false;
+            return if (row.character) |handle| handle(self, code) else false;
+        }
+        return false;
+    }
+
+    /// Whether the form may close: what its closing handler says, if it has one
+    fn mayClose(self: *Instance) bool {
+        const closing = self.desc.closing orelse return true;
+        return closing(self);
+    }
+
     // the window of the control at `place` in the table, if it has one
     fn controlAt(self: *const Instance, place: usize) ?win32.HWND {
         if (place >= self.desc.controls.len) return null;
@@ -397,7 +450,7 @@ fn info(kind: Kind) Info {
         .datepicker => .{ .class = win32.DATETIMEPICK_CLASS, .style = tabstop },
         .listview => .{ .class = win32.WC_LISTVIEW, .style = tabstop | win32.LVS_REPORT | win32.LVS_SINGLESEL | win32.LVS_SHOWSELALWAYS, .ex_style = edge },
         .treeview => .{ .class = win32.WC_TREEVIEW, .style = tabstop | win32.TVS_HASBUTTONS | win32.TVS_HASLINES | win32.TVS_LINESATROOT | win32.TVS_SHOWSELALWAYS, .ex_style = edge },
-        // it places itself along the bottom (see `statusBars`)
+        // it places itself along the bottom (see `layOut`)
         .statusbar => .{ .class = win32.STATUSCLASSNAME, .style = 0 },
     };
 }
@@ -500,13 +553,75 @@ fn rescale(form: *Instance, dpi: u32, suggested: *const win32.RECT) void {
     if (form.font) |old| _ = win32.DeleteObject(old);
     form.font = made;
     _ = win32.SetWindowPos(form.hwnd, null, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
-    statusBars(form);
+    layOut(form);
 }
 
-/// Has each status bar place itself along the bottom of the form, across it
-fn statusBars(form: *const Instance) void {
-    for (form.desc.controls, form.controls[0..form.desc.controls.len]) |*row, hwnd| {
-        if (row.kind == .statusbar) _ = win32.SendMessageW(hwnd, win32.WM_SIZE, 0, 0);
+/// Has each status bar place itself along the bottom of the form, across it,
+/// and puts the anchored and docked controls where the client area's size has them
+fn layOut(form: *const Instance) void {
+    const hwnd = form.hwnd orelse return;
+    const windows = form.controls[0..form.desc.controls.len];
+    var bottom: i32 = 0;
+    for (form.desc.controls, windows) |*row, window| {
+        if (row.kind != .statusbar) continue;
+        _ = win32.SendMessageW(window, win32.WM_SIZE, 0, 0);
+        var r: win32.RECT = undefined;
+        if (!row.hidden and win32.GetWindowRect(window, &r) != 0) bottom += r.bottom - r.top;
+    }
+    var client: win32.RECT = undefined;
+    if (win32.GetClientRect(hwnd, &client) == 0) return;
+    const dpi = win32.GetDpiForWindow(hwnd);
+    const dx = client.right - scale(form.desc.width, dpi);
+    const dy = client.bottom - scale(form.desc.height, dpi);
+    // x, y, width and height
+    var room = [4]i32{ 0, 0, client.right, @max(client.bottom - bottom, 0) };
+    for (form.desc.controls, windows) |*row, window| {
+        if (row.kind == .statusbar or (row.dock == .none and std.meta.eql(row.anchor, Anchor{}))) continue;
+        var r = [4]i32{ scale(row.x, dpi), scale(row.y, dpi), scale(row.width, dpi), scale(row.height, dpi) };
+        if (row.dock != .none) docked(&room, &r, row.dock) else anchored(&r, row.anchor, dx, dy);
+        _ = win32.SetWindowPos(window, null, r[0], r[1], r[2], r[3], .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    }
+}
+
+/// Moves or stretches `r` (x, y, width, height), designed for a client
+/// area `dx` narrower and `dy` shorter, as `anchor` keeps it
+fn anchored(r: *[4]i32, anchor: Anchor, dx: i32, dy: i32) void {
+    along(r, 0, anchor.left or (!anchor.right and !anchor.none), anchor.right, dx);
+    along(r, 1, anchor.top or (!anchor.bottom and !anchor.none), anchor.bottom, dy);
+}
+
+/// One axis of `anchored`: 0 across, 1 down
+fn along(r: *[4]i32, axis: usize, start: bool, end: bool, delta: i32) void {
+    if (start and end) {
+        r[axis + 2] = @max(r[axis + 2] + delta, 0);
+    } else if (end) {
+        r[axis] += delta;
+    } else if (!start) {
+        r[axis] += @divTrunc(delta, 2);
+    }
+}
+
+/// Puts `r` (x, y, width, height) at `dock` in `room`, which gives up that place
+fn docked(room: *[4]i32, r: *[4]i32, dock: Dock) void {
+    switch (dock) {
+        .none => {},
+        .fill => {
+            r.* = room.*;
+            room[2] = 0;
+            room[3] = 0;
+        },
+        .top, .bottom => {
+            const h = @min(r[3], room[3]);
+            r.* = .{ room[0], if (dock == .top) room[1] else room[1] + room[3] - h, room[2], h };
+            if (dock == .top) room[1] += h;
+            room[3] -= h;
+        },
+        .left, .right => {
+            const w = @min(r[2], room[2]);
+            r.* = .{ if (dock == .left) room[0] else room[0] + room[2] - w, room[1], w, room[3] };
+            if (dock == .left) room[0] += w;
+            room[2] -= w;
+        },
     }
 }
 
@@ -708,6 +823,7 @@ fn slid(form: *const Instance, lparam: win32.LPARAM, code: u16) ?Handler {
 /// key and the other keys of a dialog; then to its window
 fn dispatch(msg: *win32.MSG) void {
     if (formOf(msg.hwnd)) |form| {
+        if (form.keyed(msg)) return;
         if (form.accel != null and win32.TranslateAcceleratorW(form.hwnd, form.accel, msg) != 0) return;
         if (form.tab(msg)) return;
         if (win32.IsDialogMessageW(form.hwnd, msg) != 0) return;
@@ -742,13 +858,18 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
     } else stored;
     const form = found orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
-        win32.WM_CREATE => return if (controls(form)) 0 else -1,
+        win32.WM_CREATE => {
+            if (!controls(form)) return -1;
+            // a window made hidden has no WM_SIZE until it is shown
+            layOut(form);
+            return 0;
+        },
         win32.WM_COMMAND => {
             const id: u16 = @truncate(wparam);
             const code: u16 = @truncate(wparam >> 16);
             // Escape in a modal form, as in a dialog box
             if (form.modal and lparam == 0 and id == @backingInt(win32.IDCANCEL)) {
-                form.close(0);
+                if (form.mayClose()) form.close(0);
                 return 0;
             }
             // from the menu, or a shortcut (code 1)
@@ -782,7 +903,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             return 0;
         },
         win32.WM_SIZE => {
-            statusBars(form);
+            layOut(form);
             if (form.desc.resize) |resize| {
                 if (win32.IsWindowVisible(hwnd) != 0) resize(form);
             }
@@ -802,7 +923,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             return 0;
         },
         // the close box or Alt+F4: a modal form's owner takes input again first (see `close`)
-        win32.WM_CLOSE => if (form.modal) enableOwner(form),
+        win32.WM_CLOSE => {
+            if (!form.mayClose()) return 0;
+            if (form.modal) enableOwner(form);
+        },
         else => {},
     }
     return win32.DefWindowProcW(hwnd, message, wparam, lparam);

@@ -113,6 +113,7 @@ pub fn set(arena: Allocator, session: *Session, index: usize, field: Field, text
                     with.say(&out.writer, trimmed) catch return error.OutOfMemory;
                     return out.written();
                 }
+                if (session.mismatched(trimmed, .plain)) return try arena.print(Session.mismatch_message, .{trimmed});
             }
             item.click = try keep.dupe(u8, trimmed);
         },
