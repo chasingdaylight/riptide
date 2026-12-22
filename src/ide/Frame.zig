@@ -246,7 +246,9 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         if (c.is_item) try self.queue.push(c.name, .{ .string = c.string }) else try self.panel_frame.pushRun(c.name);
     }
     if (self.lister.open) self.text_edit_mode = true;
-    try self.panel_frame.buildTabSettings(s, content, window_rect);
+    const settings = try self.panel_frame.buildTabSettings(s, content, window_rect);
+    if (settings.editing) self.text_edit_mode = true;
+    if (settings.bad_font_size) self.setStatus("A font size is a whole number of points, from 6 to 72.");
     self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open;
     try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);
@@ -374,11 +376,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 try design_commands.undo(d, if (std.mem.eql(u8, c.name, "undo")) .undo else .redo);
             },
-            .inc_view_font_size, .dec_view_font_size => if (self.textTab(c.regs.tab)) |t| {
-                const st = try self.panel_frame.states.get(text_view.TabState, t.id);
-                const now = if (st.font_size == 0) self.font_size else st.font_size;
+            .inc_view_font_size, .dec_view_font_size => if ((if (c.regs.tab != 0) self.tree.tabFromId(c.regs.tab) else self.tree.focused.selected_tab)) |t| {
+                const now = panels.View.fontSize(t) orelse self.font_size;
                 const step: f32 = if (std.mem.eql(u8, c.name, "inc_view_font_size")) 1 else -1;
-                st.font_size = std.math.clamp(now + step, 6, 72);
+                try panels.View.setFontSize(self.tree, t, now + step);
             },
             .inc_window_font_size => self.font_size = @min(self.font_size + 1, 72),
             .dec_window_font_size => self.font_size = @max(self.font_size - 1, 6),

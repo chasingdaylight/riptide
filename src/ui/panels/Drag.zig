@@ -111,7 +111,7 @@ pub fn tooltip(self: Drag, frame: *Frame, ui: *State) core.Error!void {
         defer _ = ui.pop(.focus_active);
         _ = try ui.push(.pref_width, .pct(1, 0));
         defer _ = ui.pop(.pref_width);
-        if (rule) |r| try r.build(.{ .ui = ui, .rect = preview.rect, .tab = tab, .states = &frame.states, .user = frame.user, .preview = true });
+        if (rule) |r| try View.buildAtTabSize(r, .{ .ui = ui, .rect = preview.rect, .tab = tab, .tree = frame.tree, .states = &frame.states, .user = frame.user, .preview = true });
     }
     _ = ui.pop(.text_alignment);
     _ = ui.pop(.pref_height);

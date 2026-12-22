@@ -234,9 +234,9 @@ fn dropSpot(ui: *State, panel: *const Panel, r: leaf.Rects, catchall: Key, chang
 }
 
 /// Whether `t` has a settings button: the selected tab of the focused
-/// panel, of a view with settings.
+/// panel, of a view with settings (every view has the tab's font size).
 fn hasSettingsButton(frame: *const Frame, panel: *const Panel, t: *const Tab) bool {
-    return panel.selected_tab == t and frame.tree.focused == panel and TabSettings.settingsOf(frame.rules, t) != null;
+    return panel.selected_tab == t and frame.tree.focused == panel and TabSettings.hasSettings(frame.rules, t);
 }
 
 /// A tab's close or settings button, `string` its icon and key.

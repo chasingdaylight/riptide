@@ -145,7 +145,7 @@ fn viewContents(frame: *Frame, ui: *State, panel: *Panel, rect: Bounds) core.Err
         return;
     };
     const rule = View.ruleFromName(frame.rules, tab.view) orelse return;
-    try rule.build(.{ .ui = ui, .rect = rect, .tab = tab, .states = &frame.states, .user = frame.user });
+    try View.buildAtTabSize(rule, .{ .ui = ui, .rect = rect, .tab = tab, .tree = frame.tree, .states = &frame.states, .user = frame.user });
 }
 
 /// A "Close Panel" button in the middle of an empty panel.

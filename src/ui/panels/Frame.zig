@@ -137,9 +137,9 @@ pub fn applyCommands(self: *Frame) Allocator.Error!void {
 
 /// Builds the floating view of a tab's settings if it is open, before the
 /// panels and the other floating views, which it covers (`TabSettings`).
-pub fn buildTabSettings(self: *Frame, ui: *State, content: Bounds, window: Bounds) core.Error!void {
+pub fn buildTabSettings(self: *Frame, ui: *State, content: Bounds, window: Bounds) core.Error!TabSettings.Outcome {
     const ctx: TabSettings.Context = .{ .tree = self.tree, .rules = self.rules, .states = &self.states, .user = self.user, .menu_bar_focused = self.menu_bar.focused };
-    try self.tab_settings.build(ui, ctx, content, window);
+    return self.tab_settings.build(ui, ctx, content, window);
 }
 
 /// Builds the panels in `content`, between `beginBuild` and `endBuild`,
