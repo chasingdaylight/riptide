@@ -1,0 +1,62 @@
+//! A Memory tab's settings, with the defaults and ranges of the reference's
+//! `memory` schema (`src/raddbg/raddbg.mdesk`), commit d33d0a49 of
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The cursor
+//! and the mark are kept there too, as the reference keeps them.
+
+const std = @import("std");
+const ui = @import("../../../ui/__root__.zig");
+
+const Tab = ui.panels.Panel.Tab;
+
+pub const Settings = struct {
+    /// The cursor's and the mark's addresses; null where not set.
+    cursor: ?u64 = null,
+    mark: ?u64 = null,
+    cursor_size: u64 = 1,
+    num_columns: u64 = 16,
+    auto_columns: bool = false,
+    track_mark_to_cursor: bool = true,
+    allow_mutation: bool = true,
+    peek_as_unsigned: bool = true,
+    peek_as_signed: bool = true,
+    peek_as_float: bool = true,
+    /// The bytes viewed, from the address; 0 for the evaluation's own size.
+    size: u64 = 0,
+    zoom: f32 = 1,
+};
+
+/// `text` as a number, decimal or `0x` hexadecimal.
+pub fn parseAddress(text: []const u8) ?u64 {
+    const t = std.mem.trim(u8, text, " \t");
+    if (std.ascii.startsWithIgnoreCase(t, "0x")) return std.fmt.parseInt(u64, t[2..], 16) catch null;
+    return std.fmt.parseInt(u64, t, 10) catch null;
+}
+
+fn flag(tab: *const Tab, name: []const u8, default: bool) bool {
+    const v = tab.setting(name) orelse return default;
+    return !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "false"));
+}
+
+fn number(tab: *const Tab, name: []const u8, default: u64, min: u64, max: u64) u64 {
+    const v = tab.setting(name) orelse return default;
+    return std.math.clamp(parseAddress(v) orelse return default, min, max);
+}
+
+/// `tab`'s settings, each clamped to its range.
+pub fn of(tab: *const Tab) Settings {
+    var s: Settings = .{
+        .cursor_size = number(tab, "cursor_size", 1, 1, 16),
+        .num_columns = number(tab, "num_columns", 16, 1, 64),
+        .auto_columns = flag(tab, "auto_columns", false),
+        .track_mark_to_cursor = flag(tab, "track_mark_to_cursor", true),
+        .allow_mutation = flag(tab, "allow_mutation", true),
+        .peek_as_unsigned = flag(tab, "peek_as_unsigned", true),
+        .peek_as_signed = flag(tab, "peek_as_signed", true),
+        .peek_as_float = flag(tab, "peek_as_float", true),
+        .size = number(tab, "size", 0, 0, std.math.maxInt(u64)),
+    };
+    if (tab.setting("cursor")) |v| s.cursor = parseAddress(v);
+    if (tab.setting("mark")) |v| s.mark = parseAddress(v);
+    if (tab.setting("zoom")) |v| s.zoom = std.math.clamp(std.fmt.parseFloat(f32, v) catch 1, 0.5, 2);
+    return s;
+}
