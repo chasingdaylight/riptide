@@ -31,6 +31,7 @@ const font_settings_mod = @import("font_settings.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
 const new_project_mod = @import("new_project.zig");
+const tests_view = @import("tests_view.zig");
 const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
@@ -117,6 +118,8 @@ assist: Assist,
 find: find_in_files.Find,
 /// A run of `zig init` for New Project, while it goes on.
 new_project: new_project_mod.Run = .{},
+/// What the last run of the build's test step said.
+tests: tests_view.Results,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -197,6 +200,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .history = .init(gpa),
         .assist = .init(gpa),
         .find = find,
+        .tests = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -229,6 +233,7 @@ pub fn deinit(self: *Frame) void {
     self.assist.deinit();
     self.find.deinit();
     self.new_project.deinit(gpa);
+    self.tests.deinit();
     self.problem_list.deinit();
     self.history.deinit();
     self.servers.deinit();

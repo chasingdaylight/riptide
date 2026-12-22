@@ -14,6 +14,8 @@ const compile_command = @import("compile_command.zig");
 const problems = @import("problems.zig");
 const ui = @import("../ui/__root__.zig");
 const unsaved = @import("unsaved.zig");
+const tests_view = @import("tests_view.zig");
+const view_tabs = @import("view_tabs.zig");
 const output_mod = @import("output.zig");
 const output_view = @import("output_view.zig");
 const palette_items = @import("palette_items.zig");
@@ -24,11 +26,12 @@ const Allocator = std.mem.Allocator;
 const Regs = ui.commands.Regs;
 const Spec = ui.commands.Spec;
 
-pub const Kind = enum { build, run_program, stop_build, select_configuration, show_compile_command, next_problem, prev_problem, clear_output, find_code_location };
+pub const Kind = enum { build, run_program, run_tests, stop_build, select_configuration, show_compile_command, next_problem, prev_problem, clear_output, find_code_location };
 
 pub const specs = [_]Spec{
     .{ .name = "build", .display_name = "Build", .description = "Builds the project with its build's step.", .search_tags = "compile,make,zig" },
     .{ .name = "run_program", .display_name = "Run Program", .description = "Builds the project and runs its program with its build's run step.", .search_tags = "start,launch,execute" },
+    .{ .name = "run_tests", .display_name = "Run Tests", .description = "Runs the build's test step and shows what it says of the tests in the Tests view.", .search_tags = "test,unit,check,zig build test" },
     .{ .name = "stop_build", .display_name = "Stop Build", .description = "Stops the build or the program that runs.", .search_tags = "cancel,kill,abort" },
     .{ .name = "select_configuration", .display_name = "Select Configuration", .description = "Makes one of the project's build configurations current: the options build and run_program pass to the build.", .search_tags = "configuration,debug,release,optimize,target,options,arguments" },
     .{ .name = "show_compile_command", .display_name = "Show Compile Command", .description = "Shows in the Output view the command compile_commands.json gives the C file shown, and the folder it runs in.", .search_tags = "compile,command,flags,clang,compile_commands" },
@@ -43,8 +46,8 @@ comptime {
 }
 
 /// The Build menu's commands, and their letters.
-pub const menu = [_][]const u8{ "build", "run_program", "stop_build", "select_configuration", "show_compile_command", "", "next_problem", "prev_problem", "", "clear_output" };
-pub const menu_codepoints = [_]u21{ 'b', 'r', 's', 'o', 'm', 0, 'n', 'p', 0, 'c' };
+pub const menu = [_][]const u8{ "build", "run_program", "run_tests", "stop_build", "select_configuration", "show_compile_command", "", "next_problem", "prev_problem", "", "clear_output" };
+pub const menu_codepoints = [_]u21{ 'b', 'r', 't', 's', 'o', 'm', 0, 'n', 'p', 0, 'c' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -56,7 +59,9 @@ pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error
     switch (kind) {
         .select_configuration => try selectConfiguration(fr, regs, arena),
         .show_compile_command => try compile_command.show(fr, regs.tab, arena),
-        .build, .run_program => try start(fr, if (kind == .build) .build else .run, arena),
+        .build => try start(fr, .build, arena),
+        .run_program => try start(fr, .run, arena),
+        .run_tests => try start(fr, .@"test", arena),
         .stop_build => {
             const p = &(fr.projects.current orelse return);
             if (!p.build.running()) return fr.setStatus("Nothing is building");
@@ -81,7 +86,15 @@ fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator) Allocator.E
         error.OutOfMemory => return error.OutOfMemory,
         else => return fr.setStatus("Not built: no thread could be started for it"),
     };
-    fr.setStatus(if (kind == .build) "Building" else "Running");
+    switch (kind) {
+        .build => fr.setStatus("Building"),
+        .run => fr.setStatus("Running"),
+        .@"test" => {
+            fr.setStatus("Running the tests");
+            _ = try view_tabs.show(fr, tests_view.name);
+            return;
+        },
+    }
     showOutput(fr);
 }
 
@@ -108,6 +121,10 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     const how = try output_mod.endLine(fr.output.buf.gpa, e, p.build.argv);
     defer fr.output.buf.gpa.free(how);
     fr.setStatus(how);
+    if (p.build.kind == .@"test") {
+        try fr.tests.take(p.build.output.items, p.root);
+        if (fr.tests.value.summary.len != 0) fr.setStatus(fr.tests.value.summary);
+    }
 }
 
 /// Makes the configuration `regs.string` names current and writes it to

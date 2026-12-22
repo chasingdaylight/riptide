@@ -15,7 +15,7 @@ const Problem = problems.Problem;
 
 const Build = @This();
 
-pub const Kind = enum { build, run };
+pub const Kind = enum { build, run, @"test" };
 
 gpa: Allocator,
 process: ?*Process = null,
@@ -56,6 +56,8 @@ pub fn args(arena: Allocator, kind: Kind, zig: []const u8, step: []const u8, con
     try out.appendSlice(arena, &.{ try arena.dupe(u8, zig), "build" });
     if (step.len != 0) try out.append(arena, try arena.dupe(u8, step));
     if (config) |c| try out.appendSlice(arena, try configurations.args(arena, c, kind == .run));
+    // each test run's counts, for `tests.parse`
+    if (kind == .@"test") try out.appendSlice(arena, &.{ "--summary", "all" });
     return out.items;
 }
 
