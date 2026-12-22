@@ -72,7 +72,7 @@ fn showsFile(fr: *Frame, t: *const panels.Tab, path: []const u8) bool {
 
 /// The panel a new text or designer tab goes to: the one that last showed
 /// a file, or the largest.
-fn textPanel(fr: *Frame) *panels.Panel {
+pub fn textPanel(fr: *Frame) *panels.Panel {
     var largest: *panels.Panel = fr.tree.root.firstLeaf();
     var largest_share: f32 = 0;
     var text_panel: ?*panels.Panel = null;

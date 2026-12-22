@@ -49,6 +49,8 @@ build: Build,
 /// Every file, listed when first asked for.
 files_arena: std.heap.ArenaAllocator,
 all_files: ?[]const []const u8 = null,
+/// Counts `markStale`, for what reads the folder in its own way (the Git view).
+stales: u64 = 0,
 
 /// The project of the folder `root`, which it copies: its settings and
 /// compilation database read; the tree is read as it is shown, and the
@@ -228,7 +230,7 @@ pub fn startBuild(self: *Project, io: Io, kind: Build.Kind, options: Process.Opt
     const step = switch (kind) {
         .build => self.settings.build_step,
         .run => self.settings.runStep(),
-        .@"test" => self.settings.testStep(),
+        .@"test", .list_tests => self.settings.testStep(),
     };
     try self.build.start(io, kind, self.zig(), step, self.settings.current(), self.root, options);
 }
@@ -250,6 +252,7 @@ pub fn forms(self: *Project, arena: Allocator, io: Io) Allocator.Error![]const [
 /// files were written.
 pub fn markStale(self: *Project) void {
     self.tree.stale = true;
+    self.stales += 1;
     self.all_files = null;
     _ = self.files_arena.reset(.retain_capacity);
 }

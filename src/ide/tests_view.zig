@@ -1,8 +1,10 @@
-//! The Tests view (#287): what the last run of the build's test step said
-//! (`project.tests`), as VibeFPMGUI's tests panel shows its tests: the
-//! summary, a row for each test run with its counts and time, and one for
-//! each test that failed, leaked or timed out; the selected one's message
-//! below. A click on a failure's row, or Return on it, goes to its place
+//! The Tests view (#287, #336): the tests the last run of the build's test
+//! step found (`project.Build.tests`), as VibeFPMGUI's tests panel shows
+//! its tests: the counts, and while a run goes on a bar of its progress
+//! weighted by the tests' times in earlier runs; a row for each test
+//! binary with its counts, and below it a row for each of its tests with
+//! how it ended and its time; the selected test's output below. A click on
+//! a test's row, or Return on it, goes to the place its output names
 //! (`find_code_location`). Rows as the Problems view's.
 
 const std = @import("std");
@@ -14,30 +16,69 @@ const Allocator = std.mem.Allocator;
 const Context = ui.panels.View.Context;
 const core = ui.core;
 const flag = core.box_flag;
-const tests = project_mod.tests;
+const test_results = project_mod.test_results;
+const Results = test_results.Results;
 
 pub const name = "tests";
 
-/// The results of the last run, in their own arena.
-pub const Results = struct {
-    arena: std.heap.ArenaAllocator,
-    value: tests.Results = .{},
-    /// Whether a run ended since the project was opened.
-    ran: bool = false,
+/// What the view keeps across runs: each test's time in the last run that
+/// ran it, by its binary's name and its own, for the progress bar.
+pub const History = struct {
+    gpa: Allocator,
+    times: std.StringHashMapUnmanaged(u64) = .empty,
+    /// The build's count of ended runs of the tests the times hold.
+    seen: u64 = 0,
 
-    pub fn init(gpa: Allocator) Results {
-        return .{ .arena = .init(gpa) };
+    pub fn init(gpa: Allocator) History {
+        return .{ .gpa = gpa };
     }
 
-    pub fn deinit(self: *Results) void {
-        self.arena.deinit();
+    pub fn deinit(self: *History) void {
+        var it = self.times.keyIterator();
+        while (it.next()) |k| self.gpa.free(k.*);
+        self.times.deinit(self.gpa);
     }
 
-    /// Reads the results of a run's `output`.
-    pub fn take(self: *Results, output: []const u8, root: []const u8) Allocator.Error!void {
-        _ = self.arena.reset(.retain_capacity);
-        self.value = try tests.parse(self.arena.allocator(), output, root);
-        self.ran = true;
+    /// Keeps the times of `r`'s tests that ran.
+    pub fn take(self: *History, r: Results) Allocator.Error!void {
+        for (r.tests) |t| {
+            const ns = t.ns orelse continue;
+            if (t.binary >= r.binaries.len) continue;
+            const key = try std.mem.concat(self.gpa, u8, &.{ r.binaries[t.binary].name, "\x00", t.name });
+            const gop = self.times.getOrPut(self.gpa, key) catch |err| {
+                self.gpa.free(key);
+                return err;
+            };
+            if (gop.found_existing) self.gpa.free(key);
+            gop.value_ptr.* = ns;
+        }
+    }
+
+    /// How much of the run is done, from 0 to 1: the tests ended, each
+    /// weighted by its time in an earlier run, or the mean of those.
+    pub fn progress(self: *const History, r: Results, scratch: Allocator) Allocator.Error!f32 {
+        var known: u64 = 0;
+        var known_count: u64 = 0;
+        const weights = try scratch.alloc(?u64, r.tests.len);
+        for (r.tests, weights) |t, *w| {
+            w.* = null;
+            if (t.binary >= r.binaries.len) continue;
+            const key = try std.mem.concat(scratch, u8, &.{ r.binaries[t.binary].name, "\x00", t.name });
+            w.* = self.times.get(key);
+            if (w.*) |ns| {
+                known += ns;
+                known_count += 1;
+            }
+        }
+        const mean: f64 = if (known_count == 0) 1 else @max(1, @as(f64, @floatFromInt(known)) / @as(f64, @floatFromInt(known_count)));
+        var done: f64 = 0;
+        var total: f64 = 0;
+        for (r.tests, weights) |t, w| {
+            const weight = if (w) |ns| @max(1, @as(f64, @floatFromInt(ns))) else mean;
+            total += weight;
+            if (t.status != .not_run and t.status != .running) done += weight;
+        }
+        return if (total == 0) 0 else @floatCast(done / total);
     }
 };
 
@@ -47,11 +88,31 @@ pub const TabState = struct {
     cursor: ui.widgets.ScrollListPoint = .{ 0, 0 },
 };
 
-/// The selected failure, if a failure's row is selected.
-fn selectedFailure(r: *const tests.Results, cursor: i64) ?tests.Failure {
-    const i = cursor - 1 - @as(i64, @intCast(r.steps.len));
-    if (i < 0 or i >= r.failures.len) return null;
-    return r.failures[@intCast(i)];
+const Row = union(enum) {
+    binary: u32,
+    test_: u32,
+};
+
+/// The rows: each binary, then its tests; then the tests of no binary (a
+/// summary's failures).
+fn rows(arena: Allocator, r: Results) Allocator.Error![]const Row {
+    var out: std.ArrayList(Row) = .empty;
+    try out.ensureTotalCapacity(arena, r.binaries.len + r.tests.len);
+    for (r.binaries, 0..) |_, b| {
+        out.appendAssumeCapacity(.{ .binary = @intCast(b) });
+        for (r.tests, 0..) |t, i| if (t.binary == b) out.appendAssumeCapacity(.{ .test_ = @intCast(i) });
+    }
+    for (r.tests, 0..) |t, i| if (t.binary >= r.binaries.len) out.appendAssumeCapacity(.{ .test_ = @intCast(i) });
+    return out.items;
+}
+
+/// The selected test, if a test's row is selected.
+fn selectedTest(r: Results, list: []const Row, cursor: i64) ?test_results.Test {
+    if (cursor < 1 or cursor > list.len) return null;
+    return switch (list[@intCast(cursor - 1)]) {
+        .binary => null,
+        .test_ => |i| r.tests[i],
+    };
 }
 
 pub fn build(ctx: Context) core.Error!void {
@@ -59,22 +120,30 @@ pub fn build(ctx: Context) core.Error!void {
     const p = ctx.user orelse return;
     const fr: *Frame = @ptrCast(@alignCast(p));
     const st = try ctx.state(TabState);
-    const r = &fr.tests.value;
     const arena = s.buildArena();
+    const pr = if (fr.projects.current) |*x| x else null;
+    const r: Results = if (pr) |x| x.build.tests else .{};
+    const running = if (pr) |x| x.build.running() and (x.build.kind == .@"test" or x.build.kind == .list_tests) else false;
+    const ran = if (pr) |x| x.build.tests_ended != 0 or running else false;
     const fs = s.top(.font_size);
     const row_h = @floor(fs * 2.2);
     var dim = ctx.rect.size();
-    const running = if (fr.projects.current) |*pr| pr.build.running() and pr.build.kind == .@"test" else false;
     _ = try s.setNext(.pref_height, .px(row_h, 1));
     _ = try s.setNext(.text_padding, fs * 0.5);
     _ = try s.setNextTag("weak");
-    _ = try ui.widgets.label(s, if (running) "Running the tests" else if (!fr.tests.ran) "Run Tests (the Build menu) runs the build's test step." else if (r.summary.len == 0) "The run said nothing of its tests: see the Output view" else r.summary);
+    const counts = try test_results.line(arena, r.counts());
+    _ = try ui.widgets.label(s, if (running) try arena.print("Running the tests: {s}", .{counts}) else if (!ran) "Run Tests (the Build menu) runs the build's test step; List Tests lists its tests." else if (r.binaries.len == 0 and r.tests.len == 0) "The run found no tests: see the Output view" else counts);
     dim.y = @max(0, dim.y - row_h);
-    const n: i64 = @intCast(r.steps.len + r.failures.len);
+    if (running) {
+        try bar(s, dim.x, try fr.tests.progress(r, arena));
+        dim.y = @max(0, dim.y - fs * 0.4);
+    }
+    const list = try rows(arena, r);
+    const n: i64 = @intCast(list.len);
     if (st.cursor[1] > n) st.cursor[1] = n;
-    const shown = selectedFailure(r, st.cursor[1]);
-    // the selected failure's message, below the rows
-    const message_lines: usize = if (shown) |f| @min(12, std.mem.count(u8, f.text, "\n") + 1) else 0;
+    const shown = selectedTest(r, list, st.cursor[1]);
+    // the selected test's output, below the rows
+    const message_lines: usize = if (shown) |t| if (t.output.len == 0) 0 else @min(12, std.mem.count(u8, t.output, "\n") + 1) else 0;
     const message_h = @as(f32, @floatFromInt(message_lines)) * row_h * 0.7;
     const params: ui.widgets.ScrollListParams = .{
         .flags = .{ .nav = true, .snap = true },
@@ -92,20 +161,30 @@ pub fn build(ctx: Context) core.Error!void {
     var pressed = false;
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
-        const sig = try row(s, r, i, i + 1 == st.cursor[1], ctx.tab.id);
+        const sig = try row(s, r, list[@intCast(i)], i, i + 1 == st.cursor[1], ctx.tab.id);
         pressed = pressed or sig.pressed();
         if (sig.clicked()) chosen = i + 1;
     }
     sl.end(s);
     if (pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
-    if (shown) |f| try message(s, fr, f, message_lines);
-    const f = selectedFailure(r, chosen orelse return) orelse return;
-    const place = f.place orelse return fr.setStatus("The failure names no place in a file");
+    if (shown) |t| try message(s, fr, t, message_lines);
+    const t = selectedTest(r, list, chosen orelse return) orelse return;
+    if (!t.failed()) return;
+    const place = t.place orelse return fr.setStatus("The test's output names no place in a file");
     try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:{d}", .{ place.path, place.line, place.column }) });
 }
 
-/// Row `i`: a test run's, or a failure's.
-fn row(s: *core.State, r: *const tests.Results, i: i64, selected: bool, tab_id: ui.panels.Panel.Id) core.Error!core.Signal {
+/// The bar of the run's progress, `done` of `width`.
+fn bar(s: *core.State, width: f32, done: f32) core.Error!void {
+    const fs = s.top(.font_size);
+    _ = try s.setNext(.pref_height, .px(fs * 0.4, 1));
+    _ = try s.setNext(.pref_width, .px(@max(1, width * std.math.clamp(done, 0, 1)), 1));
+    _ = try s.setNextTag("pop");
+    _ = try s.buildBoxFromString(flag.draw_background, "###tests_progress");
+}
+
+/// Row `i`: a binary's, or a test's.
+fn row(s: *core.State, r: Results, which: Row, i: i64, selected: bool, tab_id: ui.panels.Panel.Id) core.Error!core.Signal {
     const fs = s.top(.font_size);
     const arena = s.buildArena();
     if (selected) _ = try s.setNextTag("pop");
@@ -118,32 +197,61 @@ fn row(s: *core.State, r: *const tests.Results, i: i64, selected: bool, tab_id: 
     _ = try s.push(.pref_width, .textDim(1, 1));
     defer _ = s.pop(.pref_width);
     _ = try s.spacer(.px(fs * 0.5, 1));
-    const index: usize = @intCast(i);
-    if (index < r.steps.len) {
-        const st = r.steps[index];
-        _ = try ui.widgets.label(s, st.name);
-        _ = try s.setNextTag(if (st.failed()) "bad" else "good");
-        _ = try ui.widgets.label(s, st.status);
-        return s.signalFromBox(box);
-    }
-    const f = r.failures[index - r.steps.len];
-    _ = try s.spacer(.px(fs * 1.5, 1));
-    _ = try s.setNextTag("bad");
-    _ = try ui.widgets.label(s, switch (f.kind) {
-        .failed => "failed",
-        .leaked => "leaked",
-        .timed_out => "timed out",
-    });
-    _ = try ui.widgets.label(s, f.shortName());
-    if (f.place) |place| {
-        _ = try s.setNextTag("weak");
-        _ = try ui.widgets.label(s, try arena.print("{s}:{d}", .{ std.Io.Dir.path.basename(place.path), place.line }));
+    switch (which) {
+        .binary => |b| {
+            const bin = r.binaries[b];
+            const c = r.countsOf(b);
+            _ = try ui.widgets.label(s, bin.name);
+            const broken = bin.state == .not_built or bin.state == .not_started;
+            _ = try s.setNextTag(if (c.failed() != 0 or broken) "bad" else if (c.pass != 0 and c.not_run == 0) "good" else "weak");
+            _ = try ui.widgets.label(s, switch (bin.state) {
+                .building => "building",
+                .not_built => "not built",
+                .not_started => "could not be run",
+                .built => if (c.total == 0) "built" else try test_results.line(arena, c),
+                .running => if (c.total == 0) "running" else try test_results.line(arena, c),
+                .ran => try test_results.line(arena, c),
+            });
+        },
+        .test_ => |ti| {
+            const t = r.tests[ti];
+            _ = try s.spacer(.px(fs * 1.5, 1));
+            _ = try s.setNextTag(if (t.failed()) "bad" else switch (t.status) {
+                .pass => "good",
+                else => "weak",
+            });
+            _ = try ui.widgets.label(s, if (t.status == .pass and t.leaks != 0) "leaked" else if (t.status == .pass and t.log_errors != 0) "logged errors" else switch (t.status) {
+                .not_run => "not run",
+                .running => "running",
+                .pass => "passed",
+                .fail => "failed",
+                .skip => "skipped",
+                .crash => "crashed",
+                .stopped => "stopped",
+            });
+            _ = try ui.widgets.label(s, t.shortName());
+            if (t.ns) |ns| {
+                _ = try s.setNextTag("weak");
+                _ = try ui.widgets.label(s, try duration(arena, ns));
+            }
+            if (t.place) |place| if (t.failed()) {
+                _ = try s.setNextTag("weak");
+                _ = try ui.widgets.label(s, try arena.print("{s}:{d}", .{ std.Io.Dir.path.basename(place.path), place.line }));
+            };
+        },
     }
     return s.signalFromBox(box);
 }
 
-/// The first `count` lines of `f`'s message, in the code font.
-fn message(s: *core.State, fr: *Frame, f: tests.Failure, count: usize) core.Error!void {
+/// A time as the build writes one: `850us`, `12ms`, `2.4s`.
+pub fn duration(arena: Allocator, ns: u64) Allocator.Error![]const u8 {
+    if (ns < std.time.ns_per_ms) return arena.print("{d}us", .{ns / std.time.ns_per_us});
+    if (ns < std.time.ns_per_s) return arena.print("{d}ms", .{ns / std.time.ns_per_ms});
+    return arena.print("{d}.{d}s", .{ ns / std.time.ns_per_s, ns % std.time.ns_per_s / (std.time.ns_per_s / 10) });
+}
+
+/// The first `count` lines of `t`'s output, in the code font.
+fn message(s: *core.State, fr: *Frame, t: test_results.Test, count: usize) core.Error!void {
     const fs = s.top(.font_size);
     _ = try s.push(.font, fr.fonts.code);
     defer _ = s.pop(.font);
@@ -151,11 +259,11 @@ fn message(s: *core.State, fr: *Frame, f: tests.Failure, count: usize) core.Erro
     defer _ = s.pop(.pref_height);
     _ = try s.push(.text_padding, fs * 0.5);
     defer _ = s.pop(.text_padding);
-    var it = std.mem.splitScalar(u8, f.text, '\n');
+    var it = std.mem.splitScalar(u8, t.output, '\n');
     var shown: usize = 0;
-    while (it.next()) |line| : (shown += 1) {
+    while (it.next()) |l| : (shown += 1) {
         if (shown == count) break;
         _ = try s.setNextTag("weak");
-        _ = try ui.widgets.label(s, line);
+        _ = try ui.widgets.label(s, std.mem.trimEnd(u8, l, "\r"));
     }
 }

@@ -27,6 +27,8 @@ const Design = @import("../designer/Design.zig");
 const file_actions = @import("file_actions.zig");
 const file_tabs = @import("file_tabs.zig");
 const find_in_files = @import("find_in_files.zig");
+const git_diffs_mod = @import("git_diffs.zig");
+const git_status = @import("git_status.zig");
 const font_settings_mod = @import("font_settings.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
@@ -119,7 +121,11 @@ find: find_in_files.Find,
 /// A run of `zig init` for New Project, while it goes on.
 new_project: new_project_mod.Run = .{},
 /// What the last run of the build's test step said.
-tests: tests_view.Results,
+tests: tests_view.History,
+/// The project's git status, for the Git view.
+git: git_status.Git,
+/// The diffs the Git Diff tabs show.
+git_diffs: git_diffs_mod.Diffs,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -201,6 +207,8 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .assist = .init(gpa),
         .find = find,
         .tests = .init(gpa),
+        .git = .init(gpa),
+        .git_diffs = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -234,6 +242,8 @@ pub fn deinit(self: *Frame) void {
     self.find.deinit();
     self.new_project.deinit(gpa);
     self.tests.deinit();
+    self.git.deinit();
+    self.git_diffs.deinit();
     self.problem_list.deinit();
     self.history.deinit();
     self.servers.deinit();
@@ -321,6 +331,8 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try new_project_mod.poll(self, arena);
     try language_servers.poll(self, arena);
     try self.assist.poll(self, arena);
+    try git_status.poll(self, arena);
+    try git_diffs_mod.poll(self);
     _ = try problems.list(self);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
@@ -382,6 +394,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.meta.stringToEnum(line_commands.Kind, c.name)) |kind| {
             try line_commands.run(self, kind, c.regs.tab);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, "refresh_git")) {
+            self.git.refresh = true;
             continue;
         }
         if (std.meta.stringToEnum(whitespace.Kind, c.name)) |kind| {

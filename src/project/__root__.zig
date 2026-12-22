@@ -10,10 +10,14 @@ pub const Tree = @import("Tree.zig");
 pub const debugging = @import("debugging.zig");
 pub const configurations = @import("configurations.zig");
 pub const files = @import("files.zig");
+pub const git = @import("git/__root__.zig");
 pub const locations = @import("locations.zig");
 pub const problems = @import("problems.zig");
 pub const steps = @import("steps.zig");
 pub const tests = @import("tests.zig");
+pub const test_results = @import("test_results.zig");
+pub const TestRun = @import("TestRun.zig");
+pub const zig_protocol = @import("zig_protocol.zig");
 
 test {
     _ = @import("_test/project.zig");
@@ -25,4 +29,6 @@ test {
     _ = @import("_test/debugging.zig");
     _ = @import("_test/configurations.zig");
     _ = @import("_test/tests.zig");
+    _ = @import("_test/test_run.zig");
+    _ = @import("_test/git.zig");
 }

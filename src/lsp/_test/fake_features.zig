@@ -3,7 +3,8 @@
 //! hover (the word under the cursor), signature help (the call the
 //! cursor is in, each call taking `a: u8` and `b: u8`), formatting (the
 //! spaces at the lines' ends taken out, a tab that begins a line made four
-//! spaces), code actions (a fix for each problem about `bad`).
+//! spaces), code actions (a fix for each problem about `bad`, and two
+//! commands where there is one).
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
@@ -154,8 +155,10 @@ pub fn formatting(arena: Allocator, text: []const u8, first: u32, last: u32) All
 
 /// The answer to `textDocument/codeAction` for the document `uri`: for each
 /// of the problems given that is about `bad`, a fix that puts `good` at its
-/// range, preferred; and an action that only runs a command, and one that
-/// cannot be taken now, which a client lists or leaves out.
+/// range, preferred, and two that only run a command (`fake.explain`, whose
+/// edit the server asks the client to make, and `fake.broken`, whose edit
+/// cannot be read); and one that cannot be taken now, which a client
+/// leaves out.
 pub fn codeActions(arena: Allocator, uri: []const u8, problems: []const Value) Allocator.Error![]const u8 {
     const Edit = struct { range: Range, newText: []const u8 };
     const Doc = struct { textDocument: struct { uri: []const u8, version: ?i64 = null }, edits: []const Edit };
@@ -170,9 +173,11 @@ pub fn codeActions(arena: Allocator, uri: []const u8, problems: []const Value) A
         const fix: Fix = .{ .title = "Change bad to good", .edit = .{ .documentChanges = try arena.dupe(Doc, &.{.{ .textDocument = .{ .uri = uri }, .edits = edits }}) } };
         try parts.append(arena, try std.json.Stringify.valueAlloc(arena, fix, .{}));
     }
-    const Other = struct { title: []const u8, command: []const u8 };
+    const Other = struct { title: []const u8, command: []const u8, arguments: []const []const u8 };
     const Disabled = struct { title: []const u8, kind: []const u8, disabled: struct { reason: []const u8 } };
-    try parts.append(arena, try std.json.Stringify.valueAlloc(arena, Other{ .title = "Explain", .command = "fake.explain" }, .{}));
+    if (parts.items.len != 0) for ([_][2][]const u8{ .{ "Explain", "fake.explain" }, .{ "Break", "fake.broken" } }) |c| {
+        try parts.append(arena, try std.json.Stringify.valueAlloc(arena, Other{ .title = c[0], .command = c[1], .arguments = &.{uri} }, .{}));
+    };
     try parts.append(arena, try std.json.Stringify.valueAlloc(arena, Disabled{ .title = "Extract", .kind = "refactor.extract", .disabled = .{ .reason = "nothing selected" } }, .{}));
     return std.mem.concat(arena, u8, &.{ "[", try std.mem.join(arena, ",", parts.items), "]" });
 }
