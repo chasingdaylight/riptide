@@ -17,18 +17,23 @@ typedef struct RiptideInfo {
     int click;
     int change;
     int select;
+    int double_click;
+    int got_focus;
+    int lost_focus;
+    // the style it needs to send the last three events, if it needs one
+    DWORD notify;
 } RiptideInfo;
 
 // in the order of RiptideKind
 static const RiptideInfo riptide_infos[] = {
-    {L"STATIC", SS_LEFT, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
-    {L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
-    {L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
-    {L"BUTTON", WS_TABSTOP | BS_AUTORADIOBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
-    {L"BUTTON", BS_GROUPBOX, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT},
-    {L"EDIT", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, EN_CHANGE, RIPTIDE_NO_EVENT},
-    {L"LISTBOX", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, LBN_SELCHANGE},
-    {L"COMBOBOX", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, CBN_SELCHANGE},
+    {L"STATIC", SS_LEFT, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, STN_DBLCLK, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, SS_NOTIFY},
+    {L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, BN_SETFOCUS, BN_KILLFOCUS, BS_NOTIFY},
+    {L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, BN_SETFOCUS, BN_KILLFOCUS, BS_NOTIFY},
+    {L"BUTTON", WS_TABSTOP | BS_AUTORADIOBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, BN_SETFOCUS, BN_KILLFOCUS, BS_NOTIFY},
+    {L"BUTTON", BS_GROUPBOX, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    {L"EDIT", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, EN_CHANGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, EN_SETFOCUS, EN_KILLFOCUS, 0},
+    {L"LISTBOX", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, LBN_SELCHANGE, LBN_DBLCLK, LBN_SETFOCUS, LBN_KILLFOCUS, 0},
+    {L"COMBOBOX", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, CBN_SELCHANGE, RIPTIDE_NO_EVENT, CBN_SETFOCUS, CBN_KILLFOCUS, 0},
 };
 
 static int riptide_scale(int value, UINT dpi) {
@@ -40,6 +45,7 @@ static DWORD riptide_style_of(const RiptideControl *row) {
     DWORD style = WS_CHILD | riptide_infos[row->kind].style;
     if (!row->hidden) style |= WS_VISIBLE;
     if (row->disabled) style |= WS_DISABLED;
+    if (row->double_click != NULL || row->got_focus != NULL || row->lost_focus != NULL) style |= riptide_infos[row->kind].notify;
     switch (row->kind) {
     case RIPTIDE_LABEL:
         style |= row->alignment == RIPTIDE_CENTER ? SS_CENTER : row->alignment == RIPTIDE_RIGHT ? SS_RIGHT : SS_LEFT;
@@ -134,6 +140,9 @@ static RiptideHandler riptide_handler(const RiptideForm *form, int index, int co
     if (code == info->click) return row->click;
     if (code == info->change) return row->change;
     if (code == info->select) return row->select;
+    if (code == info->double_click) return row->double_click;
+    if (code == info->got_focus) return row->got_focus;
+    if (code == info->lost_focus) return row->lost_focus;
     return NULL;
 }
 
@@ -205,6 +214,9 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_DPICHANGED:
         riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
         return 0;
+    case WM_SIZE:
+        if (form->desc->resize != NULL && IsWindowVisible(hwnd)) form->desc->resize(form);
+        break;
     case WM_GETMINMAXINFO:
         riptide_minimum(form, (MINMAXINFO *)lparam);
         return 0;
@@ -236,6 +248,7 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
             CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, NULL, instance, form) == NULL) {
         return FALSE;
     }
+    if (form->desc->load != NULL) form->desc->load(form);
     ShowWindow(form->hwnd, show);
     UpdateWindow(form->hwnd);
     BOOL own_order = form->desc->tab_order != NULL && form->desc->tab_count > 0;

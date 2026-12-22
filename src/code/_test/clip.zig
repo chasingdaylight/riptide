@@ -7,7 +7,7 @@ const testing = std.testing;
 
 const picked = [_]Form.Control{
     .{ .id = 7, .kind = .label, .name = "prompt", .text = "Your \"name\":", .x = 16, .y = 20, .width = 80, .height = 20 },
-    .{ .id = 3, .kind = .button, .name = "close", .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .handlers = .init(.{ .click = "close", .change = "", .select = "" }) },
+    .{ .id = 3, .kind = .button, .name = "close", .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .handlers = .initDefault("", .{ .click = "close" }) },
 };
 
 fn expectSame(want: []const Form.Control, got: []const Form.Control) !void {

@@ -58,6 +58,8 @@ pub const resizeForm = properties.resizeForm;
 pub const setMinSize = properties.setMinSize;
 pub const handler = properties.handler;
 pub const setHandler = properties.setHandler;
+pub const formHandler = properties.formHandler;
+pub const setFormHandler = properties.setFormHandler;
 pub const setFlag = properties.setFlag;
 pub const setAlignment = properties.setAlignment;
 
@@ -69,6 +71,7 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
     const arena = session.arena.allocator();
     session.form.title = try arena.dupe(u8, form.title);
     session.form.prefix = try arena.dupe(u8, form.prefix);
+    for (&session.form.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
     session.form.controls = &.{};
     if (form.tab_order) |ids| session.form.tab_order = try arena.dupe(u32, ids);
     for (form.controls) |control| {

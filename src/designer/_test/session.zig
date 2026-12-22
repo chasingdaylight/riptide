@@ -110,3 +110,26 @@ test "settings a kind has, each one step" {
     try std.testing.expect(!session.controls.items[0].flags.contains(.disabled));
     try std.testing.expect(session.controls.items[0].flags.contains(.password));
 }
+
+test "the form's handlers, each one step, and the new events of controls" {
+    var form: Form = .{ .controls = &.{
+        .{ .kind = .listbox, .name = "items", .width = 40, .height = 20 },
+        .{ .kind = .combobox, .name = "choice", .width = 40, .height = 20 },
+    } };
+    form.handlers.set(.load, "start");
+    var session: Session = try .init(std.testing.allocator, &form);
+    defer session.deinit();
+    try std.testing.expectEqualStrings("start", session.formHandler(.load));
+    try session.setFormHandler(.resize, "relayout");
+    try std.testing.expectError(error.BadName, session.setFormHandler(.load, "while"));
+    try session.setHandler(0, .double_click, "open");
+    try std.testing.expectError(error.NoSuchEvent, session.setHandler(1, .double_click, "open"));
+    try session.setHandler(1, .lost_focus, "check");
+    try std.testing.expectEqual(null, session.current().problem());
+    try std.testing.expect(try session.undo());
+    try std.testing.expect(try session.undo());
+    try std.testing.expectEqualStrings("relayout", session.formHandler(.resize));
+    try std.testing.expect(try session.undo());
+    try std.testing.expectEqualStrings("", session.formHandler(.resize));
+    try std.testing.expectEqualStrings("start", session.formHandler(.load));
+}

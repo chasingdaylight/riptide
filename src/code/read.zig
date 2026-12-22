@@ -249,10 +249,8 @@ pub const Reader = struct {
             .default_button => c.flags.setPresent(.default_button, try self.boolean(value)),
             .sorted => c.flags.setPresent(.sorted, try self.boolean(value)),
             .alignment => c.alignment = literal.readTag(kinds.Alignment, self.language, self.text(value)) catch return self.fail(value, "an alignment is left, center or right, not {s}", .{self.text(value)}),
-            .click => c.handlers.set(.click, try self.handler(value)),
-            .change => c.handlers.set(.change, try self.handler(value)),
-            .select => c.handlers.set(.select, try self.handler(value)),
-            .title, .min_width, .min_height, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
+            .title, .min_width, .min_height, .load, .resize, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
@@ -317,10 +315,6 @@ pub const Reader = struct {
             }
         }
         if (controls.len > Form.max_controls) return self.fail(found.description, "more than {d} controls", .{Form.max_controls});
-        if (self.language == .c) {
-            const named: Form = .{ .controls = controls, .prefix = found.prefix };
-            if (named.cClash()) |clash| return self.fail(found.row_nodes[clash.control], "{f}", .{Form.Problem{ .c_clash = clash }});
-        }
 
         self.part = found.description_part;
         var values: []const Node = undefined;
@@ -334,6 +328,7 @@ pub const Reader = struct {
             .height => form.height = try self.number(u16, value),
             .min_width => form.min_width = try self.number(u16, value),
             .min_height => form.min_height = try self.number(u16, value),
+            inline .load, .resize => |f| form.handlers.set(@field(kinds.FormEvent, @tagName(f)), try self.handler(value)),
             // the finders checked them
             .controls, .count => {},
             .tab_order => tab_value = value,
@@ -354,6 +349,12 @@ pub const Reader = struct {
             tab_names = spans;
         }
         try self.tabCount(form.tab_order, tab_count, found.description);
+        if (self.language == .c) {
+            if (form.cClash()) |clash| {
+                self.part = found.rows.part;
+                return self.fail(found.row_nodes[clash.control], "{f}", .{Form.Problem{ .c_clash = clash }});
+            }
+        }
         return .{
             .language = self.language,
             .texts = self.texts,

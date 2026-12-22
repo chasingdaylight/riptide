@@ -42,6 +42,9 @@ pub const Control = struct {
     click: ?Handler = null,
     change: ?Handler = null,
     select: ?Handler = null,
+    double_click: ?Handler = null,
+    got_focus: ?Handler = null,
+    lost_focus: ?Handler = null,
 };
 
 /// A form's description: its window and its table
@@ -52,6 +55,10 @@ pub const Form = struct {
     /// The smallest the user may make the client area; 0 for no limit
     min_width: i32 = 0,
     min_height: i32 = 0,
+    /// The form's own events' handlers: its controls were made and the window
+    /// is about to be shown; its client area changed size while shown
+    load: ?Handler = null,
+    resize: ?Handler = null,
     controls: []const Control = &.{},
     /// The order the Tab key takes the controls in, by their places in the
     /// table (see `tabOrder`); empty for the table's order
@@ -107,6 +114,7 @@ pub const Instance = struct {
         _ = win32.AdjustWindowRectExForDpi(&rect, window_style, 0, window_ex_style, dpi);
         const made = win32.CreateWindowExW(window_ex_style, class_name, try wide(&title, self.desc.title), window_style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, null, instance, self);
         if (made == null) return error.CreateFailed;
+        if (self.desc.load) |load| load(self);
         _ = win32.ShowWindow(self.hwnd, show);
         _ = win32.UpdateWindow(self.hwnd);
         _ = win32.SetFocus(if (self.desc.tab_order.len == 0) win32.GetNextDlgTabItem(self.hwnd, null, 0) else self.tabStop(null, false));
@@ -190,20 +198,26 @@ const Info = struct {
     click: ?u32 = null,
     change: ?u32 = null,
     select: ?u32 = null,
+    double_click: ?u32 = null,
+    got_focus: ?u32 = null,
+    lost_focus: ?u32 = null,
+    /// The style it needs to send the last three events, if it needs one
+    notify: u32 = 0,
 };
 
 fn info(kind: Kind) Info {
     const tabstop = bits(win32.WS_TABSTOP);
     const edge = bits(win32.WS_EX_CLIENTEDGE);
+    const notify = bits(win32.BS_NOTIFY);
     return switch (kind) {
-        .label => .{ .class = "STATIC", .style = bits(win32.SS_LEFT) },
-        .button => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_PUSHBUTTON), .click = win32.BN_CLICKED },
-        .checkbox => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_AUTOCHECKBOX), .click = win32.BN_CLICKED },
-        .radio => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_AUTORADIOBUTTON), .click = win32.BN_CLICKED },
+        .label => .{ .class = "STATIC", .style = bits(win32.SS_LEFT), .double_click = win32.STN_DBLCLK, .notify = bits(win32.SS_NOTIFY) },
+        .button => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_PUSHBUTTON), .click = win32.BN_CLICKED, .got_focus = win32.BN_SETFOCUS, .lost_focus = win32.BN_KILLFOCUS, .notify = notify },
+        .checkbox => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_AUTOCHECKBOX), .click = win32.BN_CLICKED, .got_focus = win32.BN_SETFOCUS, .lost_focus = win32.BN_KILLFOCUS, .notify = notify },
+        .radio => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_AUTORADIOBUTTON), .click = win32.BN_CLICKED, .got_focus = win32.BN_SETFOCUS, .lost_focus = win32.BN_KILLFOCUS, .notify = notify },
         .groupbox => .{ .class = "BUTTON", .style = bits(win32.BS_GROUPBOX) },
-        .textbox => .{ .class = "EDIT", .style = tabstop | bits(win32.ES_AUTOHSCROLL), .ex_style = edge, .change = win32.EN_CHANGE },
-        .listbox => .{ .class = "LISTBOX", .style = tabstop | bits(win32.WS_VSCROLL) | bits(win32.LBS_NOTIFY) | bits(win32.LBS_NOINTEGRALHEIGHT), .ex_style = edge, .select = win32.LBN_SELCHANGE },
-        .combobox => .{ .class = "COMBOBOX", .style = tabstop | bits(win32.WS_VSCROLL) | bits(win32.CBS_DROPDOWNLIST), .select = win32.CBN_SELCHANGE },
+        .textbox => .{ .class = "EDIT", .style = tabstop | bits(win32.ES_AUTOHSCROLL), .ex_style = edge, .change = win32.EN_CHANGE, .got_focus = win32.EN_SETFOCUS, .lost_focus = win32.EN_KILLFOCUS },
+        .listbox => .{ .class = "LISTBOX", .style = tabstop | bits(win32.WS_VSCROLL) | bits(win32.LBS_NOTIFY) | bits(win32.LBS_NOINTEGRALHEIGHT), .ex_style = edge, .select = win32.LBN_SELCHANGE, .double_click = win32.LBN_DBLCLK, .got_focus = win32.LBN_SETFOCUS, .lost_focus = win32.LBN_KILLFOCUS },
+        .combobox => .{ .class = "COMBOBOX", .style = tabstop | bits(win32.WS_VSCROLL) | bits(win32.CBS_DROPDOWNLIST), .select = win32.CBN_SELCHANGE, .got_focus = win32.CBN_SETFOCUS, .lost_focus = win32.CBN_KILLFOCUS },
     };
 }
 
@@ -212,6 +226,7 @@ fn styleOf(row: *const Control) u32 {
     var style = bits(win32.WS_CHILD) | info(row.kind).style;
     if (!row.hidden) style |= bits(win32.WS_VISIBLE);
     if (row.disabled) style |= bits(win32.WS_DISABLED);
+    if (row.double_click != null or row.got_focus != null or row.lost_focus != null) style |= info(row.kind).notify;
     switch (row.kind) {
         .label => style |= switch (row.alignment) {
             .left => bits(win32.SS_LEFT),
@@ -325,6 +340,9 @@ fn handler(form: *const Instance, index: usize, code: u32) ?Handler {
     if (kind.click == code) return row.click;
     if (kind.change == code) return row.change;
     if (kind.select == code) return row.select;
+    if (kind.double_click == code) return row.double_click;
+    if (kind.got_focus == code) return row.got_focus;
+    if (kind.lost_focus == code) return row.lost_focus;
     return null;
 }
 
@@ -357,6 +375,9 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_DPICHANGED => {
             rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
             return 0;
+        },
+        win32.WM_SIZE => if (form.desc.resize) |resize| {
+            if (win32.IsWindowVisible(hwnd) != 0) resize(form);
         },
         win32.WM_GETMINMAXINFO => {
             minimum(form, @ptrFromInt(@as(usize, @bitCast(lparam))));

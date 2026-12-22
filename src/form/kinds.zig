@@ -26,6 +26,20 @@ pub const Event = enum {
     change,
     /// Another entry was selected
     select,
+    /// The control was double-clicked
+    double_click,
+    /// The control took the keyboard focus
+    got_focus,
+    /// The control gave up the keyboard focus
+    lost_focus,
+};
+
+/// What a form can tell the project
+pub const FormEvent = enum {
+    /// The form's controls were made, and the window is about to be shown
+    load,
+    /// The window's client area changed size while it was shown
+    resize,
 };
 
 /// A setting a control may have besides its name, text, place and handlers;
@@ -120,19 +134,19 @@ pub fn style(kind: Kind, flags: Flags, alignment: Alignment) u32 {
 
 // in the order of Kind's tags
 const table = [_]Info{
-    .{ .label = "Label", .class = "STATIC", .style = 0, .aligns = true, .width = 100, .height = 20 },
+    .{ .label = "Label", .class = "STATIC", .style = 0, .events = &.{.double_click}, .aligns = true, .width = 100, .height = 20 },
     // BS_PUSHBUTTON
-    .{ .label = "Button", .class = "BUTTON", .style = ws_tabstop, .events = &.{.click}, .flags = &.{.default_button}, .width = 88, .height = 26 },
+    .{ .label = "Button", .class = "BUTTON", .style = ws_tabstop, .events = &.{ .click, .got_focus, .lost_focus }, .flags = &.{.default_button}, .width = 88, .height = 26 },
     // BS_AUTOCHECKBOX
-    .{ .label = "Check box", .class = "BUTTON", .style = ws_tabstop | 0x0003, .events = &.{.click}, .width = 120, .height = 20 },
+    .{ .label = "Check box", .class = "BUTTON", .style = ws_tabstop | 0x0003, .events = &.{ .click, .got_focus, .lost_focus }, .width = 120, .height = 20 },
     // BS_AUTORADIOBUTTON
-    .{ .label = "Radio button", .class = "BUTTON", .style = ws_tabstop | 0x0009, .events = &.{.click}, .width = 120, .height = 20 },
+    .{ .label = "Radio button", .class = "BUTTON", .style = ws_tabstop | 0x0009, .events = &.{ .click, .got_focus, .lost_focus }, .width = 120, .height = 20 },
     // BS_GROUPBOX
     .{ .label = "Group box", .class = "BUTTON", .style = 0x0007, .width = 200, .height = 120 },
     // ES_AUTOHSCROLL
-    .{ .label = "Text box", .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{.change}, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
+    .{ .label = "Text box", .class = "EDIT", .style = ws_tabstop | 0x0080, .ex_style = ws_ex_clientedge, .events = &.{ .change, .got_focus, .lost_focus }, .flags = &.{ .read_only, .password, .multiline }, .width = 160, .height = 23 },
     // LBS_NOTIFY, LBS_NOINTEGRALHEIGHT
-    .{ .label = "List box", .class = "LISTBOX", .style = ws_tabstop | ws_vscroll | 0x0001 | 0x0100, .ex_style = ws_ex_clientedge, .events = &.{.select}, .flags = &.{.sorted}, .width = 160, .height = 100 },
+    .{ .label = "List box", .class = "LISTBOX", .style = ws_tabstop | ws_vscroll | 0x0001 | 0x0100, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 100 },
     // CBS_DROPDOWNLIST
-    .{ .label = "Combo box", .class = "COMBOBOX", .style = ws_tabstop | ws_vscroll | 0x0003, .events = &.{.select}, .flags = &.{.sorted}, .width = 160, .height = 200 },
+    .{ .label = "Combo box", .class = "COMBOBOX", .style = ws_tabstop | ws_vscroll | 0x0003, .events = &.{ .select, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 200 },
 };

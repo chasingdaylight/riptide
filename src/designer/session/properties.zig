@@ -1,5 +1,5 @@
 //! The properties of the session's form and its controls: names, texts,
-//! the form's size and the handlers of events
+//! the form's size and the handlers of events, the form's and the controls'
 
 const std = @import("std");
 
@@ -60,6 +60,20 @@ pub fn setHandler(session: *Session, index: usize, event: kinds.Event, function:
     if (!control.kind.info().has(event)) return error.NoSuchEvent;
     if (function.len != 0 and !Form.isName(function)) return error.BadName;
     control.handlers.set(event, try session.arena.allocator().dupe(u8, function));
+    try session.commitKept();
+}
+
+/// The name of the function that handles the form's `event`; empty for none
+pub fn formHandler(session: *const Session, event: kinds.FormEvent) []const u8 {
+    return session.form.handlers.get(event);
+}
+
+/// Names the function that handles the form's `event`; an empty name takes
+/// the handler away
+pub fn setFormHandler(session: *Session, event: kinds.FormEvent, function: []const u8) error{ BadName, OutOfMemory }!void {
+    if (std.mem.eql(u8, session.form.handlers.get(event), function)) return;
+    if (function.len != 0 and !Form.isName(function)) return error.BadName;
+    session.form.handlers.set(event, try session.arena.allocator().dupe(u8, function));
     try session.commitKept();
 }
 

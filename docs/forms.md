@@ -74,7 +74,7 @@ const RiptideFormDesc hello_form = {
 };
 ```
 
-The header holds the enumeration, whose last name is the number of controls (`HELLO_COUNT`), and a declaration of each function the table names; the source holds the table, a `RiptideControl` array sized by that last name, each row under its control's name, and the description, a `RiptideFormDesc`. The names of new controls begin with the count's name without its `COUNT` (`HELLO_`).
+The header holds the enumeration, whose last name is the number of controls (`HELLO_COUNT`), and a declaration of each function the description or the table names; the source holds the table, a `RiptideControl` array sized by that last name, each row under its control's name, and the description, a `RiptideFormDesc`. The names of new controls begin with the count's name without its `COUNT` (`HELLO_`).
 
 ### Fields
 
@@ -85,6 +85,8 @@ The description's fields:
 | `title` | The window's title | empty |
 | `width`, `height` | The size of the window's client area | 480 by 320 |
 | `min_width`, `min_height` | The smallest the user may make the client area | no limit (0) |
+| `load` | The function called once the form's controls are made, before the window is first shown | none |
+| `resize` | The function called when the client area changed size while the window is shown | none |
 | `controls` | The table | required |
 | `count` | C only: the enumeration's last name | required in C |
 | `tab_order` | The order the Tab key takes the controls in: each control's name once, `riptide_form.tabOrder(Control, &.{ .name, ... })` in Zig, `(const int[]){HELLO_NAME, ...}` in C | the rows' order |
@@ -105,9 +107,9 @@ A row's fields:
 | `default_button` | A button that Enter presses; the first such button when there are several | `false` |
 | `sorted` | A list or drop-down list keeps its entries sorted | `false` |
 | `alignment` | How a label lines up its text: `.left`, `.center`, `.right` (`RIPTIDE_LEFT`, `RIPTIDE_CENTER`, `RIPTIDE_RIGHT`) | left |
-| `click`, `change`, `select` | The function that handles the event | none: the event does nothing |
+| `click`, `change`, `select`, `double_click`, `got_focus`, `lost_focus` | The function that handles the event: a click, a change of the text, another entry selected, a double click, the keyboard focus taken or given up | none: the event does nothing |
 
-Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal; `true` or `false`), a kind or an alignment (`.label`; `RIPTIDE_LABEL`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name. In C, where a control's name and a function's share one namespace, no control has the name of a function the table names, nor the count's; the designer does not save such a form, and the reader says where it is. A clash with a name of the C library or of Windows is the C compiler's to report.
+Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal; `true` or `false`), a kind or an alignment (`.label`; `RIPTIDE_LABEL`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name. In C, where a control's name and a function's share one namespace, no control has the name of a function the description or the table names, nor the count's; the designer does not save such a form, and the reader says where it is. A clash with a name of the C library or of Windows is the C compiler's to report.
 
 A setting belongs to the kinds the table below gives it to, and `disabled` and `hidden` to every kind; a setting on another kind is an error. The designer writes a setting only when it is on, or for `alignment` when it is not left.
 
@@ -115,14 +117,16 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 
 | Zig `kind` | C `kind` | Control | Window class | Events | Settings besides `disabled` and `hidden` |
 | --- | --- | --- | --- | --- | --- |
-| `.label` | `RIPTIDE_LABEL` | Text | `STATIC` | | `alignment` |
-| `.button` | `RIPTIDE_BUTTON` | Push button | `BUTTON` | `click` | `default_button` |
-| `.checkbox` | `RIPTIDE_CHECKBOX` | Check box | `BUTTON` | `click` | |
-| `.radio` | `RIPTIDE_RADIO` | Radio button | `BUTTON` | `click` | |
+| `.label` | `RIPTIDE_LABEL` | Text | `STATIC` | `double_click` | `alignment` |
+| `.button` | `RIPTIDE_BUTTON` | Push button | `BUTTON` | `click`, `got_focus`, `lost_focus` | `default_button` |
+| `.checkbox` | `RIPTIDE_CHECKBOX` | Check box | `BUTTON` | `click`, `got_focus`, `lost_focus` | |
+| `.radio` | `RIPTIDE_RADIO` | Radio button | `BUTTON` | `click`, `got_focus`, `lost_focus` | |
 | `.groupbox` | `RIPTIDE_GROUPBOX` | Group box | `BUTTON` | | |
-| `.textbox` | `RIPTIDE_TEXTBOX` | Editable text | `EDIT` | `change` | `read_only`, `password`, `multiline` |
-| `.listbox` | `RIPTIDE_LISTBOX` | List | `LISTBOX` | `select` | `sorted` |
-| `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select` | `sorted` |
+| `.textbox` | `RIPTIDE_TEXTBOX` | Editable text | `EDIT` | `change`, `got_focus`, `lost_focus` | `read_only`, `password`, `multiline` |
+| `.listbox` | `RIPTIDE_LISTBOX` | List | `LISTBOX` | `select`, `double_click`, `got_focus`, `lost_focus` | `sorted` |
+| `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select`, `got_focus`, `lost_focus` | `sorted` |
+
+A label sends `double_click`, and a button, check box or radio button its focus events, only when its row names a handler for one of those: the standard files then give it `SS_NOTIFY` or `BS_NOTIFY`; a label with `SS_NOTIFY` takes the mouse, which otherwise goes to the form.
 
 ## How the designer reads and writes it
 
@@ -134,7 +138,7 @@ It saves by editing the text where the form changed, and leaves everything else 
 - a renamed control changes its name in the enumeration, and in C its row's name;
 - a new control adds a name to the enumeration and a row to the table, after the others; a removed one takes its name and row out; a control moved in the drawing order moves its name and row;
 - the tab order's list is edited as the enumeration is: a renamed control changes its name in it, a new one is added at its end, a removed one taken out, a reordered list moves its names with their comments, and C's count follows; the designer adds the list, after the last field before it, the first time a change needs one (a new tab order, or a control moved in the drawing order of a form whose tab order was its rows'), and takes it out when the form loses its last control;
-- in C, a function the table names for the first time is declared in the header, after the last declaration, and the declaration of one the table no longer names is taken out.
+- in C, a function the description or the table names for the first time is declared in the header, after the last declaration, and the declaration of one they no longer name is taken out.
 
 A comment belongs to the name or the row it stands on or directly above, and moves or goes with it. A list written on one line (Zig's `enum { prompt, name, close }`) is kept on one line; when a comment stands between two of its items, its items can be renamed but none added, removed or moved, and the designer says so and saves nothing. Before it writes, the designer reads what it would write and compares it with the form; when they differ, it saves nothing. A new form is written from a template, in the layout of the examples above.
 
@@ -146,9 +150,9 @@ They give, the same in both languages:
 
 - the types a table is made of: the kinds of control, the alignments, a row, a form's description;
 - a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
-- `create`, which makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, and shows it, and `run`, the message loop, which returns the exit code;
+- `create`, which makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, and shows the window, and `run`, the message loop, which returns the exit code;
 - with a tab order of its own, `run` moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does, and `create` gives the focus to the first such; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in;
-- the window procedure, which calls the function a control's row names for the event that happened, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
+- the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
 

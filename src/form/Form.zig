@@ -15,6 +15,8 @@ height: u16 = 320,
 /// The smallest the user may make the client area; 0 for no limit
 min_width: u16 = 0,
 min_height: u16 = 0,
+/// The functions that handle the form's own events
+handlers: FormHandlers = .initFill(""),
 /// What the names of new controls begin with: C's carry the form's prefix
 /// in capitals (`HELLO_BUTTON1`), Zig's none (`button1`)
 prefix: []const u8 = "",
@@ -25,6 +27,8 @@ tab_order: ?[]const u32 = null,
 
 /// The name of the function that handles each event; empty for none
 pub const Handlers = std.EnumArray(kinds.Event, []const u8);
+/// The name of the function that handles each of the form's own events; empty for none
+pub const FormHandlers = std.EnumArray(kinds.FormEvent, []const u8);
 
 pub const Control = struct {
     /// Which control this is while the form is edited, the same through
@@ -99,9 +103,9 @@ pub const Clash = struct {
 };
 
 /// What keeps the form from being written as C besides `problem`: a name
-/// of a control that a control's handler also has, or that is the count
-/// (the prefix and `COUNT`). The C compiler reports other clashes, with
-/// the C library's names or Windows's.
+/// of a control that a handler, the form's or a control's, also has, or
+/// that is the count (the prefix and `COUNT`). The C compiler reports other
+/// clashes, with the C library's names or Windows's.
 pub fn cClash(form: *const Form) ?Clash {
     for (form.controls, 0..) |*control, i| {
         if (form.prefix.len != 0 and std.mem.startsWith(u8, control.name, form.prefix) and std.mem.eql(u8, control.name[form.prefix.len..], "COUNT")) {
@@ -111,6 +115,10 @@ pub fn cClash(form: *const Form) ?Clash {
             if (function.len != 0 and form.find(function) != null) return .{ .control = i, .name = function, .with = .function };
         }
     }
+    for (form.handlers.values) |function| {
+        if (function.len == 0) continue;
+        if (form.find(function)) |i| return .{ .control = i, .name = function, .with = .function };
+    }
     return null;
 }
 
@@ -118,6 +126,9 @@ pub fn cClash(form: *const Form) ?Clash {
 pub fn problem(form: *const Form) ?Problem {
     if (!std.unicode.utf8ValidateSlice(form.title)) return .{ .bad_text = "" };
     if (form.controls.len > max_controls) return .too_many_controls;
+    for (form.handlers.values) |function| {
+        if (function.len != 0 and !isName(function)) return .{ .bad_name = function };
+    }
     for (form.controls, 0..) |*control, i| {
         if (controlProblem(control)) |p| return p;
         for (form.controls[0..i]) |*earlier| {
@@ -162,6 +173,9 @@ pub fn find(form: *const Form, name: []const u8) ?usize {
 pub fn same(a: *const Form, b: *const Form) bool {
     if (!std.mem.eql(u8, a.title, b.title) or a.width != b.width or a.height != b.height) return false;
     if (a.min_width != b.min_width or a.min_height != b.min_height) return false;
+    for (a.handlers.values, b.handlers.values) |x, y| {
+        if (!std.mem.eql(u8, x, y)) return false;
+    }
     if (a.controls.len != b.controls.len) return false;
     for (a.controls, b.controls) |*x, *y| {
         if (!sameControl(x, y)) return false;

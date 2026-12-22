@@ -5,24 +5,11 @@ const Source = @import("../Source.zig");
 const files = @import("../files.zig");
 const read = @import("../read.zig");
 
-const examples_dir = @import("build_options").examples_dir;
 const testing = std.testing;
 
-fn example(arena: std.mem.Allocator, path: []const u8) !Source {
-    const io = testing.io;
-    var dir = try std.Io.Dir.cwd().openDir(io, examples_dir, .{});
-    defer dir.close(io);
-    const where = try files.paths(arena, path);
-    var diagnostic: read.Diagnostic = .{};
-    return files.load(arena, io, dir, &where, &diagnostic);
-}
-
-/// `text` with its one `old` replaced by `new`
-fn replace(arena: std.mem.Allocator, text: []const u8, old: []const u8, new: []const u8) ![]const u8 {
-    const at = std.mem.find(u8, text, old) orelse return error.TestExpectedFound;
-    if (std.mem.find(u8, text[at + 1 ..], old) != null) return error.TestExpectedOnce;
-    return std.mem.concat(arena, u8, &.{ text[0..at], new, text[at + old.len ..] });
-}
+const common = @import("common.zig");
+const example = common.example;
+const replace = common.replace;
 
 /// Expects the source with `old` replaced by `new` not to read, saying `message`
 fn expectUnreadable(source: *const Source, part: usize, old: []const u8, new: []const u8, message: []const u8) !void {
