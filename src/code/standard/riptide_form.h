@@ -5,6 +5,7 @@
 #ifndef RIPTIDE_FORM_H
 #define RIPTIDE_FORM_H
 
+#include <stdbool.h>
 #include <windows.h>
 
 // The kinds of control a form's table holds
@@ -18,6 +19,13 @@ typedef enum RiptideKind {
     RIPTIDE_LISTBOX,
     RIPTIDE_COMBOBOX,
 } RiptideKind;
+
+// How a label lines up its text
+typedef enum RiptideAlignment {
+    RIPTIDE_LEFT,
+    RIPTIDE_CENTER,
+    RIPTIDE_RIGHT,
+} RiptideAlignment;
 
 typedef struct RiptideForm RiptideForm;
 
@@ -33,6 +41,19 @@ typedef struct RiptideControl {
     int y;
     int width;
     int height;
+    // settings, each off unless the row turns it on: grayed, not shown
+    bool disabled;
+    bool hidden;
+    // a text box's: its text cannot be edited, is shown as dots, has several lines
+    bool read_only;
+    bool password;
+    bool multiline;
+    // a button's: Enter presses it
+    bool default_button;
+    // a list's or combo box's: its entries are kept sorted
+    bool sorted;
+    // a label's
+    RiptideAlignment alignment;
     // the events' handlers; a row that names none does nothing for the event
     RiptideHandler click;
     RiptideHandler change;
@@ -44,6 +65,9 @@ typedef struct RiptideFormDesc {
     const WCHAR *title;
     int width;
     int height;
+    // the smallest the user may make the client area; 0 for no limit
+    int min_width;
+    int min_height;
     const RiptideControl *controls;
     int count;
     // the order the Tab key takes the controls in, by their places in the

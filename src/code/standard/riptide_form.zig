@@ -10,6 +10,9 @@ const win32 = @import("win32").everything;
 /// The kinds of control a form's table holds
 pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox };
 
+/// How a label lines up its text
+pub const Alignment = enum { left, center, right };
+
 /// A function that handles an event of a form's control
 pub const Handler = *const fn (form: *Instance) void;
 
@@ -22,6 +25,19 @@ pub const Control = struct {
     y: i32 = 0,
     width: i32,
     height: i32,
+    /// Settings, each off unless the row turns it on: grayed, not shown
+    disabled: bool = false,
+    hidden: bool = false,
+    /// A text box's: its text cannot be edited, is shown as dots, has several lines
+    read_only: bool = false,
+    password: bool = false,
+    multiline: bool = false,
+    /// A button's: Enter presses it
+    default_button: bool = false,
+    /// A list's or combo box's: its entries are kept sorted
+    sorted: bool = false,
+    /// A label's
+    alignment: Alignment = .left,
     /// The events' handlers; a row that names none does nothing for the event
     click: ?Handler = null,
     change: ?Handler = null,
@@ -33,6 +49,9 @@ pub const Form = struct {
     title: []const u8 = "",
     width: i32 = 480,
     height: i32 = 320,
+    /// The smallest the user may make the client area; 0 for no limit
+    min_width: i32 = 0,
+    min_height: i32 = 0,
     controls: []const Control = &.{},
     /// The order the Tab key takes the controls in, by their places in the
     /// table (see `tabOrder`); empty for the table's order
@@ -85,8 +104,8 @@ pub const Instance = struct {
         var title: [max_text:0]u16 = undefined;
         const dpi = win32.GetDpiForSystem();
         var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scale(self.desc.width, dpi), .bottom = scale(self.desc.height, dpi) };
-        _ = win32.AdjustWindowRectExForDpi(&rect, win32.WS_OVERLAPPEDWINDOW, 0, win32.WS_EX_CONTROLPARENT, dpi);
-        const made = win32.CreateWindowExW(win32.WS_EX_CONTROLPARENT, class_name, try wide(&title, self.desc.title), win32.WS_OVERLAPPEDWINDOW, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, null, instance, self);
+        _ = win32.AdjustWindowRectExForDpi(&rect, window_style, 0, window_ex_style, dpi);
+        const made = win32.CreateWindowExW(window_ex_style, class_name, try wide(&title, self.desc.title), window_style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, null, instance, self);
         if (made == null) return error.CreateFailed;
         _ = win32.ShowWindow(self.hwnd, show);
         _ = win32.UpdateWindow(self.hwnd);
@@ -154,6 +173,8 @@ pub const Instance = struct {
 };
 
 const class_name = std.unicode.utf8ToUtf16LeStringLiteral("RiptideForm");
+const window_style = win32.WS_OVERLAPPEDWINDOW;
+const window_ex_style = win32.WS_EX_CONTROLPARENT;
 /// The ID of a form's first control; the others follow in the table's order
 const first_id = 1001;
 /// The longest text of a control or title, in UTF-16 units
@@ -186,6 +207,45 @@ fn info(kind: Kind) Info {
     };
 }
 
+/// The window styles of the control in `row`
+fn styleOf(row: *const Control) u32 {
+    var style = bits(win32.WS_CHILD) | info(row.kind).style;
+    if (!row.hidden) style |= bits(win32.WS_VISIBLE);
+    if (row.disabled) style |= bits(win32.WS_DISABLED);
+    switch (row.kind) {
+        .label => style |= switch (row.alignment) {
+            .left => bits(win32.SS_LEFT),
+            .center => bits(win32.SS_CENTER),
+            .right => bits(win32.SS_RIGHT),
+        },
+        .textbox => {
+            if (row.read_only) style |= bits(win32.ES_READONLY);
+            if (row.password) style |= bits(win32.ES_PASSWORD);
+            // scrolls down instead of across
+            if (row.multiline) style = (style & ~bits(win32.ES_AUTOHSCROLL)) | bits(win32.ES_MULTILINE) | bits(win32.ES_AUTOVSCROLL) | bits(win32.ES_WANTRETURN) | bits(win32.WS_VSCROLL);
+        },
+        .button => if (row.default_button) {
+            style |= bits(win32.BS_DEFPUSHBUTTON);
+        },
+        .listbox => if (row.sorted) {
+            style |= bits(win32.LBS_SORT);
+        },
+        .combobox => if (row.sorted) {
+            style |= bits(win32.CBS_SORT);
+        },
+        else => {},
+    }
+    return style;
+}
+
+/// The place in the table of the button Enter presses, if a row says one
+fn defaultButton(form: *const Instance) ?usize {
+    for (form.desc.controls, 0..) |*row, i| {
+        if (row.kind == .button and row.default_button) return i;
+    }
+    return null;
+}
+
 /// A style or flag as a number, whichever of zigwin32's types it has
 fn bits(style: anytype) u32 {
     const T = @TypeOf(style);
@@ -212,19 +272,49 @@ fn wide(buf: *[max_text:0]u16, text: []const u8) error{ TextTooLong, InvalidUtf8
 /// Makes the controls of the table; false when one could not be made
 fn controls(form: *Instance) bool {
     const dpi = win32.GetDpiForWindow(form.hwnd);
-    form.font = win32.CreateFontW(-win32.MulDiv(font_points, @intCast(dpi), 72), 0, 0, 0, @intCast(bits(win32.FW_NORMAL)), 0, 0, 0, bits(win32.DEFAULT_CHARSET), bits(win32.OUT_DEFAULT_PRECIS), bits(win32.CLIP_DEFAULT_PRECIS), bits(win32.CLEARTYPE_QUALITY), bits(win32.DEFAULT_PITCH) | bits(win32.FF_DONTCARE), std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"));
+    form.font = makeFont(dpi);
     const instance: ?win32.HINSTANCE = @ptrFromInt(@as(usize, @bitCast(win32.GetWindowLongPtrW(form.hwnd, win32.GWLP_HINSTANCE))));
     var class: [max_text:0]u16 = undefined;
     var text: [max_text:0]u16 = undefined;
     for (form.desc.controls, form.controls[0..form.desc.controls.len], 0..) |*row, *hwnd, i| {
         const kind = info(row.kind);
-        const style = bits(win32.WS_CHILD) | bits(win32.WS_VISIBLE) | kind.style;
+        const style = styleOf(row);
         const id: usize = first_id + i;
         hwnd.* = win32.CreateWindowExW(@bitCast(kind.ex_style), wide(&class, kind.class) catch return false, wide(&text, row.text) catch return false, @bitCast(style), scale(row.x, dpi), scale(row.y, dpi), scale(row.width, dpi), scale(row.height, dpi), form.hwnd, @ptrFromInt(id), instance, null);
         if (hwnd.* == null) return false;
         _ = win32.SendMessageW(hwnd.*, win32.WM_SETFONT, @intFromPtr(form.font), 1);
     }
     return true;
+}
+
+/// The controls' font at `dpi`
+fn makeFont(dpi: u32) ?win32.HFONT {
+    return win32.CreateFontW(-win32.MulDiv(font_points, @intCast(dpi), 72), 0, 0, 0, @intCast(bits(win32.FW_NORMAL)), 0, 0, 0, bits(win32.DEFAULT_CHARSET), bits(win32.OUT_DEFAULT_PRECIS), bits(win32.CLIP_DEFAULT_PRECIS), bits(win32.CLEARTYPE_QUALITY), bits(win32.DEFAULT_PITCH) | bits(win32.FF_DONTCARE), std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"));
+}
+
+/// Follows a change of the window's DPI: makes the font again, places the
+/// controls for the new DPI and takes the rectangle Windows suggests
+fn rescale(form: *Instance, dpi: u32, suggested: *const win32.RECT) void {
+    const made = makeFont(dpi);
+    const windows = form.controls[0..form.desc.controls.len];
+    for (form.desc.controls, windows) |*row, hwnd| {
+        _ = win32.SendMessageW(hwnd, win32.WM_SETFONT, @intFromPtr(made), 1);
+        _ = win32.SetWindowPos(hwnd, null, scale(row.x, dpi), scale(row.y, dpi), scale(row.width, dpi), scale(row.height, dpi), .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    }
+    if (form.font) |old| _ = win32.DeleteObject(old);
+    form.font = made;
+    _ = win32.SetWindowPos(form.hwnd, null, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+}
+
+/// Keeps the window no smaller than the form's minimum client area
+fn minimum(form: *const Instance, limits: *win32.MINMAXINFO) void {
+    const desc = form.desc;
+    if (desc.min_width <= 0 and desc.min_height <= 0) return;
+    const dpi = win32.GetDpiForWindow(form.hwnd);
+    var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scale(desc.min_width, dpi), .bottom = scale(desc.min_height, dpi) };
+    _ = win32.AdjustWindowRectExForDpi(&rect, window_style, 0, window_ex_style, dpi);
+    if (desc.min_width > 0) limits.ptMinTrackSize.x = rect.right - rect.left;
+    if (desc.min_height > 0) limits.ptMinTrackSize.y = rect.bottom - rect.top;
 }
 
 /// The handler the row at `index` names for the notification `code`, if any
@@ -259,6 +349,18 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
                     return 0;
                 }
             }
+        },
+        // IsDialogMessage asks which button Enter presses
+        win32.DM_GETDEFID => if (defaultButton(form)) |i| {
+            return @intCast((win32.DC_HASDEFID << 16) | (first_id + i));
+        },
+        win32.WM_DPICHANGED => {
+            rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
+            return 0;
+        },
+        win32.WM_GETMINMAXINFO => {
+            minimum(form, @ptrFromInt(@as(usize, @bitCast(lparam))));
+            return 0;
         },
         win32.WM_DESTROY => {
             if (form.font) |font| _ = win32.DeleteObject(font);

@@ -7,7 +7,7 @@ static const RiptideControl hello_controls[HELLO_COUNT] = {
     [HELLO_NAME] = { .kind = RIPTIDE_TEXTBOX, .x = 100, .y = 17, .width = 224, .height = 23, .change = hello_greet },
     // read when the name changes; a click alone does nothing
     [HELLO_LOUD] = { .kind = RIPTIDE_CHECKBOX, .text = L"In capitals", .x = 100, .y = 50, .width = 120, .height = 20 },
-    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L"Hello!", .x = 16, .y = 84, .width = 308, .height = 20 },
+    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L"Hello!", .x = 16, .y = 84, .width = 308, .height = 20, .alignment = RIPTIDE_CENTER },
     [HELLO_CLOSE] = { .kind = RIPTIDE_BUTTON, .text = L"Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = hello_close },
 };
 
@@ -15,6 +15,8 @@ const RiptideFormDesc hello_form = {
     .title = L"Hello from RIPTIDE",
     .width = 340,
     .height = 150,
+    .min_width = 340,
+    .min_height = 150,
     .controls = hello_controls,
     .count = HELLO_COUNT,
     .tab_order = (const int[]){HELLO_PROMPT, HELLO_NAME, HELLO_LOUD, HELLO_GREETING, HELLO_CLOSE},

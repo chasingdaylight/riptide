@@ -196,6 +196,10 @@ pub const Reader = struct {
         };
     }
 
+    fn boolean(self: *Reader, node: Node) Error!bool {
+        return literal.readBoolean(self.text(node)) catch self.fail(node, "true or false was expected, not {s}", .{self.text(node)});
+    }
+
     fn kind(self: *Reader, node: Node) Error!kinds.Kind {
         return literal.readKind(self.language, self.text(node)) catch self.fail(node, "no kind of control is named {s}", .{self.text(node)});
     }
@@ -237,10 +241,18 @@ pub const Reader = struct {
                 c.height = try self.number(u16, value);
                 has_size += 1;
             },
+            .disabled => c.flags.setPresent(.disabled, try self.boolean(value)),
+            .hidden => c.flags.setPresent(.hidden, try self.boolean(value)),
+            .read_only => c.flags.setPresent(.read_only, try self.boolean(value)),
+            .password => c.flags.setPresent(.password, try self.boolean(value)),
+            .multiline => c.flags.setPresent(.multiline, try self.boolean(value)),
+            .default_button => c.flags.setPresent(.default_button, try self.boolean(value)),
+            .sorted => c.flags.setPresent(.sorted, try self.boolean(value)),
+            .alignment => c.alignment = literal.readTag(kinds.Alignment, self.language, self.text(value)) catch return self.fail(value, "an alignment is left, center or right, not {s}", .{self.text(value)}),
             .click => c.handlers.set(.click, try self.handler(value)),
             .change => c.handlers.set(.change, try self.handler(value)),
             .select => c.handlers.set(.select, try self.handler(value)),
-            .title, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            .title, .min_width, .min_height, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
@@ -320,6 +332,8 @@ pub const Reader = struct {
             .title => form.title = try self.string(value),
             .width => form.width = try self.number(u16, value),
             .height => form.height = try self.number(u16, value),
+            .min_width => form.min_width = try self.number(u16, value),
+            .min_height => form.min_height = try self.number(u16, value),
             // the finders checked them
             .controls, .count => {},
             .tab_order => tab_value = value,

@@ -77,3 +77,36 @@ test "a new control is named after the form's prefix and never takes an ID again
     try std.testing.expect(try session.undo());
     try std.testing.expectEqual(6, session.controls.items[try session.add(.label, 0, 0)].id);
 }
+
+test "the form's minimum size is one step" {
+    var session: Session = try .init(std.testing.allocator, &.{});
+    defer session.deinit();
+    try session.setMinSize(200, -5);
+    try std.testing.expectEqual(200, session.form.min_width);
+    try std.testing.expectEqual(0, session.form.min_height);
+    try std.testing.expect(session.dirty());
+    try std.testing.expect(try session.undo());
+    try std.testing.expectEqual(0, session.form.min_width);
+    try std.testing.expect(!session.dirty());
+}
+
+test "settings a kind has, each one step" {
+    const form: Form = .{ .controls = &.{
+        .{ .kind = .textbox, .name = "name", .width = 40, .height = 20 },
+        .{ .kind = .label, .name = "hint", .width = 40, .height = 20 },
+    } };
+    var session: Session = try .init(std.testing.allocator, &form);
+    defer session.deinit();
+    try session.setFlag(0, .password, true);
+    try session.setFlag(0, .disabled, true);
+    try std.testing.expectError(error.NoSuchFlag, session.setFlag(0, .sorted, true));
+    try std.testing.expectError(error.NoSuchFlag, session.setFlag(1, .password, true));
+    try std.testing.expectError(error.NoAlignment, session.setAlignment(0, .right));
+    try session.setAlignment(1, .center);
+    try std.testing.expectEqual(null, session.current().problem());
+    try std.testing.expect(try session.undo());
+    try std.testing.expectEqual(.left, session.controls.items[1].alignment);
+    try std.testing.expect(try session.undo());
+    try std.testing.expect(!session.controls.items[0].flags.contains(.disabled));
+    try std.testing.expect(session.controls.items[0].flags.contains(.password));
+}

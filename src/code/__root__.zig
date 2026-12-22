@@ -14,6 +14,7 @@ pub const write = @import("write.zig");
 test {
     _ = @import("_test/clip.zig");
     _ = @import("_test/read.zig");
+    _ = @import("_test/settings.zig");
     _ = @import("_test/standard.zig");
     _ = @import("_test/syntax.zig");
     _ = @import("_test/tab_order.zig");

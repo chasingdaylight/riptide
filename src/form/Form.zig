@@ -12,6 +12,9 @@ title: []const u8 = "",
 /// The size of the client area
 width: u16 = 480,
 height: u16 = 320,
+/// The smallest the user may make the client area; 0 for no limit
+min_width: u16 = 0,
+min_height: u16 = 0,
 /// What the names of new controls begin with: C's carry the form's prefix
 /// in capitals (`HELLO_BUTTON1`), Zig's none (`button1`)
 prefix: []const u8 = "",
@@ -35,6 +38,10 @@ pub const Control = struct {
     y: i16 = 0,
     width: u16,
     height: u16,
+    /// Its settings that are on; only those its kind has
+    flags: kinds.Flags = .empty,
+    /// How it lines up its text, for a kind that does
+    alignment: kinds.Alignment = .left,
     handlers: Handlers = .initFill(""),
 };
 
@@ -49,6 +56,10 @@ pub const Problem = union(enum) {
     duplicate_name: []const u8,
     /// A control with a handler for an event its kind does not have
     no_such_event: struct { control: []const u8, event: kinds.Event },
+    /// A control with a setting its kind does not have
+    no_such_flag: struct { control: []const u8, flag: kinds.Flag },
+    /// A control that lines up its text, of a kind that does not
+    no_alignment: []const u8,
     /// Text that is not UTF-8, in the control named (or the title, when empty)
     bad_text: []const u8,
     too_many_controls,
@@ -62,6 +73,8 @@ pub const Problem = union(enum) {
             .bad_name => |name| try writer.print("\"{s}\" cannot be a name in C and Zig", .{name}),
             .duplicate_name => |name| try writer.print("two controls are named \"{s}\"", .{name}),
             .no_such_event => |e| try writer.print("control \"{s}\" has no event \"{t}\"", .{ e.control, e.event }),
+            .no_such_flag => |f| try writer.print("control \"{s}\" cannot be \"{t}\"", .{ f.control, f.flag }),
+            .no_alignment => |name| try writer.print("control \"{s}\" has no alignment", .{name}),
             .bad_text => |name| if (name.len == 0)
                 try writer.writeAll("the title is not UTF-8")
             else
@@ -128,6 +141,11 @@ pub fn controlProblem(control: *const Control) ?Problem {
         if (!isName(function)) return .{ .bad_name = function };
         if (!info.has(event)) return .{ .no_such_event = .{ .control = control.name, .event = event } };
     }
+    var flags = control.flags.iterator();
+    while (flags.next()) |flag| {
+        if (!info.hasFlag(flag)) return .{ .no_such_flag = .{ .control = control.name, .flag = flag } };
+    }
+    if (control.alignment != .left and !info.aligns) return .{ .no_alignment = control.name };
     return null;
 }
 
@@ -143,6 +161,7 @@ pub fn find(form: *const Form, name: []const u8) ?usize {
 /// addresses of their strings
 pub fn same(a: *const Form, b: *const Form) bool {
     if (!std.mem.eql(u8, a.title, b.title) or a.width != b.width or a.height != b.height) return false;
+    if (a.min_width != b.min_width or a.min_height != b.min_height) return false;
     if (a.controls.len != b.controls.len) return false;
     for (a.controls, b.controls) |*x, *y| {
         if (!sameControl(x, y)) return false;
@@ -189,6 +208,7 @@ pub fn isOrder(controls: []const Control, ids: []const u32) bool {
 pub fn sameControl(a: *const Control, b: *const Control) bool {
     if (a.kind != b.kind or a.x != b.x or a.y != b.y or a.width != b.width or a.height != b.height) return false;
     if (!std.mem.eql(u8, a.name, b.name) or !std.mem.eql(u8, a.text, b.text)) return false;
+    if (!a.flags.eql(b.flags) or a.alignment != b.alignment) return false;
     for (std.enums.values(kinds.Event)) |event| {
         if (!std.mem.eql(u8, a.handlers.get(event), b.handlers.get(event))) return false;
     }

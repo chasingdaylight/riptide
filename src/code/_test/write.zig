@@ -93,6 +93,28 @@ test "the form's title and size" {
     try expectWritten(a, &zig, &form, body, "");
 }
 
+test "the form's minimum size: changed, taken out and added" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "hello/hello.form.zig", "hello/hello.form.c" }) |path| {
+        const source = try example(a, path);
+        var form = source.form;
+        form.min_width = 300;
+        form.min_height = 0;
+        var body = try replace(a, source.texts[0], ".min_width = 340", ".min_width = 300");
+        body = try replace(a, body, "    .min_height = 150,\n", "");
+        try expectWritten(a, &source, &form, body, source.texts[1]);
+
+        // one the form did not have comes after its size
+        const written = try files.update(a, &source, &form);
+        form.min_width = 0;
+        form.min_height = 120;
+        body = try replace(a, body, ".min_width = 300,\n", ".min_height = 120,\n");
+        try expectWritten(a, &written, &form, body, source.texts[1]);
+    }
+}
+
 test "a handler set and cleared" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
@@ -134,7 +156,7 @@ test "a control added, removed and moved takes its row, name and comments" {
     form.tab_order = &.{ z[0].id, z[1].id, z[4].id, z[2].id, button.id };
     const rows = zig.texts[0];
     const loud_row = "        // read when the name changes; a click alone does nothing\n        .{ .kind = .checkbox, .text = \"In capitals\", .x = 100, .y = 50, .width = 120, .height = 20 },\n";
-    const greeting_row = "        .{ .kind = .label, .text = \"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20 },\n";
+    const greeting_row = "        .{ .kind = .label, .text = \"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20, .alignment = .center },\n";
     var body = try replace(a, rows, loud_row, "");
     body = try replace(a, body, greeting_row, "");
     body = try replace(a, body, "    .controls = &.{\n", "    .controls = &.{\n" ++ loud_row);
@@ -153,7 +175,7 @@ test "a control added, removed and moved takes its row, name and comments" {
     form.tab_order = &.{ k[0].id, k[1].id, k[4].id, k[2].id, c_button.id };
     const c_loud = "    // read when the name changes; a click alone does nothing\n    [HELLO_LOUD] = { .kind = RIPTIDE_CHECKBOX, .text = L\"In capitals\", .x = 100, .y = 50, .width = 120, .height = 20 },\n";
     body = try replace(a, c.texts[0], c_loud, "");
-    body = try replace(a, body, "    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L\"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20 },\n", "");
+    body = try replace(a, body, "    [HELLO_GREETING] = { .kind = RIPTIDE_LABEL, .text = L\"Hello!\", .x = 16, .y = 84, .width = 308, .height = 20, .alignment = RIPTIDE_CENTER },\n", "");
     body = try replace(a, body, "[HELLO_COUNT] = {\n", "[HELLO_COUNT] = {\n" ++ c_loud);
     body = try replace(a, body, ".click = hello_close },\n", ".click = hello_close },\n    [HELLO_OK] = { .kind = RIPTIDE_BUTTON, .text = L\"OK\", .x = 1, .y = 2, .width = 88, .height = 26, .click = hello_ok },\n");
     body = try replace(a, body, "HELLO_PROMPT, HELLO_NAME, HELLO_LOUD, HELLO_GREETING, HELLO_CLOSE", "HELLO_PROMPT, HELLO_NAME, HELLO_CLOSE, HELLO_LOUD, HELLO_OK");

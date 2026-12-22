@@ -99,6 +99,11 @@ const Writing = struct {
         if (old.y != new.y) try self.set(init, .y, try self.value(.y, new));
         if (old.width != new.width) try self.set(init, .width, try self.value(.width, new));
         if (old.height != new.height) try self.set(init, .height, try self.value(.height, new));
+        for (std.enums.values(kinds.Flag)) |flag| {
+            const on = new.flags.contains(flag);
+            if (old.flags.contains(flag) != on) try self.set(init, flagField(flag), if (on) try self.value(flagField(flag), new) else null);
+        }
+        if (old.alignment != new.alignment) try self.set(init, .alignment, if (new.alignment == .left) null else try self.value(.alignment, new));
         for ([_]Field{ .click, .change, .select }, [_]kinds.Event{ .click, .change, .select }) |f, event| {
             const was = old.handlers.get(event);
             const now = new.handlers.get(event);
@@ -119,10 +124,12 @@ const Writing = struct {
             .y => w.print("{d}", .{c.y}),
             .width => w.print("{d}", .{c.width}),
             .height => w.print("{d}", .{c.height}),
+            .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => literal.boolean(w, true),
+            .alignment => literal.tag(w, language, c.alignment),
             .click => literal.handler(w, language, c.handlers.get(.click)),
             .change => literal.handler(w, language, c.handlers.get(.change)),
             .select => literal.handler(w, language, c.handlers.get(.select)),
-            .title, .controls, .count, .tab_order, .tab_count => unreachable,
+            .title, .min_width, .min_height, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }
@@ -214,9 +221,11 @@ const Writing = struct {
             .c => w.print("[{s}] = {{ ", .{c.name}),
         }) catch return error.OutOfMemory;
         var first = true;
-        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .click, .change, .select }) |f| {
+        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .click, .change, .select }) |f| {
             const omitted = switch (f) {
                 .text => c.text.len == 0,
+                inline .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => |flag| !c.flags.contains(@field(kinds.Flag, @tagName(flag))),
+                .alignment => c.alignment == .left,
                 .click => c.handlers.get(.click).len == 0,
                 .change => c.handlers.get(.change).len == 0,
                 .select => c.handlers.get(.select).len == 0,
@@ -240,6 +249,8 @@ const Writing = struct {
         }
         if (old.width != new.width) try self.set(init, .width, try self.print("{d}", .{new.width}));
         if (old.height != new.height) try self.set(init, .height, try self.print("{d}", .{new.height}));
+        if (old.min_width != new.min_width) try self.set(init, .min_width, if (new.min_width == 0) null else try self.print("{d}", .{new.min_width}));
+        if (old.min_height != new.min_height) try self.set(init, .min_height, if (new.min_height == 0) null else try self.print("{d}", .{new.min_height}));
         try self.tabOrder(old, new);
     }
 
@@ -317,6 +328,13 @@ const Writing = struct {
         }
     }
 };
+
+/// The row's field that holds `flag`, of the same name
+fn flagField(flag: kinds.Flag) Field {
+    return switch (flag) {
+        inline else => |f| @field(Field, @tagName(f)),
+    };
+}
 
 fn declared(prototypes: []const Layout.Prototype, function: []const u8) bool {
     for (prototypes) |p| {

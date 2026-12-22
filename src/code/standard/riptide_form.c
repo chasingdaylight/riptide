@@ -2,6 +2,8 @@
 #include "riptide_form.h"
 
 static const WCHAR riptide_class[] = L"RiptideForm";
+static const DWORD riptide_style = WS_OVERLAPPEDWINDOW;
+static const DWORD riptide_ex_style = WS_EX_CONTROLPARENT;
 
 // the ID of a form's first control; the others follow in the table's order
 enum { RIPTIDE_FIRST_ID = 1001, RIPTIDE_FONT_POINTS = 9, RIPTIDE_NO_EVENT = -1 };
@@ -33,17 +35,61 @@ static int riptide_scale(int value, UINT dpi) {
     return MulDiv(value, (int)dpi, 96);
 }
 
+// The window styles of the control in `row`
+static DWORD riptide_style_of(const RiptideControl *row) {
+    DWORD style = WS_CHILD | riptide_infos[row->kind].style;
+    if (!row->hidden) style |= WS_VISIBLE;
+    if (row->disabled) style |= WS_DISABLED;
+    switch (row->kind) {
+    case RIPTIDE_LABEL:
+        style |= row->alignment == RIPTIDE_CENTER ? SS_CENTER : row->alignment == RIPTIDE_RIGHT ? SS_RIGHT : SS_LEFT;
+        break;
+    case RIPTIDE_TEXTBOX:
+        if (row->read_only) style |= ES_READONLY;
+        if (row->password) style |= ES_PASSWORD;
+        // scrolls down instead of across
+        if (row->multiline) style = (style & ~(DWORD)ES_AUTOHSCROLL) | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL;
+        break;
+    case RIPTIDE_BUTTON:
+        if (row->default_button) style |= BS_DEFPUSHBUTTON;
+        break;
+    case RIPTIDE_LISTBOX:
+        if (row->sorted) style |= LBS_SORT;
+        break;
+    case RIPTIDE_COMBOBOX:
+        if (row->sorted) style |= CBS_SORT;
+        break;
+    default:
+        break;
+    }
+    return style;
+}
+
+// The place in the table of the button Enter presses, or -1
+static int riptide_default_button(const RiptideForm *form) {
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        if (row->kind == RIPTIDE_BUTTON && row->default_button) return i;
+    }
+    return -1;
+}
+
+// The controls' font at `dpi`
+static HFONT riptide_font(UINT dpi) {
+    return CreateFontW(-MulDiv(RIPTIDE_FONT_POINTS, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+}
+
 // Makes the controls of the table; FALSE when one could not be made
 static BOOL riptide_controls(RiptideForm *form) {
     UINT dpi = GetDpiForWindow(form->hwnd);
     HINSTANCE instance = (HINSTANCE)GetWindowLongPtrW(form->hwnd, GWLP_HINSTANCE);
-    form->font = CreateFontW(-MulDiv(RIPTIDE_FONT_POINTS, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    form->font = riptide_font(dpi);
     for (int i = 0; i < form->desc->count; i++) {
         const RiptideControl *row = &form->desc->controls[i];
         const RiptideInfo *info = &riptide_infos[row->kind];
         HWND control = CreateWindowExW(info->ex_style, info->class_name, row->text != NULL ? row->text : L"",
-            WS_CHILD | WS_VISIBLE | info->style, riptide_scale(row->x, dpi), riptide_scale(row->y, dpi),
+            riptide_style_of(row), riptide_scale(row->x, dpi), riptide_scale(row->y, dpi),
             riptide_scale(row->width, dpi), riptide_scale(row->height, dpi), form->hwnd,
             (HMENU)(INT_PTR)(RIPTIDE_FIRST_ID + i), instance, NULL);
         form->controls[i] = control;
@@ -51,6 +97,33 @@ static BOOL riptide_controls(RiptideForm *form) {
         SendMessageW(control, WM_SETFONT, (WPARAM)form->font, TRUE);
     }
     return TRUE;
+}
+
+// Follows a change of the window's DPI: makes the font again, places the
+// controls for the new DPI and takes the rectangle Windows suggests
+static void riptide_rescale(RiptideForm *form, UINT dpi, const RECT *suggested) {
+    HFONT font = riptide_font(dpi);
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        SendMessageW(form->controls[i], WM_SETFONT, (WPARAM)font, TRUE);
+        SetWindowPos(form->controls[i], NULL, riptide_scale(row->x, dpi), riptide_scale(row->y, dpi), riptide_scale(row->width, dpi),
+            riptide_scale(row->height, dpi), SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (form->font != NULL) DeleteObject(form->font);
+    form->font = font;
+    SetWindowPos(form->hwnd, NULL, suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top,
+        SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+// Keeps the window no smaller than the form's minimum client area
+static void riptide_minimum(const RiptideForm *form, MINMAXINFO *info) {
+    const RiptideFormDesc *desc = form->desc;
+    if (desc->min_width <= 0 && desc->min_height <= 0) return;
+    UINT dpi = GetDpiForWindow(form->hwnd);
+    RECT rect = {0, 0, riptide_scale(desc->min_width, dpi), riptide_scale(desc->min_height, dpi)};
+    AdjustWindowRectExForDpi(&rect, riptide_style, FALSE, riptide_ex_style, dpi);
+    if (desc->min_width > 0) info->ptMinTrackSize.x = rect.right - rect.left;
+    if (desc->min_height > 0) info->ptMinTrackSize.y = rect.bottom - rect.top;
 }
 
 // The handler the row at `index` names for the notification `code`, or NULL
@@ -123,6 +196,18 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         }
         break;
     }
+    // IsDialogMessage asks which button Enter presses
+    case DM_GETDEFID: {
+        int button = riptide_default_button(form);
+        if (button >= 0) return MAKELRESULT(RIPTIDE_FIRST_ID + button, DC_HASDEFID);
+        break;
+    }
+    case WM_DPICHANGED:
+        riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
+        return 0;
+    case WM_GETMINMAXINFO:
+        riptide_minimum(form, (MINMAXINFO *)lparam);
+        return 0;
     case WM_DESTROY:
         if (form->font != NULL) DeleteObject(form->font);
         form->font = NULL;
@@ -134,8 +219,6 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
 }
 
 BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
-    const DWORD style = WS_OVERLAPPEDWINDOW;
-    const DWORD ex_style = WS_EX_CONTROLPARENT;
     WNDCLASSEXW wc = {0};
     wc.cbSize = sizeof wc;
     wc.lpfnWndProc = riptide_proc;
@@ -148,8 +231,8 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
 
     UINT dpi = GetDpiForSystem();
     RECT rect = {0, 0, riptide_scale(form->desc->width, dpi), riptide_scale(form->desc->height, dpi)};
-    AdjustWindowRectExForDpi(&rect, style, FALSE, ex_style, dpi);
-    if (CreateWindowExW(ex_style, riptide_class, form->desc->title != NULL ? form->desc->title : L"", style,
+    AdjustWindowRectExForDpi(&rect, riptide_style, FALSE, riptide_ex_style, dpi);
+    if (CreateWindowExW(riptide_ex_style, riptide_class, form->desc->title != NULL ? form->desc->title : L"", riptide_style,
             CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, NULL, instance, form) == NULL) {
         return FALSE;
     }
