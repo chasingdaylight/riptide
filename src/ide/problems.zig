@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const file_tabs = @import("file_tabs.zig");
+const history = @import("history.zig");
 const project_mod = @import("../project/__root__.zig");
 const text_view = @import("text_view.zig");
 const ui = @import("../ui/__root__.zig");
@@ -155,9 +156,18 @@ fn trailingNumber(s: []const u8) ?struct { n: u32, rest: []const u8 } {
     return .{ .n = n, .rest = s[0..colon] };
 }
 
+/// Opens `path` at 1-based `line` and `column`, as `show`, recording the
+/// place gone from and the one gone to in the history.
+fn openAt(fr: *Frame, path: []const u8, line: u32, column: u32, arena: Allocator) Allocator.Error!void {
+    const from: ?history.Place = if (history.here(fr)) |p| .{ .path = try arena.dupe(u8, p.path), .line = p.line, .column = p.column } else null;
+    const to = try openPath(fr, arena, path);
+    try show(fr, to, line, column, arena);
+    try fr.history.record(from, .{ .path = to, .line = line, .column = column });
+}
+
 /// Opens `path` at 1-based `line` and `column` in a text tab; a form's
 /// file shown in the designer is switched to its text.
-fn openAt(fr: *Frame, path: []const u8, line: u32, column: u32, arena: Allocator) Allocator.Error!void {
+pub fn show(fr: *Frame, path: []const u8, line: u32, column: u32, arena: Allocator) Allocator.Error!void {
     try file_tabs.openFile(fr, try openPath(fr, arena, path));
     var tab = fr.tree.focused.selected_tab orelse return;
     if (!std.mem.eql(u8, tab.view, text_view.name)) {
