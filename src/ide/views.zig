@@ -1,8 +1,8 @@
 //! The views of `riptide ui`: the files, the text editor, the designer, its
 //! toolbox and its properties, the build's output, problems and tests,
-//! what Find in Files found, the outline, the language servers' logs, the user's
-//! settings, the project's theme, and placeholders until their parts of
-//! RIPTIDE come.
+//! what Find in Files found, the outline, the language servers' logs,
+//! the user's settings, the project's theme, and placeholders until
+//! their parts of RIPTIDE come.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");

@@ -2,11 +2,11 @@
 //! config text in the user file's format, in a file named after the RAD
 //! Debugger's project file (`default.raddbg_project`): the language new
 //! forms are written in, the Zig that builds the project, the build's
-//! steps that build, run and test it, the language servers, and the project's
-//! own theme and colors, as the RAD Debugger's project has (`theme` and
-//! `theme_colors` of its project schema), and how its texts are indented and
-//! saved (#282, #291), and the build's configurations (#288). A setting
-//! the file does not give keeps its default.
+//! steps that build, run and test it, the language servers, and the
+//! project's own theme and colors, as the RAD Debugger's project has
+//! (`theme` and `theme_colors` of its project schema), and how its texts
+//! are indented and saved (#282, #291), and the build's configurations
+//! (#288). A setting the file does not give keeps its default.
 
 const std = @import("std");
 const configurations_mod = @import("configurations.zig");
