@@ -17,6 +17,7 @@ const designer_view = @import("designer_view.zig");
 const file_actions = @import("file_actions.zig");
 const files_view = @import("files_view.zig");
 const find_in_files = @import("find_in_files.zig");
+const git_blame = @import("git_blame.zig");
 const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
 const properties_view = @import("properties_view.zig");
@@ -46,6 +47,10 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     if (std.meta.stringToEnum(debugger_commands.Kind, name)) |k| return debugger_commands.status(frame, k);
     if (std.mem.eql(u8, name, "go_back")) return .{ .enabled = frame.history.canGoBack() };
     if (std.mem.eql(u8, name, "go_forward")) return .{ .enabled = frame.history.canGoForward() };
+    if (std.mem.eql(u8, name, "toggle_blame")) {
+        const t = frame.textTab(id) orelse return .{ .enabled = false };
+        return .{ .checked = git_blame.shown(t) };
+    }
     if (std.mem.eql(u8, name, "toggle_ignored_files")) {
         const t = file_actions.filesTab(frame, id) orelse return .{ .checked = true };
         return .{ .checked = if (frame.panel_frame.states.find(files_view.TabState, t.id)) |st| st.show_ignored else true };

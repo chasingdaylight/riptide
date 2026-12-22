@@ -2,6 +2,7 @@
 //! Debugger shows its code (docs/design.md, "The editor"; riptide#28),
 //! and what floats over it: completion, the call helper and hover.
 
+const annotations = @import("annotations.zig");
 const folds = @import("folds.zig");
 const highlight = @import("highlight.zig");
 const view = @import("view.zig");
@@ -30,10 +31,12 @@ pub const fromPaint = highlight.fromPaint;
 pub const paintOver = highlight.paintOver;
 pub const Note = notes.Note;
 pub const Severity = notes.Severity;
+pub const Annotation = annotations.Annotation;
 pub const Fold = folds.Fold;
 pub const Folder = folds.Folder;
 
 test {
+    _ = @import("_test/annotations.zig");
     _ = @import("_test/assist.zig");
     _ = @import("_test/cursors.zig");
     _ = @import("_test/debug_margins.zig");

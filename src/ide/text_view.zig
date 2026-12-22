@@ -15,6 +15,7 @@ const debugger_commands = @import("debugger/commands.zig");
 const assist = @import("assist/follow.zig");
 const semantic = @import("assist/semantic.zig");
 const documents = @import("documents.zig");
+const git_blame = @import("git_blame.zig");
 const problems = @import("problems.zig");
 const query_bar = @import("query_bar.zig");
 const text_settings = @import("text_settings.zig");
@@ -136,6 +137,7 @@ pub fn build(ctx: Context) core.Error!void {
             .folder = code_colors.folder(d),
             .notes = try problems.notesOf(fr, s.buildArena(), d.path),
             .debug_marks = debug_marks,
+            .annotations = if (git_blame.shown(ctx.tab)) try git_blame.notes(fr, d) else &.{},
         };
         const before = assist.before(&d.buf);
         const focused = panel_focused and text_focus != .off;

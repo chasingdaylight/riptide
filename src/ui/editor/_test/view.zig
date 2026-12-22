@@ -27,6 +27,7 @@ pub const Fixture = struct {
     saved: ?*const text.Snapshot = null,
     wrap: bool = false,
     debug_marks: ?[]const editor.debug_margins.Mark = null,
+    annotations: []const editor.Annotation = &.{},
 
     pub fn init(self: *Fixture, rows: usize) !void {
         self.st = .{};
@@ -35,6 +36,7 @@ pub const Fixture = struct {
         self.saved = null;
         self.wrap = false;
         self.debug_marks = null;
+        self.annotations = &.{};
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
         self.code = try fonts.open(&self.cache, fonts.consolas);
@@ -63,7 +65,7 @@ pub const Fixture = struct {
         _ = try ui.setNext(.child_layout_axis, .y);
         const host = try ui.buildBoxFromString(0, "host");
         _ = try ui.push(.parent, host);
-        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder, .unusual = self.unusual, .saved = self.saved, .wrap = self.wrap, .debug_marks = self.debug_marks }, "ed");
+        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder, .unusual = self.unusual, .saved = self.saved, .wrap = self.wrap, .debug_marks = self.debug_marks, .annotations = self.annotations }, "ed");
         _ = ui.pop(.parent);
         try self.h.end();
         return r;
