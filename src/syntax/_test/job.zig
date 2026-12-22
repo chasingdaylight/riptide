@@ -19,7 +19,7 @@ fn source(arena: Allocator, n: usize) ![]const u8 {
 }
 
 /// The tree's S-expression, in `arena`.
-fn sexp(arena: Allocator, s: *const Syntax) ![]const u8 {
+fn treeText(arena: Allocator, s: *const Syntax) ![]const u8 {
     const tree = s.tree orelse return error.TestUnexpectedResult;
     const c = ts.ts_node_string(ts.ts_tree_root_node(tree));
     defer std.c.free(c);
@@ -34,7 +34,7 @@ fn fresh(arena: Allocator, buf: *const Buffer) ![]const u8 {
     defer s.deinit();
     try s.update(&copy);
     try testing.expect(!s.parsing());
-    return sexp(arena, &s);
+    return treeText(arena, &s);
 }
 
 /// Updates until the parse running has been taken.
@@ -63,7 +63,7 @@ test "syntax job: a text past the bound is parsed on a thread of its own" {
     try testing.expect(s.tree == null);
     try settle(&s, &buf);
     try testing.expectEqual(@as(u64, 1), s.generation);
-    try testing.expectEqualStrings(try fresh(a, &buf), try sexp(a, &s));
+    try testing.expectEqualStrings(try fresh(a, &buf), try treeText(a, &s));
 }
 
 test "syntax job: edits made while it parses reach its tree" {
@@ -94,7 +94,7 @@ test "syntax job: edits made while it parses reach its tree" {
     // the edits are the job's to give its tree, unless it was taken meanwhile
     if (s.job == job) try testing.expectEqual(@as(usize, 3), job.since.items.len);
     try settle(&s, &buf);
-    try testing.expectEqualStrings(try fresh(a, &buf), try sexp(a, &s));
+    try testing.expectEqualStrings(try fresh(a, &buf), try treeText(a, &s));
 }
 
 test "syntax job: a small text is parsed at once, and deinit waits for a parse" {
