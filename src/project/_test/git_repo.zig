@@ -2,6 +2,8 @@
 //! git's settings given on each command so that the user's configuration
 //! counts for nothing that matters: no hooks, no signing, a fixed author.
 
+// cspell:ignore gpgsign
+
 const std = @import("std");
 
 const Io = std.Io;
