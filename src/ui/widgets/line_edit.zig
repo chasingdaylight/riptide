@@ -99,7 +99,9 @@ fn draw(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fn
 /// double click or accept copies `pre_edit_value` into `edit`, selected,
 /// and focuses it, and accept again commits (`ui_line_edit`). Text the
 /// buffer cannot hold is dropped. A copy goes to the frame's clipboard
-/// output.
+/// output. The selection is centered in the line edit's parent and the
+/// text in the line edit, so give the parent, the line edit and its text
+/// one height (the top `pref_height`), as the reference's callers do.
 pub fn lineEdit(ui: *State, edit: *Edit, pre_edit_value: []const u8, string: []const u8) fnt.Error!Signal {
     const arena = ui.buildArena();
     const key: Key = .fromString(ui.activeSeedKey(), string);
