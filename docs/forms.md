@@ -198,7 +198,7 @@ A comment belongs to the name or the row it stands on or directly above, and mov
 
 ## The standard files
 
-`riptide init --lang zig [DIR]` or `riptide init --lang c [DIR]` writes them into a project (into `DIR`, or the current folder). One that is there already is left as it is: the files are the project's own.
+`riptide init --lang zig [DIR]` or `riptide init --lang c [DIR]` writes them into a project (into `DIR`, or the current folder). One that is there already is left as it is: the files are the project's own. It writes `app.manifest` there too when the folder has no manifest (no `*.manifest` file; see "Visual styles and DPI").
 
 They give, the same in both languages:
 
@@ -281,4 +281,4 @@ RIPTIDE's own examples take it the same way from its copy of rstd (`vendor/rstd`
 
 ## Visual styles and DPI
 
-The controls take their modern look, and the form the DPI of its monitor, from the program's manifest, which is the program's to supply. When the form moves to a monitor of another scale, it takes the size Windows suggests, and its controls their places and a font for the new DPI; [`examples/app.manifest`](../examples/app.manifest) is one that asks for both. [`examples/hello`](../examples/hello) is a form with a C and a Zig program around it; `zig build examples` builds both.
+The controls take their modern look, and the form the DPI of its monitor, from the program's manifest, which is the program's to supply. When the form moves to a monitor of another scale, it takes the size Windows suggests, and its controls their places and a font for the new DPI. `riptide init` writes [`app.manifest`](../src/code/standard/app.manifest), which asks for both, into a project that has no manifest; the examples are built with it. Zig's build takes it as an executable's `.win32_manifest = b.path("app.manifest")`; a resource script takes it as `1 24 "app.manifest"` (`CREATEPROCESS_MANIFEST_RESOURCE_ID`, `RT_MANIFEST`). [`examples/hello`](../examples/hello) is a form with a C and a Zig program around it; `zig build examples` builds both.

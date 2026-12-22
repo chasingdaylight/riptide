@@ -16,6 +16,10 @@ const c_files = [_]File{
     .{ .name = "riptide_form.c", .text = @embedFile("standard/riptide_form.c") },
 };
 
+/// The manifest `riptide init` writes into a project that has none: the
+/// controls' visual styles, and scaling by each monitor's DPI
+pub const manifest: File = .{ .name = "app.manifest", .text = @embedFile("standard/app.manifest") };
+
 /// The names riptide_form.h declares, which a C form's controls and
 /// handlers may not have; a test checks them against the header
 pub const c_names = [_][]const u8{
