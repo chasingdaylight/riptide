@@ -1,10 +1,13 @@
 //! A child process run on a thread of its own, without a console window:
 //! the thread starts it, reads its standard output and error as they come
-//! and waits for it to end. The two threads share `output` and `end`, under
-//! `mutex`, and `stop_asked`, which is atomic; the thread that started the
-//! process takes the output with `take`, while the process runs, and
-//! nothing else of the job's. The thread calls `wake` after each piece of
-//! output and at the end, for the interface to take it.
+//! and waits for it to end; when it takes input, a second thread writes
+//! what is given for it, so that a process that does not read holds up
+//! neither the interface nor the reading. The threads share `output`,
+//! `errors`, `input` and `end`, under `mutex`, and `stop_asked`, which is
+//! atomic; the thread that started the process gives input with `write`
+//! and takes the output with `take`, and nothing else of the job's. The
+//! reading thread calls `wake` after each piece of output and at the end,
+//! for the interface to take it.
 
 const std = @import("std");
 
@@ -49,11 +52,21 @@ argv: []const []const u8,
 cwd: []const u8,
 wake: ?Wake,
 group: ?Group,
+takes_input: bool,
+split_errors: bool,
 thread: std.Thread = undefined,
 stop_asked: std.atomic.Value(bool) = .init(false),
 mutex: Io.Mutex = .init,
+/// Signaled when there is input to write, and when the process ends.
+input_ready: Io.Condition = .init,
 /// Under `mutex`.
 output: std.ArrayList(u8) = .empty,
+/// Standard error, when it is apart; under `mutex`.
+errors: std.ArrayList(u8) = .empty,
+/// What waits to be written to standard input; under `mutex`.
+input: std.ArrayList(u8) = .empty,
+/// Set when the process ended or no more input will be written; under `mutex`.
+input_closed: bool = false,
 end: ?End = null,
 
 pub const Options = struct {
@@ -61,13 +74,28 @@ pub const Options = struct {
     cwd: []const u8 = "",
     wake: ?Wake = null,
     group: ?Group = null,
+    /// Whether it reads standard input, which `write` gives.
+    input: bool = false,
+    /// Whether standard error is kept apart, for `takeErrors`, rather than
+    /// with standard output.
+    split_errors: bool = false,
 };
 
 /// Starts `argv` on a thread of its own; the job copies what it is given.
 pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, options: Options) (Allocator.Error || std.Thread.SpawnError)!*Process {
     const self = try gpa.create(Process);
     errdefer gpa.destroy(self);
-    self.* = .{ .gpa = gpa, .io = io, .arena = .init(gpa), .argv = &.{}, .cwd = "", .wake = options.wake, .group = options.group };
+    self.* = .{
+        .gpa = gpa,
+        .io = io,
+        .arena = .init(gpa),
+        .argv = &.{},
+        .cwd = "",
+        .wake = options.wake,
+        .group = options.group,
+        .takes_input = options.input,
+        .split_errors = options.split_errors,
+    };
     errdefer self.arena.deinit();
     const a = self.arena.allocator();
     const copy = try a.alloc([]const u8, argv.len);
@@ -81,6 +109,19 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, options: Options)
 /// Asks the process to stop; `finish` waits for it.
 pub fn stop(self: *Process) void {
     self.stop_asked.store(true, .release);
+    self.mutex.lockUncancelable(self.io);
+    self.input_ready.broadcast(self.io);
+    self.mutex.unlock(self.io);
+}
+
+/// Gives `bytes` to the process's standard input, written in order by the
+/// job's thread; dropped once the process has ended.
+pub fn write(self: *Process, bytes: []const u8) Allocator.Error!void {
+    self.mutex.lockUncancelable(self.io);
+    defer self.mutex.unlock(self.io);
+    if (self.input_closed) return;
+    try self.input.appendSlice(self.gpa, bytes);
+    self.input_ready.signal(self.io);
 }
 
 /// Moves the output that came since the last call to the end of `out`;
@@ -93,12 +134,23 @@ pub fn take(self: *Process, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.E
     return self.end;
 }
 
+/// Moves standard error's bytes since the last call to the end of `out`,
+/// when it is kept apart.
+pub fn takeErrors(self: *Process, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void {
+    self.mutex.lockUncancelable(self.io);
+    defer self.mutex.unlock(self.io);
+    try out.appendSlice(gpa, self.errors.items);
+    self.errors.clearRetainingCapacity();
+}
+
 /// Stops the process if it runs, waits for the thread and frees the job.
 pub fn finish(self: *Process) void {
     self.stop();
     self.thread.join();
     const gpa = self.gpa;
     self.output.deinit(gpa);
+    self.errors.deinit(gpa);
+    self.input.deinit(gpa);
     self.arena.deinit();
     gpa.destroy(self);
 }
@@ -107,6 +159,7 @@ fn run(self: *Process) void {
     const end = self.runChild();
     self.mutex.lockUncancelable(self.io);
     self.end = end;
+    self.input_closed = true;
     self.mutex.unlock(self.io);
     self.callWake();
 }
@@ -120,7 +173,7 @@ fn runChild(self: *Process) End {
     var child = std.process.spawn(io, .{
         .argv = self.argv,
         .cwd = if (self.cwd.len == 0) .inherit else .{ .path = self.cwd },
-        .stdin = .ignore,
+        .stdin = if (self.takes_input) .pipe else .ignore,
         .stdout = .pipe,
         .stderr = .pipe,
         .create_no_window = true,
@@ -128,6 +181,10 @@ fn runChild(self: *Process) End {
     }) catch |err| return .{ .failed = err };
     const group = if (self.group) |g| g.adopt(g.ctx, &child) else null;
     defer if (group) |h| if (self.group) |g| g.release(g.ctx, h);
+    // the input's own thread; without one, input is never written
+    const writer: ?std.Thread = if (child.stdin) |f| std.Thread.spawn(.{}, writeInput, .{ self, f }) catch null else null;
+    // the writer closes standard input, so that ending the child leaves it be
+    if (writer != null) child.stdin = null;
     // zwanzig-disable-next-line optional-unwrap -- spawn made both pipes, as asked
     const files = [_]Io.File{ child.stdout.?, child.stderr.? };
     var streams: Io.File.MultiReader.Buffer(2) = undefined;
@@ -150,8 +207,10 @@ fn runChild(self: *Process) End {
     if (stopped) {
         if (group) |h| if (self.group) |g| g.kill(g.ctx, h);
         child.kill(io);
+        self.endInput(writer);
         return .stopped;
     }
+    self.endInput(writer);
     const term = child.wait(io) catch return .killed;
     return switch (term) {
         .exited => |code| .{ .exited = code },
@@ -159,7 +218,41 @@ fn runChild(self: *Process) End {
     };
 }
 
-/// Moves what the reader holds to `output`, and wakes the interface.
+/// Lets the input's thread end, once the process has, and waits for it.
+fn endInput(self: *Process, writer: ?std.Thread) void {
+    self.mutex.lockUncancelable(self.io);
+    self.input_closed = true;
+    self.input_ready.broadcast(self.io);
+    self.mutex.unlock(self.io);
+    if (writer) |w| w.join();
+}
+
+/// Writes the input as it is given, until the process ends or stops
+/// reading, then closes standard input.
+fn writeInput(self: *Process, file: Io.File) void {
+    defer file.close(self.io);
+    var chunk: std.ArrayList(u8) = .empty;
+    defer chunk.deinit(self.gpa);
+    while (true) {
+        self.mutex.lockUncancelable(self.io);
+        while (self.input.items.len == 0 and !self.input_closed and !self.stop_asked.load(.acquire)) {
+            // cspell:ignore Uncancelable
+            self.input_ready.waitUncancelable(self.io, &self.mutex);
+        }
+        if (self.input.items.len == 0 or self.stop_asked.load(.acquire)) {
+            self.mutex.unlock(self.io);
+            return;
+        }
+        // the bytes change hands, and are written without the lock
+        std.mem.swap(std.ArrayList(u8), &chunk, &self.input);
+        self.mutex.unlock(self.io);
+        file.writeStreamingAll(self.io, chunk.items) catch return;
+        chunk.clearRetainingCapacity();
+    }
+}
+
+/// Moves what the reader holds to `output`, and `errors` when standard
+/// error is apart, and wakes the interface.
 fn keep(self: *Process, reader: *Io.File.MultiReader) Allocator.Error!void {
     var any = false;
     self.mutex.lockUncancelable(self.io);
@@ -167,7 +260,8 @@ fn keep(self: *Process, reader: *Io.File.MultiReader) Allocator.Error!void {
         const r = reader.reader(i);
         const bytes = r.buffered();
         if (bytes.len == 0) continue;
-        self.output.appendSlice(self.gpa, bytes) catch |err| {
+        const to = if (i == 1 and self.split_errors) &self.errors else &self.output;
+        to.appendSlice(self.gpa, bytes) catch |err| {
             self.mutex.unlock(self.io);
             return err;
         };

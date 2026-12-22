@@ -1,9 +1,9 @@
 //! RIPTIDE's own settings for a project, kept in the project's folder as
 //! config text in the user file's format, in a file named after the RAD
 //! Debugger's project file (`default.raddbg_project`): the language new
-//! forms are written in, the Zig that builds the project, and the build's
-//! steps that build and run it. A setting the file does not give keeps its
-//! default.
+//! forms are written in, the Zig that builds the project, the build's
+//! steps that build and run it, and the language servers. A setting the
+//! file does not give keeps its default.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -27,9 +27,13 @@ zig: []const u8 = "",
 build_step: []const u8 = "",
 /// The step `run` runs.
 run_step: []const u8 = "",
+/// The language server of Zig files: a path, or empty for none.
+zig_server: []const u8 = "",
+/// The language server of C files: a path, or empty for none.
+c_server: []const u8 = "",
 
 /// The string settings, by name.
-const strings = [_][]const u8{ "zig", "build_step", "run_step" };
+const strings = [_][]const u8{ "zig", "build_step", "run_step", "zig_server", "c_server" };
 
 pub fn init(gpa: Allocator) Settings {
     return .{ .gpa = gpa };
@@ -37,6 +41,14 @@ pub fn init(gpa: Allocator) Settings {
 
 pub fn deinit(self: *Settings) void {
     inline for (strings) |name| self.gpa.free(@field(self, name));
+}
+
+/// The language server of `language`'s files; empty for none.
+pub fn server(self: *const Settings, language: Language) []const u8 {
+    return switch (language) {
+        .zig => self.zig_server,
+        .c => self.c_server,
+    };
 }
 
 /// The step `run` runs: `run_step`, or `run`.

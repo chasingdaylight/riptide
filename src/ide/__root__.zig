@@ -7,6 +7,7 @@ pub const default_bindings = @import("default_bindings.zig");
 pub const default_layout = @import("default_layout.zig");
 pub const views = @import("views.zig");
 pub const font_settings = @import("font_settings.zig");
+pub const language_servers = @import("language_servers.zig");
 pub const Frame = @import("Frame.zig");
 pub const project_commands = @import("project_commands.zig");
 pub const problems = @import("problems.zig");
@@ -36,4 +37,5 @@ test {
     _ = @import("_test/files.zig");
     _ = @import("_test/palette_items.zig");
     _ = @import("_test/build.zig");
+    _ = @import("_test/language_servers.zig");
 }

@@ -1,7 +1,8 @@
-//! The problems the project's build reported, as the IDE shows them: notes
-//! on the lines of the text tabs that show their files, the Problems view's
-//! list, and going to one, or to the next or the one before among the
-//! errors and warnings, which opens its file at its line and column.
+//! The problems the project's build reported and the diagnostics of its
+//! language servers, as the IDE shows them: notes on the lines of the text
+//! tabs that show their files, the Problems view's list, and going to one,
+//! or to the next or the one before among the errors and warnings, which
+//! opens its file at its line and column.
 
 const std = @import("std");
 const file_tabs = @import("file_tabs.zig");
@@ -16,22 +17,62 @@ const samePath = project_mod.CompileCommands.samePath;
 
 pub const Problem = project_mod.problems.Problem;
 
-/// The problem gone to last, in the build's run it belongs to.
+/// The problem gone to last, in the list it belongs to.
 pub const Cursor = struct {
-    runs: u64 = 0,
+    generation: u64 = 0,
     index: ?usize = null,
 };
 
-/// The problems of the project's last build, or of the one going on.
-pub fn list(fr: *const Frame) []const Problem {
-    const p = &(fr.projects.current orelse return &.{});
-    return p.build.problemsFound();
+/// The problems of the build and of the language servers, as one list,
+/// made again when either changes.
+pub const List = struct {
+    arena: std.heap.ArenaAllocator,
+    items: []const Problem = &.{},
+    key: Key = .{},
+    /// Counts the times the list changed other than by a build's new
+    /// problems, for the cursor.
+    generation: u64 = 0,
+
+    const Key = struct { runs: u64 = 0, found: usize = 0, servers: u64 = 0 };
+
+    pub fn init(gpa: Allocator) List {
+        return .{ .arena = .init(gpa) };
+    }
+
+    pub fn deinit(self: *List) void {
+        self.arena.deinit();
+    }
+};
+
+/// The problems of the project's last build, or of the one going on, then
+/// those of its language servers.
+pub fn list(fr: *Frame) Allocator.Error![]const Problem {
+    const l = &fr.problem_list;
+    const build: []const Problem = if (fr.projects.current) |*p| p.build.problemsFound() else &.{};
+    const runs = if (fr.projects.current) |*p| p.build.runs else 0;
+    const key: List.Key = .{ .runs = runs, .found = build.len, .servers = fr.servers.version };
+    if (std.meta.eql(key, l.key)) return l.items;
+    if (key.runs != l.key.runs or key.servers != l.key.servers or key.found < l.key.found) l.generation += 1;
+    l.key = key;
+    _ = l.arena.reset(.retain_capacity);
+    const a = l.arena.allocator();
+    var out: std.ArrayList(Problem) = .empty;
+    for (build) |p| try out.append(a, .{
+        .path = try a.dupe(u8, p.path),
+        .line = p.line,
+        .column = p.column,
+        .severity = p.severity,
+        .message = try a.dupe(u8, p.message),
+    });
+    try fr.servers.appendProblems(a, &out);
+    l.items = out.items;
+    return l.items;
 }
 
-/// The problem gone to last, if it is of the build shown.
+/// The problem gone to last, if it is of the list shown.
 pub fn current(fr: *Frame) ?usize {
-    const p = &(fr.projects.current orelse return null);
-    if (fr.problem_cursor.runs != p.build.runs) fr.problem_cursor = .{ .runs = p.build.runs };
+    const g = fr.problem_list.generation;
+    if (fr.problem_cursor.generation != g) fr.problem_cursor = .{ .generation = g };
     return fr.problem_cursor.index;
 }
 
@@ -45,7 +86,7 @@ fn severityOf(s: Severity) ui.editor.Severity {
 
 /// The notes of the problems in the file `path`, in `arena`.
 pub fn notesOf(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]const ui.editor.Note {
-    const all = list(fr);
+    const all = try list(fr);
     if (all.len == 0) return &.{};
     const io = fr.io orelse return &.{};
     const here = try fr.projects.absolute(arena, io, path);
@@ -60,7 +101,7 @@ pub fn notesOf(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![
 /// Chooses problem `index`, for the next and the one before to go on
 /// from, and says what it is in the status bar.
 pub fn choose(fr: *Frame, index: usize) void {
-    const all = list(fr);
+    const all = fr.problem_list.items;
     if (index >= all.len) return;
     _ = current(fr);
     fr.problem_cursor.index = index;
@@ -71,7 +112,7 @@ pub fn choose(fr: *Frame, index: usize) void {
 
 /// Opens the file of problem `index` at its line and column, and chooses it.
 pub fn goTo(fr: *Frame, index: usize, arena: Allocator) Allocator.Error!void {
-    const all = list(fr);
+    const all = try list(fr);
     if (index >= all.len) return;
     const p = all[index];
     try openAt(fr, p.path, p.line, p.column, arena);
@@ -138,7 +179,7 @@ fn openPath(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]co
 /// one before it, going round the ends; the status bar says when there is
 /// none.
 pub fn step(fr: *Frame, forward: bool, arena: Allocator) Allocator.Error!void {
-    const all = list(fr);
+    const all = try list(fr);
     const n = all.len;
     const from = current(fr);
     var i: usize = 0;
