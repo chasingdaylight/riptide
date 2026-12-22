@@ -21,7 +21,7 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 
 ## Principles
 
-1. **The generated code is ordinary code.** A form in C compiles with any Windows C compiler and links only Windows; a form in Zig imports `std` and zigwin32, the Win32 bindings a Zig program for Windows has anyway, and declares no Win32 of its own (emanspeaks, 2026-12-21; #87). Nobody needs RIPTIDE to build a project that was designed in it.
+1. **The generated code is ordinary code.** A form in C compiles with any Windows C compiler and links only Windows; a form in Zig imports `std` and rstd, takes all its Win32 from rstd (`rstd.win32`, zigwin32's bindings, and `rstd.windows` for what they lack) and declares no Win32 of its own (emanspeaks, 2026-12-21; #87, #144). Nobody needs RIPTIDE to build a project that was designed in it.
 2. **The form is code, and the code is the truth** (emanspeaks, 2026-12-21). A form is a table in the project's own language, in a file the designer owns and reads back; there is no second file that the code is made from. The project's other code lives in its own files and is never touched. There are no marked regions to keep intact.
 3. **Text files, in git.** A form is source code that diffs and merges line by line. Settings and layouts are text too.
 4. **Fast and direct.** Starts at once, draws every frame itself, never waits on a language server or a debugger to stay responsive: those run beside the interface, not in it.
@@ -104,7 +104,7 @@ What `riptide_form.*` gives, the same in both languages:
 - `create`, which makes the window and loops over the table to make the controls, scaled to the window's DPI, and `run`, the message loop;
 - the window procedure, which turns `WM_COMMAND` and the like into a call of the handler in the control's row.
 
-In C it is a header and a source file that include only `windows.h`; in Zig one file that imports `std` and zigwin32 (`@import("win32")`), so the project's own Win32 code shares its types; a Zig project designed in RIPTIDE has zigwin32 among its dependencies. A new language is a reader, a writer and a standard file.
+In C it is a header and a source file that include only `windows.h`; in Zig one file that imports `std` and rstd (`@import("rstd")`), so the project's own Win32 code, through `rstd.win32`, shares its types; a Zig project designed in RIPTIDE has rstd among its dependencies, and needs no other. A new language is a reader, a writer and a standard file.
 
 ### Selecting, aligning and spacing
 

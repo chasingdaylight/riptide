@@ -1,11 +1,14 @@
 //! RIPTIDE's standard form code: makes a form's window and its controls from
 //! the form's table, runs the message loop, and calls the handlers the
 //! table's rows name. RIPTIDE writes this file into a project once; it is the
-//! project's own from then on. It takes Win32 from zigwin32, as the module
-//! `win32`.
+//! project's own from then on. It takes all its Win32 from rstd, as the
+//! module `rstd`, and declares none of it.
 
 const std = @import("std");
-const win32 = @import("win32").everything;
+const rstd = @import("rstd");
+
+const commctrl = rstd.windows.commctrl;
+const win32 = rstd.win32.everything;
 
 /// The kinds of control a form's table holds
 pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider, datepicker, listview, treeview, statusbar };
@@ -472,12 +475,6 @@ fn handler(form: *const Instance, index: usize, code: u32) ?Handler {
     return null;
 }
 
-// commctrl.h's notification codes, which zigwin32 does not have
-const nm_dblclk: u32 = @bitCast(@as(i32, -3));
-const lvn_itemchanged: u32 = @bitCast(@as(i32, -101));
-const tvn_selchangedw: u32 = @bitCast(@as(i32, -451));
-const dtn_datetimechange: u32 = @bitCast(@as(i32, -759));
-
 /// The handler that a WM_NOTIFY from a control, whose header `lparam` points
 /// to, calls for, if any
 fn notified(form: *const Instance, lparam: win32.LPARAM) ?Handler {
@@ -486,9 +483,9 @@ fn notified(form: *const Instance, lparam: win32.LPARAM) ?Handler {
     const row = &form.desc.controls[header.idFrom - first_id];
     const code = header.code;
     return switch (row.kind) {
-        .datepicker => if (code == dtn_datetimechange) row.change else null,
-        .listview => if (code == nm_dblclk) row.double_click else if (code == lvn_itemchanged and selectionChanged(lparam)) row.select else null,
-        .treeview => if (code == nm_dblclk) row.double_click else if (code == tvn_selchangedw) row.select else null,
+        .datepicker => if (code == commctrl.DTN_DATETIMECHANGE) row.change else null,
+        .listview => if (code == commctrl.NM_DBLCLK) row.double_click else if (code == commctrl.LVN_ITEMCHANGED and selectionChanged(lparam)) row.select else null,
+        .treeview => if (code == commctrl.NM_DBLCLK) row.double_click else if (code == commctrl.TVN_SELCHANGEDW) row.select else null,
         else => null,
     };
 }

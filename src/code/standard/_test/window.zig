@@ -4,7 +4,7 @@
 //! nothing calls SetFocus, and each test checks the foreground is left alone.
 
 const std = @import("std");
-const win32 = @import("win32").everything;
+const win32 = @import("rstd").win32.everything;
 
 const riptide_form = @import("riptide_form");
 
