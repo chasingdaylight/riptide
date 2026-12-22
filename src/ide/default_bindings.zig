@@ -1,0 +1,90 @@
+//! The key bindings `riptide ui` starts with, those of the RAD Debugger for
+//! the commands it has, in that program's order.
+//!
+//! After `RD_DefaultBindingTable` (`src/raddbg/raddbg.mdesk`), commit
+//! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
+
+const ui = @import("../ui/__root__.zig");
+
+const Entry = ui.commands.KeyMap.Entry;
+const Key = ui.core.wm.Key;
+const Modifiers = ui.core.wm.Modifiers;
+const m = ui.core.wm.modifier;
+
+const ctrl = m.ctrl;
+const shift = m.shift;
+const alt = m.alt;
+
+fn e(name: []const u8, key: Key, modifiers: Modifiers) Entry {
+    return .{ .name = name, .binding = .{ .key = key, .modifiers = modifiers } };
+}
+
+pub const entries = [_]Entry{
+    // font sizes
+    e("inc_window_font_size", .equal, alt),
+    e("dec_window_font_size", .minus, alt),
+    // panel splitting
+    e("new_panel_right", .p, ctrl),
+    e("new_panel_down", .minus, ctrl),
+    // focused panel changing
+    e("next_panel", .comma, ctrl),
+    e("prev_panel", .comma, ctrl | shift),
+    // panel removal
+    e("close_panel", .p, ctrl | shift | alt),
+    // panel tab
+    e("next_tab", .page_down, ctrl),
+    e("prev_tab", .page_up, ctrl),
+    e("next_tab", .tab, ctrl),
+    e("prev_tab", .tab, ctrl | shift),
+    e("move_tab_right", .page_down, ctrl | shift),
+    e("move_tab_left", .page_up, ctrl | shift),
+    e("close_tab", .w, ctrl),
+    e("tab_bar_top", .up, ctrl | shift | alt),
+    e("tab_bar_bottom", .down, ctrl | shift | alt),
+    // meta controls
+    e("accept", .@"return", 0),
+    e("accept", .space, 0),
+    e("cancel", .esc, 0),
+    // directional movement and text controls
+    e("move_left", .left, 0),
+    e("move_right", .right, 0),
+    e("move_up", .up, 0),
+    e("move_down", .down, 0),
+    e("move_left_select", .left, shift),
+    e("move_right_select", .right, shift),
+    e("move_up_select", .up, shift),
+    e("move_down_select", .down, shift),
+    e("move_left_chunk", .left, ctrl),
+    e("move_right_chunk", .right, ctrl),
+    e("move_up_chunk", .up, ctrl),
+    e("move_down_chunk", .down, ctrl),
+    e("move_up_page", .page_up, 0),
+    e("move_down_page", .page_down, 0),
+    e("move_up_whole", .home, ctrl),
+    e("move_down_whole", .end, ctrl),
+    e("move_left_chunk_select", .left, ctrl | shift),
+    e("move_right_chunk_select", .right, ctrl | shift),
+    e("move_up_chunk_select", .up, ctrl | shift),
+    e("move_down_chunk_select", .down, ctrl | shift),
+    e("move_up_page_select", .page_up, shift),
+    e("move_down_page_select", .page_down, shift),
+    e("move_up_whole_select", .home, ctrl | shift),
+    e("move_down_whole_select", .end, ctrl | shift),
+    e("move_home", .home, 0),
+    e("move_end", .end, 0),
+    e("move_home_select", .home, shift),
+    e("move_end_select", .end, shift),
+    e("select_all", .a, ctrl),
+    e("delete_single", .delete, 0),
+    e("delete_chunk", .delete, ctrl),
+    e("backspace_single", .backspace, 0),
+    e("backspace_chunk", .backspace, ctrl),
+    e("copy", .c, ctrl),
+    e("copy", .insert, ctrl),
+    e("cut", .x, ctrl),
+    e("paste", .v, ctrl),
+    e("paste", .insert, shift),
+    // secondary navigation
+    e("move_next", .tab, 0),
+    e("move_prev", .tab, shift),
+};

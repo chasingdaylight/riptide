@@ -2,6 +2,7 @@
 //! layout, on the interface layer (`src/ui`).
 
 pub const commands = @import("commands.zig");
+pub const default_bindings = @import("default_bindings.zig");
 pub const default_layout = @import("default_layout.zig");
 pub const views = @import("views.zig");
 pub const Frame = @import("Frame.zig");
@@ -9,5 +10,6 @@ pub const user_file = @import("user_file.zig");
 
 test {
     _ = @import("_test/frame.zig");
+    _ = @import("_test/keys.zig");
     _ = @import("_test/user_file.zig");
 }

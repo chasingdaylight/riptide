@@ -19,6 +19,9 @@ events_arena: std.heap.ArenaAllocator,
 events: core.EventList = .empty,
 mouse: PointF32 = nowhere,
 buttons: [core.MouseButton.count]bool = @splat(false),
+/// The modifier keys held, as their presses and releases came; the
+/// window adds them to those Windows says are held.
+modifiers: core.wm.Modifiers = 0,
 focused: bool = false,
 
 pub fn init(gpa: Allocator) Input {
@@ -31,7 +34,7 @@ pub fn deinit(self: *Input) void {
 }
 
 /// Queues `ev` for the next frame; a mouse event moves the mouse there,
-/// and a button's press or release holds or lets it go.
+/// and a button's or a modifier key's press or release holds or lets it go.
 pub fn push(self: *Input, ev: core.Event) Allocator.Error!void {
     _ = try self.events.push(self.events_arena.allocator(), ev);
     switch (ev.kind) {
@@ -39,15 +42,27 @@ pub fn push(self: *Input, ev: core.Event) Allocator.Error!void {
         .press, .release => if (core.MouseButton.fromKey(ev.key)) |b| {
             self.mouse = ev.pos;
             self.buttons[b.index()] = ev.kind == .press;
+        } else if (ev.key) |k| {
+            const bit: core.wm.Modifiers = switch (k) {
+                .ctrl => core.wm.modifier.ctrl,
+                .shift => core.wm.modifier.shift,
+                .alt => core.wm.modifier.alt,
+                else => 0,
+            };
+            if (ev.kind == .press) self.modifiers |= bit else self.modifiers &= ~bit;
         },
         else => {},
     }
 }
 
-/// The window gained or lost the keyboard; losing it lets every button go.
+/// The window gained or lost the keyboard; losing it lets every button and
+/// modifier go.
 pub fn setFocused(self: *Input, focused: bool) void {
     self.focused = focused;
-    if (!focused) self.buttons = @splat(false);
+    if (!focused) {
+        self.buttons = @splat(false);
+        self.modifiers = 0;
+    }
 }
 
 /// Whether anything is queued for the next frame.
@@ -67,6 +82,8 @@ pub const Frame = struct {
     theme: core.Theme = .{},
     animation_info: core.AnimationInfo = .{},
     icon_info: core.IconInfo = .{},
+    /// The clipboard's text, when an event pastes.
+    clipboard_text: ?[]const u8 = null,
 };
 
 /// The build's input: `f` and what was gathered. The events must stay
@@ -87,6 +104,7 @@ pub fn frame(self: *Input, f: Frame) core.FrameInput {
         .mouse_buttons_down = self.buttons,
         .double_click_time = f.double_click_time,
         .now_us = f.now_us,
+        .clipboard_text = f.clipboard_text,
     };
 }
 

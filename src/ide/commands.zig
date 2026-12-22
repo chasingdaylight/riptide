@@ -16,12 +16,14 @@ pub const Kind = enum {
     exit,
     inc_window_font_size,
     dec_window_font_size,
+    reset_to_default_bindings,
 };
 
 const own_specs = [_]Spec{
     .{ .name = "exit", .display_name = "Exit", .description = "Exits the program.", .search_tags = "quit,close,abort" },
     .{ .name = "inc_window_font_size", .display_name = "Increase Window Font Size", .description = "Increases the window's font size by one point." },
     .{ .name = "dec_window_font_size", .display_name = "Decrease Window Font Size", .description = "Decreases the window's font size by one point." },
+    .{ .name = "reset_to_default_bindings", .display_name = "Reset To Default Bindings", .description = "Resets all keybindings to their defaults." },
 };
 
 comptime {
@@ -42,7 +44,7 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.panels.commands.specs ++ own_specs ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.panels.commands.specs ++ own_specs ++ view_specs;
 
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{"exit"};
@@ -55,4 +57,4 @@ pub const view_menu = names: {
 };
 
 /// The Window menu's commands.
-pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_size" };
+pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_size", "", "reset_to_default_bindings" };

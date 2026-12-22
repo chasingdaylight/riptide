@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const commands = @import("commands.zig");
+const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
 const ui = @import("../ui/__root__.zig");
 const views = @import("views.zig");
@@ -47,22 +48,29 @@ last_dpi: f32 = 0,
 tree: *panels.Tree,
 panel_frame: panels.Frame,
 queue: ui.commands.Queue,
+key_map: ui.commands.KeyMap,
+/// Set while text is edited, for the next frame's keys (`text_edit_mode`).
+text_edit_mode: bool = false,
 /// Set by `exit`; the window closes.
 exit_requested: bool = false,
 /// The command last run that is listed, for the status bar.
 status: []const u8 = "Ready",
 
-/// The frame with the panels of `layout`, config text, or the default
-/// layout without one or when it has no panels. `self` must not move
+/// The frame with the panels and key bindings of `user`, the user file's
+/// config text: the default layout without one or when it has no panels,
+/// and the default bindings when it has none. `self` must not move
 /// afterward: the views are given it.
-pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, layout: ?[]const u8) Allocator.Error!void {
+pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Allocator.Error!void {
+    var key_map = (if (user) |text| try ui.commands.KeyMap.read(gpa, text) else null) orelse
+        try ui.commands.KeyMap.fromEntries(gpa, &default_bindings.entries);
+    errdefer key_map.deinit();
     const tree = try gpa.create(panels.Tree);
     errdefer gpa.destroy(tree);
-    tree.* = if (layout) |text| panels.config.read(gpa, text) catch |err| switch (err) {
+    tree.* = if (user) |text| panels.config.read(gpa, text) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NoPanels => try default_layout.build(gpa),
     } else try default_layout.build(gpa);
-    self.* = .{ .fonts = fonts, .tree = tree, .panel_frame = undefined, .queue = .init(gpa) };
+    self.* = .{ .fonts = fonts, .tree = tree, .panel_frame = undefined, .queue = .init(gpa), .key_map = key_map };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
 }
@@ -71,6 +79,7 @@ pub fn deinit(self: *Frame) void {
     const gpa = self.panel_frame.gpa;
     self.panel_frame.deinit();
     self.queue.deinit();
+    self.key_map.deinit();
     self.tree.deinit();
     gpa.destroy(self.tree);
 }
@@ -106,10 +115,24 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     try self.panel_frame.build(s, content);
 }
 
+/// Starts a frame: the window's `events` become commands, which run, and
+/// the events of those that make some go back to `events`, in `arena`, for
+/// the build (`rd_frame` before it builds the windows).
+pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Allocator.Error!void {
+    var raw = events.*;
+    events.* = .empty;
+    const hotkeys: ui.commands.dispatch.TextHotkeys = .{ .all = !self.text_edit_mode, .multiline = !self.text_edit_mode };
+    self.text_edit_mode = false;
+    try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);
+    try self.runCommands(events, arena);
+}
+
 /// Runs the commands queued, in order, those they queue included (the
-/// command loop of `rd_frame`).
-pub fn runCommands(self: *Frame) Allocator.Error!void {
+/// command loop of `rd_frame`); those that make events push them to
+/// `events`, in `arena`.
+pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allocator.Error!void {
     while (self.queue.next()) |c| {
+        if (try ui.commands.controls.run(events, arena, c)) continue;
         if (ui.commands.Spec.fromName(&commands.table, c.name)) |spec| if (spec.list_in_ui) {
             self.status = spec.display_name;
         };
@@ -122,9 +145,23 @@ pub fn runCommands(self: *Frame) Allocator.Error!void {
             .exit => self.exit_requested = true,
             .inc_window_font_size => self.font_size = @min(self.font_size + 1, 72),
             .dec_window_font_size => self.font_size = @max(self.font_size - 1, 6),
+            .reset_to_default_bindings => {
+                const map: ui.commands.KeyMap = try .fromEntries(self.key_map.gpa, &default_bindings.entries);
+                self.key_map.deinit();
+                self.key_map = map;
+            },
         }
     }
     self.panel_frame.pruneStates();
+}
+
+/// The user file's config text: the layout, then the key bindings.
+pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
+    const layout = try panels.config.write(gpa, self.tree);
+    defer gpa.free(layout);
+    const bindings = try self.key_map.write(gpa);
+    defer gpa.free(bindings);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings });
 }
 
 /// The top bar: the menu names, each opening its menu below it.
