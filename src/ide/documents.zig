@@ -29,6 +29,10 @@ pub const Document = struct {
     /// The indentation the text's lines used when it was read; null when
     /// they told none.
     indent: ?text.whitespace.Indent = null,
+    /// The text as it was read, and as it was last saved, for the editor to
+    /// mark the lines changed since (#281).
+    opened: text.Snapshot,
+    saved: ?text.Snapshot = null,
 };
 
 /// What keeps a file from being read.
@@ -76,6 +80,8 @@ pub const Documents = struct {
     }
 
     fn destroy(self: *Documents, d: *Document) void {
+        d.opened.deinit(self.gpa);
+        if (d.saved) |*s| s.deinit(self.gpa);
         if (d.syntax) |*s| s.deinit();
         self.gpa.free(d.folds);
         d.buf.deinit();
@@ -191,7 +197,10 @@ pub const Documents = struct {
         try self.list.ensureUnusedCapacity(self.gpa, 1);
         const d = try self.gpa.create(Document);
         errdefer self.gpa.destroy(d);
-        d.* = .{ .path = try self.gpa.dupe(u8, path), .buf = b, .queries = &self.queries };
+        var opened: text.Snapshot = try .original(self.gpa, &b);
+        errdefer opened.deinit(self.gpa);
+        const own_path = try self.gpa.dupe(u8, path);
+        d.* = .{ .path = own_path, .buf = b, .queries = &self.queries, .opened = opened };
         d.indent = text.whitespace.detectIndent(&d.buf);
         if (syntax.Language.fromPath(path)) |lang| {
             // a parser that cannot be made leaves the text plain
@@ -212,5 +221,8 @@ pub const Documents = struct {
         };
         Io.Dir.cwd().writeFile(io, .{ .sub_path = d.path, .data = out.written() }) catch return error.CannotWrite;
         d.buf.markSaved();
+        const saved: text.Snapshot = try .take(self.gpa, &d.buf);
+        if (d.saved) |*s| s.deinit(self.gpa);
+        d.saved = saved;
     }
 };

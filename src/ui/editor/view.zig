@@ -15,6 +15,7 @@ const core = @import("../core/__root__.zig");
 const folds_mod = @import("folds.zig");
 const highlight = @import("highlight.zig");
 const keys = @import("keys.zig");
+const margin = @import("margin.zig");
 const notes_mod = @import("notes.zig");
 const scroll_bar = @import("../widgets/scroll_bar.zig");
 const slice_mod = @import("slice.zig");
@@ -64,6 +65,11 @@ pub const Params = struct {
     /// Marks the characters outside plain ASCII, and invisible ones, with a
     /// tint and their lines with a dot in the margin.
     unusual: bool = false,
+    /// The text as it was last saved, whose lines' differences from the text
+    /// now are marked beside their numbers as changes not saved; and as it was
+    /// opened, whose others are marked as changes saved.
+    saved: ?*const text.Snapshot = null,
+    opened: ?*const text.Snapshot = null,
 };
 
 pub const Result = struct {
@@ -189,6 +195,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         try text.unusual.find(arena, l, &found);
         u.* = found.items;
     };
+    const margins = try marginMarks(ui, buf, params, rows, unusual);
     if (marks.len != 0) for (marks, rows) |*mk, line| {
         mk.* = if (folds_mod.find(all_folds, line) == null) .none else if (st.closed.has(line)) .closed else .open;
     };
@@ -242,6 +249,8 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .severities = severities,
             .underlines = underlines,
             .unusual = unusual,
+            .margin = margins,
+            .occurrence = try occurrence(arena, buf),
             .digits = digits + 1,
             .lines = lines,
             .ranges = ranges,
@@ -354,6 +363,30 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         }
     }
     return result;
+}
+
+/// The marks beside the numbers of the lines `rows`, whose unusual
+/// characters are `unusual`; none at all when there are none to make.
+fn marginMarks(ui: *core.State, buf: *const Buffer, params: Params, rows: []const u64, unusual: []const []const text.unusual.Mark) Allocator.Error![]const margin.Marks {
+    if (unusual.len == 0 and params.saved == null and params.opened == null) return &.{};
+    const colors = try margin.colors(ui);
+    const out = try ui.buildArena().alloc(margin.Marks, rows.len);
+    for (out, rows, 0..) |*m, line, i| {
+        var states: [2]text.Snapshot.LineState = .{ .{}, .{} };
+        for (&states, [_]?*const text.Snapshot{ params.saved, params.opened }) |*st, snap| {
+            if (snap) |s| s.lineStates(buf, line, st[0..1]);
+        }
+        m.* = margin.of(&colors, if (unusual.len != 0) unusual[i] else &.{}, states[0], states[1]);
+    }
+    return out;
+}
+
+/// The primary selection's text, for its other occurrences to be marked:
+/// none when it spans lines or is one character.
+fn occurrence(arena: Allocator, buf: *const Buffer) Allocator.Error![]const u8 {
+    const r = buf.primarySelection().range();
+    if (r.len() < 2 or r.len() > 256 or buf.lineOf(r.min) != buf.lineOf(r.max)) return "";
+    return buf.slice(arena, r);
 }
 
 /// The width of the cursor's line before it.

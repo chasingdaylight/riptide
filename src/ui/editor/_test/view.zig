@@ -1,6 +1,7 @@
 //! Tests: an editor of a long buffer builds the rows in view alone, takes
 //! typing while focused, scrolls by the wheel, goes to a line, puts the
-//! cursor where it is clicked, and marks unusual characters.
+//! cursor where it is clicked, and marks unusual characters and changed
+//! lines.
 
 const std = @import("std");
 const text = @import("rstd").text;
@@ -23,11 +24,13 @@ pub const Fixture = struct {
     code: font.Tag = undefined,
     folder: ?editor.Folder = null,
     unusual: bool = false,
+    saved: ?*const text.Snapshot = null,
 
     pub fn init(self: *Fixture, rows: usize) !void {
         self.st = .{};
         self.folder = null;
         self.unusual = false;
+        self.saved = null;
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
         self.code = try fonts.open(&self.cache, fonts.consolas);
@@ -56,7 +59,7 @@ pub const Fixture = struct {
         _ = try ui.setNext(.child_layout_axis, .y);
         const host = try ui.buildBoxFromString(0, "host");
         _ = try ui.push(.parent, host);
-        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder, .unusual = self.unusual }, "ed");
+        const r = try editor.build(ui, &self.buf, &self.st, .{ .x = 600, .y = 400 }, .{ .font = self.code, .font_size = 12, .folder = self.folder, .unusual = self.unusual, .saved = self.saved }, "ed");
         _ = ui.pop(.parent);
         try self.h.end();
         return r;
@@ -134,6 +137,21 @@ test "editor: unusual characters put a dot beside their line's number" {
     _ = try fx.frame(false);
     const plain = fx.lineBoxes();
     fx.unusual = true;
+    _ = try fx.frame(false);
+    try testing.expectEqual(plain + 1, fx.lineBoxes());
+}
+
+test "editor: a line changed since the text was saved has a bar beside its number" {
+    var fx: Fixture = undefined;
+    try fx.init(20);
+    defer fx.deinit();
+    var saved: text.Snapshot = try .original(testing.allocator, &fx.buf);
+    defer saved.deinit(testing.allocator);
+    fx.saved = &saved;
+    _ = try fx.frame(false);
+    _ = try fx.frame(false);
+    const plain = fx.lineBoxes();
+    try fx.buf.replace(.{ .min = 3, .max = 3 }, "x");
     _ = try fx.frame(false);
     try testing.expectEqual(plain + 1, fx.lineBoxes());
 }
