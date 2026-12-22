@@ -21,11 +21,11 @@ fn has(names: []const []const u8, name: []const u8) bool {
     return false;
 }
 
-test "syntax: the languages' queries compile, and C has highlights only" {
+test "syntax: the languages' queries compile, and C has no indents" {
     var qs: syntax.Queries = .init(testing.allocator);
     defer qs.deinit();
     try testing.expect(try qs.get(.c, .highlights) != null);
-    try testing.expect(try qs.get(.c, .folds) == null);
+    try testing.expect(try qs.get(.c, .folds) != null);
     try testing.expect(try qs.get(.c, .indents) == null);
     try testing.expect(try qs.get(.zig, .highlights) != null);
     try testing.expect(try qs.get(.zig, .folds) != null);
