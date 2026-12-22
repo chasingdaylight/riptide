@@ -20,6 +20,7 @@ const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
 const file_tabs = @import("file_tabs.zig");
 const font_settings_mod = @import("font_settings.zig");
+const language_servers = @import("language_servers.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
 const problems = @import("problems.zig");
@@ -83,7 +84,10 @@ placements: std.ArrayList(Placement) = .empty,
 projects: projects_mod.Projects,
 /// What the project's build wrote, for the Output view.
 output: output_mod.Output,
-/// The build's problem gone to last.
+/// The language servers of the project.
+servers: language_servers.Servers,
+/// The build's problems and the servers', and the one gone to last.
+problem_list: problems.List,
 problem_cursor: problems.Cursor = .{},
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
@@ -153,6 +157,8 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .designs = .init(gpa),
         .projects = .init(gpa),
         .output = output,
+        .servers = .init(gpa),
+        .problem_list = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -176,6 +182,8 @@ pub fn deinit(self: *Frame) void {
     self.font_settings.deinit();
     self.theme_settings.deinit();
     self.output.deinit();
+    self.problem_list.deinit();
+    self.servers.deinit();
     self.projects.deinit();
     self.placements.deinit(gpa);
     self.designs.deinit();
@@ -242,6 +250,8 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     self.text_edit_multiline = false;
     try self.projects.poll();
     try build_commands.poll(self);
+    try language_servers.poll(self, arena);
+    _ = try problems.list(self);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
     try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);

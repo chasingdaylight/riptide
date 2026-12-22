@@ -1,0 +1,187 @@
+//! The language servers of the project open: one for each language whose
+//! server the project's settings name (`zig_server`, `c_server`), started
+//! in the project's folder when a file of that language is open, given the
+//! open files of its language as they change, and shut down when the
+//! project or the setting changes. A server that ends is not started again
+//! until then. Their diagnostics join the build's problems (`problems.zig`).
+
+const std = @import("std");
+const lsp = @import("../lsp/__root__.zig");
+const project_mod = @import("../project/__root__.zig");
+const syntax = @import("../syntax/__root__.zig");
+const Frame = @import("Frame.zig");
+
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
+const Language = project_mod.Settings.Language;
+const Problem = project_mod.problems.Problem;
+const Server = lsp.Server;
+
+/// Files larger than this are not given to a server.
+pub const max_bytes = 16 << 20;
+
+/// A server, and what it was started with.
+const Running = struct {
+    server: *Server,
+    /// The setting and the project's folder.
+    command: []u8,
+    root: []u8,
+    /// The server's diagnostics version last counted.
+    counted: u64 = 0,
+    /// Whether its end was told in the status bar.
+    told: bool = false,
+};
+
+pub const Servers = struct {
+    gpa: Allocator,
+    running: std.EnumArray(Language, ?Running) = .initFill(null),
+    /// Counts the changes of the servers' diagnostics, a server's end
+    /// included, for the problems list.
+    version: u64 = 0,
+
+    pub fn init(gpa: Allocator) Servers {
+        return .{ .gpa = gpa };
+    }
+
+    /// Shuts every server down, waiting for each a little.
+    pub fn deinit(self: *Servers) void {
+        for (std.enums.values(Language)) |lang| self.stop(lang);
+    }
+
+    fn stop(self: *Servers, lang: Language) void {
+        const slot = self.running.getPtr(lang);
+        const r = slot.* orelse return;
+        r.server.finish();
+        self.gpa.free(r.command);
+        self.gpa.free(r.root);
+        slot.* = null;
+        self.version += 1;
+    }
+
+    /// Starts `exe` for `lang`, as the setting `command` names it.
+    fn start(self: *Servers, io: Io, lang: Language, command: []const u8, exe: []const u8, root: []const u8, options: project_mod.Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
+        const own_command = try self.gpa.dupe(u8, command);
+        errdefer self.gpa.free(own_command);
+        const own_root = try self.gpa.dupe(u8, root);
+        errdefer self.gpa.free(own_root);
+        const server = try Server.start(self.gpa, io, &.{exe}, root, @tagName(lang), options);
+        self.running.set(lang, .{ .server = server, .command = own_command, .root = own_root });
+    }
+
+    /// The servers' diagnostics as problems, appended to `out` in `arena`.
+    pub fn appendProblems(self: *const Servers, arena: Allocator, out: *std.ArrayList(Problem)) Allocator.Error!void {
+        for (std.enums.values(Language)) |lang| {
+            const r = self.running.get(lang) orelse continue;
+            if (r.server.end != null) continue;
+            try r.server.appendProblems(arena, out);
+        }
+    }
+
+    /// The server of `lang`, while one runs.
+    pub fn get(self: *const Servers, lang: Language) ?*Server {
+        const r = self.running.get(lang) orelse return null;
+        return r.server;
+    }
+};
+
+/// The language server language of the file `path`, if any.
+pub fn languageOf(path: []const u8) ?Language {
+    return switch (syntax.Language.fromPath(path) orelse return null) {
+        .c => .c,
+        .zig => .zig,
+    };
+}
+
+/// Starts and stops the servers as the project, its settings and the open
+/// files ask, takes what they sent, and gives them the files' changes;
+/// `arena` holds the frame's scratch.
+pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
+    const s = &fr.servers;
+    const io = fr.io orelse return;
+    const p = if (fr.projects.current) |*p| p else {
+        for (std.enums.values(Language)) |lang| s.stop(lang);
+        return;
+    };
+    const root = try fr.projects.absolute(arena, io, p.root);
+    for (std.enums.values(Language)) |lang| {
+        const command = p.settings.server(lang);
+        if (s.running.get(lang)) |r| {
+            if (!std.mem.eql(u8, r.command, command) or !std.mem.eql(u8, r.root, root)) s.stop(lang);
+        }
+        if (command.len == 0) continue;
+        if (s.running.get(lang) == null) {
+            if (!anyOpen(fr, lang)) continue;
+            s.start(io, lang, command, try exePath(arena, command, root), root, fr.projects.process_options) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    fr.setStatus("Language server not started: no thread could be started for it");
+                    continue;
+                },
+            };
+        }
+        const r = if (s.running.getPtr(lang).*) |*r| r else continue;
+        _ = try r.server.poll();
+        if (r.server.diagnostics_version != r.counted) {
+            r.counted = r.server.diagnostics_version;
+            s.version += 1;
+        }
+        if (r.server.end) |e| {
+            if (!r.told) {
+                // its diagnostics go with it
+                tellEnd(fr, r, e);
+                s.version += 1;
+            }
+            r.told = true;
+            continue;
+        }
+        try give(fr, arena, io, r.server, lang);
+    }
+}
+
+/// The program the setting `command` names: a relative path is from the
+/// project's folder `root`, and a bare name is looked for on `PATH`.
+fn exePath(arena: Allocator, command: []const u8, root: []const u8) Allocator.Error![]const u8 {
+    if (Io.Dir.path.isAbsolute(command) or std.mem.findAny(u8, command, "/\\") == null) return command;
+    return Io.Dir.path.resolveAlloc(arena, &.{ root, command });
+}
+
+/// Whether a file of `lang` is open.
+fn anyOpen(fr: *const Frame, lang: Language) bool {
+    for (fr.documents.list.items) |d| if (languageOf(d.path) == lang) return true;
+    return false;
+}
+
+/// Gives `server` the open files of `lang` that changed, and closes on it
+/// those no longer open.
+fn give(fr: *Frame, arena: Allocator, io: Io, server: *Server, lang: Language) Allocator.Error!void {
+    var open: std.ArrayList([]const u8) = .empty;
+    for (fr.documents.list.items) |d| {
+        if (languageOf(d.path) != lang or d.buf.len() > max_bytes) continue;
+        const path = try fr.projects.absolute(arena, io, d.path);
+        try open.append(arena, path);
+        if (!server.wants(path, d.buf.version)) continue;
+        const text = try d.buf.slice(arena, .{ .min = 0, .max = d.buf.len() });
+        try server.update(path, d.buf.version, text);
+    }
+    var i = server.opened().len;
+    while (i > 0) {
+        i -= 1;
+        const path = server.opened()[i].path;
+        const still = for (open.items) |o| {
+            if (std.mem.eql(u8, o, path)) break true;
+        } else false;
+        if (!still) try server.close(path);
+    }
+}
+
+/// Says in the status bar that the server of `r` ended, and how.
+fn tellEnd(fr: *Frame, r: *const Running, e: Server.End) void {
+    var buf: [512]u8 = undefined;
+    const name = std.Io.Dir.path.basename(r.command);
+    const text = switch (e) {
+        .exited => |code| std.fmt.bufPrint(&buf, "Language server {s} ended with exit code {d}", .{ name, code }),
+        .killed, .stopped => std.fmt.bufPrint(&buf, "Language server {s} ended", .{name}),
+        .failed => std.fmt.bufPrint(&buf, "Language server {s} could not be started", .{name}),
+    } catch "Language server ended";
+    fr.setStatus(text);
+}
