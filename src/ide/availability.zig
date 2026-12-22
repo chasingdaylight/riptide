@@ -3,8 +3,9 @@
 //! have nothing to act on in the focused tab are unavailable, as the old
 //! designer window grayed them (#160), and so are Stop Build while nothing
 //! builds, the problems' commands while there is no error or warning, and
-//! Clear Output while there is none (#204), and the line and whitespace
-//! commands outside a text tab. Other commands always can.
+//! Clear Output while there is none (#204), the line and whitespace
+//! commands outside a text tab, and Go Back and Go Forward with no place
+//! that way (#293). Other commands always can.
 
 const std = @import("std");
 const build_commands = @import("build_commands.zig");
@@ -36,6 +37,8 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     const editing = std.meta.stringToEnum(Editing, name);
     const history = std.mem.eql(u8, name, "undo") or std.mem.eql(u8, name, "redo");
     if (std.meta.stringToEnum(build_commands.Kind, name)) |b| return buildStatus(frame, b);
+    if (std.mem.eql(u8, name, "go_back")) return .{ .enabled = frame.history.canGoBack() };
+    if (std.mem.eql(u8, name, "go_forward")) return .{ .enabled = frame.history.canGoForward() };
     // the line commands act on a text tab's file
     if (std.meta.stringToEnum(line_commands.Kind, name) != null or std.meta.stringToEnum(whitespace.Kind, name) != null) {
         const t = frame.textTab(id) orelse return .{ .enabled = false };
