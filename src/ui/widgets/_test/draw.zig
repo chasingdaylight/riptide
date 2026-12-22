@@ -225,7 +225,7 @@ test "widgets: a few widgets drawn with a real font" {
     var bucket: draw.Bucket = .empty;
     try paint.drawUi(&h.state, arena, &bucket, .{});
     var surface = try rgl.Surface.init(arena, 520, 330, .{ .sw = .{ .fill = window_fill } });
-    try draw.submit(&surface, &bucket);
+    try draw.submit(testing.allocator, &surface, &bucket);
     try png.write(arena, &surface, ".zig-cache/tmp/riptide-ui-widgets.png");
 
     // the image's first and last columns of texels
