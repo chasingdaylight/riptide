@@ -14,18 +14,21 @@ const ui = @import("../ui/__root__.zig");
 const unsaved = @import("unsaved.zig");
 const output_mod = @import("output.zig");
 const output_view = @import("output_view.zig");
+const palette_items = @import("palette_items.zig");
 const project_mod = @import("../project/__root__.zig");
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
+const Regs = ui.commands.Regs;
 const Spec = ui.commands.Spec;
 
-pub const Kind = enum { build, run_program, stop_build, next_problem, prev_problem, clear_output, find_code_location };
+pub const Kind = enum { build, run_program, stop_build, select_configuration, next_problem, prev_problem, clear_output, find_code_location };
 
 pub const specs = [_]Spec{
     .{ .name = "build", .display_name = "Build", .description = "Builds the project with its build's step.", .search_tags = "compile,make,zig" },
     .{ .name = "run_program", .display_name = "Run Program", .description = "Builds the project and runs its program with its build's run step.", .search_tags = "start,launch,execute" },
     .{ .name = "stop_build", .display_name = "Stop Build", .description = "Stops the build or the program that runs.", .search_tags = "cancel,kill,abort" },
+    .{ .name = "select_configuration", .display_name = "Select Configuration", .description = "Makes one of the project's build configurations current: the options build and run_program pass to the build.", .search_tags = "configuration,debug,release,optimize,target,options,arguments" },
     .{ .name = "next_problem", .display_name = "Next Problem", .description = "Goes to the build's next error or warning.", .search_tags = "error,warning,diagnostic" },
     .{ .name = "prev_problem", .display_name = "Previous Problem", .description = "Goes to the build's previous error or warning.", .search_tags = "error,warning,diagnostic" },
     .{ .name = "clear_output", .display_name = "Clear Output", .description = "Clears all output." },
@@ -37,16 +40,18 @@ comptime {
 }
 
 /// The Build menu's commands, and their letters.
-pub const menu = [_][]const u8{ "build", "run_program", "stop_build", "", "next_problem", "prev_problem", "", "clear_output" };
-pub const menu_codepoints = [_]u21{ 'b', 'r', 's', 0, 'n', 'p', 0, 'c' };
+pub const menu = [_][]const u8{ "build", "run_program", "stop_build", "select_configuration", "", "next_problem", "prev_problem", "", "clear_output" };
+pub const menu_codepoints = [_]u21{ 'b', 'r', 's', 'o', 0, 'n', 'p', 0, 'c' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
 }
 
-/// Runs the command `kind` with its `string`.
-pub fn run(fr: *Frame, kind: Kind, string: []const u8, arena: Allocator) Allocator.Error!void {
+/// Runs the command `kind` with its registers.
+pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error!void {
+    const string = regs.string;
     switch (kind) {
+        .select_configuration => try selectConfiguration(fr, regs, arena),
         .build, .run_program => try start(fr, if (kind == .build) .build else .run, arena),
         .stop_build => {
             const p = &(fr.projects.current orelse return);
@@ -99,4 +104,27 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     const how = try output_mod.endLine(fr.output.buf.gpa, e, p.build.argv);
     defer fr.output.buf.gpa.free(how);
     fr.setStatus(how);
+}
+
+/// Makes the configuration `regs.string` names current and writes it to
+/// the project's settings; without one, lists them.
+fn selectConfiguration(fr: *Frame, regs: Regs, arena: Allocator) Allocator.Error!void {
+    const io = fr.io orelse return;
+    const p = try fr.projects.get(io);
+    const s = &p.settings;
+    if (s.configurations.len == 0) return fr.setStatus("The project has no build configurations: Project Settings adds them");
+    if (regs.string.len == 0) {
+        fr.lister.openItems(palette_items.configurations, regs.ui_key);
+        fr.panel_frame.menu_bar.leave();
+        return;
+    }
+    for (s.configurations) |c| if (std.mem.eql(u8, c.name, regs.string)) {
+        try s.select(c.name);
+        p.saveSettings(io) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CannotWrite => return fr.setStatus("The configuration is current, but the project's settings file could not be written"),
+        };
+        return fr.setStatus(try arena.print("Configuration: {s}", .{c.name}));
+    };
+    fr.setStatus(try arena.print("The project has no build configuration named {s}", .{regs.string}));
 }
