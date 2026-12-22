@@ -33,7 +33,7 @@ pub const Fixture = struct {
             .file = file,
             .parsed = try rdi.parse(file),
             .dbg_infos = undefined,
-            .modules = .{.{ .vaddr_range = .{ .min = module_base, .max = module_base + 0x100000 }, .dbg_info_num = 1, .arch = .x64 }},
+            .modules = .{.{ .vaddr_range = .{ .min = module_base, .max = module_base + 0x1000_0000 }, .dbg_info_num = 1, .arch = .x64 }},
             .c = .init(testing.allocator),
             .arena = .init(testing.allocator),
         };
@@ -64,14 +64,14 @@ pub const Fixture = struct {
 
     /// The key of the type named `name` in the program's debug information.
     pub fn typeKey(f: *Fixture, name: []const u8) !core.TypeKey {
-        const m = f.c.matchName(name, 0, 0, eval.match.Flag.types);
+        const m = f.c.matchName(name, 0, 0, eval.match.Flag.types, f.c.base.primary_dbg_info);
         if (m.section_kind != .type_nodes) return error.NoSuchType;
         return eval.types.keys.ext(eval.types.kinds.fromRdi(f.parsed.element(.type_nodes, m.idx).kind), m.idx, m.dbg_info_num);
     }
 
     /// The type key of the symbol (procedure or global) named `name`.
     pub fn symbolTypeKey(f: *Fixture, name: []const u8) !core.TypeKey {
-        const m = f.c.matchName(name, 0, 0, eval.match.Flag.procedures | eval.match.Flag.global_vars);
+        const m = f.c.matchName(name, 0, 0, eval.match.Flag.procedures | eval.match.Flag.global_vars, f.c.base.primary_dbg_info);
         const type_idx = switch (m.section_kind) {
             .procedures => f.parsed.element(.procedures, m.idx).type_idx,
             .global_variables => f.parsed.element(.global_variables, m.idx).type_idx,
