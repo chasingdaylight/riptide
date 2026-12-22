@@ -26,12 +26,14 @@ const Allocator = std.mem.Allocator;
 const Regs = ui.commands.Regs;
 const Spec = ui.commands.Spec;
 
-pub const Kind = enum { build, run_program, run_tests, list_tests, stop_build, select_configuration, show_compile_command, next_problem, prev_problem, clear_output, find_code_location };
+pub const Kind = enum { build, run_program, run_tests, run_selected_test, run_failed_tests, list_tests, stop_build, select_configuration, show_compile_command, next_problem, prev_problem, clear_output, find_code_location };
 
 pub const specs = [_]Spec{
     .{ .name = "build", .display_name = "Build", .description = "Builds the project with its build's step.", .search_tags = "compile,make,zig" },
     .{ .name = "run_program", .display_name = "Run Program", .description = "Builds the project and runs its program with its build's run step.", .search_tags = "start,launch,execute" },
     .{ .name = "run_tests", .display_name = "Run Tests", .description = "Runs the build's test step and shows what it says of the tests in the Tests view.", .search_tags = "test,unit,check,zig build test" },
+    .{ .name = "run_selected_test", .display_name = "Run Selected Test", .description = "Runs again the test selected in the Tests view, or every test of the binary selected; the other tests keep their results.", .search_tags = "test,unit,one,single,again" },
+    .{ .name = "run_failed_tests", .display_name = "Run Failed Tests", .description = "Runs again the tests that failed in the last run, and those of binaries that were not built or could not be run; the other tests keep their results.", .search_tags = "test,unit,failed,again,rerun" },
     .{ .name = "list_tests", .display_name = "List Tests", .description = "Builds the binaries of the build's test step and lists their tests in the Tests view without running them.", .search_tags = "test,unit,list,discover" },
     .{ .name = "stop_build", .display_name = "Stop Build", .description = "Stops the build or the program that runs.", .search_tags = "cancel,kill,abort" },
     .{ .name = "select_configuration", .display_name = "Select Configuration", .description = "Makes one of the project's build configurations current: the options build and run_program pass to the build.", .search_tags = "configuration,debug,release,optimize,target,options,arguments" },
@@ -47,8 +49,8 @@ comptime {
 }
 
 /// The Build menu's commands, and their letters.
-pub const menu = [_][]const u8{ "build", "run_program", "run_tests", "list_tests", "stop_build", "select_configuration", "show_compile_command", "", "next_problem", "prev_problem", "", "clear_output" };
-pub const menu_codepoints = [_]u21{ 'b', 'r', 't', 'l', 's', 'o', 'm', 0, 'n', 'p', 0, 'c' };
+pub const menu = [_][]const u8{ "build", "run_program", "run_tests", "run_selected_test", "run_failed_tests", "list_tests", "stop_build", "select_configuration", "show_compile_command", "", "next_problem", "prev_problem", "", "clear_output" };
+pub const menu_codepoints = [_]u21{ 'b', 'r', 't', 'e', 'f', 'l', 's', 'o', 'm', 0, 'n', 'p', 0, 'c' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -60,10 +62,20 @@ pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error
     switch (kind) {
         .select_configuration => try selectConfiguration(fr, regs, arena),
         .show_compile_command => try compile_command.show(fr, regs.tab, arena),
-        .build => try start(fr, .build, arena),
-        .run_program => try start(fr, .run, arena),
-        .run_tests => try start(fr, .@"test", arena),
-        .list_tests => try start(fr, .list_tests, arena),
+        .build => try start(fr, .build, arena, null),
+        .run_program => try start(fr, .run, arena, null),
+        .run_tests => try start(fr, .@"test", arena, null),
+        .run_selected_test => {
+            const pick = tests_view.selectedPick(fr) orelse return fr.setStatus("No test is selected in the Tests view");
+            try start(fr, .@"test", arena, &.{pick});
+        },
+        .run_failed_tests => {
+            const p = &(fr.projects.current orelse return);
+            const picks = try tests_view.failedPicks(arena, p.build.tests);
+            if (picks.len == 0) return fr.setStatus("No test failed in the last run");
+            try start(fr, .@"test", arena, picks);
+        },
+        .list_tests => try start(fr, .list_tests, arena, null),
         .stop_build => {
             const p = &(fr.projects.current orelse return);
             if (!p.build.running()) return fr.setStatus("Nothing is building");
@@ -79,12 +91,17 @@ pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error
     }
 }
 
-fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator) Allocator.Error!void {
+/// Starts a run of the build of kind `kind`; of the tests `only` names
+/// alone, when it names some (#341).
+fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator, only: ?[]const project_mod.TestRun.Pick) Allocator.Error!void {
     const io = fr.io orelse return;
+    // the names are the last results', which a run going on lets go of
+    const picks = if (only) |o| try dupePicks(arena, o) else null;
     if (!try unsaved.saveAll(fr, arena)) return;
     const p = try fr.projects.get(io);
     if (!p.hasBuild(io)) return fr.setStatus("Not built: the project's folder has no build.zig");
-    p.startBuild(io, kind, fr.projects.process_options) catch |err| switch (err) {
+    const started = if (picks) |o| p.startTests(io, o, fr.projects.process_options) else p.startBuild(io, kind, fr.projects.process_options);
+    started catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return fr.setStatus("Not built: no thread could be started for it"),
     };
@@ -92,12 +109,18 @@ fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator) Allocator.E
         .build => fr.setStatus("Building"),
         .run => fr.setStatus("Running"),
         .@"test", .list_tests => {
-            fr.setStatus(if (kind == .list_tests) "Listing the tests" else "Running the tests");
+            fr.setStatus(if (kind == .list_tests) "Listing the tests" else if (picks == null) "Running the tests" else "Running the tests again");
             _ = try view_tabs.show(fr, tests_view.name);
             return;
         },
     }
     showOutput(fr);
+}
+
+fn dupePicks(arena: Allocator, picks: []const project_mod.TestRun.Pick) Allocator.Error![]const project_mod.TestRun.Pick {
+    const out = try arena.alloc(project_mod.TestRun.Pick, picks.len);
+    for (picks, out) |p, *d| d.* = .{ .binary = try arena.dupe(u8, p.binary), .name = try arena.dupe(u8, p.name) };
+    return out;
 }
 
 /// Selects an Output tab in its panel, as Visual Studio shows its output

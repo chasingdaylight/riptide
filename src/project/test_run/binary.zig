@@ -7,6 +7,7 @@ const std = @import("std");
 const results_mod = @import("../test_results.zig");
 const zig_protocol = @import("../zig_protocol.zig");
 const Channel = @import("Channel.zig");
+const picks = @import("picks.zig");
 const TestRun = @import("../TestRun.zig");
 
 const Allocator = std.mem.Allocator;
@@ -27,6 +28,8 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
     // the tests' indices in `tests`, once listed
     var first: ?usize = null;
     var count: u32 = 0;
+    // which of them run (`picks.zig`)
+    var want: []bool = &.{};
     var next_index: u32 = 0;
     while (!run.stopping()) {
         const process = run.startProcess(argv, launch) catch |err| switch (err) {
@@ -39,7 +42,7 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
         defer out.deinit(run.gpa);
         if (first == null) {
             try zig_protocol.write(run.gpa, &out, .query_test_metadata, "");
-        } else try requestNext(run, &out, &next_index, count);
+        } else try requestNext(run, &out, &next_index, want);
         try ch.send(out.items);
         var active: ?u32 = null;
         var started: Io.Clock.Timestamp = .now(run.io, .awake);
@@ -48,11 +51,12 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
             switch (m.tag) {
                 .test_metadata => {
                     const names = zig_protocol.testNames(run.arena.allocator(), m.body) catch return run.setBinaryState(b, .not_started);
-                    first = try addTests(run, b, names);
+                    want = try run.arena.allocator().alloc(bool, names.len);
+                    first = try addTests(run, b, names, want);
                     count = @intCast(names.len);
                     if (run.options.mode == .list) {
                         try zig_protocol.write(run.gpa, &out, .exit, "");
-                    } else try requestNext(run, &out, &next_index, count);
+                    } else try requestNext(run, &out, &next_index, want);
                     try ch.send(out.items);
                 },
                 .test_started => {
@@ -85,7 +89,7 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
                     ch.late = ti;
                     active = null;
                     ch.deadline = null;
-                    try requestNext(run, &out, &next_index, count);
+                    try requestNext(run, &out, &next_index, want);
                     try ch.send(out.items);
                 },
                 else => {},
@@ -115,15 +119,22 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
         try testOutput(run, first.? + i, ch.errors.items);
         // zwanzig-disable-next-line optional-unwrap -- as above
         try closeTest(run, first.? + i);
+        skipUnwanted(&next_index, want);
         if (next_index >= count) return;
     }
 }
 
-/// Appends the request for the next test, or to exit after the last.
-fn requestNext(run: *TestRun, out: *std.ArrayList(u8), next_index: *u32, count: u32) Allocator.Error!void {
-    if (next_index.* >= count) return zig_protocol.write(run.gpa, out, .exit, "");
+/// Appends the request for the next test to run, or to exit after the last.
+fn requestNext(run: *TestRun, out: *std.ArrayList(u8), next_index: *u32, want: []const bool) Allocator.Error!void {
+    skipUnwanted(next_index, want);
+    if (next_index.* >= want.len) return zig_protocol.write(run.gpa, out, .exit, "");
     try zig_protocol.writeRunTest(run.gpa, out, next_index.*);
     next_index.* += 1;
+}
+
+/// Moves `next_index` past the tests that do not run.
+fn skipUnwanted(next_index: *u32, want: []const bool) void {
+    while (next_index.* < want.len and !want[next_index.*]) next_index.* += 1;
 }
 
 fn elapsed(from: Io.Clock.Timestamp, to: Io.Clock.Timestamp) u64 {
@@ -131,12 +142,17 @@ fn elapsed(from: Io.Clock.Timestamp, to: Io.Clock.Timestamp) u64 {
     return if (ns < 0) 0 else @intCast(ns);
 }
 
-/// Lists binary `b`'s tests, not run; the index of the first.
-fn addTests(run: *TestRun, b: u32, names: []const []const u8) Allocator.Error!usize {
+/// Lists binary `b`'s tests, not run, and sets in `want` which are to run;
+/// the others keep their results from the run before. The index of the first.
+fn addTests(run: *TestRun, b: u32, names: []const []const u8, want: []bool) Allocator.Error!usize {
     run.mutex.lockUncancelable(run.io);
     defer run.mutex.unlock(run.io);
     const first = run.tests.items.len;
-    for (names) |n| try run.tests.append(run.gpa, .{ .binary = b, .name = n });
+    const bin = run.binaries.items[b].name;
+    for (names, want) |n, *w| {
+        w.* = run.options.mode == .list or picks.testOf(run, bin, n);
+        try run.tests.append(run.gpa, if (w.*) .{ .binary = b, .name = n } else picks.previousTest(run, b, bin, n));
+    }
     run.changes += 1;
     return first;
 }

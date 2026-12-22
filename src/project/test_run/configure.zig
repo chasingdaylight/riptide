@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const test_plan = @import("../test_plan.zig");
+const picks = @import("picks.zig");
 const zig_protocol = @import("../zig_protocol.zig");
 const Channel = @import("Channel.zig");
 const TestRun = @import("../TestRun.zig");
@@ -52,7 +53,8 @@ pub fn build(run: *TestRun, argv: []const []const u8) Allocator.Error!?Built {
                 };
                 try addBinaries(run, plan);
                 var steps: std.ArrayList(u32) = .empty;
-                for (plan) |b| if (std.mem.findScalar(u32, steps.items, b.compile_step) == null) try steps.append(a, b.compile_step);
+                // only the binaries that have a test to run are built
+                for (plan) |b| if (picks.binary(run, b.name) and std.mem.findScalar(u32, steps.items, b.compile_step) == null) try steps.append(a, b.compile_step);
                 waiting = steps.items.len;
                 out.clearRetainingCapacity();
                 if (waiting == 0) {
@@ -137,7 +139,18 @@ fn addBinaries(run: *TestRun, plan: []const test_plan.Binary) Allocator.Error!vo
     run.plan = plan;
     run.mutex.lockUncancelable(run.io);
     defer run.mutex.unlock(run.io);
-    for (plan) |b| try run.binaries.append(run.gpa, .{ .name = b.name });
+    for (plan, 0..) |b, i| {
+        if (picks.binary(run, b.name)) {
+            try run.binaries.append(run.gpa, .{ .name = b.name });
+            continue;
+        }
+        // a binary with no test to run is left as the run before left it
+        var kept = picks.previousBinary(run, b.name);
+        kept.name = b.name;
+        if (kept.state == .building or kept.state == .built or kept.state == .running) kept.state = .ran;
+        try run.binaries.append(run.gpa, kept);
+        try picks.keepAll(run, @intCast(i), b.name);
+    }
     run.changes += 1;
 }
 
@@ -148,7 +161,7 @@ fn stepDone(run: *TestRun, plan: []const test_plan.Binary, sc: zig_protocol.Step
     run.mutex.lockUncancelable(run.io);
     defer run.mutex.unlock(run.io);
     for (plan, run.binaries.items) |p, *b| {
-        if (p.compile_step != sc.step) continue;
+        if (p.compile_step != sc.step or !picks.binary(run, p.name)) continue;
         b.state = .not_built;
         if (sc.status != .success) continue;
         for (sc.files) |f| if (f.index == p.bin) {

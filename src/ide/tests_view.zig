@@ -1,11 +1,13 @@
-//! The Tests view (#287, #336): the tests the last run of the build's test
+//! The Tests view (#287, #336, #341): the tests the last run of the test
 //! step found (`project.Build.tests`), as VibeFPMGUI's tests panel shows
 //! its tests: the counts, and while a run goes on a bar of its progress
 //! weighted by the tests' times in earlier runs; a row for each test
 //! binary with its counts, and below it a row for each of its tests with
 //! how it ended and its time; the selected test's output below. A click on
 //! a test's row, or Return on it, goes to the place its output names
-//! (`find_code_location`). Rows as the Problems view's.
+//! (`find_code_location`). Rows as the Problems view's. The selected row
+//! is what Run Selected Test runs again, and the failed tests what Run
+//! Failed Tests does (#341).
 
 const std = @import("std");
 const project_mod = @import("../project/__root__.zig");
@@ -17,17 +19,23 @@ const Context = ui.panels.View.Context;
 const core = ui.core;
 const flag = core.box_flag;
 const test_results = project_mod.test_results;
+const TestRun = project_mod.TestRun;
 const Results = test_results.Results;
 
 pub const name = "tests";
 
 /// What the view keeps across runs: each test's time in the last run that
-/// ran it, by its binary's name and its own, for the progress bar.
+/// ran it, by its binary's name and its own, for the progress bar; and the
+/// row the view last showed selected, for Run Selected Test.
 pub const History = struct {
     gpa: Allocator,
     times: std.StringHashMapUnmanaged(u64) = .empty,
     /// The build's count of ended runs of the tests the times hold.
     seen: u64 = 0,
+    /// The selected row, of the results of the build's run `selected_run`
+    /// (`Build.runs`).
+    selected: ?Row = null,
+    selected_run: u64 = 0,
 
     pub fn init(gpa: Allocator) History {
         return .{ .gpa = gpa };
@@ -82,16 +90,77 @@ pub const History = struct {
     }
 };
 
-/// A Tests tab's scrolling and selected row.
+/// A Tests tab's scrolling and selected row, the selected row's test or
+/// binary by name (`keyOf`), and the results (`Build.runs` and
+/// `tests_seen`) and the list's height last built.
 pub const TabState = struct {
     scroll_pt: core.ScrollPt = .{},
     cursor: ui.widgets.ScrollListPoint = .{ 0, 0 },
+    key: ?u64 = null,
+    results_at: [2]u64 = .{ 0, 0 },
+    list_h: f32 = 0,
 };
 
-const Row = union(enum) {
+/// A row's test or binary, by its names, the same from run to run.
+fn keyOf(r: Results, w: Row) u64 {
+    var h: std.hash.Wyhash = .init(0);
+    switch (w) {
+        .binary => |b| {
+            h.update("b");
+            h.update(r.binaries[b].name);
+        },
+        .test_ => |i| {
+            h.update("t");
+            h.update(if (r.tests[i].binary < r.binaries.len) r.binaries[r.tests[i].binary].name else "");
+            h.update("\x00");
+            h.update(r.tests[i].name);
+        },
+    }
+    return h.final();
+}
+
+pub const Row = union(enum) {
     binary: u32,
     test_: u32,
 };
+
+/// What Run Selected Test runs: the selected test, or every test of the
+/// selected binary; null when no row of the results shown is selected.
+pub fn selectedPick(fr: *const Frame) ?TestRun.Pick {
+    const p = if (fr.projects.current) |*x| x else return null;
+    if (fr.tests.selected_run != p.build.runs) return null;
+    const r = p.build.tests;
+    return switch (fr.tests.selected orelse return null) {
+        .binary => |b| if (b < r.binaries.len and r.binaries[b].listed) .{ .binary = r.binaries[b].name } else null,
+        .test_ => |i| if (i < r.tests.len and r.tests[i].binary < r.binaries.len) .{ .binary = r.binaries[r.tests[i].binary].name, .name = r.tests[i].name } else null,
+    };
+}
+
+/// The tests Run Failed Tests runs: each that failed, and every test of a
+/// binary that was not built or could not be run, in `arena`.
+pub fn failedPicks(arena: Allocator, r: Results) Allocator.Error![]const TestRun.Pick {
+    var out: std.ArrayList(TestRun.Pick) = .empty;
+    for (r.binaries) |b| if (notRun(b)) try out.append(arena, .{ .binary = b.name });
+    for (r.tests) |t| if (rerun(r, t)) try out.append(arena, .{ .binary = r.binaries[t.binary].name, .name = t.name });
+    return out.items;
+}
+
+/// Whether Run Failed Tests has a test to run.
+pub fn anyFailed(r: Results) bool {
+    for (r.binaries) |b| if (notRun(b)) return true;
+    for (r.tests) |t| if (rerun(r, t)) return true;
+    return false;
+}
+
+/// Whether binary `b` was listed but not built or not run.
+fn notRun(b: test_results.Binary) bool {
+    return b.listed and (b.state == .not_built or b.state == .not_started);
+}
+
+/// Whether `t` failed and can be run again by its binary's name.
+fn rerun(r: Results, t: test_results.Test) bool {
+    return t.failed() and t.binary < r.binaries.len and r.binaries[t.binary].listed;
+}
 
 /// The rows: each binary, then its tests; then the tests of no binary (a
 /// summary's failures).
@@ -140,7 +209,21 @@ pub fn build(ctx: Context) core.Error!void {
     }
     const list = try rows(arena, r);
     const n: i64 = @intCast(list.len);
-    if (st.cursor[1] > n) st.cursor[1] = n;
+    // when the results change, the selected row follows its test, and
+    // waits for it while a run lists the tests again
+    const results_at: [2]u64 = if (pr) |x| .{ x.build.runs, x.build.tests_seen } else .{ 0, 0 };
+    const changed = !std.mem.eql(u64, &results_at, &st.results_at);
+    st.results_at = results_at;
+    const found = if (!changed) null else if (st.key) |k| for (list, 0..) |w, j| {
+        if (keyOf(r, w) == k) break @as(i64, @intCast(j));
+    } else null else null;
+    const followed = if (found) |j| j + 1 != st.cursor[1] else false;
+    if (found) |j| {
+        st.cursor[1] = j + 1;
+    } else if (changed and running and st.key != null) {
+        st.cursor[1] = 0;
+    } else if (st.cursor[1] > n) st.cursor[1] = n;
+    const before = st.cursor[1];
     const shown = selectedTest(r, list, st.cursor[1]);
     // the selected test's output, below the rows
     const message_lines: usize = if (shown) |t| if (t.output.len == 0) 0 else @min(12, std.mem.count(u8, t.output, "\n") + 1) else 0;
@@ -152,6 +235,12 @@ pub fn build(ctx: Context) core.Error!void {
         .cursor_range = .{ .{}, .{ .min = 1, .max = n } },
         .item_range = .{ .max = n },
     };
+    // the cursor's row stays in sight as the output below it takes room,
+    // and comes back in sight when a run lists it again
+    if (params.dim_px.y != st.list_h or followed) {
+        st.list_h = params.dim_px.y;
+        keepInSight(&st.scroll_pt, st.cursor[1] - 1, std.math.lossyCast(i64, params.dim_px.y / row_h), n);
+    }
     _ = try s.push(.focus_active, .on);
     const focused = s.isFocusActive();
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
@@ -162,16 +251,32 @@ pub fn build(ctx: Context) core.Error!void {
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
         const sig = try row(s, r, list[@intCast(i)], i, i + 1 == st.cursor[1], ctx.tab.id);
-        pressed = pressed or sig.pressed();
+        if (sig.pressed()) {
+            pressed = true;
+            st.cursor[1] = i + 1;
+        }
         if (sig.clicked()) chosen = i + 1;
     }
     sl.end(s);
     if (pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
+    const at: ?Row = if (st.cursor[1] >= 1 and st.cursor[1] <= n) list[@intCast(st.cursor[1] - 1)] else null;
+    if (st.cursor[1] != before or found != null or !running) st.key = if (at) |w| keyOf(r, w) else null;
+    // what Run Selected Test runs
+    fr.tests.selected = at;
+    fr.tests.selected_run = if (pr) |x| x.build.runs else 0;
     if (shown) |t| try message(s, fr, t, message_lines);
     const t = selectedTest(r, list, chosen orelse return) orelse return;
     if (!t.failed()) return;
     const place = t.place orelse return fr.setStatus("The test's output names no place in a file");
     try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:{d}", .{ place.path, place.line, place.column }) });
+}
+
+/// Scrolls so that item `item` of `count` is among the `in_sight` rows shown.
+fn keepInSight(pt: *core.ScrollPt, item: i64, in_sight: i64, count: i64) void {
+    if (item < 0 or item >= count) return;
+    const shown = @max(1, in_sight);
+    const want = if (item < pt.idx) item else if (item >= pt.idx + shown) item - shown + 1 else return;
+    pt.targetIdx(std.math.clamp(want, 0, @max(0, count - 1)));
 }
 
 /// The bar of the run's progress, `done` of `width`.

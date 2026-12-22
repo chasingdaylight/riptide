@@ -46,7 +46,15 @@ pub const Options = struct {
     mode: Mode = .run,
     /// The window's wake and job, for the processes and the results.
     process: Process.Options = .{},
+    /// The tests to run, null for all; the others keep their results in
+    /// `previous` (#341).
+    only: ?[]const Pick = null,
+    previous: results_mod.Results = .{},
 };
+
+/// A test to run, by its binary's name and its own; every test of the
+/// binary when `name` is empty.
+pub const Pick = struct { binary: []const u8, name: []const u8 = "" };
 
 /// How the run ended, beyond `Process.End`.
 pub const Outcome = enum {
@@ -96,6 +104,13 @@ pub fn start(gpa: Allocator, io: Io, options: Options) (Allocator.Error || std.T
     const argv = try a.alloc([]const u8, options.argv.len);
     for (options.argv, argv) |s, *d| d.* = try a.dupe(u8, s);
     self.options.argv = argv;
+    self.options.previous = .{};
+    if (options.only) |only| {
+        const picks = try a.alloc(Pick, only.len);
+        for (only, picks) |p, *d| d.* = .{ .binary = try a.dupe(u8, p.binary), .name = try a.dupe(u8, p.name) };
+        self.options.only = picks;
+        self.options.previous = try results_mod.dupe(a, options.previous);
+    }
     self.limit_ns = test_launch.timeout(argv);
     self.thread = try std.Thread.spawn(.{}, run, .{self});
     return self;
