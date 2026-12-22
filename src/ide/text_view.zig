@@ -11,7 +11,7 @@
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const code_colors = @import("code_colors.zig");
-const debugger_commands = @import("debugger/commands.zig");
+const debugger_margins = @import("debugger/margins.zig");
 const assist = @import("assist/follow.zig");
 const semantic = @import("assist/semantic.zig");
 const documents = @import("documents.zig");
@@ -120,7 +120,7 @@ pub fn build(ctx: Context) core.Error!void {
         defer _ = s.pop(.focus_active);
         const key = try s.buildArena().print("text_{d}", .{ctx.tab.id});
         try semantic.follow(fr, s.buildArena(), d);
-        const debug_marks = try debugger_commands.marks(fr, s.buildArena(), d.path);
+        const debug_marks = try debugger_margins.marks(fr, s.buildArena(), d.path);
         const params: editor.Params = .{
             .font = fr.fonts.code,
             .font_size = main_size,
@@ -143,7 +143,7 @@ pub fn build(ctx: Context) core.Error!void {
         const focused = panel_focused and text_focus != .off;
         const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
         try assist.follow(fr, s, ctx.tab.id, d, focused, r, before);
-        if (r.margin_click) |c| try debugger_commands.clicked(fr, s.buildArena(), d.path, c, debug_marks);
+        if (r.margin_click) |c| try debugger_margins.clicked(fr, s.buildArena(), d.path, c, debug_marks);
         if (r.font_step != 0) {
             const tab = ctx.tree.tabFromId(ctx.tab.id) orelse return;
             try ui.panels.View.setFontSize(ctx.tree, tab, main_size + @as(f32, @floatFromInt(r.font_step)));

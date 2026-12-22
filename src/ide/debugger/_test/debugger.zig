@@ -11,6 +11,7 @@ const build_options = @import("build_options");
 const rstd = @import("rstd");
 const availability = @import("../../availability.zig");
 const commands = @import("../commands.zig");
+const margins = @import("../margins.zig");
 const engine = @import("../../../debug/engine/__root__.zig");
 const engine_harness = @import("../../../debug/engine/_test/harness.zig");
 const frame_test = @import("../../_test/frame.zig");
@@ -196,11 +197,11 @@ test "ide debugger: F9 and the margin toggle breakpoints, kept in the project, a
     const full = try Io.Dir.path.join(a, &.{ p.root, "main.c" });
     f.frame.debugger.stopped = .{ .thread = .{ .index = 1, .gen = 1 }, .process = .{ .index = 2, .gen = 1 }, .vaddr = 0, .place = .{ .file = full, .line = 4 } };
     f.frame.debugger.last_stop = .{ .kind = .stopped, .cause = .interrupted_by_exception };
-    const ms = try commands.marks(&f.frame, a, path);
+    const ms = try margins.marks(&f.frame, a, path);
     try testing.expectEqual(@as(usize, 2), ms.len);
     try testing.expect(ms[0].kind == .breakpoint and ms[0].line == 2);
     try testing.expect(ms[1].kind == .thread and ms[1].line == 3 and ms[1].bad);
-    try testing.expectEqual(@as(usize, 0), (try commands.marks(&f.frame, a, "other.c")).len);
+    try testing.expectEqual(@as(usize, 0), (try margins.marks(&f.frame, a, "other.c")).len);
 
     // a frame selected in the call stack: the thread marked at its line,
     // unwound where the frame is a caller's, not where it is the function
@@ -217,10 +218,12 @@ test "ide debugger: F9 and the margin toggle breakpoints, kept in the project, a
         f.frame.debugger.stack.selected = 0;
     }
     f.frame.debugger.stack.selected = 1;
-    const inner = try commands.marks(&f.frame, a, path);
+    const inner = try margins.marks(&f.frame, a, path);
     try testing.expect(inner[1].kind == .thread and inner[1].line == 2 and !inner[1].unwound);
+    // the function inlined at the frame's address, on its own line too
+    try testing.expect(inner.len == 3 and inner[2].kind == .thread and inner[2].line == 3);
     f.frame.debugger.stack.selected = 2;
-    const caller = try commands.marks(&f.frame, a, path);
+    const caller = try margins.marks(&f.frame, a, path);
     try testing.expect(caller[1].kind == .thread and caller[1].line == 1 and caller[1].unwound);
     f.frame.debugger.stopped = null;
 }
@@ -261,6 +264,12 @@ pub fn stepUntil(f: *Fixture, woke: *Io.Event, comptime cond: fn (*Fixture) bool
 fn stoppedWithPlace(f: *Fixture) bool {
     const s = f.frame.debugger.stopped orelse return false;
     return s.place != null and !f.frame.debugger.place_new;
+}
+
+/// Stopped at the breakpoint of a run to a line, its place found.
+fn stoppedRunTo(f: *Fixture) bool {
+    const ls = f.frame.debugger.last_stop orelse return false;
+    return ls.cause == .user_breakpoint and ls.u64_code == 0 and stoppedWithPlace(f);
 }
 
 fn stackFound(f: *Fixture) bool {
@@ -347,9 +356,9 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     try f.step();
     const t = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
     try testing.expect(std.ascii.endsWithIgnoreCase(t.expr, "debuggee.c"));
-    const ms = try commands.marks(&f.frame, a, t.expr);
+    const ms = try margins.marks(&f.frame, a, t.expr);
     var thread_line: ?u64 = null;
-    for (ms) |m| if (m.kind == .thread) {
+    for (ms) |m| if (m.kind == .thread and thread_line == null) {
         thread_line = m.line;
     };
     try testing.expectEqual(@as(?u64, line - 1), thread_line);
@@ -395,13 +404,46 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     // a caller's frame selected: the thread marked at its call, unwound
     f.frame.debugger.stack.selected = 2;
     var unwound: ?Mark = null;
-    for (try commands.marks(&f.frame, a, t.expr)) |m| if (m.kind == .thread) {
+    for (try margins.marks(&f.frame, a, t.expr)) |m| if (m.kind == .thread and m.selected and unwound == null) {
         unwound = m;
     };
     const um = unwound orelse return error.TestUnexpectedResult;
     try testing.expectEqual(try engine_harness.markedLine(build_options.debuggee_c_src, "middle_call") - 1, um.line);
     try testing.expect(um.unwound);
     f.frame.debugger.stack.selected = 0;
+    // the inlined function's line, and the line it is inlined at (#330)
+    var at_twice = false;
+    var at_inner = false;
+    for (try margins.marks(&f.frame, a, t.expr)) |m| if (m.kind == .thread and m.selected) {
+        if (m.line == line - 1) at_twice = true;
+        if (m.line == try engine_harness.markedLine(build_options.debuggee_c_src, "inner_body") - 1) at_inner = true;
+    };
+    try testing.expect(at_twice and at_inner);
+
+    // run to main's return: a breakpoint for that run alone, marked while
+    // it runs, a stop there, and the breakpoint gone
+    const ret = try engine_harness.markedLine(build_options.debuggee_c_src, "main_return");
+    try f.frame.queue.push("run_to_line", .{ .string = try a.print("{s}:{d}", .{ src, ret }) });
+    try f.step();
+    var run_to = false;
+    for (try margins.marks(&f.frame, a, t.expr)) |m| if (m.kind == .run_to and m.line == ret - 1) {
+        run_to = true;
+    };
+    try testing.expect(run_to);
+    try stepUntil(&f, &woke, stoppedRunTo);
+    try testing.expectEqual(@as(?u32, ret), if (f.frame.debugger.stopped) |s| if (s.place) |pl| pl.line else null else null);
+    try testing.expectEqual(@as(u32, 0), f.frame.debugger.run_to_line);
+    // the thread marked there alone, from registers read after the run
+    try stepUntil(&f, &woke, stackFound);
+    var thread_lines: usize = 0;
+    for (try margins.marks(&f.frame, a, t.expr)) |m| if (m.kind == .thread and m.selected) {
+        try testing.expectEqual(ret - 1, m.line);
+        thread_lines += 1;
+    };
+    try testing.expectEqual(@as(usize, 1), thread_lines);
+    const p = if (f.frame.projects.current) |*pr| pr else return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(usize, 1), p.settings.debugging.breakpoints.items.len);
+    try testing.expectEqual(@as(u64, 1), p.settings.debugging.breakpoints.items[0].hit_count);
 
     try f.frame.queue.push("kill_all", .{});
     try stepUntil(&f, &woke, ended);
