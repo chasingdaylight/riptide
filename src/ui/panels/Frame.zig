@@ -77,7 +77,10 @@ pub fn pushRun(self: *Frame, name: []const u8) Allocator.Error!void {
 pub fn run(self: *Frame, c: cmds.Cmd) Allocator.Error!bool {
     if (try cmds.run_command.run(self.queue, c)) return true;
     // a panel focused takes the keyboard from the menu bar
-    if (std.mem.eql(u8, c.name, @tagName(commands.Kind.focus_panel))) self.menu_bar.leave();
+    if (std.meta.stringToEnum(commands.Kind, c.name)) |kind| switch (kind) {
+        .focus_panel, .focus_panel_right, .focus_panel_left, .focus_panel_up, .focus_panel_down => self.menu_bar.leave(),
+        else => {},
+    };
     if (try commands.run(self.tree, c)) return true;
     if (View.ruleFromName(self.rules, c.name)) |rule| {
         var regs = c.regs;

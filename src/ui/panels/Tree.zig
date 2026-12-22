@@ -3,7 +3,7 @@
 //! closing panels and moving tabs between them are in `edit.zig`.
 //!
 //! After `CFG_PanelTree` and the panel and tab commands of `rd_frame`
-//! (`FocusPanel`, `NextPanel`, `PrevPanel`, `FocusTab`, `NextTab`,
+//! (`FocusPanel`, its directions, `NextPanel`, `PrevPanel`, `FocusTab`, `NextTab`,
 //! `PrevTab`, `MoveTabRight`, `MoveTabLeft`, `BuildTab`, `CloseTab`,
 //! `TabBarTop`, `TabBarBottom`; `src/config/config_panels.h`,
 //! `src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -17,7 +17,10 @@ const Panel = @import("Panel.zig");
 
 const Allocator = std.mem.Allocator;
 const Axis2 = core.Axis2;
+const Bounds = core.Bounds;
+const Dir2 = core.Dir2;
 const Id = Panel.Id;
+const PointF32 = core.PointF32;
 const Side = core.Side;
 const Tab = Panel.Tab;
 
@@ -176,6 +179,36 @@ pub fn cyclePanel(self: *Tree, dir: enum { next, prev }) void {
     while (it) |p| : (it = step(p, self.root)) {
         if (p != from and p.isLeaf()) return self.focusPanel(p);
     }
+}
+
+/// The leaf other than the focused panel that holds the point just past
+/// the focused panel's middle edge toward `dir`, the tree laid out in a
+/// square of 1000; none at the window's edge (the directional case of
+/// `rd_frame`: `FocusPanelRight`, `FocusPanelLeft`, `FocusPanelUp`,
+/// `FocusPanelDown`). Only leaves are taken, so the reference's second
+/// walk, for the first leaf within the one found, has nothing to do.
+pub fn panelToward(self: *const Tree, dir: Dir2) ?*Panel {
+    const area: Bounds = .{ .max = .{ .x = 1000, .y = 1000 } };
+    const src = self.focused;
+    const src_rect = Panel.targetRect(area, self.root, src);
+    const step: PointF32 = switch (dir) {
+        .left => .{ .x = -1, .y = 0 },
+        .up => .{ .x = 0, .y = -1 },
+        .right => .{ .x = 1, .y = 0 },
+        .down => .{ .x = 0, .y = 1 },
+    };
+    const dim = src_rect.size();
+    const c = src_rect.center();
+    const travel_dst: PointF32 = .{
+        .x = c.x + (dim.x / 2 + 10) * step.x,
+        .y = c.y + (dim.y / 2 + 10) * step.y,
+    };
+    var it: ?*Panel = self.root;
+    while (it) |p| : (it = p.nextPre(self.root)) {
+        if (p == src or !p.isLeaf()) continue;
+        if (Panel.targetRect(area, self.root, p).contains(travel_dst)) return p;
+    }
+    return null;
 }
 
 /// Moves `tab` a place right or left in its panel, around the ends

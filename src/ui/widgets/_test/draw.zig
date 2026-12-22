@@ -136,8 +136,11 @@ fn leftColumn(ui: *State, texture: *const rgl.RgbaImage, edit: *w.Edit) !Built {
     _ = try ui.setNext(.pref_height, .px(40, 1));
     _ = try ui.setNext(.flags, core.box_flag.default_focus_nav_x);
     _ = try ui.namedRowBegin("edit row");
-    _ = try ui.setNext(.pref_height, .px(40, 1));
+    // the text inside as tall as the row, as the reference's callers have
+    // it, since the selection is centered in the row
+    _ = try ui.push(.pref_height, .px(40, 1));
     const line_edit = try w.lineEdit(ui, edit, "", "edit");
+    _ = ui.pop(.pref_height);
     _ = ui.rowEnd();
     _ = try ui.spacer(.px(8, 1));
     const sat_val = try pickers(ui);
