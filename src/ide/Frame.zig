@@ -15,6 +15,7 @@ const default_layout = @import("default_layout.zig");
 const documents_mod = @import("documents.zig");
 const files_view = @import("files_view.zig");
 const help_menu = @import("help_menu.zig");
+const query_bar = @import("query_bar.zig");
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
 const views = @import("views.zig");
@@ -186,7 +187,32 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         switch (std.meta.stringToEnum(commands.Kind, c.name) orelse continue) {
             .exit => self.exit_requested = true,
-            .open => try self.openFile(c.regs.string),
+            .open => if (c.regs.string.len != 0) try self.openFile(c.regs.string) else try self.openQuery(c.regs.tab),
+            .search, .search_backwards, .replace, .goto_line => if (self.textTab(c.regs.tab)) |t| {
+                const q = &(try self.panel_frame.states.get(text_view.TabState, t.id)).query;
+                const kind = std.meta.stringToEnum(query_bar.Kind, c.name) orelse continue;
+                q.begin(kind, switch (kind) {
+                    .search, .search_backwards => q.needle(),
+                    .replace => q.with(),
+                    .goto_line, .open => "",
+                });
+            },
+            .find_next, .find_prev => if (self.textTab(c.regs.tab)) |t| {
+                const d = self.documents.find(t.expr) orelse continue;
+                const st = try self.panel_frame.states.get(text_view.TabState, t.id);
+                if (try ui.editor.find.next(self.documents.gpa, &d.buf, st.query.needle(), std.mem.eql(u8, c.name, "find_prev"))) {
+                    st.ed.contain_cursor = true;
+                } else self.status = "Not found";
+            },
+            .replace_all => if (self.textTab(c.regs.tab)) |t| {
+                const d = self.documents.find(t.expr) orelse continue;
+                const q = &(try self.panel_frame.states.get(text_view.TabState, t.id)).query;
+                const n = ui.editor.find.replaceAll(self.documents.gpa, &d.buf, q.needle(), q.with()) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.RangeOutsideText, error.RangesOverlap => std.debug.panic("a replacement was out of order: {t}", .{err}),
+                };
+                self.status = if (n == 0) "Not found" else "Replaced";
+            },
             .save => if (self.textTab(c.regs.tab)) |t| {
                 const d = self.documents.find(t.expr) orelse continue;
                 const io = self.io orelse continue;
@@ -225,10 +251,48 @@ fn textTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
     return if (std.mem.eql(u8, t.view, text_view.name)) t else null;
 }
 
-/// Shows the file `path` in a text tab: its tab if it has one, or a new
-/// one in the panel that last showed text, or the largest.
+/// Opens the query for a path in the text tab `id`, or in a new text tab
+/// that shows no file, starting at the Files view's folder.
+fn openQuery(self: *Frame, id: panels.Panel.Id) Allocator.Error!void {
+    const tab = self.textTab(id) orelse t: {
+        const panel = self.textPanel();
+        const t = try self.tree.openTab(panel, text_view.name);
+        self.tree.focusPanel(panel);
+        break :t t;
+    };
+    const q = &(try self.panel_frame.states.get(text_view.TabState, tab.id)).query;
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const dir = self.browser.dir;
+    const start = if (dir.len == 0) "" else std.mem.print(&buf, "{s}{s}", .{ dir, std.Io.Dir.path.sep_str }) catch dir;
+    q.begin(.open, start);
+}
+
+/// Shows the file `path` in a text tab: its tab if it has one, the
+/// focused text tab if that shows no file, or a new one in the panel that
+/// last showed text, or the largest.
 pub fn openFile(self: *Frame, path: []const u8) Allocator.Error!void {
     if (path.len == 0) return;
+    var it: ?*panels.Panel = self.tree.root;
+    while (it) |p| : (it = p.nextPre(self.tree.root)) for (p.tabs.items) |t| {
+        if (std.mem.eql(u8, t.view, text_view.name) and std.mem.eql(u8, t.expr, path)) {
+            self.tree.focusTab(p, t);
+            self.tree.focusPanel(p);
+            return;
+        }
+    };
+    if (self.tree.focused.selected_tab) |t| if (std.mem.eql(u8, t.view, text_view.name) and t.expr.len == 0) {
+        try self.tree.setTabExpr(t, path);
+        return;
+    };
+    const panel = self.textPanel();
+    const tab = try self.tree.openTab(panel, text_view.name);
+    try self.tree.setTabExpr(tab, path);
+    self.tree.focusPanel(panel);
+}
+
+/// The panel a new text tab goes to: the one that last showed text, or
+/// the largest.
+fn textPanel(self: *Frame) *panels.Panel {
     var largest: *panels.Panel = self.tree.root.firstLeaf();
     var largest_share: f32 = 0;
     var text_panel: ?*panels.Panel = null;
@@ -236,11 +300,6 @@ pub fn openFile(self: *Frame, path: []const u8) Allocator.Error!void {
     while (it) |p| : (it = p.nextPre(self.tree.root)) {
         if (!p.isLeaf()) continue;
         for (p.tabs.items) |t| if (std.mem.eql(u8, t.view, text_view.name)) {
-            if (std.mem.eql(u8, t.expr, path)) {
-                self.tree.focusTab(p, t);
-                self.tree.focusPanel(p);
-                return;
-            }
             if (text_panel == null or p.id == self.last_text_panel) text_panel = p;
         };
         var share: f32 = 1;
@@ -251,10 +310,7 @@ pub fn openFile(self: *Frame, path: []const u8) Allocator.Error!void {
             largest_share = share;
         }
     }
-    const panel = text_panel orelse largest;
-    const tab = try self.tree.openTab(panel, text_view.name);
-    try self.tree.setTabExpr(tab, path);
-    self.tree.focusPanel(panel);
+    return text_panel orelse largest;
 }
 
 /// The user file's config text: the layout, then the key bindings.

@@ -18,6 +18,13 @@ pub const Kind = enum {
     save,
     undo,
     redo,
+    search,
+    search_backwards,
+    find_next,
+    find_prev,
+    replace,
+    replace_all,
+    goto_line,
     inc_view_font_size,
     dec_view_font_size,
     inc_window_font_size,
@@ -27,10 +34,17 @@ pub const Kind = enum {
 
 const own_specs = [_]Spec{
     .{ .name = "exit", .display_name = "Exit", .description = "Exits the program.", .search_tags = "quit,close,abort" },
-    .{ .name = "open", .display_name = "Open", .description = "Opens a file.", .search_tags = "code,source,file", .list_in_ui = false },
+    .{ .name = "open", .display_name = "Open", .description = "Opens a file.", .search_tags = "code,source,file" },
     .{ .name = "save", .display_name = "Save", .description = "Saves the current file.", .search_tags = "code,source,file,write" },
     .{ .name = "undo", .display_name = "Undo", .description = "Undoes the previous action." },
     .{ .name = "redo", .display_name = "Redo", .description = "Redoes the first previously undone action." },
+    .{ .name = "search", .display_name = "Search", .description = "Begins searching within the active interface.", .search_tags = "sort,search,filter,find" },
+    .{ .name = "search_backwards", .display_name = "Search Backwards", .description = "Begins searching backwards within the active interface.", .search_tags = "sort,search,filter,find" },
+    .{ .name = "find_next", .display_name = "Find Next", .description = "Searches the current code file forward (from the cursor) for the last searched string." },
+    .{ .name = "find_prev", .display_name = "Find Previous", .description = "Searches the current code file backwards (from the cursor) for the last searched string." },
+    .{ .name = "replace", .display_name = "Replace", .description = "Replaces the match the cursor selects with a string, and finds the next.", .search_tags = "search,find,substitute" },
+    .{ .name = "replace_all", .display_name = "Replace All", .description = "Replaces every match of the last searched string with the last replacement.", .search_tags = "search,find,substitute" },
+    .{ .name = "goto_line", .display_name = "Go To Line", .description = "Jumps to a line number in the current code file." },
     .{ .name = "inc_view_font_size", .display_name = "Increase View Font Size", .description = "Increases the view's font size by one point." },
     .{ .name = "dec_view_font_size", .display_name = "Decrease View Font Size", .description = "Decreases the view's font size by one point." },
     .{ .name = "inc_window_font_size", .display_name = "Increase Window Font Size", .description = "Increases the window's font size by one point." },
@@ -59,7 +73,7 @@ const view_specs = specs: {
 pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.panels.commands.specs ++ own_specs ++ view_specs;
 
 /// The File menu's commands.
-pub const file_menu = [_][]const u8{ "save", "", "exit" };
+pub const file_menu = [_][]const u8{ "open", "save", "", "exit" };
 
 /// The View menu's commands: the views'.
 pub const view_menu = names: {
