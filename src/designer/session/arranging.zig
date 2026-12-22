@@ -13,6 +13,20 @@ pub fn place(session: *Session, index: usize, r: geometry.Rect) error{OutOfMemor
     if (put(session, index, r)) try session.commit();
 }
 
+/// Keeps each control that sits along the bottom of the form (a status
+/// bar) there, across it, at its kind's height, as the program shows it
+pub fn keepAtBottom(session: *Session) void {
+    const form = &session.form;
+    for (session.controls.items) |*c| {
+        const info = c.kind.info();
+        if (!info.bottom) continue;
+        c.height = info.height;
+        c.width = form.width;
+        c.x = 0;
+        c.y = std.math.lossyCast(i16, @as(i32, form.height) - info.height);
+    }
+}
+
 /// Removes the selected controls
 pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
     if (session.selection.count() == 0) return;

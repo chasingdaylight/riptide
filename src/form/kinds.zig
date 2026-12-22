@@ -18,6 +18,7 @@ pub const Kind = enum {
     datepicker,
     listview,
     treeview,
+    statusbar,
 
     pub fn info(kind: Kind) *const Info {
         return &table[@backingInt(kind)];
@@ -88,6 +89,9 @@ pub const Info = struct {
     aligns: bool = false,
     /// Whether a new one shows its name as its text
     caption: bool = true,
+    /// Whether it sits along the bottom of the form, across it, at its own
+    /// height, wherever its row puts it (a status bar)
+    bottom: bool = false,
     /// The size of a new control, in pixels at 96 DPI
     width: u16,
     height: u16,
@@ -167,4 +171,6 @@ const table = [_]Info{
     .{ .label = "List view", .caption = false, .class = "SysListView32", .style = ws_tabstop | 0x0001 | 0x0004 | 0x0008, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click }, .width = 240, .height = 120 },
     // WC_TREEVIEW: TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT, TVS_SHOWSELALWAYS
     .{ .label = "Tree view", .caption = false, .class = "SysTreeView32", .style = ws_tabstop | 0x0001 | 0x0002 | 0x0004 | 0x0020, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click }, .width = 160, .height = 160 },
+    // STATUSCLASSNAME
+    .{ .label = "Status bar", .class = "msctls_statusbar32", .style = 0, .bottom = true, .width = 200, .height = 22 },
 };
