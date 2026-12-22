@@ -2,9 +2,11 @@
 //! ahead and behind, and the changed files by group (conflicted, staged,
 //! changed, untracked), each with its kind of change, as `git status`
 //! gives them (`git_status.zig`); a click on a file, or Return on the
-//! selected one, opens it. Rows as the Problems view's.
+//! selected one, opens its diff (`git_diff_view.zig`). Rows as the
+//! Problems view's.
 
 const std = @import("std");
+const git_diffs = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
 const project_mod = @import("../project/__root__.zig");
 const text_view = @import("text_view.zig");
@@ -89,10 +91,7 @@ pub fn build(ctx: Context) core.Error!void {
         .file => |x| x,
         else => return,
     };
-    const f = g.status.files[fi];
-    // a deleted file has nothing to open
-    if (f.change == .deleted) return;
-    try fr.queue.push("open", .{ .string = try git_status.pathOf(fr, arena, f) });
+    try git_diffs.open(fr, arena, g.status.files[fi]);
 }
 
 /// The words of the branch's row.
