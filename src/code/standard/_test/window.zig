@@ -570,6 +570,30 @@ test "a tab control shows the controls of the page chosen, and is under them" {
     _ = try made.done();
 }
 
+const range_desc: riptide_form.Form = .{
+    .title = "ranges",
+    .width = 200,
+    .height = 100,
+    .controls = &.{
+        .{ .kind = .progressbar, .x = 10, .y = 10, .width = 160, .height = 20, .value = 40 },
+        .{ .kind = .slider, .x = 10, .y = 40, .width = 160, .height = 30, .minimum = -10, .maximum = 50, .value = 20 },
+    },
+};
+
+test "a progress bar and a slider take their rows' ranges and values" {
+    var made: Made = undefined;
+    try made.make(&range_desc);
+    const bar, const slider = .{ made.controls[0], made.controls[1] };
+    try testing.expectEqual(0, win32.SendMessageW(bar, win32.PBM_GETRANGE, 1, 0));
+    try testing.expectEqual(100, win32.SendMessageW(bar, win32.PBM_GETRANGE, 0, 0));
+    try testing.expectEqual(40, win32.SendMessageW(bar, win32.PBM_GETPOS, 0, 0));
+    try testing.expectEqual(-10, win32.SendMessageW(slider, win32.TBM_GETRANGEMIN, 0, 0));
+    try testing.expectEqual(50, win32.SendMessageW(slider, win32.TBM_GETRANGEMAX, 0, 0));
+    // TBM_GETPOS, which zigwin32 lacks
+    try testing.expectEqual(20, win32.SendMessageW(slider, win32.WM_USER, 0, 0));
+    _ = try made.done();
+}
+
 test "closing the form lets go of its window and font" {
     var made: Made = undefined;
     try made.make(&desc);

@@ -71,3 +71,28 @@ test "properties: a control's fields, flags and alignment" {
     try properties.setAlignment(&session, .right);
     try testing.expectEqual(.right, properties.alignment(&session) orelse return error.TestUnexpectedResult);
 }
+
+test "properties: a progress bar's and slider's range and value" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var session: Session = try .init(testing.allocator, &.{});
+    defer session.deinit();
+    const label = try session.add(.label, 0, 0);
+    try testing.expect(!properties.shown(&session, .minimum) and !properties.shown(&session, .value));
+    try testing.expectEqual(null, try properties.set(a, &session, .value, "5"));
+    try testing.expectEqual(0, session.controls.items[label].value);
+
+    const slider = try session.add(.slider, 0, 40);
+    try testing.expect(properties.shown(&session, .minimum) and properties.shown(&session, .maximum) and properties.shown(&session, .value));
+    try testing.expectEqualStrings("100", try properties.value(a, &session, .maximum));
+    try testing.expectEqual(null, try properties.set(a, &session, .minimum, "-10"));
+    try testing.expectEqual(null, try properties.set(a, &session, .value, "30"));
+    const bad = "The maximum must be above the minimum, and the value between them.";
+    try testing.expectEqualStrings(bad, (try properties.set(a, &session, .maximum, "20")) orelse "");
+    try testing.expectEqualStrings(bad, (try properties.set(a, &session, .minimum, "200")) orelse "");
+    const s = &session.controls.items[slider];
+    try testing.expect(s.minimum == -10 and s.maximum == 100 and s.value == 30);
+    try testing.expect(try session.undo());
+    try testing.expectEqual(0, session.controls.items[slider].value);
+}

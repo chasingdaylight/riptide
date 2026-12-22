@@ -22,6 +22,8 @@ pub const Child = struct {
     text: []u8,
     /// A tab control's: what its tabs show, hashed
     pages: u64 = 0,
+    /// A progress bar's or slider's range and value, as a new window has them
+    range: [3]i32 = .{ 0, 100, 0 },
 };
 
 /// Makes the windows show the session's controls
@@ -55,11 +57,16 @@ pub fn sync(h: *Host) error{OutOfMemory}!void {
 }
 
 /// Gives the tab controls their tabs, each the page the designer shows, and
-/// shows the controls on those pages alone
+/// shows the controls on those pages alone; and the ranges their values
 fn pages(h: *Host) error{OutOfMemory}!void {
     const session = &h.design.session;
     for (h.children.items, session.controls.items, 0..) |*child, *control, i| {
         const window = child.window orelse continue;
+        const r = [3]i32{ control.minimum, control.maximum, control.value };
+        if (!std.mem.eql(i32, &r, &child.range)) {
+            setRange(window, control.kind, r);
+            child.range = r;
+        }
         if (control.kind == .tabs) {
             const hash = hashPages(control.pages);
             if (hash != child.pages) {
@@ -89,6 +96,18 @@ pub fn tabAt(h: *const Host, index: usize, p: win32.POINT) ?u16 {
     _ = win32.MapWindowPoints(h.client, window, @ptrCast(&info.pt), 1);
     const tab = win32.SendMessageW(window, win32.TCM_HITTEST, 0, @bitCast(@intFromPtr(&info)));
     return if (tab < 0) null else @intCast(tab + 1);
+}
+
+/// Gives a progress bar or slider its range and value, as the standard files do
+pub fn setRange(window: win32.HWND, kind: kinds.Kind, r: [3]i32) void {
+    if (kind == .progressbar) {
+        _ = win32.SendMessageW(window, win32.PBM_SETRANGE32, @bitCast(@as(isize, r[0])), r[1]);
+        _ = win32.SendMessageW(window, win32.PBM_SETPOS, @bitCast(@as(isize, r[2])), 0);
+    } else if (kind == .slider) {
+        _ = win32.SendMessageW(window, win32.TBM_SETRANGEMIN, 0, r[0]);
+        _ = win32.SendMessageW(window, win32.TBM_SETRANGEMAX, 0, r[1]);
+        _ = win32.SendMessageW(window, win32.TBM_SETPOS, 1, r[2]);
+    }
 }
 
 fn hashPages(titles: []const []const u8) u64 {

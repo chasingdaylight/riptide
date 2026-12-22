@@ -58,6 +58,10 @@ pub const Control = struct {
     /// page, counted from 1; empty and 0 for none
     tab: []const u8 = "",
     page: u16 = 0,
+    /// A progress bar's or slider's range and value
+    minimum: i32 = 0,
+    maximum: i32 = 100,
+    value: i32 = 0,
     handlers: Handlers = .initFill(""),
 };
 
@@ -86,6 +90,10 @@ pub const Problem = union(enum) {
     on_page: []const u8,
     /// A page that is not one of a tab control's
     bad_page: []const u8,
+    /// A range or value on a control that holds none
+    no_range: []const u8,
+    /// A range whose maximum is not above its minimum, or a value outside it
+    bad_range: []const u8,
     /// Text that is not UTF-8, in the control named (or the title, when empty)
     bad_text: []const u8,
     too_many_controls,
@@ -107,6 +115,8 @@ pub const Problem = union(enum) {
             .no_pages => |name| try writer.print("control \"{s}\" is not a tab control and has no pages", .{name}),
             .on_page => |name| try writer.print("control \"{s}\" cannot be on a page of a tab control", .{name}),
             .bad_page => |name| try writer.print("control \"{s}\" is on no page of a tab control", .{name}),
+            .no_range => |name| try writer.print("control \"{s}\" holds no value in a range", .{name}),
+            .bad_range => |name| try writer.print("control \"{s}\" needs a maximum above its minimum, and its value between them", .{name}),
             .bad_text => |name| if (name.len == 0)
                 try writer.writeAll("the title is not UTF-8")
             else
@@ -302,6 +312,8 @@ pub fn controlProblem(control: *const Control) ?Problem {
     if (control.kind != .tabs and control.pages.len != 0) return .{ .no_pages = control.name };
     for (control.pages) |page| if (!std.unicode.utf8ValidateSlice(page)) return .{ .bad_text = control.name };
     if ((control.kind == .tabs or info.bottom) and (control.page != 0 or control.tab.len != 0)) return .{ .on_page = control.name };
+    if (!info.ranged and (control.minimum != 0 or control.maximum != 100 or control.value != 0)) return .{ .no_range = control.name };
+    if (control.maximum <= control.minimum or control.value < control.minimum or control.value > control.maximum) return .{ .bad_range = control.name };
     return null;
 }
 
@@ -381,6 +393,7 @@ pub fn sameControl(a: *const Control, b: *const Control) bool {
     if (!a.flags.eql(b.flags) or a.alignment != b.alignment) return false;
     if (!std.meta.eql(a.anchor, b.anchor) or a.dock != b.dock) return false;
     if (!std.mem.eql(u8, a.tab, b.tab) or a.page != b.page or !samePages(a.pages, b.pages)) return false;
+    if (a.minimum != b.minimum or a.maximum != b.maximum or a.value != b.value) return false;
     for (std.enums.values(kinds.Event)) |event| {
         if (!std.mem.eql(u8, a.handlers.get(event), b.handlers.get(event))) return false;
     }

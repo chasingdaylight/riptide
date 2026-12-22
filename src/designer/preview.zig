@@ -34,6 +34,8 @@ pub const Child = struct {
     /// page, counted from 1; the first page is shown
     tab: ?usize,
     page: u16,
+    /// A progress bar's or slider's range and value
+    range: [3]i32,
 };
 
 pub const Plan = struct {
@@ -75,6 +77,7 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
             .pages = control.pages,
             .tab = if (control.page == 0) null else form.find(control.tab),
             .page = control.page,
+            .range = .{ control.minimum, control.maximum, control.value },
         };
     }
     return .{

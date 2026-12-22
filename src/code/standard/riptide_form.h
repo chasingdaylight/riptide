@@ -103,6 +103,10 @@ typedef struct RiptideControl {
     // and that page, counted from 1; 0 for none
     int tab;
     int page;
+    // a progress bar's or slider's range and value; 0 to 0 is 0 to 100
+    int minimum;
+    int maximum;
+    int value;
     // the events' handlers; a row that names none does nothing for the event
     RiptideHandler click;
     RiptideHandler change;

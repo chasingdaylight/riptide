@@ -96,6 +96,8 @@ const RiptideFormDesc hello_form = { .title = L"Hello from RIPTIDE", .width = 34
 
 **Tab controls.** A tab control's pages are in the one table (emanspeaks, 2026-12-21; #142): its row lists the pages' titles, and each control on a page names its tab control and the page in its own row. The designer shows the selected page's controls only, and a click on a tab selects its page (`docs/forms.md`, "Tab controls").
 
+**Ranges.** A progress bar's and a slider's rows may give `minimum`, `maximum` and `value`, 0, 100 and 0 where left out; the standard files set them and the properties show them (emanspeaks, 2026-12-21; #141).
+
 **What this replaced.** The first version kept each form in a file of its own (`NAME.rform`, in ZON) and wrote `NAME.gen.*` from it, with a `create` and a window procedure per form. The readers and writers of the two languages (`src/code`) took the place of that file's reader and of the generators, and `riptide check` and `riptide init` that of `riptide gen`; the form model in memory (`src/form`) and the designer above it stayed as they were, with the handlers named by function and each control given an ID while it is edited, by which the writer matches it with its row. [Forms](forms.md) describes the files as they are now.
 
 ### The standard function

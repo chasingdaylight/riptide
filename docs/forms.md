@@ -115,12 +115,13 @@ A row's fields:
 | `pages` | A tab control's pages, by their titles (see "Tab controls"): `&.{ "General", "More" }` (`(const WCHAR *[]){L"General", L"More"}`) | none |
 | `page_count` | C only: how many pages `pages` lists | required in C with `pages` |
 | `tab`, `page` | The tab control the control is on a page of, `@backingInt(Control.NAME)` (C's `HELLO_NAME`), and that page, counted from 1 (see "Tab controls") | on no page (0) |
+| `minimum`, `maximum`, `value` | A progress bar's or slider's range and its value in it, whole numbers; the maximum above the minimum and the value between them. C's row without a maximum has 0, which the standard files take as 100 when the minimum is 0 too, so C writes `maximum` with any other minimum | 0, 100 and 0 |
 | `click`, `change`, `select`, `double_click`, `got_focus`, `lost_focus` | The function that handles the event: a click, a change of the text, another entry selected, a double click, the keyboard focus taken or given up | none: the event does nothing |
 | `key_down`, `character` | The function given a key pressed in the control, before the control acts on it, or a character typed in it; it returns whether it handled it, which the control then does not see (see "Events and their handlers") | none: the control takes it |
 
 Sizes and positions are pixels at 96 DPI; the standard file scales them by the DPI of the window. A value is a literal (a string, C's wide `L"..."`; a whole number in decimal; `true` or `false`), a kind, an alignment or a dock (`.label`; `RIPTIDE_LABEL`), an anchor (a struct of its sides; C's flags joined with `|`), or for an event the name of a function (`handlers.close`; `hello_close`). A name, of a control or of a function, is letters, digits and underscores, does not begin with a digit, and is not a keyword of C or of Zig; no two controls of a form have the same name. In C, where a control's name and a function's share one namespace with the rest of the files, no control has the name of a function the description or the table names, nor the count's, and neither a control nor a function has a name that the form's files declare (the table's, the description's, a macro of the header, its guard among them) or one of `riptide_form.h`'s (`RiptideForm`, `RIPTIDE_LABEL`, `riptide_create` and the others); the properties refuse such a name, the designer does not save such a form, and the reader says where it is. A clash with a name of the C library or of Windows is the C compiler's to report.
 
-A setting belongs to the kinds the table below gives it to, and `disabled` and `hidden` to every kind; a setting on another kind is an error. The designer writes a setting only when it is on, or for `alignment` when it is not left, `anchor` when it is not left and top, and `dock` when it is not none.
+A setting belongs to the kinds the table below gives it to, and `disabled` and `hidden` to every kind; a setting on another kind is an error. The designer writes a setting only when it is on, or for `alignment` when it is not left, `anchor` when it is not left and top, `dock` when it is not none, and `minimum`, `maximum` and `value` when they are not 0, 100 and 0.
 
 ### Controls
 
@@ -134,8 +135,8 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 | `.textbox` | `RIPTIDE_TEXTBOX` | Editable text | `EDIT` | `change`, `got_focus`, `lost_focus`, `key_down`, `character` | `read_only`, `password`, `multiline` |
 | `.listbox` | `RIPTIDE_LISTBOX` | List | `LISTBOX` | `select`, `double_click`, `got_focus`, `lost_focus` | `sorted` |
 | `.combobox` | `RIPTIDE_COMBOBOX` | Drop-down list | `COMBOBOX` | `select`, `got_focus`, `lost_focus` | `sorted` |
-| `.progressbar` | `RIPTIDE_PROGRESSBAR` | Progress bar, 0 to 100 | `PROGRESS_CLASS` | | |
-| `.slider` | `RIPTIDE_SLIDER` | Slider, 0 to 100 | `TRACKBAR_CLASS` | `change`: the user moved it | |
+| `.progressbar` | `RIPTIDE_PROGRESSBAR` | Progress bar | `PROGRESS_CLASS` | | `minimum`, `maximum`, `value` |
+| `.slider` | `RIPTIDE_SLIDER` | Slider | `TRACKBAR_CLASS` | `change`: the user moved it | `minimum`, `maximum`, `value` |
 | `.datepicker` | `RIPTIDE_DATEPICKER` | Date picker | `DATETIMEPICK_CLASS` | `change`: another date picked | |
 | `.listview` | `RIPTIDE_LISTVIEW` | List of rows and columns, one selected at a time | `WC_LISTVIEW` | `select`: an item selected or deselected, `double_click` | |
 | `.treeview` | `RIPTIDE_TREEVIEW` | Tree | `WC_TREEVIEW` | `select`, `double_click` | |
@@ -144,7 +145,7 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 
 A label sends `double_click`, and a button, check box or radio button its focus events, only when its row names a handler for one of those: the standard files then give it `SS_NOTIFY` or `BS_NOTIFY`; a label with `SS_NOTIFY` takes the mouse, which otherwise goes to the form.
 
-A progress bar's and a slider's range and position, a list view's columns and items, and a tree view's items are the program's to set (`PBM_SETRANGE32`, `TBM_SETRANGE`, `LVM_INSERTCOLUMNW`, `TVM_INSERTITEMW` and the like), in the form's `load` for one. The common controls tell of their events through `WM_NOTIFY`, the slider through `WM_HSCROLL`.
+The standard files give a progress bar and a slider the range and value of their rows (`PBM_SETRANGE32` and `PBM_SETPOS`, `TBM_SETRANGEMIN`, `TBM_SETRANGEMAX` and `TBM_SETPOS`) when they make them; a list view's columns and items, and a tree view's items, are the program's to set (`LVM_INSERTCOLUMNW`, `TVM_INSERTITEMW` and the like), in the form's `load` for one. The common controls tell of their events through `WM_NOTIFY`, the slider through `WM_HSCROLL`.
 
 A status bar keeps along the form's bottom edge, the form's width and its own height: the designer places it there whenever the form changes, so its row's `x` is 0, its `y` the form's height less its own, its `width` the form's; the window procedure sends it `WM_SIZE` when the form is sized, and it places itself. Its text is that of its first part; more parts are the program's to set (`SB_SETPARTS`, `SB_SETTEXTW`).
 

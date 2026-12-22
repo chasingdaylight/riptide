@@ -9,6 +9,7 @@ const rstd = @import("rstd");
 
 const Form = @import("../form/Form.zig");
 const Host = @import("Host.zig");
+const controls = @import("controls.zig");
 const layout = @import("../form/layout.zig");
 const plans = @import("../designer/preview.zig");
 
@@ -83,7 +84,9 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
     p.font = Host.makeFont(dpi);
     for (p.plan.children, p.children, classes, texts) |child, *window, class_name, text| {
         window.* = win32.CreateWindowExW(@bitCast(child.ex_style), class_name, text, @bitCast(child.style), child.x, child.y, child.width, child.height, hwnd, null, instance, null);
-        if (window.*) |w| _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
+        const w = window.* orelse continue;
+        _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
+        controls.setRange(w, child.kind, child.range);
     }
     // a tab control's tabs, and it under the controls on its pages
     for (p.plan.children, p.children, 0..) |child, window, i| {

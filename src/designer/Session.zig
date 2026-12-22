@@ -79,6 +79,7 @@ pub const setFlag = properties.setFlag;
 pub const setAlignment = properties.setAlignment;
 pub const setAnchor = properties.setAnchor;
 pub const setDock = properties.setDock;
+pub const setRange = properties.setRange;
 pub const shownPage = pages.shownPage;
 pub const showPage = pages.showPage;
 pub const shown = pages.shown;

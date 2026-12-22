@@ -11,10 +11,10 @@ const kinds = @import("../form/kinds.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const Field = enum { name, text, pages, x, y, width, height, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
+pub const Field = enum { name, text, pages, x, y, width, height, minimum, maximum, value, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
 
 /// In `Field`'s order
-pub const labels = [_][]const u8{ "Name", "Text", "Pages", "X", "Y", "Width", "Height", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
+pub const labels = [_][]const u8{ "Name", "Text", "Pages", "X", "Y", "Width", "Height", "Minimum", "Maximum", "Value", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
 /// In `kinds.Flag`'s order
 pub const flag_labels = [_][]const u8{ "Disabled", "Hidden", "Read only", "Password", "Multiline", "Default button", "Sorted" };
 /// In `kinds.Alignment`'s order
@@ -68,6 +68,7 @@ pub fn shown(session: *const Session, field: Field) bool {
     if (eventOf(field)) |event| return session.controls.items[index].kind.info().has(event);
     return switch (field) {
         .pages => session.controls.items[index].kind == .tabs,
+        .minimum, .maximum, .value => session.controls.items[index].kind.info().ranged,
         .min_width, .min_height, .load, .resize, .closing => false,
         else => true,
     };
@@ -97,6 +98,9 @@ pub fn value(arena: Allocator, session: *const Session, field: Field) Allocator.
         .y => arena.print("{d}", .{control.y}),
         .width => arena.print("{d}", .{control.width}),
         .height => arena.print("{d}", .{control.height}),
+        .minimum => arena.print("{d}", .{control.minimum}),
+        .maximum => arena.print("{d}", .{control.maximum}),
+        .value => arena.print("{d}", .{control.value}),
         else => "",
     };
 }
@@ -106,10 +110,9 @@ pub fn value(arena: Allocator, session: *const Session, field: Field) Allocator.
 pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) Allocator.Error!?[]const u8 {
     const trimmed = std.mem.trim(u8, text, " \t");
     switch (field) {
-        .x, .y, .width, .height, .min_width, .min_height => {
+        .x, .y, .width, .height, .min_width, .min_height, .minimum, .maximum, .value => {
             const n = std.fmt.parseInt(i32, trimmed, 10) catch return try arena.print("\"{s}\" is no whole number.", .{trimmed});
-            try setNumber(session, field, n);
-            return null;
+            return setNumber(session, field, n);
         },
         else => {},
     }
@@ -189,24 +192,40 @@ fn setText(arena: Allocator, session: *Session, index: ?usize, text: []const u8)
     return null;
 }
 
-fn setNumber(session: *Session, field: Field, n: i32) Allocator.Error!void {
+fn setNumber(session: *Session, field: Field, n: i32) Allocator.Error!?[]const u8 {
     const form = &session.form;
-    const index = session.primary() orelse return switch (field) {
-        .width => session.resizeForm(n, form.height),
-        .height => session.resizeForm(form.width, n),
-        .min_width => session.setMinSize(n, form.min_height),
-        .min_height => session.setMinSize(form.min_width, n),
-        else => {},
+    const index = session.primary() orelse {
+        try switch (field) {
+            .width => session.resizeForm(n, form.height),
+            .height => session.resizeForm(form.width, n),
+            .min_width => session.setMinSize(n, form.min_height),
+            .min_height => session.setMinSize(form.min_width, n),
+            else => {},
+        };
+        return null;
     };
-    var r = Session.rect(&session.controls.items[index]);
+    const control = &session.controls.items[index];
+    var range = [3]i32{ control.minimum, control.maximum, control.value };
+    var r = Session.rect(control);
     switch (field) {
         .x => r.x = n,
         .y => r.y = n,
         .width => r.width = n,
         .height => r.height = n,
-        else => return,
+        .minimum, .maximum, .value => {
+            range[@backingInt(field) - @backingInt(Field.minimum)] = n;
+            session.setRange(index, range[0], range[1], range[2]) catch |err| return switch (err) {
+                error.OutOfMemory => error.OutOfMemory,
+                // not shown then
+                error.NoRange => null,
+                error.BadRange => "The maximum must be above the minimum, and the value between them.",
+            };
+            return null;
+        },
+        else => return null,
     }
     try session.place(index, r);
+    return null;
 }
 
 /// Whether the primary control has `flag`'s setting; the form has none.
