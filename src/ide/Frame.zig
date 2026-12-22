@@ -219,6 +219,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         self.last_dpi = dpi;
     }
     if (self.fonts_changed) try self.openFonts(s);
+    // the files read on threads that are done become documents
+    try self.documents.poll();
     const fs = self.font_size;
     self.placements.clearRetainingCapacity();
     _ = try s.push(.font, self.fonts.main);

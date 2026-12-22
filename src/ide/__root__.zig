@@ -28,6 +28,7 @@ test {
     _ = @import("_test/user_file.zig");
     _ = @import("_test/themes.zig");
     _ = @import("_test/tab_settings.zig");
+    _ = @import("_test/documents.zig");
     _ = @import("_test/code_colors.zig");
     _ = @import("_test/query.zig");
     _ = @import("_test/text.zig");
