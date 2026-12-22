@@ -113,6 +113,10 @@ pub fn build(ctx: Context) core.Error!void {
         };
         const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
         if (r.font_step != 0) st.font_size = std.math.clamp(size + @as(f32, @floatFromInt(r.font_step)), 6, 72);
+        // frames go on while a parse runs, to take its tree when it ends
+        if (d.syntax) |*sy| if (sy.parsing()) {
+            s.is_animating = true;
+        };
         if (r.pressed) {
             q.contents_focused = true;
             try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
