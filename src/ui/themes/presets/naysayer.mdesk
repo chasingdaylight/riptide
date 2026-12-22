@@ -1,0 +1,80 @@
+// The RAD Debugger's "Naysayer" theme, from `RD_ThemePresetTable`
+// (`src/raddbg/raddbg.mdesk`), commit d33d0a49 of EpicGames/raddebugger;
+// MIT, Copyright (c) Epic Games Tools. Copied as it is; edit it only to
+// follow that table.
+theme:
+{
+  theme_color:{tags: background, value: 0x042327ff}
+  theme_color:{tags: "alt background", value: 0x11b1fff}
+  theme_color:{tags: "pop background", value: 0x355b6eff}
+  theme_color:{tags: "pop text", value: 0xbad7e6ff}
+  theme_color:{tags: "fresh background", value: 0x31393dff}
+  theme_color:{tags: "match background", value: 0x31393dff}
+  theme_color:{tags: border, value: 0x334d50ff}
+  theme_color:{tags: text, value: 0xdad3beff}
+  theme_color:{tags: "weak text", value: 0xb0a688ff}
+  theme_color:{tags: "good text", value: 0x32a852ff}
+  theme_color:{tags: "neutral text", value: 0x3a90bbff}
+  theme_color:{tags: "bad text", value: 0xcf5242ff}
+  theme_color:{tags: "menu_bar good text", value: 0x2a8242ff}
+  theme_color:{tags: "menu_bar neutral text", value: 0x5681ff}
+  theme_color:{tags: "menu_bar bad text", value: 0xa21200ff}
+  theme_color:{tags: "menu_bar weak text", value: 0x313131ff}
+  theme_color:{tags: "menu_bar bad_pop text weak", value: 0xffffffff}
+  theme_color:{tags: hover, value: 0xffffffff}
+  theme_color:{tags: "focus overlay", value: 0x86e08e20}
+  theme_color:{tags: "focus border", value: 0x86e08fff}
+  theme_color:{tags: cursor, value: 0x86e08fff}
+  theme_color:{tags: selection, value: 0x99ccff0f}
+  theme_color:{tags: "inactive background", value: 0x0000002f}
+  theme_color:{tags: drop_shadow, value: 0x0000007f}
+  theme_color:{tags: "good_pop background", value: 0x2c5b36ff}
+  theme_color:{tags: "good_pop border", value: 0x568761ff}
+  theme_color:{tags: "good_pop hover", value: 0xe3f5d3ff}
+  theme_color:{tags: "good_pop weak text", value: 0xe3f5d3ff}
+  theme_color:{tags: "bad_pop background", value: 0x803425ff}
+  theme_color:{tags: "bad_pop hover", value: 0xff825cff}
+  theme_color:{tags: code_default, value: 0xbdb395ff}
+  theme_color:{tags: code_symbol, value: 0xcbe0f5ff}
+  theme_color:{tags: code_type, value: 0xcbe0f5ff}
+  theme_color:{tags: code_local, value: 0xd9cfb3ff}
+  theme_color:{tags: code_register, value: 0xb7afd5ff}
+  theme_color:{tags: code_keyword, value: 0x9de3c0ff}
+  theme_color:{tags: code_delimiter_or_operator, value: 0x767676ff}
+  theme_color:{tags: code_numeric, value: 0x2ca198ff}
+  theme_color:{tags: code_numeric_alt_digit_group, value: 0x217770ff}
+  theme_color:{tags: code_string, value: 0x2ca198ff}
+  theme_color:{tags: code_meta, value: 0xB0FFB0ff}
+  theme_color:{tags: code_comment, value: 0x31b72cff}
+  theme_color:{tags: line_info_0, value: 0x4f3022ff}
+  theme_color:{tags: line_info_1, value: 0x4f3e15ff}
+  theme_color:{tags: line_info_2, value: 0x434e2aff}
+  theme_color:{tags: line_info_3, value: 0x36241fff}
+  theme_color:{tags: thread_0, value: 0xffcb7fff}
+  theme_color:{tags: thread_1, value: 0xb2ff65ff}
+  theme_color:{tags: thread_unwound, value: 0xb2ccd8ff}
+  theme_color:{tags: thread_error, value: 0xb23219ff}
+  theme_color:{tags: breakpoint, value: 0xa72911ff}
+  theme_color:{tags: "floating background", value: 0x3232792}
+  theme_color:{tags: "floating background alt", value: 0x0000005f}
+  theme_color:{tags: "floating background fresh", value: 0x31393d5f}
+  theme_color:{tags: "floating scroll_bar background", value: 0xe363bff}
+  theme_color:{tags: "menu_bar background", value: 0xb59e7aff}
+  theme_color:{tags: "menu_bar text", value: 0xff}
+  theme_color:{tags: "menu_bar border", value: 0x947d5aff}
+  theme_color:{tags: "scroll_bar background", value: 0xe363bff}
+  theme_color:{tags: "implicit background", value: 0x00000000}
+  theme_color:{tags: "implicit border", value: 0x00000000}
+  theme_color:{tags: "hollow background", value: 0x00000000}
+  theme_color:{tags: "hollow border", value: 0xffffff1f}
+  theme_color:{tags: "tab background", value: 0x13533aff}
+  theme_color:{tags: "tab border", value: 0x6c9182ff}
+  theme_color:{tags: "tab inactive background", value: 0x0}
+  theme_color:{tags: "tab inactive border", value: 0x947d5a6c}
+  theme_color:{tags: "tab auto background", value: 0x5b3939ff}
+  theme_color:{tags: "tab auto border", value: 0x875c5cff}
+  theme_color:{tags: "tab auto inactive background", value: 0x251b1bff}
+  theme_color:{tags: "tab auto inactive border", value: 0x563d3dff}
+  theme_color:{tags: "drop_site background", value: 0xffffff05}
+  theme_color:{tags: "drop_site border", value: 0xffffff0f}
+}
