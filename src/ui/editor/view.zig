@@ -15,6 +15,7 @@ const core = @import("../core/__root__.zig");
 const folds_mod = @import("folds.zig");
 const highlight = @import("highlight.zig");
 const keys = @import("keys.zig");
+const notes_mod = @import("notes.zig");
 const scroll_bar = @import("../widgets/scroll_bar.zig");
 const slice_mod = @import("slice.zig");
 
@@ -38,6 +39,8 @@ pub const State = struct {
     initial_center: bool = false,
     /// A row to go to, plus one; zero for none.
     goto_line: u64 = 0,
+    /// With `goto_line`, the column to go to, in bytes from the line's start.
+    goto_column: u64 = 0,
     /// The widest line seen, in pixels, for the horizontal scroll range.
     widest_px: f32 = 0,
     closed: folds_mod.Closed = .{},
@@ -56,6 +59,8 @@ pub const Params = struct {
     search: []const u8 = "",
     read_only: bool = false,
     indent: []const u8 = "    ",
+    /// Notes on lines, in any order.
+    notes: []const notes_mod.Note = &.{},
 };
 
 pub const Result = struct {
@@ -128,7 +133,9 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     if (st.goto_line != 0) {
         const row = @min(st.goto_line - 1, buf.lineCount() - 1);
         st.goto_line = 0;
-        try buf.setSelections(&.{.at(buf.lineStart(row))}, 0);
+        const line = buf.lineRange(row);
+        try buf.setSelections(&.{.at(line.min + @min(st.goto_column, line.len()))}, 0);
+        st.goto_column = 0;
         goto_row = row;
     }
 
@@ -153,6 +160,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const fstrs = try arena.alloc(FStrList, count);
     const rows = try arena.alloc(u64, count);
     const marks = try arena.alloc(slice_mod.Mark, if (params.folder != null) count else 0);
+    const severities = try arena.alloc(?notes_mod.Severity, if (params.notes.len != 0) count else 0);
     for (lines, ranges, rows, 0..) |*l, *r, *line, i| {
         line.* = hidden.lineOf(@intCast(first + @as(i64, @intCast(i))));
         r.* = buf.lineRange(line.*);
@@ -168,6 +176,13 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         const colors = try highlight.palette(ui);
         const fp: rstd.rgl.drawlist.FStrParams = .{ .font = params.font, .raster_flags = ui.top(.text_raster_flags), .color = colors[0], .size = size };
         for (lines, ranges, fstrs) |l, r, *fs| fs.* = try highlight.lineFstrs(arena, fp, &colors, l, r, spans);
+        if (params.notes.len != 0) {
+            const palette = try notes_mod.colors(ui);
+            for (fstrs, rows, severities) |*fs, line, *sev| {
+                try notes_mod.appendMessages(arena, fs, fp, &palette, params.notes, line);
+                sev.* = notes_mod.worst(params.notes, line);
+            }
+        }
     }
 
     // the scroll ranges
@@ -201,6 +216,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .text_max_width = @floatFromInt(line_size_x),
             .rows = rows,
             .marks = marks,
+            .severities = severities,
             .digits = digits + 1,
             .lines = lines,
             .ranges = ranges,

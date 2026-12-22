@@ -1,0 +1,102 @@
+//! The commands that build the project and run its program, stop the
+//! build, go from one of its problems to the next or to a place in a file,
+//! and clear its output; the Build menu; and taking the build's output
+//! each frame. The build runs `zig build` on a thread of its own
+//! (`project.Build`), after every file and form with changes is saved, as
+//! Visual Studio saves them. `clear_output` and `find_code_location` are
+//! the RAD Debugger's (`src/raddbg/raddbg.mdesk`, commit d33d0a49 of
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools), and the
+//! bindings Visual Studio's.
+
+const std = @import("std");
+const problems = @import("problems.zig");
+const ui = @import("../ui/__root__.zig");
+const unsaved = @import("unsaved.zig");
+const output_mod = @import("output.zig");
+const output_view = @import("output_view.zig");
+const project_mod = @import("../project/__root__.zig");
+const Frame = @import("Frame.zig");
+
+const Allocator = std.mem.Allocator;
+const Spec = ui.commands.Spec;
+
+pub const Kind = enum { build, run_program, stop_build, next_problem, prev_problem, clear_output, find_code_location };
+
+pub const specs = [_]Spec{
+    .{ .name = "build", .display_name = "Build", .description = "Builds the project with its build's step.", .search_tags = "compile,make,zig" },
+    .{ .name = "run_program", .display_name = "Run Program", .description = "Builds the project and runs its program with its build's run step.", .search_tags = "start,launch,execute" },
+    .{ .name = "stop_build", .display_name = "Stop Build", .description = "Stops the build or the program that runs.", .search_tags = "cancel,kill,abort" },
+    .{ .name = "next_problem", .display_name = "Next Problem", .description = "Goes to the build's next error or warning.", .search_tags = "error,warning,diagnostic" },
+    .{ .name = "prev_problem", .display_name = "Previous Problem", .description = "Goes to the build's previous error or warning.", .search_tags = "error,warning,diagnostic" },
+    .{ .name = "clear_output", .display_name = "Clear Output", .description = "Clears all output." },
+    .{ .name = "find_code_location", .display_name = "Find Code Location", .description = "Finds a specific source code location given file, line, and column coordinates. Opens the file if necessary.", .list_in_ui = false },
+};
+
+comptime {
+    for (specs, @typeInfo(Kind).@"enum".field_names) |s, n| std.debug.assert(std.mem.eql(u8, s.name, n));
+}
+
+/// The Build menu's commands, and their letters.
+pub const menu = [_][]const u8{ "build", "run_program", "stop_build", "", "next_problem", "prev_problem", "", "clear_output" };
+pub const menu_codepoints = [_]u21{ 'b', 'r', 's', 0, 'n', 'p', 0, 'c' };
+
+comptime {
+    std.debug.assert(menu.len == menu_codepoints.len);
+}
+
+/// Runs the command `kind` with its `string`.
+pub fn run(fr: *Frame, kind: Kind, string: []const u8, arena: Allocator) Allocator.Error!void {
+    switch (kind) {
+        .build, .run_program => try start(fr, if (kind == .build) .build else .run, arena),
+        .stop_build => {
+            const p = &(fr.projects.current orelse return);
+            if (!p.build.running()) return fr.setStatus("Nothing is building");
+            p.build.stop();
+        },
+        .next_problem, .prev_problem => try problems.step(fr, kind == .next_problem, arena),
+        .clear_output => {
+            const p = &(fr.projects.current orelse return);
+            p.build.clear();
+            try fr.output.clear(&p.build);
+        },
+        .find_code_location => try problems.findCodeLocation(fr, string, arena),
+    }
+}
+
+fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator) Allocator.Error!void {
+    const io = fr.io orelse return;
+    if (!try unsaved.saveAll(fr, arena)) return;
+    const p = try fr.projects.get(io);
+    if (!p.hasBuild(io)) return fr.setStatus("Not built: the project's folder has no build.zig");
+    p.startBuild(io, kind, fr.projects.process_options) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return fr.setStatus("Not built: no thread could be started for it"),
+    };
+    fr.setStatus(if (kind == .build) "Building" else "Running");
+    showOutput(fr);
+}
+
+/// Selects an Output tab in its panel, as Visual Studio shows its output
+/// when a build starts; the focus stays where it is.
+fn showOutput(fr: *Frame) void {
+    var it: ?*ui.panels.Panel = fr.tree.root;
+    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
+        if (!std.mem.eql(u8, t.view, output_view.name)) continue;
+        fr.tree.focusTab(p, t);
+        return;
+    };
+}
+
+/// Takes what the build wrote since the last frame into the output, and
+/// says in the status bar how it ended when it does.
+pub fn poll(fr: *Frame) Allocator.Error!void {
+    const p = &(fr.projects.current orelse return);
+    const was_running = p.build.running();
+    _ = try p.build.poll();
+    _ = try fr.output.sync(fr.output.buf.gpa, &p.build);
+    if (!was_running or p.build.running()) return;
+    const e = p.build.end orelse return;
+    const how = try output_mod.endLine(fr.output.buf.gpa, e, p.build.argv);
+    defer fr.output.buf.gpa.free(how);
+    fr.setStatus(how);
+}

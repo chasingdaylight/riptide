@@ -15,6 +15,7 @@ const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
 const preview = @import("preview.zig");
+const process_group = @import("process_group.zig");
 const ui_events = @import("ui_events.zig");
 
 const core = ui.core;
@@ -97,6 +98,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     defer frame_ui.deinit();
     frame_ui.io = io;
     frame_ui.projects.process_options.wake = .{ .func = wake };
+    frame_ui.projects.process_options.group = process_group.group;
     if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);
     if (open) |path| try frame_ui.openFile(path);
     var qpc_per_s: win32.LARGE_INTEGER = undefined;

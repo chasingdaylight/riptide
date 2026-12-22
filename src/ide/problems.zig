@@ -1,0 +1,154 @@
+//! The problems the project's build reported, as the IDE shows them: notes
+//! on the lines of the text tabs that show their files, the Problems view's
+//! list, and going to one, or to the next or the one before among the
+//! errors and warnings, which opens its file at its line and column.
+
+const std = @import("std");
+const file_tabs = @import("file_tabs.zig");
+const project_mod = @import("../project/__root__.zig");
+const text_view = @import("text_view.zig");
+const ui = @import("../ui/__root__.zig");
+const Frame = @import("Frame.zig");
+
+const Allocator = std.mem.Allocator;
+pub const Severity = project_mod.problems.Severity;
+const samePath = project_mod.CompileCommands.samePath;
+
+pub const Problem = project_mod.problems.Problem;
+
+/// The problem gone to last, in the build's run it belongs to.
+pub const Cursor = struct {
+    runs: u64 = 0,
+    index: ?usize = null,
+};
+
+/// The problems of the project's last build, or of the one going on.
+pub fn list(fr: *const Frame) []const Problem {
+    const p = &(fr.projects.current orelse return &.{});
+    return p.build.problemsFound();
+}
+
+/// The problem gone to last, if it is of the build shown.
+pub fn current(fr: *Frame) ?usize {
+    const p = &(fr.projects.current orelse return null);
+    if (fr.problem_cursor.runs != p.build.runs) fr.problem_cursor = .{ .runs = p.build.runs };
+    return fr.problem_cursor.index;
+}
+
+fn severityOf(s: Severity) ui.editor.Severity {
+    return switch (s) {
+        .@"error" => .@"error",
+        .warning => .warning,
+        .note => .note,
+    };
+}
+
+/// The notes of the problems in the file `path`, in `arena`.
+pub fn notesOf(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]const ui.editor.Note {
+    const all = list(fr);
+    if (all.len == 0) return &.{};
+    const io = fr.io orelse return &.{};
+    const here = try fr.projects.absolute(arena, io, path);
+    var out: std.ArrayList(ui.editor.Note) = .empty;
+    for (all) |p| {
+        if (!samePath(try fr.projects.absolute(arena, io, p.path), here)) continue;
+        try out.append(arena, .{ .line = p.line -| 1, .severity = severityOf(p.severity), .message = p.message });
+    }
+    return out.items;
+}
+
+/// Chooses problem `index`, for the next and the one before to go on
+/// from, and says what it is in the status bar.
+pub fn choose(fr: *Frame, index: usize) void {
+    const all = list(fr);
+    if (index >= all.len) return;
+    _ = current(fr);
+    fr.problem_cursor.index = index;
+    var buf: [512]u8 = undefined;
+    const p = all[index];
+    fr.setStatus(std.fmt.bufPrint(&buf, "{t}: {s}", .{ p.severity, p.message }) catch p.message);
+}
+
+/// Opens the file of problem `index` at its line and column, and chooses it.
+pub fn goTo(fr: *Frame, index: usize, arena: Allocator) Allocator.Error!void {
+    const all = list(fr);
+    if (index >= all.len) return;
+    const p = all[index];
+    try openAt(fr, p.path, p.line, p.column, arena);
+    choose(fr, index);
+}
+
+/// The text `find_code_location` takes for problem `p`: `PATH:LINE:COL`,
+/// as the reference's, in `arena`.
+pub fn location(arena: Allocator, p: Problem) Allocator.Error![]const u8 {
+    return arena.print("{s}:{d}:{d}", .{ p.path, p.line, p.column });
+}
+
+/// Opens the place `PATH:LINE:COL`, `PATH:LINE` or `PATH` (`find_code_location`).
+pub fn findCodeLocation(fr: *Frame, text: []const u8, arena: Allocator) Allocator.Error!void {
+    var path = text;
+    var line: u32 = 1;
+    var column: u32 = 1;
+    if (trailingNumber(path)) |a| {
+        path = a.rest;
+        line = a.n;
+        if (trailingNumber(path)) |b| {
+            path = b.rest;
+            column = line;
+            line = b.n;
+        }
+    }
+    if (path.len == 0) return;
+    try openAt(fr, path, line, column, arena);
+}
+
+/// `:N` at the end of `s`: N and what is before it.
+fn trailingNumber(s: []const u8) ?struct { n: u32, rest: []const u8 } {
+    const colon = std.mem.findScalarLast(u8, s, ':') orelse return null;
+    const n = std.fmt.parseInt(u32, s[colon + 1 ..], 10) catch return null;
+    return .{ .n = n, .rest = s[0..colon] };
+}
+
+/// Opens `path` at 1-based `line` and `column` in a text tab; a form's
+/// file shown in the designer is switched to its text.
+fn openAt(fr: *Frame, path: []const u8, line: u32, column: u32, arena: Allocator) Allocator.Error!void {
+    try file_tabs.openFile(fr, try openPath(fr, arena, path));
+    var tab = fr.tree.focused.selected_tab orelse return;
+    if (!std.mem.eql(u8, tab.view, text_view.name)) {
+        try file_tabs.switchView(fr, tab.id, .code, arena);
+        tab = fr.textTab(tab.id) orelse return;
+    }
+    const st = try fr.panel_frame.states.get(text_view.TabState, tab.id);
+    st.ed.goto_line = @max(line, 1);
+    st.ed.goto_column = column -| 1;
+}
+
+/// The path to open `path` by: that of the document that is the same
+/// file, if one is open, so that its tab is the one shown.
+fn openPath(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
+    const io = fr.io orelse return path;
+    const want = try fr.projects.absolute(arena, io, path);
+    for (fr.documents.list.items) |d| {
+        if (samePath(try fr.projects.absolute(arena, io, d.path), want)) return d.path;
+    }
+    return path;
+}
+
+/// Goes to the next error or warning after the one gone to last, or the
+/// one before it, going round the ends; the status bar says when there is
+/// none.
+pub fn step(fr: *Frame, forward: bool, arena: Allocator) Allocator.Error!void {
+    const all = list(fr);
+    const n = all.len;
+    const from = current(fr);
+    var i: usize = 0;
+    while (i < n) : (i += 1) {
+        const at = if (forward)
+            (if (from) |f| f + 1 + i else i) % n
+        else
+            (if (from) |f| f + n - 1 - i else n - 1 - i) % n;
+        if (all[at].severity == .note) continue;
+        return goTo(fr, at, arena);
+    }
+    fr.status = "No problems";
+}

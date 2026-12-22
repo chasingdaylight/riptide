@@ -96,6 +96,12 @@ pub const entries = [_]Entry{
     e("save", .s, ctrl),
     // projects
     e("open_project", .o, ctrl | shift),
+    // the build's, as Visual Studio binds them (Ctrl+Break is Ctrl+Pause)
+    e("build", .b, ctrl | shift),
+    e("run_program", .f5, ctrl),
+    e("stop_build", .pause, ctrl),
+    e("next_problem", .f8, 0),
+    e("prev_problem", .f8, shift),
     // code navigation
     e("goto_line", .g, ctrl),
     e("search", .f, ctrl),

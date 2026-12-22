@@ -22,4 +22,5 @@ test {
     _ = @import("form/_test/keys.zig");
     _ = @import("form/_test/layout.zig");
     _ = @import("gui/ui_events.zig");
+    _ = @import("gui/process_group.zig");
 }

@@ -1,15 +1,19 @@
 //! What RIPTIDE knows of a project, and the processes it runs for it:
 //! plain data, tested without a window.
 
+pub const Build = @import("Build.zig");
 pub const CompileCommands = @import("CompileCommands.zig");
 pub const Process = @import("Process.zig");
 pub const Project = @import("Project.zig");
 pub const Settings = @import("Settings.zig");
 pub const Tree = @import("Tree.zig");
 pub const files = @import("files.zig");
+pub const problems = @import("problems.zig");
 pub const steps = @import("steps.zig");
 
 test {
     _ = @import("_test/project.zig");
     _ = @import("_test/parts.zig");
+    _ = @import("_test/problems.zig");
+    _ = @import("_test/build.zig");
 }

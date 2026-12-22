@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const availability = @import("availability.zig");
+const build_commands = @import("build_commands.zig");
 const commands = @import("commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
@@ -19,7 +20,9 @@ const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
 const file_tabs = @import("file_tabs.zig");
 const font_settings_mod = @import("font_settings.zig");
+const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
+const problems = @import("problems.zig");
 const project_commands = @import("project_commands.zig");
 const projects_mod = @import("projects.zig");
 const properties_view = @import("properties_view.zig");
@@ -78,6 +81,10 @@ designs: designs_mod.Designs,
 placements: std.ArrayList(Placement) = .empty,
 /// The project open, and the recent ones.
 projects: projects_mod.Projects,
+/// What the project's build wrote, for the Output view.
+output: output_mod.Output,
+/// The build's problem gone to last.
+problem_cursor: problems.Cursor = .{},
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -130,6 +137,8 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     var theme_arenas: [2]std.heap.ArenaAllocator = .{ .init(gpa), .init(gpa) };
     errdefer for (&theme_arenas) |*a| a.deinit();
     const theme = try theme_settings.build(theme_arenas[0].allocator());
+    var output: output_mod.Output = try .init(gpa);
+    errdefer output.deinit();
     self.* = .{
         .theme_settings = theme_settings,
         .font_settings = fonts_named,
@@ -143,6 +152,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .documents = .init(gpa),
         .designs = .init(gpa),
         .projects = .init(gpa),
+        .output = output,
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -165,6 +175,7 @@ pub fn deinit(self: *Frame) void {
     for (&self.theme_arenas) |*a| a.deinit();
     self.font_settings.deinit();
     self.theme_settings.deinit();
+    self.output.deinit();
     self.projects.deinit();
     self.placements.deinit(gpa);
     self.designs.deinit();
@@ -230,6 +241,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     self.text_edit_mode = false;
     self.text_edit_multiline = false;
     try self.projects.poll();
+    try build_commands.poll(self);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
     try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);
@@ -268,6 +280,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         if (try self.panel_frame.run(c)) continue;
         if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.reset_to_default_panels))) {
             self.panel_frame.resetTree(try default_layout.build(self.panel_frame.gpa));
+            continue;
+        }
+        if (std.meta.stringToEnum(build_commands.Kind, c.name)) |kind| {
+            try build_commands.run(self, kind, c.regs.string, arena);
             continue;
         }
         if (std.meta.stringToEnum(design_commands.Kind, c.name)) |kind| {

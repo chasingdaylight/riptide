@@ -29,6 +29,8 @@ pub const Projects = struct {
     recent: std.ArrayList([]const u8) = .empty,
     /// What the processes run for a project are given: the window's.
     process_options: Process.Options = .{},
+    /// The working folder, read when first asked for.
+    cwd: ?[:0]const u8 = null,
 
     pub fn init(gpa: Allocator) Projects {
         return .{ .gpa = gpa };
@@ -36,6 +38,7 @@ pub const Projects = struct {
 
     pub fn deinit(self: *Projects) void {
         if (self.current) |*p| p.deinit();
+        if (self.cwd) |c| self.gpa.free(c);
         for (self.recent.items) |r| self.gpa.free(r);
         self.recent.deinit(self.gpa);
     }
@@ -76,6 +79,18 @@ pub const Projects = struct {
         };
         try self.recent.insert(self.gpa, 0, own);
         if (self.recent.items.len > max_recent) self.gpa.free(self.recent.pop() orelse return);
+    }
+
+    /// `path` made absolute against the working folder, in `arena`, to
+    /// compare one path with another; as it is if the folder is not known.
+    pub fn absolute(self: *Projects, arena: Allocator, io: Io, path: []const u8) Allocator.Error![]const u8 {
+        if (Io.Dir.path.isAbsolute(path)) return Io.Dir.path.resolveAlloc(arena, &.{path});
+        if (self.cwd == null) self.cwd = std.process.currentPathAlloc(io, self.gpa) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return path,
+        };
+        const cwd = self.cwd orelse return path;
+        return Io.Dir.path.resolveAlloc(arena, &.{ cwd, path });
     }
 
     /// Reads the folder again at the next use: files were written.

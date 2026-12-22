@@ -116,6 +116,8 @@ pub fn keyFromVkey(vkey: usize) ?Key {
         .{ win32.VK_RSHIFT, .shift },       .{ win32.VK_MENU, .alt },           .{ win32.VK_LMENU, .alt },
         .{ win32.VK_RMENU, .alt },          .{ win32.VK_DIVIDE, .num_slash },   .{ win32.VK_MULTIPLY, .num_star },
         .{ win32.VK_SUBTRACT, .num_minus }, .{ win32.VK_ADD, .num_plus },       .{ win32.VK_DECIMAL, .num_period },
+        // Ctrl+Break
+        .{ win32.VK_CANCEL, .pause },
     };
     for (table) |e| if (vkv(e[0]) == vk) return e[1];
     return null;

@@ -3,6 +3,7 @@
 
 const folds = @import("folds.zig");
 const highlight = @import("highlight.zig");
+const notes = @import("notes.zig");
 const view = @import("view.zig");
 
 pub const find = @import("find.zig");
@@ -18,6 +19,8 @@ pub const CodeColor = highlight.CodeColor;
 pub const Span = highlight.Span;
 pub const Highlighter = highlight.Highlighter;
 pub const Indenter = highlight.Indenter;
+pub const Note = notes.Note;
+pub const Severity = notes.Severity;
 pub const Fold = folds.Fold;
 pub const Folder = folds.Folder;
 
@@ -25,5 +28,6 @@ test {
     _ = @import("_test/find.zig");
     _ = @import("_test/folds.zig");
     _ = @import("_test/keys.zig");
+    _ = @import("_test/notes.zig");
     _ = @import("_test/view.zig");
 }
