@@ -24,6 +24,7 @@ const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
 const file_actions = @import("file_actions.zig");
 const file_tabs = @import("file_tabs.zig");
+const find_in_files = @import("find_in_files.zig");
 const font_settings_mod = @import("font_settings.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
@@ -107,6 +108,8 @@ history: history_mod.History,
 /// What the language servers say as code is written: completion, the
 /// call helper and hover.
 assist: Assist,
+/// Find in Files: what is searched for, how, and what was found.
+find: find_in_files.Find,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -165,6 +168,8 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     const theme = try theme_settings.build(theme_arenas[0].allocator(), null);
     var output: output_mod.Output = try .init(gpa);
     errdefer output.deinit();
+    var find: find_in_files.Find = try .init(gpa);
+    errdefer find.deinit();
     self.* = .{
         .theme_settings = theme_settings,
         .font_settings = fonts_named,
@@ -183,6 +188,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .problem_list = .init(gpa),
         .history = .init(gpa),
         .assist = .init(gpa),
+        .find = find,
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -211,6 +217,7 @@ pub fn deinit(self: *Frame) void {
     self.theme_settings.deinit();
     self.output.deinit();
     self.assist.deinit();
+    self.find.deinit();
     self.problem_list.deinit();
     self.history.deinit();
     self.servers.deinit();
@@ -329,11 +336,15 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             continue;
         }
         if (std.meta.stringToEnum(build_commands.Kind, c.name)) |kind| {
-            try build_commands.run(self, kind, c.regs.string, arena);
+            try build_commands.run(self, kind, c.regs, arena);
             continue;
         }
         if (std.meta.stringToEnum(file_actions.Kind, c.name)) |kind| {
             try file_actions.run(self, kind, c.regs, arena);
+            continue;
+        }
+        if (std.meta.stringToEnum(find_in_files.Kind, c.name)) |kind| {
+            try find_in_files.command(self, kind, c.regs, arena);
             continue;
         }
         if (std.meta.stringToEnum(code_commands.Kind, c.name)) |kind| {
@@ -367,7 +378,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude => "",
                 });
             },
             .find_next, .find_prev => if (self.textTab(c.regs.tab)) |t| {

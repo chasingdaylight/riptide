@@ -73,6 +73,7 @@ pub fn userAndProject(fr: *Frame, arena: Allocator, out: *std.ArrayList(Item)) A
         .{ .name = "Zig", .detail = orDefault(s.zig), .command = file },
         .{ .name = "Build Step", .detail = orDefault(s.build_step), .command = file },
         .{ .name = "Run Step", .detail = s.runStep(), .command = file },
+        .{ .name = "Build Configuration", .detail = if (s.current()) |c| c.name else "None", .command = "select_configuration" },
         .{ .name = "Zig Language Server", .detail = if (s.zig_server.len == 0) "None" else s.zig_server, .command = file },
         .{ .name = "C Language Server", .detail = if (s.c_server.len == 0) "None" else s.c_server, .command = file },
         .{ .name = "Project Indentation", .detail = Settings.indentName(s.indentation), .command = file },

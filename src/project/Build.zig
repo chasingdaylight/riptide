@@ -5,6 +5,7 @@
 //! compilers report in it (`problems.zig`), line by line.
 
 const std = @import("std");
+const configurations = @import("configurations.zig");
 const problems = @import("problems.zig");
 const Process = @import("Process.zig");
 
@@ -48,18 +49,19 @@ pub fn deinit(self: *Build) void {
     self.run_arena.deinit();
 }
 
-/// The command line of a run: `zig build`, then `step` if one is given.
-pub fn args(arena: Allocator, zig: []const u8, step: []const u8) Allocator.Error![]const []const u8 {
-    const out = try arena.alloc([]const u8, if (step.len == 0) 2 else 3);
-    out[0] = try arena.dupe(u8, zig);
-    out[1] = "build";
-    if (step.len != 0) out[2] = try arena.dupe(u8, step);
-    return out;
+/// The command line of a run: `zig build`, then `step` if one is given,
+/// then what the configuration `config` adds (`configurations.args`).
+pub fn args(arena: Allocator, kind: Kind, zig: []const u8, step: []const u8, config: ?configurations.Configuration) Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    try out.appendSlice(arena, &.{ try arena.dupe(u8, zig), "build" });
+    if (step.len != 0) try out.append(arena, try arena.dupe(u8, step));
+    if (config) |c| try out.appendSlice(arena, try configurations.args(arena, c, kind == .run));
+    return out.items;
 }
 
-/// Starts `zig build STEP` in `root`, ending a run that is going on and
-/// forgetting what it wrote.
-pub fn start(self: *Build, io: Io, kind: Kind, zig: []const u8, step: []const u8, root: []const u8, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
+/// Starts `zig build STEP` with the configuration `config` in `root`,
+/// ending a run that is going on and forgetting what it wrote.
+pub fn start(self: *Build, io: Io, kind: Kind, zig: []const u8, step: []const u8, config: ?configurations.Configuration, root: []const u8, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
     if (self.process) |p| p.finish();
     self.process = null;
     self.clear();
@@ -68,7 +70,7 @@ pub fn start(self: *Build, io: Io, kind: Kind, zig: []const u8, step: []const u8
     const a = self.run_arena.allocator();
     self.kind = kind;
     self.root = try a.dupe(u8, root);
-    self.argv = try args(a, zig, step);
+    self.argv = try args(a, kind, zig, step, config);
     var o = options;
     o.cwd = root;
     self.process = try Process.start(self.gpa, io, self.argv, o);
