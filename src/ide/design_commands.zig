@@ -65,7 +65,7 @@ comptime {
 
 /// The Edit menu's commands, which act on text or on a form, then the
 /// line commands, which act on text.
-pub const edit_menu = [_][]const u8{ "undo", "redo", "", "cut", "copy", "paste", "duplicate", "delete_single", "select_all", "", "toggle_comment", "move_lines_up", "move_lines_down", "duplicate_lines", "sort_lines", "upper_case", "lower_case" };
+pub const edit_menu = [_][]const u8{ "undo", "redo", "", "cut", "copy", "paste", "duplicate", "delete_single", "select_all", "", "toggle_comment", "move_lines_up", "move_lines_down", "duplicate_lines", "sort_lines", "upper_case", "lower_case", "align_cursors" };
 
 /// The Format menu's commands.
 pub const format_menu = [_][]const u8{
@@ -76,7 +76,7 @@ pub const format_menu = [_][]const u8{
 
 /// The letters of the Edit menu's commands: Visual Studio's, then the
 /// first free letter of a word of each line command.
-pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 0, 't', 'c', 'p', 'i', 'd', 'a', 0, 'm', 'v', 'w', 'l', 's', 'e', 'o' };
+pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 0, 't', 'c', 'p', 'i', 'd', 'a', 0, 'm', 'v', 'w', 'l', 's', 'e', 'o', 'g' };
 
 /// The letters of the Format menu's commands.
 pub const format_menu_codepoints = [_]u21{

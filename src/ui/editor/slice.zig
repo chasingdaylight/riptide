@@ -4,9 +4,8 @@
 //! primary one's trail, the matches of a search and the selection's other
 //! occurrences, unusual characters tinted, the marks beside the lines'
 //! numbers (`margin.zig`), a wrapped line's number on its first row only,
-//! and the mouse: a click puts the cursor, a drag
-//! selects, by words when it began with a double click and by lines with a
-//! triple, Shift extends and Alt adds a cursor.
+//! and the mouse (`mouse.zig`), a drag that began with Alt selecting a
+//! column.
 //!
 //! After `rd_code_slice` (`src/raddbg/raddbg_widgets.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools; without
@@ -18,6 +17,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../core/__root__.zig");
 const margin = @import("margin.zig");
+const mouse = @import("mouse.zig");
 const notes_mod = @import("notes.zig");
 
 const Allocator = std.mem.Allocator;
@@ -72,6 +72,12 @@ pub const Params = struct {
     search: []const u8 = "",
     /// The primary selection's text, whose other occurrences are marked.
     occurrence: []const u8 = "",
+    /// Where a drag with Alt began, for a column selection; kept from frame
+    /// to frame by the caller.
+    column_from: *?text.Point,
+    /// Columns between tab stops, and the width of a column in pixels.
+    tab_width: u64 = 4,
+    column_width: f32 = 0,
 
     fn partOf(self: *const Params, i: usize) u32 {
         return if (self.parts.len != 0) self.parts[i] else 0;
@@ -180,6 +186,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
     const mouse_row: usize = @intFromFloat(row_f);
     var mouse_off: u64 = 0;
     var mouse_line: Range = .{ .min = 0, .max = 0 };
+    // the mouse's line and column, past the line's end too
+    var here: text.Point = .{};
     if (count > 0) {
         mouse_line = p.ranges[mouse_row];
         const x = ui.mouse.x - container.rect.min.x - p.line_num_width - padding;
@@ -187,18 +195,30 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         mouse_off = std.math.clamp(mouse_line.min + col, p.ranges[0].min, p.ranges[count - 1].max);
         // a wrapped row's end shows on the next row
         if (p.continues(mouse_row) and mouse_off >= mouse_line.max) mouse_off = buf.prevChar(mouse_line.max);
+        const row = p.rows[mouse_row];
+        const lead = if (p.partOf(mouse_row) != 0) text.columns.between(buf, buf.lineStart(row), mouse_line.min, p.tab_width) else 0;
+        const cols: u64 = if (p.column_width > 0) @intFromFloat(@max(0, @round(x / p.column_width))) else 0;
+        here = .{ .row = row, .column = lead + cols };
     }
 
-    // clicks and drags
+    // clicks and drags; a drag that began with Alt selects a column
     const sig = ui.signalFromBox(container);
+    if (sig.pressed()) p.column_from.* = if (sig.event_flags & core.wm.modifier.alt != 0) here else null;
+    const column_from: ?text.Point = if (p.column_from.*) |from| (if (!sig.pressed() and !std.meta.eql(from, here)) from else null) else null;
     if (sig.dragging() and count > 0) {
-        var drag: Range = .{ .min = mouse_off, .max = mouse_off };
-        if (sig.f & sf.left_triple_dragging != 0) {
-            drag = buf.lineRange(p.rows[mouse_row]);
-        } else if (sig.f & sf.left_double_dragging != 0) {
-            drag = wordAt(p.lines[mouse_row], mouse_line, mouse_off);
+        if (column_from) |from| {
+            const c = try text.cursors.column(arena, buf, from, here, p.tab_width);
+            buf.closeStep();
+            try buf.setSelections(c.selections, c.primary);
+        } else {
+            var drag: Range = .{ .min = mouse_off, .max = mouse_off };
+            if (sig.f & sf.left_triple_dragging != 0) {
+                drag = buf.lineRange(p.rows[mouse_row]);
+            } else if (sig.f & sf.left_double_dragging != 0) {
+                drag = mouse.wordAt(p.lines[mouse_row], mouse_line, mouse_off);
+            }
+            try mouse.select(arena, buf, sig, drag, mouse_off);
         }
-        try mouseSelect(arena, buf, sig, drag, mouse_off);
     }
 
     // the lines
@@ -286,54 +306,6 @@ fn touches(selections: []const Selection, r: Range) bool {
         if (r.min <= s.cursor and s.cursor <= r.max) return true;
     }
     return false;
-}
-
-/// The run of name characters, or of others, at `off` on `line`.
-fn wordAt(line: []const u8, range: Range, off: u64) Range {
-    const at: usize = @intCast(off - range.min);
-    if (line.len == 0) return .{ .min = off, .max = off };
-    const i = @min(at, line.len - 1);
-    const kind = classOf(line[i]);
-    var lo = i;
-    while (lo > 0 and classOf(line[lo - 1]) == kind) lo -= 1;
-    var hi = i;
-    while (hi < line.len and classOf(line[hi]) == kind) hi += 1;
-    return .{ .min = range.min + lo, .max = range.min + hi };
-}
-
-fn classOf(c: u8) u2 {
-    if (c == ' ' or c == '\t') return 0;
-    if (core.charIsScanBoundary(c)) return 1;
-    return 2;
-}
-
-/// A press puts the primary cursor, or adds one with Alt, or extends the
-/// primary selection with Shift; a drag moves the primary cursor, by the
-/// unit the drag began with (`drag`).
-fn mouseSelect(arena: Allocator, buf: *Buffer, sig: core.Signal, drag: Range, mouse_off: u64) Allocator.Error!void {
-    const mods = sig.event_flags;
-    const m = core.wm.modifier;
-    var list: std.ArrayList(Selection) = .empty;
-    var primary = buf.primary;
-    if (sig.pressed() and mods & m.alt != 0) {
-        try list.appendSlice(arena, buf.selections.items);
-        try list.append(arena, .{ .cursor = drag.max, .mark = drag.min });
-        primary = list.items.len - 1;
-    } else if (sig.pressed() and mods & m.shift != 0) {
-        const s = buf.primarySelection();
-        try list.append(arena, .{ .cursor = mouse_off, .mark = s.mark });
-        primary = 0;
-    } else if (sig.pressed()) {
-        try list.append(arena, .{ .cursor = drag.max, .mark = drag.min });
-        primary = 0;
-    } else {
-        try list.appendSlice(arena, buf.selections.items);
-    }
-    const s = &list.items[primary];
-    if (!sig.pressed() or mods & m.shift == 0) s.cursor = if (mouse_off < s.mark) drag.min else drag.max;
-    s.goal = null;
-    buf.closeStep();
-    try buf.setSelections(list.items, primary);
 }
 
 const Colors = struct { selection: core.RGBAf32, cursor: core.RGBAf32, pop: core.RGBAf32, match: core.RGBAf32, notes: [3]core.RGBAf32, unusual: [3]core.RGBAf32 };

@@ -34,6 +34,7 @@ pub const Folder = folds.Folder;
 
 test {
     _ = @import("_test/assist.zig");
+    _ = @import("_test/cursors.zig");
     _ = @import("_test/find.zig");
     _ = @import("_test/folds.zig");
     _ = @import("_test/keys.zig");
