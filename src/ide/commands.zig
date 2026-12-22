@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
+const design_commands = @import("design_commands.zig");
 const views = @import("views.zig");
 
 const Spec = ui.commands.Spec;
@@ -70,16 +71,17 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.panels.commands.specs ++ own_specs ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ view_specs;
 
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{ "open", "save", "", "exit" };
 
-/// The View menu's commands: the views'.
+/// The View menu's commands: the views', and the switch between a
+/// form's text and its designer.
 pub const view_menu = names: {
     var out: [views.rules.len][]const u8 = undefined;
     for (views.rules, &out) |r, *n| n.* = r.name;
-    break :names out;
+    break :names out ++ [_][]const u8{ "", "view_code", "view_designer" };
 };
 
 /// The Window menu's commands.

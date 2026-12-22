@@ -1,5 +1,5 @@
-//! The key bindings `riptide ui` starts with, those of the RAD Debugger for
-//! the commands it has, in that program's order.
+//! The key bindings `riptide ui` starts with: those of the RAD Debugger for
+//! the commands it has, in that program's order, and the designer's.
 //!
 //! After `RD_DefaultBindingTable` (`src/raddbg/raddbg.mdesk`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
@@ -105,4 +105,9 @@ pub const entries = [_]Entry{
     // command lister
     e("open_palette", .f1, 0),
     e("open_palette", .p, ctrl | shift),
+    // the designer's, as Visual Studio binds them
+    e("redo", .z, ctrl | shift),
+    e("duplicate", .d, ctrl),
+    e("view_code", .f7, 0),
+    e("view_designer", .f7, shift),
 };

@@ -13,10 +13,11 @@ const commands = @import("commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
 const designer_view = @import("designer_view.zig");
+const design_commands = @import("design_commands.zig");
 const designs_mod = @import("designs.zig");
 const documents_mod = @import("documents.zig");
-const form_files = @import("../code/files.zig");
 const Design = @import("../designer/Design.zig");
+const file_tabs = @import("file_tabs.zig");
 const files_view = @import("files_view.zig");
 const help_menu = @import("help_menu.zig");
 const properties_view = @import("properties_view.zig");
@@ -52,11 +53,16 @@ const Menu = struct {
 };
 const menus = [_]Menu{
     .{ .name = "File", .items = &commands.file_menu },
+    .{ .name = "Edit", .items = &design_commands.edit_menu },
     .{ .name = "Window", .items = &commands.window_menu },
     .{ .name = "Panel", .items = &ui.panels.commands.panel_menu },
     .{ .name = "View", .items = &commands.view_menu },
+    .{ .name = "Format", .items = &design_commands.format_menu },
     .{ .name = "Help", .custom = help_menu.build },
 };
+
+/// Shows the file `path` in a tab (`file_tabs.openFile`).
+pub const openFile = file_tabs.openFile;
 
 fonts: Fonts,
 /// In points at the window's DPI when the screen was first built.
@@ -206,9 +212,13 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             self.panel_frame.resetTree(try default_layout.build(self.panel_frame.gpa));
             continue;
         }
+        if (std.meta.stringToEnum(design_commands.Kind, c.name)) |kind| {
+            try self.runDesignCommand(kind, c.regs.tab, arena);
+            continue;
+        }
         switch (std.meta.stringToEnum(commands.Kind, c.name) orelse continue) {
             .exit => self.exit_requested = true,
-            .open => if (c.regs.string.len != 0) try self.openFile(c.regs.string) else try self.openQuery(c.regs.tab),
+            .open => if (c.regs.string.len != 0) try file_tabs.openFile(self, c.regs.string) else try file_tabs.openQuery(self, c.regs.tab),
             .search, .search_backwards, .replace, .goto_line => if (self.textTab(c.regs.tab)) |t| {
                 const q = &(try self.panel_frame.states.get(text_view.TabState, t.id)).query;
                 const kind = std.meta.stringToEnum(query_bar.Kind, c.name) orelse continue;
@@ -252,9 +262,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 const done = if (std.mem.eql(u8, c.name, "undo")) try d.buf.undo() else try d.buf.redo();
                 if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
             } else if (self.commandDesign(c.regs.tab)) |d| {
-                if (d.busy) continue;
-                const done = if (std.mem.eql(u8, c.name, "undo")) try d.session.undo() else try d.session.redo();
-                if (done) d.changed();
+                try design_commands.undo(d, if (std.mem.eql(u8, c.name, "undo")) .undo else .redo);
             },
             .inc_view_font_size, .dec_view_font_size => if (self.textTab(c.regs.tab)) |t| {
                 const st = try self.panel_frame.states.get(text_view.TabState, t.id);
@@ -274,8 +282,17 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
     self.panel_frame.pruneStates();
 }
 
+/// Runs a designer command in tab `id`.
+fn runDesignCommand(self: *Frame, kind: design_commands.Kind, id: panels.Panel.Id, arena: Allocator) Allocator.Error!void {
+    switch (kind) {
+        .view_code => try file_tabs.switchView(self, id, .code, arena),
+        .view_designer => try file_tabs.switchView(self, id, .designer, arena),
+        else => if (self.commandDesign(id)) |d| try design_commands.run(d, kind),
+    }
+}
+
 /// The text tab `id`, if it is one.
-fn textTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
+pub fn textTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
     const t = self.tree.tabFromId(id) orelse return null;
     return if (std.mem.eql(u8, t.view, text_view.name)) t else null;
 }
@@ -310,84 +327,6 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
     while (n < text.len and n > 0 and text[n] & 0xc0 == 0x80) n -= 1;
     @memcpy(self.status_buf[0..n], text[0..n]);
     self.status = self.status_buf[0..n];
-}
-
-/// Opens the query for a path in the text tab `id`, or in a new text tab
-/// that shows no file, starting at the Files view's folder.
-fn openQuery(self: *Frame, id: panels.Panel.Id) Allocator.Error!void {
-    const tab = self.textTab(id) orelse t: {
-        const panel = self.textPanel();
-        const t = try self.tree.openTab(panel, text_view.name);
-        self.tree.focusPanel(panel);
-        break :t t;
-    };
-    const q = &(try self.panel_frame.states.get(text_view.TabState, tab.id)).query;
-    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const dir = self.browser.dir;
-    const start = if (dir.len == 0) "" else std.mem.print(&buf, "{s}{s}", .{ dir, std.Io.Dir.path.sep_str }) catch dir;
-    q.begin(.open, start);
-}
-
-/// Shows the file `path`, a form's in a designer tab and any other in a
-/// text tab: the tab that shows it if one does, in either view, the
-/// focused tab of its view if that shows no file, or a new one in the
-/// panel that last showed a file, or the largest. A form's file that gave
-/// no form is read again.
-pub fn openFile(self: *Frame, path: []const u8) Allocator.Error!void {
-    if (path.len == 0) return;
-    const is_form = form_files.isFormFile(path);
-    if (is_form) if (self.designs.find(path)) |e| self.designs.retry(e);
-    var it: ?*panels.Panel = self.tree.root;
-    while (it) |p| : (it = p.nextPre(self.tree.root)) for (p.tabs.items) |t| {
-        if (self.showsFile(t, path)) {
-            self.tree.focusTab(p, t);
-            self.tree.focusPanel(p);
-            return;
-        }
-    };
-    const view = if (is_form) designer_view.name else text_view.name;
-    if (self.tree.focused.selected_tab) |t| if (std.mem.eql(u8, t.view, view) and t.expr.len == 0) {
-        try self.tree.setTabExpr(t, path);
-        return;
-    };
-    const panel = self.textPanel();
-    const tab = try self.tree.openTab(panel, view);
-    try self.tree.setTabExpr(tab, path);
-    self.tree.focusPanel(panel);
-}
-
-/// Whether the text or designer tab `t` shows the file `path`, the
-/// designer by any of its form's files.
-fn showsFile(self: *Frame, t: *const panels.Tab, path: []const u8) bool {
-    if (t.expr.len == 0) return false;
-    const text = std.mem.eql(u8, t.view, text_view.name);
-    if (!text and !std.mem.eql(u8, t.view, designer_view.name)) return false;
-    if (std.mem.eql(u8, t.expr, path)) return true;
-    const entry = self.designs.find(t.expr) orelse return false;
-    return entry.hasFile(path);
-}
-
-/// The panel a new text or designer tab goes to: the one that last showed
-/// a file, or the largest.
-fn textPanel(self: *Frame) *panels.Panel {
-    var largest: *panels.Panel = self.tree.root.firstLeaf();
-    var largest_share: f32 = 0;
-    var text_panel: ?*panels.Panel = null;
-    var it: ?*panels.Panel = self.tree.root;
-    while (it) |p| : (it = p.nextPre(self.tree.root)) {
-        if (!p.isLeaf()) continue;
-        for (p.tabs.items) |t| if (std.mem.eql(u8, t.view, text_view.name) or std.mem.eql(u8, t.view, designer_view.name)) {
-            if (text_panel == null or p.id == self.last_text_panel) text_panel = p;
-        };
-        var share: f32 = 1;
-        var q: ?*panels.Panel = p;
-        while (q) |n| : (q = n.parent) share *= n.pct_of_parent;
-        if (share > largest_share) {
-            largest = p;
-            largest_share = share;
-        }
-    }
-    return text_panel orelse largest;
 }
 
 /// The user file's config text: the layout, then the key bindings.
