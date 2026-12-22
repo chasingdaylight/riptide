@@ -49,7 +49,7 @@ test "editor: typing at several cursors is one step to undo" {
     try buf.setSelections(&.{ .at(1), .at(4) }, 0);
     try typeText(&buf, "x");
     try typeText(&buf, "y");
-    try expectText(&buf, "axyb\ncxyd\n");
+    try expectText(&buf, "axyb\ncxyd\n"); // cspell:ignore axyb ncxyd
     try cursors(&buf, &.{ 3, 8 });
     try testing.expect(try buf.undo());
     try expectText(&buf, "ab\ncd\n");

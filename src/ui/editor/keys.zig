@@ -51,8 +51,8 @@ pub fn apply(arena: Allocator, buf: *Buffer, ev: *const core.Event, opts: Option
         if (opts.read_only) return .{};
         return indent(arena, buf, ev.delta_2s32.y < 0, opts);
     }
-    const sels = try arena.dupe(Selection, buf.selections.items);
-    const news = try arena.alloc(Selection, sels.len);
+    const selections = try arena.dupe(Selection, buf.selections.items);
+    const news = try arena.alloc(Selection, selections.len);
     var reps: std.ArrayList(Rep) = .empty;
     var copied: std.ArrayList(u8) = .empty;
     const move = motion.fromEvent(ev);
@@ -60,7 +60,7 @@ pub fn apply(arena: Allocator, buf: *Buffer, ev: *const core.Event, opts: Option
         .up, .down, .page_up, .page_down => true,
         else => false,
     } else false;
-    for (sels, news, 0..) |s, *n, i| {
+    for (selections, news, 0..) |s, *n, i| {
         var cur = s.cursor;
         var mark = s.mark;
         var goal: ?u64 = if (vertical) s.goal else null;
@@ -98,12 +98,12 @@ pub fn apply(arena: Allocator, buf: *Buffer, ev: *const core.Event, opts: Option
     var result: Result = .{ .copy = if (copied.items.len != 0) copied.items else null };
     if (reps.items.len == 0) {
         if (move != null) buf.closeStep();
-        for (news, sels) |n, s| result.moved = result.moved or n.cursor != s.cursor or n.mark != s.mark;
+        for (news, selections) |n, s| result.moved = result.moved or n.cursor != s.cursor or n.mark != s.mark;
         // a move keeps its goal column even where the cursor stays
         if (result.moved or move != null) try buf.setSelections(news, buf.primary);
         return result;
     }
-    try commit(arena, buf, news, reps.items, kindOf(ev, sels));
+    try commit(arena, buf, news, reps.items, kindOf(ev, selections));
     result.moved = true;
     result.edited = true;
     return result;
@@ -127,8 +127,8 @@ fn typed(arena: Allocator, buf: *const Buffer, ev: *const core.Event, at: u64) A
 }
 
 /// Typing joins typing, and deleting a character joins deleting.
-fn kindOf(ev: *const core.Event, sels: []const Selection) text.History.Kind {
-    for (sels) |s| if (!s.isEmpty()) return .other;
+fn kindOf(ev: *const core.Event, selections: []const Selection) text.History.Kind {
+    for (selections) |s| if (!s.isEmpty()) return .other;
     if (ev.string.len != 0 and ev.flags & f.paste == 0 and std.mem.findAny(u8, ev.string, "\r\n") == null) return .typing;
     if (ev.flags & f.delete != 0 and ev.delta_unit == .char) return .deleting;
     return .other;
@@ -201,18 +201,18 @@ fn collapse(buf: *Buffer) Error!Result {
 /// Tab: the indent at each cursor, or before each line a selection
 /// touches; Shift+Tab: one level less before each line touched.
 fn indent(arena: Allocator, buf: *Buffer, out: bool, opts: Options) Error!Result {
-    const sels = buf.selections.items;
+    const selections = buf.selections.items;
     var all_empty = true;
-    for (sels) |s| all_empty = all_empty and s.isEmpty();
+    for (selections) |s| all_empty = all_empty and s.isEmpty();
     var reps: std.ArrayList(Rep) = .empty;
     if (all_empty and !out) {
-        for (sels, 0..) |s, i| try reps.append(arena, .{ .range = s.range(), .text = opts.indent, .sel = i });
-        const news = try arena.dupe(Selection, sels);
+        for (selections, 0..) |s, i| try reps.append(arena, .{ .range = s.range(), .text = opts.indent, .sel = i });
+        const news = try arena.dupe(Selection, selections);
         try commit(arena, buf, news, reps.items, .other);
         return .{ .moved = true, .edited = true };
     }
     var last_row: ?u64 = null;
-    for (sels) |s| {
+    for (selections) |s| {
         const r = s.range();
         var row = buf.lineOf(r.min);
         // a selection ending at a line's start does not touch that line

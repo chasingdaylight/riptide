@@ -174,7 +174,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 break :pop try ui.colorFromName("background");
             },
         };
-        const sels = try arena.dupe(Selection, buf.selections.items);
+        const selections = try arena.dupe(Selection, buf.selections.items);
         const dragging = ui.activeKey(.left).eql(container.key);
         for (p.lines, p.ranges, p.fstrs, 0..) |line, r, fs, i| {
             _ = try ui.setNext(.text_padding, padding);
@@ -190,7 +190,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 .prev = if (i > 0) p.ranges[i - 1] else null,
                 .next = if (i + 1 < count) p.ranges[i + 1] else null,
                 .row = i,
-                .sels = sels,
+                .selections = selections,
                 .primary = buf.primary,
                 .container = container,
                 .colors = colors,
@@ -208,8 +208,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
 }
 
 /// Whether a selection or cursor is on the line `r`.
-fn touches(sels: []const Selection, r: Range) bool {
-    for (sels) |s| {
+fn touches(selections: []const Selection, r: Range) bool {
+    for (selections) |s| {
         const sr = s.range();
         if (sr.min < r.max and r.min < sr.max) return true;
         if (r.min <= s.cursor and s.cursor <= r.max) return true;
@@ -275,7 +275,7 @@ const LineDraw = struct {
     prev: ?Range,
     next: ?Range,
     row: usize,
-    sels: []const Selection,
+    selections: []const Selection,
     primary: usize,
     container: *Box,
     colors: Colors,
@@ -320,7 +320,7 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
     var sel_color = d.colors.selection;
     if (!d.focused) sel_color.a *= 0.5;
     const radius = d.font_size * 0.4;
-    for (d.sels) |s| {
+    for (d.selections) |s| {
         const sr = s.range();
         const in = intersect(sr, d.range);
         if (in.min >= in.max) continue;
@@ -349,7 +349,7 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
     const tp = box.textPosition(ui.font_cache);
     var cursor_color = d.colors.cursor;
     if (!d.focused) cursor_color.a *= 0.5;
-    for (d.sels, 0..) |s, i| {
+    for (d.selections, 0..) |s, i| {
         if (s.cursor < d.range.min or s.cursor > d.range.max) continue;
         const off_px = try d.px(box, s.cursor);
         const y0 = box.rect.min.y - d.font_size * 0.125;
