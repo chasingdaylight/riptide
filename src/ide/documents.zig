@@ -26,6 +26,9 @@ pub const Document = struct {
     folds_version: ?u64 = null,
     /// The syntax tree they were read from (`Syntax.generation`).
     folds_tree: u64 = 0,
+    /// The indentation the text's lines used when it was read; null when
+    /// they told none.
+    indent: ?text.whitespace.Indent = null,
 };
 
 /// What keeps a file from being read.
@@ -189,6 +192,7 @@ pub const Documents = struct {
         const d = try self.gpa.create(Document);
         errdefer self.gpa.destroy(d);
         d.* = .{ .path = try self.gpa.dupe(u8, path), .buf = b, .queries = &self.queries };
+        d.indent = text.whitespace.detectIndent(&d.buf);
         if (syntax.Language.fromPath(path)) |lang| {
             // a parser that cannot be made leaves the text plain
             d.syntax = syntax.Syntax.init(lang) catch null;

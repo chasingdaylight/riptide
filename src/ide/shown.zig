@@ -19,6 +19,16 @@ pub fn textTabs(fr: *const Frame, d: *const documents.Document) usize {
     return n;
 }
 
+/// The setting `name` of the first text tab showing `d` that has one.
+pub fn textTabSetting(fr: *const Frame, d: *const documents.Document, name: []const u8) ?[]const u8 {
+    var it: ?*panels.Panel = fr.tree.root;
+    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
+        if (!std.mem.eql(u8, t.view, text_view.name) or !std.mem.eql(u8, t.expr, d.path)) continue;
+        if (t.setting(name)) |v| return v;
+    };
+    return null;
+}
+
 /// How many designer tabs show the form of `e`.
 pub fn designerTabs(fr: *const Frame, e: *const designs.Entry) usize {
     var n: usize = 0;

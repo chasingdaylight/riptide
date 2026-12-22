@@ -1,19 +1,24 @@
 //! A text tab's own settings, after the tab's font size: whether its lines
-//! are numbered, kept with the tab in the layout.
+//! are numbered, its indentation, and whether saving trims its lines' ends
+//! (#282), kept with the tab in the layout.
 //!
 //! After the `text` schema (`show_line_numbers`, default 1;
 //! `src/raddbg/raddbg.mdesk`), commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools; without its language, wrapping and
 //! scrolling settings.
 
+const std = @import("std");
 const ui = @import("../ui/__root__.zig");
+const whitespace = @import("whitespace.zig");
+const Frame = @import("Frame.zig");
+const Settings = @import("../project/Settings.zig");
 
 const core = ui.core;
 const widgets = ui.widgets;
 const Context = ui.panels.View.Context;
 const Tab = ui.panels.Tab;
 
-pub const settings: ui.panels.View.Settings = .{ .rows = 1, .build = build };
+pub const settings: ui.panels.View.Settings = .{ .rows = 3, .build = build };
 
 /// The tab's setting of whether its lines are numbered.
 pub const line_numbers_setting = "show_line_numbers";
@@ -24,11 +29,43 @@ pub fn lineNumbers(tab: *const Tab) bool {
     return !(v.len == 1 and v[0] == '0');
 }
 
+/// The indentation choices of the tab, as its setting writes them, and
+/// their buttons.
+const indent_choices = [_][]const u8{ "auto", "tabs", "2", "3", "4", "8" };
+const indent_labels = [_][]const u8{ "Auto", "Tabs", "2", "3", "4", "8" };
+
+/// The tab's indentation setting: one of `indent_choices`.
+pub fn indentation(tab: *const Tab) []const u8 {
+    const v = tab.setting(whitespace.indentation_setting) orelse return "auto";
+    return Settings.indentName(Settings.parseIndent(v));
+}
+
 pub fn build(ctx: Context) core.Error!void {
     const s = ctx.ui;
-    try ui.panels.TabSettings.rowBegin(s, "Show Line Numbers");
+    {
+        try ui.panels.TabSettings.rowBegin(s, "Show Line Numbers");
+        defer _ = s.rowEnd();
+        const on = lineNumbers(ctx.tab);
+        const sig = try widgets.toggleSwitch(s, on, "###show_line_numbers");
+        if (sig.pressed()) try ctx.setSetting(line_numbers_setting, if (on) "0" else "1");
+    }
+    {
+        try ui.panels.TabSettings.rowBegin(s, "Indentation");
+        defer _ = s.rowEnd();
+        _ = try s.push(.pref_width, s.em(4, 1));
+        defer _ = s.pop(.pref_width);
+        const now = indentation(ctx.tab);
+        for (indent_choices, indent_labels) |choice, label| {
+            if (std.mem.eql(u8, choice, now)) _ = try s.setNextTag("pop");
+            const sig = try widgets.button(s, try s.buildArena().print("{s}###indentation_{s}", .{ label, choice }));
+            if (sig.clicked()) try ctx.setSetting(whitespace.indentation_setting, choice);
+        }
+    }
+    const p = ctx.user orelse return;
+    const fr: *Frame = @ptrCast(@alignCast(p));
+    try ui.panels.TabSettings.rowBegin(s, "Trim Whitespace");
     defer _ = s.rowEnd();
-    const on = lineNumbers(ctx.tab);
-    const sig = try widgets.toggleSwitch(s, on, "###show_line_numbers");
-    if (sig.pressed()) try ctx.setSetting(line_numbers_setting, if (on) "0" else "1");
+    const on = try whitespace.trims(fr, ctx.tab);
+    const sig = try widgets.toggleSwitch(s, on, "###trim_trailing_whitespace");
+    if (sig.pressed()) try ctx.setSetting(whitespace.trim_setting, if (on) "0" else "1");
 }

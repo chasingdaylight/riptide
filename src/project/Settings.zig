@@ -4,15 +4,17 @@
 //! forms are written in, the Zig that builds the project, the build's
 //! steps that build and run it, the language servers, and the project's
 //! own theme and colors, as the RAD Debugger's project has (`theme` and
-//! `theme_colors` of its project schema). A setting the file does not give
-//! keeps its default.
+//! `theme_colors` of its project schema), and how its texts are indented and
+//! saved (#282). A setting the file does not give keeps its default.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
+const whitespace = @import("rstd").text.whitespace;
 const settings_text = @import("../ide/settings_text.zig");
 const ThemeSettings = @import("../ui/themes/Settings.zig");
 
 const Allocator = std.mem.Allocator;
+const Indent = whitespace.Indent;
 
 const Settings = @This();
 
@@ -36,9 +38,35 @@ zig_server: []const u8 = "",
 c_server: []const u8 = "",
 /// The project's theme and colors; none when the file names none.
 theme: ThemeSettings,
+/// The indentation of the texts (`auto`, `tabs`, or 2, 3, 4 or 8 spaces):
+/// null for `auto`, what each text's lines use.
+indentation: ?Indent = null,
+/// The columns a tab takes, as the RAD Debugger's `tab_width`, 1 to 32.
+tab_width: u8 = 4,
+/// Whether saving a text takes the spaces and tabs at its lines' ends out.
+trim_trailing_whitespace: bool = true,
 
 /// The string settings, by name.
 const strings = [_][]const u8{ "zig", "build_step", "run_step", "zig_server", "c_server" };
+
+/// The widths of `whitespace.widths` as the setting writes them.
+const width_names = [_][]const u8{ "2", "3", "4", "8" };
+
+/// The indentation an `indentation` setting names; null for `auto` or one
+/// not known.
+pub fn parseIndent(s: []const u8) ?Indent {
+    if (std.mem.eql(u8, s, "tabs")) return .{ .tabs = true };
+    for (whitespace.widths, width_names) |w, n| if (std.mem.eql(u8, s, n)) return .{ .width = w };
+    return null;
+}
+
+/// The `indentation` setting of `indent`.
+pub fn indentName(indent: ?Indent) []const u8 {
+    const i = indent orelse return "auto";
+    if (i.tabs) return "tabs";
+    for (whitespace.widths, width_names) |w, n| if (i.width == w) return n;
+    return "auto";
+}
 
 pub fn init(gpa: Allocator) Settings {
     return .{ .gpa = gpa, .theme = .init(gpa) };
@@ -81,6 +109,11 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     inline for (strings) |name| {
         if (try settings_text.value(arena, parsed.root, name)) |v| @field(self, name) = try gpa.dupe(u8, v);
     }
+    if (try settings_text.value(arena, parsed.root, "indentation")) |v| self.indentation = parseIndent(v);
+    if (try settings_text.value(arena, parsed.root, "tab_width")) |v| {
+        if (std.fmt.parseInt(u8, v, 10)) |n| self.tab_width = std.math.clamp(n, 1, 32) else |_| {}
+    }
+    if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = !std.mem.eql(u8, v, "0");
     return self;
 }
 
@@ -93,6 +126,11 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
     var parts: std.ArrayList([]const u8) = .empty;
     try parts.append(arena, try settings_text.setting(arena, "form_language", @tagName(self.form_language)));
     inline for (strings) |name| try parts.append(arena, try settings_text.setting(arena, name, @field(self, name)));
+    try parts.appendSlice(arena, &.{
+        try settings_text.setting(arena, "indentation", indentName(self.indentation)),
+        try settings_text.setting(arena, "tab_width", try arena.print("{d}", .{self.tab_width})),
+        try settings_text.setting(arena, "trim_trailing_whitespace", if (self.trim_trailing_whitespace) "1" else "0"),
+    });
     try parts.append(arena, try self.theme.write(arena));
     return std.mem.concat(gpa, u8, parts.items);
 }

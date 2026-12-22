@@ -1,7 +1,7 @@
 //! The text view: the file a tab names in an editor, with a bar below it
-//! of the path, the cursor's line and column, and the file's line endings
-//! and encoding; its tab is titled by the file's name, marked while the
-//! text is not saved.
+//! of the path, the cursor's line and column, and the indentation, the
+//! encoding and the line endings; its tab is titled by the file's name,
+//! marked while the text is not saved.
 //!
 //! After the `text` view (`RD_VIEW_UI_FUNCTION_DEF(text)`,
 //! `src/raddbg/raddbg_views.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -16,6 +16,7 @@ const documents = @import("documents.zig");
 const problems = @import("problems.zig");
 const query_bar = @import("query_bar.zig");
 const text_settings = @import("text_settings.zig");
+const whitespace = @import("whitespace.zig");
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -101,6 +102,7 @@ pub fn build(ctx: Context) core.Error!void {
         return message(ctx, try s.buildArena().print("Reading \"{s}\".", .{ctx.tab.expr}));
     };
 
+    const indent = try whitespace.indent(fr, ctx.tab, d);
     const bar_h = main_size * 2;
     _ = try s.setNextRect(.{ .min = .{ .x = 0, .y = row_h }, .max = .{ .x = dim.x, .y = @max(row_h, dim.y - bar_h) } });
     const area = try s.buildBoxFromKey(0, .zero);
@@ -119,6 +121,8 @@ pub fn build(ctx: Context) core.Error!void {
             .font = fr.fonts.code,
             .font_size = main_size,
             .line_numbers = text_settings.lineNumbers(ctx.tab),
+            .tab_width = try whitespace.tabWidth(fr),
+            .indent = indent.unit(),
             .search = if (q.open and q.kind.isSearch()) q.text() else "",
             .highlighter = try semantic.highlighter(fr, s.buildArena(), d),
             .indenter = code_colors.indenter(d),
@@ -142,7 +146,7 @@ pub fn build(ctx: Context) core.Error!void {
             try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
         }
     }
-    try bottomBar(s, d, fr.fonts.code, .{ .min = .{ .x = 0, .y = dim.y - bar_h }, .max = dim });
+    try bottomBar(s, d, indent, fr.fonts.code, .{ .min = .{ .x = 0, .y = dim.y - bar_h }, .max = dim });
 }
 
 /// Does what the query's row asked.
@@ -186,7 +190,7 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
 }
 
 /// The bar below the text.
-fn bottomBar(s: *core.State, doc: *const documents.Document, code_font: fnt.Tag, rect: Bounds) core.Error!void {
+fn bottomBar(s: *core.State, doc: *const documents.Document, indent: text.whitespace.Indent, code_font: fnt.Tag, rect: Bounds) core.Error!void {
     const buf = &doc.buf;
     const cursor = buf.primarySelection().cursor;
     const p = buf.pointOf(cursor);
@@ -208,6 +212,7 @@ fn bottomBar(s: *core.State, doc: *const documents.Document, code_font: fnt.Tag,
     const line_start = buf.lineStart(p.row);
     _ = try ui.widgets.label(s, try s.buildArena().print("Line: {d}, Column: {d}, Offset: 0x{x}", .{ p.row + 1, 1 + cursor - line_start, cursor }));
     _ = try s.spacer(.pct(1, 0));
+    _ = try ui.widgets.label(s, if (indent.tabs) "tabs" else try s.buildArena().print("{d} spaces", .{indent.width}));
     _ = try ui.widgets.label(s, switch (buf.format.encoding) {
         .utf8 => "utf-8",
         .utf8_bom => "utf-8 bom",

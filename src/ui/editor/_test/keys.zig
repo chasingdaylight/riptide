@@ -115,6 +115,15 @@ test "editor: tab indents at the cursors, or the lines a selection touches" {
     _ = try apply(&buf, nav(f.secondary, .char, 0, -1));
     _ = try apply(&buf, nav(f.secondary, .char, 0, -1));
     try expectText(&buf, "a\nb\nc");
+
+    // a level of two spaces comes out two at a time
+    var two: Buffer = try .initText(testing.allocator, "    a");
+    defer two.deinit();
+    try two.setSelections(&.{.{ .cursor = 5, .mark = 0 }}, 0);
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    _ = try keys.apply(arena.allocator(), &two, &nav(f.secondary, .char, 0, -1), .{ .indent = "  " });
+    try expectText(&two, "  a");
 }
 
 test "editor: copy joins the selections by line endings, cut deletes them" {

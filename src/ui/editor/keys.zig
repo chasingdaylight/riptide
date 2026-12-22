@@ -217,6 +217,8 @@ fn indent(arena: Allocator, buf: *Buffer, out: bool, opts: Options) Error!Result
         try commit(arena, buf, news, reps.items, .other);
         return .{ .moved = true, .edited = true };
     }
+    // a level of spaces is the indent's, or a tab's columns when it is a tab
+    const level: u64 = if (std.mem.eql(u8, opts.indent, "\t")) opts.motion.tab_width else opts.indent.len;
     var last_row: ?u64 = null;
     for (selections) |s| {
         const r = s.range();
@@ -232,7 +234,7 @@ fn indent(arena: Allocator, buf: *Buffer, out: bool, opts: Options) Error!Result
                 if (e < line.max and buf.byteAt(e) == '\t') {
                     e += 1;
                 } else {
-                    while (e < line.max and e - line.min < opts.motion.tab_width and buf.byteAt(e) == ' ') e += 1;
+                    while (e < line.max and e - line.min < level and buf.byteAt(e) == ' ') e += 1;
                 }
                 if (e > line.min) try reps.append(arena, .{ .range = .{ .min = line.min, .max = e }, .text = "", .sel = 0 });
             } else if (line.max > line.min) {
