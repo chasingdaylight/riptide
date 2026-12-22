@@ -12,6 +12,7 @@ const binding_buttons = @import("binding_buttons.zig");
 const core = @import("../core/__root__.zig");
 const widgets = @import("../widgets/__root__.zig");
 const Availability = @import("Availability.zig");
+const Item = @import("Item.zig");
 const Spec = @import("Spec.zig");
 const rstd = @import("rstd");
 
@@ -113,5 +114,44 @@ pub fn row(ui: *State, ctx: Context, spec: *const Spec, needle: []const u8, sele
     }
 
     _ = ui.pop(.parent);
+    return ui.signalFromBox(box).clicked();
+}
+
+/// The row of `item`, highlighted when `selected`: its name
+/// and, smaller and weaker, its detail, with the parts of what was typed
+/// highlighted, as `rd_title_fstrs_from_file_path` shows a file with its
+/// folder; whether it was clicked.
+pub fn itemRow(ui: *State, item: *const Item, needle: []const u8, selected: bool) core.Error!bool {
+    const arena = ui.buildArena();
+    _ = try ui.push(.focus_hot, if (selected) .on else .off);
+    _ = try ui.push(.focus_active, .off);
+    defer {
+        _ = ui.pop(.focus_active);
+        _ = ui.pop(.focus_hot);
+    }
+    _ = try ui.setNext(.child_layout_axis, .x);
+    _ = try ui.setNext(.pref_width, .pct(1, 0));
+    const box = try ui.buildBoxFromPrint(flag.mouse_clickable | flag.click_to_focus | flag.disable_focus_border, "###item_{s}_{s}", .{ item.command, item.string });
+    _ = try ui.push(.parent, box);
+    defer _ = ui.pop(.parent);
+    _ = try ui.push(.focus_hot, .none);
+    defer _ = ui.pop(.focus_hot);
+    _ = try ui.push(.pref_height, .pct(1, 0));
+    defer _ = ui.pop(.pref_height);
+    _ = try ui.spacer(ui.em(1, 1));
+    _ = try ui.setNext(.pref_width, .textDim(1, 1));
+    const name = try ui.buildBoxFromKey(flag.draw_text, .zero);
+    try ui.equipDisplayString(name, item.name);
+    if (needle.len != 0) try ui.equipFuzzyMatchRanges(name, (try fuzzy.find(arena, needle, item.name)).ranges);
+    if (item.detail.len != 0) {
+        _ = try ui.spacer(ui.em(1, 1));
+        _ = try ui.pushTag("weak");
+        defer _ = ui.popTag();
+        _ = try ui.push(.font_size, ui.top(.font_size) * 0.9);
+        defer _ = ui.pop(.font_size);
+        _ = try ui.setNext(.pref_width, .pct(1, 0));
+        const detail = (try widgets.label(ui, item.detail)).box;
+        if (needle.len != 0) try ui.equipFuzzyMatchRanges(detail, (try fuzzy.find(arena, needle, item.detail)).ranges);
+    }
     return ui.signalFromBox(box).clicked();
 }

@@ -114,3 +114,21 @@ test "rebind: Escape leaves the binding, Delete removes it, no index adds one" {
     try testing.expectEqual(commands.Binding{ .key = .f2 }, f.bindingOf("close"));
     try testing.expectEqual(@as(usize, 2), f.map.entries.items.len);
 }
+
+test "lister: items match by their name or their detail, at most as many as asked" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const items = [_]commands.Item{
+        .{ .name = "main.zig", .detail = "src", .command = "open", .string = "src/main.zig" },
+        .{ .name = "build.zig", .detail = "", .command = "open", .string = "build.zig" },
+        .{ .name = "demo", .detail = "C:/work/demo", .command = "open_project", .string = "C:/work/demo" },
+    };
+    try testing.expectEqual(@as(usize, 3), (try commands.filter.listedItems(a, &items, "", 10)).len);
+    try testing.expectEqual(@as(usize, 2), (try commands.filter.listedItems(a, &items, "", 2)).len);
+    const zig = try commands.filter.listedItems(a, &items, "zig", 10);
+    try testing.expectEqual(@as(usize, 2), zig.len);
+    const by_detail = try commands.filter.listedItems(a, &items, "work", 10);
+    try testing.expectEqual(@as(usize, 1), by_detail.len);
+    try testing.expectEqualStrings("demo", by_detail[0].name);
+}
