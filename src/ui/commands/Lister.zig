@@ -64,20 +64,28 @@ edit: widgets.Edit = .{ .buffer = &.{} },
 scroll_pt: core.ScrollPt = .{},
 /// The selected row is `cursor[1]`, from 1; 0 for none.
 cursor: widgets.ScrollListPoint = .{ 0, 0 },
+/// The box whose command opened the lister (`regs.ui_key`).
+opener: core.Key = .zero,
+/// Set in the frame a press outside closed the lister, until the next.
+closed_by_press: bool = false,
 
 /// Opens the lister for `open_palette` or `open_tab`; false for another
-/// command.
+/// command. The press on the box that opened it, which closed it, leaves
+/// it closed, as the reference cancels the query of the button pressed
+/// again.
 pub fn run(self: *Lister, cmd: Queue.Cmd) bool {
+    const reopened = self.closed_by_press and !cmd.regs.ui_key.eql(.zero) and cmd.regs.ui_key.eql(self.opener);
     if (std.mem.eql(u8, cmd.name, open_palette)) {
-        self.openWith("", true);
+        if (!reopened) self.openWith("", true, cmd.regs.ui_key);
     } else if (std.mem.eql(u8, cmd.name, open_tab)) {
-        self.openWith(tab_commands, false);
+        if (!reopened) self.openWith(tab_commands, false, cmd.regs.ui_key);
     } else return false;
+    self.closed_by_press = false;
     return true;
 }
 
-fn openWith(self: *Lister, filter_tag: []const u8, big_rows: bool) void {
-    self.* = .{ .open = true, .filter_tag = filter_tag, .big_rows = big_rows, .reset_open = true };
+fn openWith(self: *Lister, filter_tag: []const u8, big_rows: bool, opener: core.Key) void {
+    self.* = .{ .open = true, .filter_tag = filter_tag, .big_rows = big_rows, .reset_open = true, .opener = opener };
 }
 
 /// What was typed.
@@ -90,7 +98,10 @@ pub fn needle(self: *const Lister) []const u8 {
 /// rest of `content` darkened. A press outside or the cancel action
 /// closes it; returns the command chosen, which closes it too.
 pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: Bounds) core.Error!?[]const u8 {
-    if (!self.open) return null;
+    if (!self.open) {
+        self.closed_by_press = false;
+        return null;
+    }
     self.edit.buffer = &self.buffer;
     const arena = ui.buildArena();
     const fs = ui.top(.font_size);
@@ -173,6 +184,7 @@ pub fn build(self: *Lister, ui: *State, ctx: Context, content: Bounds, window: B
         chosen = listed[if (1 <= sel and sel <= n) @intCast(sel - 1) else 0].name;
     }
     if (chosen != null or pressed_outside or ui.slotPress(.cancel)) self.open = false;
+    self.closed_by_press = !self.open and pressed_outside;
     return chosen;
 }
 

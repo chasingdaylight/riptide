@@ -21,3 +21,5 @@ string: []const u8 = "",
 cmd_name: []const u8 = "",
 /// The window's event `wm_event` passes on (`wm_event`).
 event: ?core.Event = null,
+/// The box that ran the command, such as the button that opened a lister.
+ui_key: core.Key = .zero,

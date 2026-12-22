@@ -278,7 +278,7 @@ fn addButton(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: 
     const sig = ui.signalFromBox(box);
     if (sig.pressed()) {
         try frame.push(.focus_panel, .{ .panel = panel.id });
-        try frame.queue.push(cmds.run_command.name, .{ .cmd_name = cmds.Lister.open_tab, .panel = panel.id });
+        try frame.queue.push(cmds.run_command.name, .{ .cmd_name = cmds.Lister.open_tab, .panel = panel.id, .ui_key = box.key });
     }
     if (sig.hovering() and !ui.anyCtxMenuIsOpen()) {
         try ui.tooltipBegin();
