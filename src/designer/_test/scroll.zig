@@ -35,3 +35,11 @@ test "what is dragged past the edge comes into view" {
     try testing.expectEqual(500, scroll.reveal(100, 1000, 500, 5000, 10));
     try testing.expectEqual(0, scroll.reveal(100, 1000, 500, -50, 10));
 }
+
+test "a view scrolled at one DPI shows the same at another" {
+    try testing.expectEqual(150, scroll.rescaled(100, 96, 144));
+    try testing.expectEqual(100, scroll.rescaled(150, 144, 96));
+    try testing.expectEqual(0, scroll.rescaled(0, 96, 192));
+    try testing.expectEqual(13, scroll.rescaled(10, 96, 120));
+    try testing.expectEqual(10, scroll.rescaled(13, 120, 96));
+}

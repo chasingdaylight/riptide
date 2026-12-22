@@ -9,6 +9,7 @@ const std = @import("std");
 const Design = @import("../designer/Design.zig");
 const controls = @import("controls.zig");
 const geometry = @import("../designer/geometry.zig");
+const scrolling = @import("../designer/scroll.zig");
 const MarkWindows = @import("marks.zig").Windows;
 const ScrollState = @import("scroll.zig").State;
 const SizingState = @import("sizing.zig").State;
@@ -52,11 +53,33 @@ pub fn create(gpa: Allocator, instance: ?win32.HINSTANCE, parent: win32.HWND, de
     const h = try gpa.create(Host);
     h.* = .{ .gpa = gpa, .design = design, .instance = instance, .parent = parent, .on_change = on_change };
     h.dpi = win32.GetDpiForWindow(parent);
-    h.font = win32.CreateFontW(-win32.MulDiv(9, @intCast(h.dpi), 72), 0, 0, 0, 400, 0, 0, 0, @backingInt(win32.DEFAULT_CHARSET), 0, 0, @backingInt(win32.CLEARTYPE_QUALITY), 0, win32.L("Segoe UI"));
+    h.font = makeFont(h.dpi);
     surface_file.create(h);
     h.seen = design.changes;
     try surface_file.rebuild(h);
     return h;
+}
+
+/// Follows a change of the window's DPI: the controls take a font for it,
+/// and the form, its controls, the marks and the scrolling its scale.
+pub fn rescale(self: *Host, dpi: c_uint) Allocator.Error!void {
+    if (dpi == 0 or dpi == self.dpi) return;
+    surface_file.finish(self);
+    const font = makeFont(dpi);
+    for (self.children.items) |child| if (child.window) |w| {
+        _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(font), 1);
+    };
+    if (self.font) |f| _ = win32.DeleteObject(f);
+    self.font = font;
+    self.scroll.x = scrolling.rescaled(self.scroll.x, self.dpi, dpi);
+    self.scroll.y = scrolling.rescaled(self.scroll.y, self.dpi, dpi);
+    self.dpi = dpi;
+    try surface_file.rebuild(self);
+}
+
+/// The font of the form's controls and of the marks at `dpi`
+fn makeFont(dpi: c_uint) ?win32.HFONT {
+    return win32.CreateFontW(-win32.MulDiv(9, @intCast(dpi), 72), 0, 0, 0, 400, 0, 0, 0, @backingInt(win32.DEFAULT_CHARSET), 0, 0, @backingInt(win32.CLEARTYPE_QUALITY), 0, win32.L("Segoe UI"));
 }
 
 /// Destroys the windows and frees the host.
