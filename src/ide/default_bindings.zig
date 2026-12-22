@@ -87,4 +87,7 @@ pub const entries = [_]Entry{
     // secondary navigation
     e("move_next", .tab, 0),
     e("move_prev", .tab, shift),
+    // command lister
+    e("open_palette", .f1, 0),
+    e("open_palette", .p, ctrl | shift),
 };

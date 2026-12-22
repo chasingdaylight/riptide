@@ -46,6 +46,21 @@ pub const Fixture = struct {
         return b.rect.center();
     }
 
+    /// Presses and releases `k`, then two frames.
+    pub fn key(self: *Fixture, k: core.wm.Key, modifiers: core.wm.Modifiers) !void {
+        try self.h.push(.{ .kind = .press, .key = k, .modifiers = modifiers });
+        try self.h.push(.{ .kind = .release, .key = k, .modifiers = modifiers });
+        try self.step();
+        try self.step();
+    }
+
+    /// Types `string` as one text event, then two frames.
+    pub fn typeText(self: *Fixture, string: []const u8) !void {
+        try self.h.push(.{ .kind = .text, .string = string });
+        try self.step();
+        try self.step();
+    }
+
     pub fn click(self: *Fixture, button: core.MouseButton, string: []const u8) !void {
         const p = try self.center(string);
         try self.h.moveMouse(p.x, p.y);

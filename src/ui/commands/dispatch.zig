@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const core = @import("../core/__root__.zig");
+const eat = @import("eat.zig");
 const Binding = @import("Binding.zig");
 const KeyMap = @import("KeyMap.zig");
 const Queue = @import("Queue.zig");
@@ -39,7 +40,7 @@ pub fn consume(queue: *Queue, key_map: *const KeyMap, events: *EventList, regs: 
                     var r = regs;
                     r.cmd_name = name;
                     try queue.push(run_command.name, r);
-                    eatText(events, hit);
+                    _ = eat.text(events, hit);
                     take = true;
                 }
             }
@@ -58,19 +59,5 @@ pub fn consume(queue: *Queue, key_map: *const KeyMap, events: *EventList, regs: 
             try queue.push("wm_event", r);
         }
         events.eat(n);
-    }
-}
-
-/// Eats the first text event that types `codepoint` (`wm_text`).
-fn eatText(events: *EventList, codepoint: u21) void {
-    if (codepoint == 0) return;
-    var buf: [4]u8 = undefined;
-    const len = std.unicode.utf8Encode(codepoint, &buf) catch return;
-    var it = events.next(null);
-    while (it) |n| : (it = events.next(n)) {
-        if (n.v.kind == .text and std.mem.eql(u8, n.v.string, buf[0..len])) {
-            events.eat(n);
-            return;
-        }
     }
 }

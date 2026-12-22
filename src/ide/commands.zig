@@ -44,7 +44,7 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.panels.commands.specs ++ own_specs ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.panels.commands.specs ++ own_specs ++ view_specs;
 
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{"exit"};
