@@ -15,10 +15,15 @@ fn rdiWith(a: Allocator, args: []const []const u8) !struct { code: u8, text: []c
 
 /// The line of `src` that carries `// mark: name`.
 fn markLine(src: []const u8, name: []const u8) !u32 {
-    var buf: [64]u8 = undefined;
-    const mark = try std.fmt.bufPrint(&buf, "// mark: {s}\n", .{name});
-    const at = std.mem.find(u8, src, mark) orelse return error.NoMark;
-    return @intCast(std.mem.countScalar(u8, src[0..at], '\n') + 1);
+    var line: u32 = 1;
+    var it = std.mem.splitScalar(u8, src, '\n');
+    while (it.next()) |l| : (line += 1) {
+        const at = std.mem.find(u8, l, "// mark: ") orelse continue;
+        // A checkout may give the submodule's sources CRLF line ends.
+        const rest = std.mem.trimEnd(u8, l[at + 9 ..], " \r");
+        if (std.mem.eql(u8, rest, name)) return line;
+    }
+    return error.NoMark;
 }
 
 /// Whether the dump has a line table entry at `line`.
