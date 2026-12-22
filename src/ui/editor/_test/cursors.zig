@@ -49,16 +49,16 @@ test "editor: Alt and a drag selects a column" {
     _ = try fx.frame(true);
     try fx.h.release(left);
     _ = try fx.frame(true);
-    const sels = fx.buf.selections.items;
-    try testing.expect(sels.len >= 3);
-    const first = text.columns.of(&fx.buf, sels[0].mark, 4);
-    const second = text.columns.of(&fx.buf, sels[0].cursor, 4);
+    const selections = fx.buf.selections.items;
+    try testing.expect(selections.len >= 3);
+    const first = text.columns.of(&fx.buf, selections[0].mark, 4);
+    const second = text.columns.of(&fx.buf, selections[0].cursor, 4);
     try testing.expect(first < second);
-    for (sels, 0..) |s, i| {
+    for (selections, 0..) |s, i| {
         try testing.expectEqual(@as(u64, i), fx.buf.lineOf(s.cursor));
         try testing.expectEqual(first, text.columns.of(&fx.buf, s.mark, 4));
         try testing.expectEqual(second, text.columns.of(&fx.buf, s.cursor, 4));
     }
     // the primary one where the mouse is
-    try testing.expectEqual(sels.len - 1, fx.buf.primary);
+    try testing.expectEqual(selections.len - 1, fx.buf.primary);
 }
