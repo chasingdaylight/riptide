@@ -570,6 +570,51 @@ test "a tab control shows the controls of the page chosen, and is under them" {
     _ = try made.done();
 }
 
+const NestedControl = enum { inner, deep, outer, top };
+
+// a tab control on the second page of another, before it in the table
+const nested_desc: riptide_form.Form = .{
+    .title = "nested",
+    .width = 300,
+    .height = 200,
+    .controls = &.{
+        .{ .kind = .tabs, .x = 16, .y = 40, .width = 260, .height = 140, .pages = &.{ "A", "B" }, .tab = @backingInt(NestedControl.outer), .page = 2 },
+        .{ .kind = .label, .text = "deep", .x = 30, .y = 70, .width = 80, .height = 20, .tab = @backingInt(NestedControl.inner), .page = 1 },
+        .{ .kind = .tabs, .x = 8, .y = 8, .width = 280, .height = 180, .pages = &.{ "One", "Two" } },
+        .{ .kind = .button, .text = "top", .x = 20, .y = 40, .width = 80, .height = 26, .tab = @backingInt(NestedControl.outer), .page = 1 },
+    },
+};
+
+// whether `a` is above `b` among their siblings
+fn above(a: ?win32.HWND, b: ?win32.HWND) bool {
+    var w = win32.GetWindow(a, win32.GW_HWNDNEXT);
+    while (w) |next| : (w = win32.GetWindow(next, win32.GW_HWNDNEXT)) if (next == b) return true;
+    return false;
+}
+
+// the user chooses `page` of the tab control `tab`, counted from 0
+fn choose(made: *Made, tab: ?win32.HWND, page: usize) void {
+    _ = win32.SendMessageW(tab, win32.TCM_SETCURSEL, page, 0);
+    var header: win32.NMHDR = .{ .hwndFrom = tab, .idFrom = @intCast(win32.GetDlgCtrlID(tab)), .code = rstd.windows.commctrl.TCN_SELCHANGE };
+    _ = made.send(win32.WM_NOTIFY, header.idFrom, @bitCast(@intFromPtr(&header)));
+}
+
+test "a tab control on a page of another shows its pages only with that page" {
+    var made: Made = undefined;
+    try made.make(&nested_desc);
+    const inner, const deep, const outer, const top = .{ made.controls[0], made.controls[1], made.controls[2], made.controls[3] };
+    try testing.expect(above(inner, outer) and above(deep, outer) and above(top, outer) and above(deep, inner));
+    try testing.expect(visible(top) and !visible(inner) and !visible(deep));
+    choose(&made, outer, 1);
+    try testing.expect(!visible(top) and visible(inner) and visible(deep));
+    choose(&made, inner, 1);
+    try testing.expect(visible(inner) and !visible(deep));
+    choose(&made, inner, 0);
+    choose(&made, outer, 0);
+    try testing.expect(visible(top) and !visible(inner) and !visible(deep));
+    _ = try made.done();
+}
+
 const range_desc: riptide_form.Form = .{
     .title = "ranges",
     .width = 200,

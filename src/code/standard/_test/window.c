@@ -616,6 +616,48 @@ static void tabs(void) {
     done(&made);
 }
 
+// a tab control on the second page of another, before it in the table
+static const RiptideControl nested_rows[] = {
+    {.kind = RIPTIDE_TABS, .x = 16, .y = 40, .width = 260, .height = 140, .pages = (const WCHAR *[]){L"A", L"B"}, .page_count = 2, .tab = 2, .page = 2},
+    {.kind = RIPTIDE_LABEL, .text = L"deep", .x = 30, .y = 70, .width = 80, .height = 20, .tab = 0, .page = 1},
+    {.kind = RIPTIDE_TABS, .x = 8, .y = 8, .width = 280, .height = 180, .pages = (const WCHAR *[]){L"One", L"Two"}, .page_count = 2},
+    {.kind = RIPTIDE_BUTTON, .text = L"top", .x = 20, .y = 40, .width = 80, .height = 26, .tab = 2, .page = 1},
+};
+static const RiptideFormDesc nested_desc = {
+    .title = L"nested", .width = 300, .height = 200, .controls = nested_rows, .count = 4,
+};
+
+// whether `a` is above `b` among their siblings
+static BOOL above(HWND a, HWND b) {
+    for (HWND w = GetWindow(a, GW_HWNDNEXT); w != NULL; w = GetWindow(w, GW_HWNDNEXT)) {
+        if (w == b) return TRUE;
+    }
+    return FALSE;
+}
+
+// the user chooses `page` of the tab control `tab`, counted from 0
+static void choose(Made *made, HWND tab, int page) {
+    SendMessageW(tab, TCM_SETCURSEL, (WPARAM)page, 0);
+    NMHDR header = {.hwndFrom = tab, .idFrom = (UINT_PTR)GetDlgCtrlID(tab), .code = TCN_SELCHANGE};
+    send_form(made, WM_NOTIFY, header.idFrom, (LPARAM)&header);
+}
+
+static void nested(void) {
+    Made made;
+    if (!make(&made, &nested_desc)) return;
+    HWND inner = made.controls[0], deep = made.controls[1], outer = made.controls[2], top = made.controls[3];
+    CHECK(above(inner, outer) && above(deep, outer) && above(top, outer) && above(deep, inner));
+    CHECK(visible(top) && !visible(inner) && !visible(deep));
+    choose(&made, outer, 1);
+    CHECK(!visible(top) && visible(inner) && visible(deep));
+    choose(&made, inner, 1);
+    CHECK(visible(inner) && !visible(deep));
+    choose(&made, inner, 0);
+    choose(&made, outer, 0);
+    CHECK(visible(top) && !visible(inner) && !visible(deep));
+    done(&made);
+}
+
 // a progress bar without a range has 0 to 100, as Zig's row without one
 static const RiptideControl range_rows[] = {
     {.kind = RIPTIDE_PROGRESSBAR, .x = 10, .y = 10, .width = 160, .height = 20, .value = 40},
@@ -664,6 +706,7 @@ int main(void) {
     keys();
     asked_to_close();
     tabs();
+    nested();
     ranges();
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
     return failures;

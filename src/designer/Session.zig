@@ -85,6 +85,7 @@ pub const showPage = pages.showPage;
 pub const shown = pages.shown;
 pub const setPages = pages.setPages;
 pub const tabOf = pages.tabOf;
+pub const stacking = pages.stacking;
 
 /// A session on a copy of `form`, which is taken as its file holds it. Its
 /// controls keep their IDs, which a new control's never repeat.
@@ -282,12 +283,14 @@ pub fn hit(session: *const Session, x: i32, y: i32) ?Hit {
             if (geometry.handleRect(r, part).contains(x, y)) return .{ .index = picked[k], .part = part };
         }
     }
-    var i = session.controls.items.len;
-    while (i > 0) {
-        i -= 1;
-        if (session.shown(i) and rect(&session.controls.items[i]).contains(x, y)) return .{ .index = i, .part = .body };
+    const controls = session.controls.items;
+    var topmost: ?usize = null;
+    for (controls, 0..) |*control, i| {
+        if (!session.shown(i) or !rect(control).contains(x, y)) continue;
+        if (topmost) |t| if (!Form.pages.over(controls, pages.top, i, t)) continue;
+        topmost = i;
     }
-    return null;
+    return if (topmost) |i| .{ .index = i, .part = .body } else null;
 }
 
 /// The control the properties show and alignment follows: the one picked last

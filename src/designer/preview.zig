@@ -48,6 +48,8 @@ pub const Plan = struct {
     min_height: i32,
     /// In the table's order, which is the order the windows are made in
     children: []const Child,
+    /// The places of the children from the topmost down, as the standard files stack them
+    stacking: []const usize,
     /// The places of the children in the order Tab takes them; empty for the table's order
     tab_order: []const usize,
     menu: []const Form.menus.Item,
@@ -56,11 +58,11 @@ pub const Plan = struct {
 /// The preview of `form` at `dpi`, in `arena`
 pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan {
     const children = try arena.alloc(Child, form.controls.len);
-    for (form.controls, children) |*control, *child| {
+    for (form.controls, children, 0..) |*control, *child, i| {
         const info = control.kind.info();
         var style = ws_child | kinds.style(control.kind, control.flags, control.alignment);
         const hidden = control.flags.contains(.hidden);
-        if (!hidden and control.page <= 1) style |= ws_visible;
+        if (!hidden and onFirstPages(form, i)) style |= ws_visible;
         child.* = .{
             .kind = control.kind,
             .class = info.class,
@@ -87,6 +89,7 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
         .min_width = geometry.scale(form.min_width, dpi),
         .min_height = geometry.scale(form.min_height, dpi),
         .children = children,
+        .stacking = try Form.pages.stack(arena, form.controls, .first),
         .tab_order = try tabOrder(arena, form),
         .menu = form.menu,
     };
@@ -107,6 +110,18 @@ pub fn layOut(p: *const Plan, width: i32, height: i32, bottom: i32, out: []?layo
         else
             layout.anchored(made, child.anchor, width - p.width, height - p.height);
     }
+}
+
+// whether the control at `i` is on no page, or on the first of its tab
+// control's, and that on no page or the first of its own, and so on
+fn onFirstPages(form: *const Form, i: usize) bool {
+    var at = i;
+    // a loop of pages ends the walk
+    for (form.controls) |_| {
+        if (form.controls[at].page > 1) return false;
+        at = Form.pages.tabOf(form.controls, at) orelse return true;
+    }
+    return false;
 }
 
 // the places in the table of the controls the tab order names, in its order

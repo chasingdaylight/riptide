@@ -100,16 +100,22 @@ pub fn paste(session: *Session, controls: []const Form.Control) error{OutOfMemor
         session.selection.items.appendAssumeCapacity(session.controls.items.len - 1);
     }
     // a copy on a page of a tab control copied with it stays on that page
-    // of the copy; the others go on the page they are put on
+    // of the copy; the others go on the page they are put on, once the
+    // first are where they stay
     const copies = session.controls.items[had..];
-    for (copies, controls, had..) |*copy, control, i| {
+    const kept = try session.gpa.alloc(bool, copies.len);
+    defer session.gpa.free(kept);
+    for (copies, controls, kept) |*copy, control, *keep| {
+        keep.* = false;
         for (controls, copies) |tab, tab_copy| {
             if (copy.page != 0 and tab.kind == .tabs and std.mem.eql(u8, control.tab, tab.name)) {
                 copy.tab = tab_copy.name;
+                keep.* = true;
                 break;
             }
-        } else pages.follow(session, i);
+        }
     }
+    for (kept, had..) |keep, i| if (!keep) pages.follow(session, i);
     try ordering.keepTabOrder(session);
     try session.commit();
 }

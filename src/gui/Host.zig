@@ -32,6 +32,8 @@ font: ?win32.HFONT = null,
 dpi: c_uint = 96,
 /// One window per control of the session, in its order
 children: std.ArrayList(controls.Child) = .empty,
+/// A hash of the order the children were last stacked in
+stacked: u64 = 0,
 marks: MarkWindows = .{},
 scroll: ScrollState = .{},
 sizing: SizingState = .{},
