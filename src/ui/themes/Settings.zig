@@ -1,14 +1,15 @@
 //! A user's theme as config text: a top-level `theme` that names a preset,
 //! and top-level `theme_color`s of the user's own, which come before the
 //! preset's patterns and so win over theirs. With neither, the theme is
-//! the default preset.
+//! the default preset. A name that is no preset's names a theme file, whose
+//! text the caller reads (from the themes folder beside the user file).
 //!
-//! After "compute window's theme" of `rd_window_frame` and the `theme` and
+//! After "compute window's theme" of `rd_window_frame`,
+//! `rd_theme_tree_from_name`, the cases of `RD_CmdKind_AddThemeColor`,
+//! `ForkTheme` and `SaveTheme` in `rd_frame`, and the `theme` and
 //! `theme_colors` settings of the user's schema (`src/raddbg/
 //! raddbg_core.c`, `raddbg.mdesk`), commit d33d0a49 of
-//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. A name that
-//! is no preset's is not read as a file of the themes folder, as the
-//! reference does: such a theme has the user's colors alone.
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -70,7 +71,7 @@ fn raw(arena: Allocator, n: *const Node, name: []const u8) Allocator.Error![]con
     return metadesk.escape.raw(arena, v.string);
 }
 
-/// Names the preset `name` the user's theme.
+/// Names the preset or theme file `name` the user's theme.
 pub fn setTheme(self: *Settings, name: []const u8) Allocator.Error!void {
     const owned = try self.gpa.dupe(u8, name);
     self.gpa.free(self.theme);
@@ -86,16 +87,104 @@ pub fn addColor(self: *Settings, tags: []const u8, value: []const u8) Allocator.
     try self.colors.append(self.gpa, .{ .tags = t, .value = v });
 }
 
-/// The theme, in `arena`: the user's colors, then the preset's.
-pub fn build(self: *const Settings, arena: Allocator) Allocator.Error!core.Theme {
+/// Sets the color at `index` to `tags` and `value`.
+pub fn setColor(self: *Settings, index: usize, tags: []const u8, value: []const u8) Allocator.Error!void {
+    const t = try self.gpa.dupe(u8, tags);
+    errdefer self.gpa.free(t);
+    const v = try self.gpa.dupe(u8, value);
+    const c = &self.colors.items[index];
+    self.gpa.free(c.tags);
+    self.gpa.free(c.value);
+    c.* = .{ .tags = t, .value = v };
+}
+
+/// Takes the color at `index` out.
+pub fn removeColor(self: *Settings, index: usize) void {
+    const c = self.colors.orderedRemove(index);
+    self.gpa.free(c.tags);
+    self.gpa.free(c.value);
+}
+
+fn clearColors(self: *Settings) void {
+    while (self.colors.items.len != 0) self.removeColor(self.colors.items.len - 1);
+}
+
+/// Whether `theme` names a file rather than a preset.
+pub fn namesFile(self: *const Settings) bool {
+    return self.theme.len != 0 and presets.fromDisplayName(self.theme) == null;
+}
+
+/// The theme's own text: its preset's, or `file`, the text of the theme
+/// file it names (null when there is none); null for no theme.
+fn themeText(self: *const Settings, file: ?[]const u8) ?[]const u8 {
+    if (presets.fromDisplayName(self.theme)) |p| return p.cfg;
+    return if (self.theme.len == 0) null else file;
+}
+
+/// The theme, in `arena`: the user's colors, then the theme's, from its
+/// preset or from `file`, the text of the theme file it names; the
+/// default preset when there are neither.
+pub fn build(self: *const Settings, arena: Allocator, file: ?[]const u8) Allocator.Error!core.Theme {
     var out: std.ArrayList(core.ThemePattern) = .empty;
     for (self.colors.items) |c| try out.append(arena, try patterns.of(arena, try arena.dupe(u8, c.tags), c.value));
-    const preset = presets.fromDisplayName(self.theme) orelse if (self.colors.items.len == 0) presets.default else null;
-    if (preset) |p| {
-        const parsed = try metadesk.parseText(arena, "", p.cfg);
+    const text = self.themeText(file) orelse if (self.colors.items.len == 0) presets.default.cfg else null;
+    if (text) |t| {
+        const parsed = try metadesk.parseText(arena, "", try arena.dupe(u8, t));
         try patterns.appendTree(arena, &out, parsed.root);
     }
     return .{ .patterns = out.items };
+}
+
+/// Adds a white color with no tags, for the user to fill in, naming the
+/// default preset the theme when it has none to build on
+/// (`add_theme_color`); `file` is as for `build`.
+pub fn addNewColor(self: *Settings, file: ?[]const u8) Allocator.Error!void {
+    if (self.themeText(file) == null) try self.setTheme(presets.default.display_name);
+    try self.addColor("", "0xffffffff");
+}
+
+/// Makes the theme's colors the user's own, in place of those they had,
+/// and names no theme (`fork_theme`); `file` is as for `build`.
+pub fn fork(self: *Settings, file: ?[]const u8) Allocator.Error!void {
+    var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text = self.themeText(file) orelse presets.default.cfg;
+    const parsed = try metadesk.parseText(arena, "", try arena.dupe(u8, text));
+    self.clearColors();
+    var it: ?*Node = parsed.root;
+    while (it) |n| : (it = n.recDepthFirstPre(parsed.root).next) {
+        if (!std.mem.eql(u8, n.string, "theme_color")) continue;
+        try self.addColor(try raw(arena, n, "tags"), try raw(arena, n, "value"));
+    }
+    self.gpa.free(self.theme);
+    self.theme = "";
+}
+
+/// The user's colors alone as config text, a theme file's
+/// (`save_theme`).
+pub fn colorsText(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var parts: std.ArrayList([]const u8) = .empty;
+    for (self.colors.items) |c| try parts.append(arena, try colorText(arena, c));
+    return std.mem.concat(gpa, u8, parts.items);
+}
+
+/// Names the theme file `name`, just saved with the user's colors, the
+/// theme, which then has them in place of the user's
+/// (`save_and_set_theme`).
+pub fn setSaved(self: *Settings, name: []const u8) Allocator.Error!void {
+    try self.setTheme(name);
+    self.clearColors();
+}
+
+fn colorText(arena: Allocator, c: Color) Allocator.Error![]const u8 {
+    const n = try node(arena, null, "theme_color");
+    _ = try node(arena, try node(arena, n, "tags"), c.tags);
+    _ = try node(arena, try node(arena, n, "value"), c.value);
+    return metadesk.text(arena, n);
 }
 
 /// The settings as config text, which `read` reads back; empty when the
@@ -110,11 +199,6 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
         _ = try node(arena, t, self.theme);
         try parts.append(arena, try metadesk.text(arena, t));
     }
-    for (self.colors.items) |c| {
-        const n = try node(arena, null, "theme_color");
-        _ = try node(arena, try node(arena, n, "tags"), c.tags);
-        _ = try node(arena, try node(arena, n, "value"), c.value);
-        try parts.append(arena, try metadesk.text(arena, n));
-    }
+    for (self.colors.items) |c| try parts.append(arena, try colorText(arena, c));
     return std.mem.concat(gpa, u8, parts.items);
 }

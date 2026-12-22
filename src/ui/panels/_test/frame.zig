@@ -53,7 +53,7 @@ pub const Fixture = struct {
         self.theme_arena = .init(testing.allocator);
         errdefer self.theme_arena.deinit();
         const none: themes.Settings = .init(testing.allocator);
-        self.h.theme = try none.build(self.theme_arena.allocator());
+        self.h.theme = try none.build(self.theme_arena.allocator(), null);
         self.tree = try .init(testing.allocator, .x);
         self.left = self.tree.root;
         self.right = try self.tree.split(self.left, .right);

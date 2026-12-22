@@ -1,0 +1,226 @@
+//! The User Settings view: the user's theme and fonts, and the theme's
+//! colors of the user's own, a row each as the RAD Debugger's settings
+//! rows (the user's schema in `src/raddbg/raddbg.mdesk`, with its display
+//! names, and its `theme_color` collection with its commands; commit
+//! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
+//! Tools). The theme's row lists the presets and the theme files; a font
+//! is a file's path or a font's name, opened again when it is set; a
+//! color is its tags and its value, a hexadecimal number with red in the
+//! high byte (`0xff8000ff`). A line edit is edited after a double click
+//! or Return, and Return sets it.
+
+const std = @import("std");
+const ui = @import("../ui/__root__.zig");
+const Frame = @import("Frame.zig");
+
+const core = ui.core;
+const flag = core.box_flag;
+const widgets = ui.widgets;
+const themes = ui.themes;
+const Context = ui.panels.View.Context;
+
+pub const name = "user_settings";
+
+pub const TabState = struct {
+    scroll_pt: core.ScrollPt = .{},
+    cursor: widgets.ScrollListPoint = .{ 0, 0 },
+    /// The field being edited, one at a time
+    buf: [256]u8 = undefined,
+    edit: widgets.Edit = .{ .buffer = &.{} },
+    /// The name a theme is saved under
+    save_buf: [128]u8 = undefined,
+    save_len: usize = 0,
+};
+
+const FontField = enum { main_font, code_font, font };
+
+const Row = union(enum) {
+    heading: []const u8,
+    theme,
+    alternative_font,
+    font: FontField,
+    color: usize,
+    color_buttons,
+    save_name,
+    save_buttons,
+};
+
+fn frameOf(ctx: Context) ?*Frame {
+    const p = ctx.user orelse return null;
+    return @ptrCast(@alignCast(p));
+}
+
+pub fn build(ctx: Context) core.Error!void {
+    const s = ctx.ui;
+    const fr = frameOf(ctx) orelse return;
+    const st = try ctx.state(TabState);
+    const arena = s.buildArena();
+    const fonts = &fr.font_settings;
+
+    var rows: std.ArrayList(Row) = .empty;
+    try rows.appendSlice(arena, &.{ .{ .heading = "Theme and fonts" }, .theme, .alternative_font });
+    if (fonts.use_alternative_font_for_ui orelse true) {
+        try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
+    } else try rows.append(arena, .{ .font = .font });
+    try rows.append(arena, .{ .heading = "Theme colors" });
+    for (0..fr.theme_settings.colors.items.len) |i| try rows.append(arena, .{ .color = i });
+    try rows.appendSlice(arena, &.{ .color_buttons, .save_name, .save_buttons });
+
+    // the line edits' navigating parent
+    _ = try s.setNext(.focus_hot, .on);
+    _ = try s.setNext(.focus_active, .on);
+    _ = try s.setNext(.pref_width, .pct(1, 0));
+    _ = try s.setNext(.pref_height, .pct(1, 0));
+    _ = try s.setNext(.child_layout_axis, .y);
+    const nav = try s.buildBoxFromString(flag.default_focus_nav_y, "###user_settings");
+    _ = try s.push(.parent, nav);
+    defer _ = s.pop(.parent);
+
+    const fs = s.top(.font_size);
+    const params: widgets.ScrollListParams = .{
+        .dim_px = ctx.rect.size(),
+        .row_height_px = @floor(fs * 2.4),
+        .cursor_range = .{ .{}, .{} },
+        .item_range = .{ .max = @intCast(rows.items.len) },
+    };
+    if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
+    const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
+    var pressed = false;
+    var i = sl.visible_row_range.min;
+    while (i < sl.visible_row_range.max) : (i += 1) {
+        const out = try row(fr, s, st, rows.items[@intCast(i)]);
+        if (out.editing) fr.text_edit_mode = true;
+        pressed = pressed or out.pressed;
+    }
+    sl.end(s);
+    if (pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
+}
+
+/// What a row's widgets did.
+const Outcome = struct { editing: bool = false, pressed: bool = false };
+
+fn row(fr: *Frame, s: *core.State, st: *TabState, r: Row) core.Error!Outcome {
+    const arena = s.buildArena();
+    st.edit.buffer = &st.buf;
+    _ = try s.setNext(.pref_width, .pct(1, 0));
+    _ = try s.rowBegin();
+    defer _ = s.rowEnd();
+    _ = try s.spacer(s.em(0.5, 1));
+    switch (r) {
+        .heading => |text| {
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            _ = try widgets.label(s, text);
+        },
+        .theme => {
+            try nameCell(s, "User Theme");
+            const settings = &fr.theme_settings;
+            // the default preset when it names none, as its colors are then
+            const shown = if (settings.theme.len != 0) settings.theme else if (settings.colors.items.len == 0) themes.presets.default.display_name else "None";
+            _ = try s.setNext(.pref_width, s.em(16, 1));
+            const sig = try widgets.button(s, try arena.print("{s}###user_theme", .{shown}));
+            if (sig.clicked()) fr.lister.openWith(themes.commands.themes, false, sig.box.key);
+            return .{ .pressed = sig.pressed() };
+        },
+        .alternative_font => {
+            try nameCell(s, "Use Alternative Font For UI");
+            const on = fr.font_settings.use_alternative_font_for_ui orelse true;
+            const sig = try widgets.toggleSwitch(s, on, "###alternative_font");
+            if (sig.pressed()) {
+                fr.font_settings.use_alternative_font_for_ui = !on;
+                fr.fonts_changed = true;
+            }
+            return .{ .pressed = sig.pressed() };
+        },
+        .font => |f| {
+            try nameCell(s, switch (f) {
+                .main_font => "UI Font",
+                .code_font => "Code Font",
+                .font => "Font",
+            });
+            const field = switch (f) {
+                inline else => |t| &@field(fr.font_settings, @tagName(t)),
+            };
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            const sig = try widgets.lineEdit(s, &st.edit, field.*, try arena.print("###{t}", .{f}));
+            if (sig.committed()) {
+                try fr.font_settings.set(field, st.edit.text());
+                fr.fonts_changed = true;
+            }
+            return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
+        },
+        .color => |i| return colorRow(fr, s, st, i),
+        .color_buttons => return buttons(fr, s, &.{ themes.commands.add_theme_color, themes.commands.fork_theme }, ""),
+        .save_name => {
+            try nameCell(s, "Save As");
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            const sig = try widgets.lineEdit(s, &st.edit, st.save_buf[0..st.save_len], "###save_theme_name");
+            if (sig.committed()) {
+                const text = st.edit.text();
+                st.save_len = @min(text.len, st.save_buf.len);
+                @memcpy(st.save_buf[0..st.save_len], text[0..st.save_len]);
+            }
+            return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
+        },
+        .save_buttons => return buttons(fr, s, &.{ themes.commands.save_theme, themes.commands.save_and_set_theme }, st.save_buf[0..st.save_len]),
+    }
+    return .{};
+}
+
+/// A color's row: a swatch, its tags, its value and a button that takes
+/// it out (`remove_cfg`).
+fn colorRow(fr: *Frame, s: *core.State, st: *TabState, i: usize) core.Error!Outcome {
+    const arena = s.buildArena();
+    var out: Outcome = .{};
+    {
+        const rgba = std.fmt.parseInt(u32, fr.theme_settings.colors.items[i].value, 0) catch 0;
+        _ = try s.push(.background_color, themes.patterns.linear(rgba));
+        defer _ = s.pop(.background_color);
+        _ = try s.setNext(.pref_width, s.em(2, 1));
+        _ = try s.buildBoxFromString(flag.draw_border | flag.draw_background, "");
+    }
+    _ = try s.spacer(s.em(0.5, 1));
+    inline for (.{ "tags", "value" }, .{ 0.6, 0.4 }) |field, share| {
+        _ = try s.setNext(.pref_width, .pct(share, 0));
+        // read again for each field, as setting one replaces both strings
+        const now = fr.theme_settings.colors.items[i];
+        const sig = try widgets.lineEdit(s, &st.edit, @field(now, field), try arena.print("###color_{s}_{d}", .{ field, i }));
+        if (sig.committed()) {
+            const tags = if (std.mem.eql(u8, field, "tags")) st.edit.text() else now.tags;
+            const value = if (std.mem.eql(u8, field, "value")) st.edit.text() else now.value;
+            try fr.theme_settings.setColor(i, tags, value);
+            try fr.applyTheme();
+        }
+        out.editing = out.editing or sig.box.has(flag.clip);
+        out.pressed = out.pressed or sig.pressed();
+    }
+    _ = try s.setNext(.pref_width, s.em(2.5, 1));
+    const remove = try widgets.button(s, try arena.print("\u{00d7}###color_remove_{d}", .{i}));
+    if (remove.clicked()) {
+        fr.theme_settings.removeColor(i);
+        try fr.applyTheme();
+    }
+    out.pressed = out.pressed or remove.pressed();
+    return out;
+}
+
+/// A button per command of `names`, each queued with `string`.
+fn buttons(fr: *Frame, s: *core.State, names: []const []const u8, string: []const u8) core.Error!Outcome {
+    const arena = s.buildArena();
+    var out: Outcome = .{};
+    _ = try s.push(.pref_width, s.em(14, 1));
+    defer _ = s.pop(.pref_width);
+    for (names) |n| {
+        const spec = ui.commands.Spec.fromName(&themes.commands.specs, n) orelse continue;
+        const sig = try widgets.button(s, try arena.print("{s}###{s}", .{ spec.display_name, n }));
+        if (sig.clicked()) try fr.queue.push(n, .{ .string = string });
+        out.pressed = out.pressed or sig.pressed();
+    }
+    return out;
+}
+
+/// The setting's name, left of its value.
+fn nameCell(s: *core.State, string: []const u8) core.Error!void {
+    _ = try s.setNext(.pref_width, s.em(17, 1));
+    _ = try s.setNextTag("weak");
+    _ = try widgets.label(s, string);
+}
