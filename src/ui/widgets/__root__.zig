@@ -30,6 +30,7 @@ pub const hoverLabel = basic.hoverLabel;
 
 pub const Edit = line_edit.Edit;
 pub const lineEdit = line_edit.lineEdit;
+pub const lineEditFocused = line_edit.lineEditFocused;
 
 pub const image = image_mod.image;
 

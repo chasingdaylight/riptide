@@ -103,21 +103,32 @@ fn draw(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fn
 /// text in the line edit, so give the parent, the line edit and its text
 /// one height (the top `pref_height`), as the reference's callers do.
 pub fn lineEdit(ui: *State, edit: *Edit, pre_edit_value: []const u8, string: []const u8) fnt.Error!Signal {
-    const arena = ui.buildArena();
     const key: Key = .fromString(ui.activeSeedKey(), string);
-
     const auto_hot = ui.isKeyAutoFocusHot(key);
     const auto_active = ui.isKeyAutoFocusActive(key);
     _ = try ui.push(.focus_hot, if (auto_hot) .on else .none);
     defer _ = ui.pop(.focus_hot);
     _ = try ui.push(.focus_active, if (auto_active) .on else .none);
     defer _ = ui.pop(.focus_active);
+    return keyed(ui, edit, pre_edit_value, string, key, auto_hot or auto_active);
+}
+
+/// A line edit keyed by `string` that has the focus where the caller's
+/// focus stacks say so, as a cell of the RAD Debugger's watch table has
+/// (`rd_cell`), editing `edit`'s text; the caller commits and cancels.
+pub fn lineEditFocused(ui: *State, edit: *Edit, string: []const u8) fnt.Error!Signal {
+    return keyed(ui, edit, "", string, .fromString(ui.activeSeedKey(), string), false);
+}
+
+/// The line edit of `key`; `auto` where a navigating parent focuses it.
+fn keyed(ui: *State, edit: *Edit, pre_edit_value: []const u8, string: []const u8, key: Key, auto: bool) fnt.Error!Signal {
+    const arena = ui.buildArena();
     const focus_active = ui.isFocusActive();
     const focus_active_disabled = !focus_active and ui.top(.focus_active) == .on;
 
     _ = try ui.setNext(.hover_cursor, if (focus_active) .i_bar else .pointer);
     var flags = flag.draw_background | flag.draw_border | flag.mouse_clickable | flag.click_to_focus | flag.draw_hot_effects;
-    if (auto_hot or auto_active) flags |= flag.keyboard_clickable;
+    if (auto) flags |= flag.keyboard_clickable;
     if (focus_active or focus_active_disabled) flags |= flag.clip | flag.allow_overflow_x | flag.view_clamp;
     const box = try ui.buildBoxFromKey(flags, key);
 
