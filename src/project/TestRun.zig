@@ -6,7 +6,10 @@
 //! runs them (`lib/compiler/Maker/Step/Run.zig` of Zig 0.17.1), so that
 //! every test is known with how it ended, its time and what it wrote. A
 //! binary that ends while a test runs is started again for the tests after
-//! it. Each process is a `Process`, in the window's job. The thread shares
+//! it, and so is one whose test runs past the time limit `--test-timeout`
+//! gives (#341). Each binary runs as its run step starts it, with its
+//! arguments, folder and environment (`test_launch.zig`). Each process is
+//! a `Process`, in the window's job. The thread shares
 //! `results`, `log` and `end` under `mutex`; the interface takes them with
 //! `snapshot` and `takeLog`.
 
@@ -16,6 +19,8 @@ const std = @import("std");
 const results_mod = @import("test_results.zig");
 const binary = @import("test_run/binary.zig");
 const configure = @import("test_run/configure.zig");
+const test_launch = @import("test_launch.zig");
+const test_plan = @import("test_plan.zig");
 const Process = @import("Process.zig");
 
 const Allocator = std.mem.Allocator;
@@ -60,6 +65,10 @@ options: Options,
 arena: std.heap.ArenaAllocator,
 thread: std.Thread = undefined,
 stop_asked: std.atomic.Value(bool) = .init(false),
+/// Each test's time limit, from `--test-timeout` in `argv`; null for none.
+limit_ns: ?u64 = null,
+/// The binaries the configuration names, as `binaries`; the run's thread's.
+plan: []const test_plan.Binary = &.{},
 mutex: Io.Mutex = .init,
 /// Signaled when a process wrote or ended, and when the run is to stop.
 ready: Io.Condition = .init,
@@ -87,6 +96,7 @@ pub fn start(gpa: Allocator, io: Io, options: Options) (Allocator.Error || std.T
     const argv = try a.alloc([]const u8, options.argv.len);
     for (options.argv, argv) |s, *d| d.* = try a.dupe(u8, s);
     self.options.argv = argv;
+    self.limit_ns = test_launch.timeout(argv);
     self.thread = try std.Thread.spawn(.{}, run, .{self});
     return self;
 }
@@ -167,12 +177,24 @@ pub fn processWoke(ctx: ?*anyopaque) void {
     self.mutex.unlock(self.io);
 }
 
-/// Waits until a process wrote or ended, or the run is to stop.
-pub fn waitPending(self: *TestRun) void {
+/// Waits until a process wrote or ended, or the run is to stop; false when
+/// `deadline` came first.
+pub fn waitPending(self: *TestRun, deadline: ?Io.Clock.Timestamp) bool {
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
-    while (!self.pending and !self.stopping()) self.ready.waitUncancelable(self.io, &self.mutex);
+    while (!self.pending and !self.stopping()) {
+        const d = deadline orelse {
+            self.ready.waitUncancelable(self.io, &self.mutex);
+            continue;
+        };
+        self.ready.waitTimeout(self.io, &self.mutex, .{ .deadline = d }) catch |err| switch (err) {
+            error.Timeout => return false,
+            // the run's thread is not a task that is canceled
+            error.Canceled => {},
+        };
+    }
     self.pending = false;
+    return true;
 }
 
 pub fn stopping(self: *TestRun) bool {
@@ -186,10 +208,12 @@ pub fn note(self: *TestRun, comptime fmt: []const u8, args: anytype) Allocator.E
     try self.log.print(self.gpa, fmt, args);
 }
 
-/// Starts `argv` in the project's folder, reading its standard error apart.
-pub fn startProcess(self: *TestRun, argv: []const []const u8) (Allocator.Error || std.Thread.SpawnError)!*Process {
+/// Starts `argv` in the project's folder, or as `launch` says, reading its
+/// standard error apart.
+pub fn startProcess(self: *TestRun, argv: []const []const u8, launch: test_launch.Launch) (Allocator.Error || std.Thread.SpawnError)!*Process {
     var o = self.options.process;
-    o.cwd = self.options.root;
+    o.cwd = if (launch.cwd.len == 0) self.options.root else launch.cwd;
+    if (launch.env) |env| o.env = env;
     o.wake = .{ .ctx = self, .func = processWoke };
     o.input = true;
     o.split_errors = true;

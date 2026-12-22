@@ -1,6 +1,7 @@
 //! The tests of one binary of a run (#336), run with `--listen=-` and asked
 //! for one test at a time, as Zig's build runner asks; the binary is
-//! started again after a test that ended it.
+//! started again after a test that ended it or ran past the time limit.
+//! It runs as its run step starts it (`test_launch.zig`).
 
 const std = @import("std");
 const results_mod = @import("../test_results.zig");
@@ -12,9 +13,15 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 /// Runs binary `b`'s tests, or lists them, starting it again after a test
-/// it ran in ended it.
+/// it ran in ended it or ran past the time limit.
 pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
     const path = run.binaries.items[b].path;
+    const launch = run.plan[b].launch;
+    if (launch.unresolved) |why| {
+        try run.note("{s} is not run here: {s}; run the step as a build instead\n", .{ run.binaries.items[b].name, why });
+        return run.setBinaryState(b, .not_started);
+    }
+    const argv = try std.mem.concat(run.arena.allocator(), []const u8, &.{ &.{path}, launch.args, &.{"--listen=-"} });
     run.setBinaryState(b, .running);
     defer run.setBinaryState(b, if (run.binaries.items[b].state == .running) .ran else run.binaries.items[b].state);
     // the tests' indices in `tests`, once listed
@@ -22,7 +29,7 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
     var count: u32 = 0;
     var next_index: u32 = 0;
     while (!run.stopping()) {
-        const process = run.startProcess(&.{ path, "--listen=-" }) catch |err| switch (err) {
+        const process = run.startProcess(argv, launch) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return run.setBinaryState(b, .not_started),
         };
@@ -55,6 +62,9 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
                     ch.late = null;
                     active = next_index - 1;
                     started = .now(run.io, .awake);
+                    if (run.limit_ns) |ns| {
+                        ch.deadline = started.addDuration(.{ .raw = .fromNanoseconds(ns), .clock = .awake });
+                    }
                     // zwanzig-disable-next-line optional-unwrap -- tests are run only once listed
                     setTest(run, first.? + next_index - 1, .{ .status = .running });
                 },
@@ -74,6 +84,7 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
                     ch.errors.clearRetainingCapacity();
                     ch.late = ti;
                     active = null;
+                    ch.deadline = null;
                     try requestNext(run, &out, &next_index, count);
                     try ch.send(out.items);
                 },
@@ -99,7 +110,7 @@ pub fn runBinary(run: *TestRun, b: u32) Allocator.Error!void {
             return;
         };
         // zwanzig-disable-next-line optional-unwrap -- a test was active, so they were listed
-        testEnded(run, first.? + i, .crash, 0, 0, elapsed(started, .now(run.io, .awake)));
+        testEnded(run, first.? + i, if (ch.timed_out) .timeout else .crash, 0, 0, elapsed(started, .now(run.io, .awake)));
         // zwanzig-disable-next-line optional-unwrap -- as above
         try testOutput(run, first.? + i, ch.errors.items);
         // zwanzig-disable-next-line optional-unwrap -- as above
@@ -182,6 +193,7 @@ fn closeTest(run: *TestRun, i: usize) Allocator.Error!void {
     if (!t.failed()) return;
     const what = switch (t.status) {
         .crash => "crashed",
+        .timeout => "timed out",
         .fail => "failed",
         else => if (t.leaks != 0) "leaked" else "logged errors",
     };

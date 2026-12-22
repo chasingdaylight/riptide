@@ -228,6 +228,7 @@ fn row(s: *core.State, r: Results, which: Row, i: i64, selected: bool, tab_id: u
                 .skip => "skipped",
                 .crash => "crashed",
                 .stopped => "stopped",
+                .timeout => "timed out",
             });
             _ = try ui.widgets.label(s, t.shortName());
             if (t.ns) |ns| {

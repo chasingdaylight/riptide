@@ -2,9 +2,11 @@
 //! build's configuration (`std.Build.Configuration`, which `zig build
 //! --listen=-` names): each run of a test binary through the test runner's
 //! protocol among the step's dependencies, the step that compiles it and
-//! the generated file that is the binary.
+//! the generated file that is the binary, and how the run starts it
+//! (`test_launch.zig`).
 
 const std = @import("std");
+const test_launch = @import("test_launch.zig");
 
 const Allocator = std.mem.Allocator;
 const Configuration = std.Build.Configuration;
@@ -17,19 +19,20 @@ pub const Binary = struct {
     compile_step: u32,
     /// The generated file that is the binary.
     bin: u32,
+    launch: test_launch.Launch,
 };
 
 pub const Error = error{NoSuchStep} || Allocator.Error;
 
 /// The binaries the top-level step `top` runs as tests, in `arena`, in the
-/// order of its dependencies.
-pub fn find(arena: Allocator, c: *const Configuration, top: []const u8) Error![]const Binary {
-    const root = topLevel(c, top) orelse return error.NoSuchStep;
+/// order of its dependencies; their paths under the project folder `root`.
+pub fn find(arena: Allocator, c: *const Configuration, top: []const u8, root: []const u8) Error![]const Binary {
+    const top_step = topLevel(c, top) orelse return error.NoSuchStep;
     var out: std.ArrayList(Binary) = .empty;
     const seen = try arena.alloc(bool, c.steps.len);
     @memset(seen, false);
     var stack: std.ArrayList(u32) = .empty;
-    try stack.append(arena, root);
+    try stack.append(arena, top_step);
     while (stack.pop()) |i| {
         if (seen[i]) continue;
         seen[i] = true;
@@ -41,7 +44,7 @@ pub fn find(arena: Allocator, c: *const Configuration, top: []const u8) Error![]
             d -= 1;
             try stack.append(arena, @backingInt(deps[d]));
         }
-        if (try binaryOf(arena, c, i)) |b| try out.append(arena, b);
+        if (try binaryOf(arena, c, i, root)) |b| try out.append(arena, b);
     }
     return out.items;
 }
@@ -56,7 +59,7 @@ fn topLevel(c: *const Configuration, name: []const u8) ?u32 {
 }
 
 /// The binary step `i` runs, when it runs one as tests.
-fn binaryOf(arena: Allocator, c: *const Configuration, i: u32) Allocator.Error!?Binary {
+fn binaryOf(arena: Allocator, c: *const Configuration, i: u32, root: []const u8) Allocator.Error!?Binary {
     const step = &c.steps[i];
     const run = switch (step.extended.get(c.extra)) {
         .run => |r| r,
@@ -72,7 +75,7 @@ fn binaryOf(arena: Allocator, c: *const Configuration, i: u32) Allocator.Error!?
     const bin = compile.generated_bin.value orelse return null;
     const base = compile.root_name.slice(c);
     const name = if (rootSource(c, compile)) |src| try arena.print("{s} ({s})", .{ base, src }) else try arena.dupe(u8, base);
-    return .{ .name = name, .run_step = i, .compile_step = @backingInt(producer), .bin = @backingInt(bin) };
+    return .{ .name = name, .run_step = i, .compile_step = @backingInt(producer), .bin = @backingInt(bin), .launch = try test_launch.of(arena, c, run, root) };
 }
 
 /// The root source file of a compile step's module, as the build names it.

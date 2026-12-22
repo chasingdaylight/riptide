@@ -22,6 +22,8 @@ pub const Status = enum {
     crash,
     /// The run was stopped while it ran.
     stopped,
+    /// It ran past the time limit and was ended (#341).
+    timeout,
 };
 
 pub const Test = struct {
@@ -49,7 +51,7 @@ pub const Test = struct {
     /// Whether it counts as failed, as the build counts it.
     pub fn failed(self: Test) bool {
         return switch (self.status) {
-            .fail, .crash => true,
+            .fail, .crash, .timeout => true,
             .pass => self.leaks != 0 or self.log_errors != 0,
             .not_run, .running, .skip, .stopped => false,
         };
@@ -76,12 +78,13 @@ pub const Counts = struct {
     fail: u32 = 0,
     skip: u32 = 0,
     crash: u32 = 0,
+    timed_out: u32 = 0,
     leaked: u32 = 0,
     not_run: u32 = 0,
     total: u32 = 0,
 
     pub fn failed(self: Counts) u32 {
-        return self.fail + self.crash + self.leaked;
+        return self.fail + self.crash + self.timed_out + self.leaked;
     }
 };
 
@@ -135,6 +138,7 @@ fn count(c: *Counts, t: Test) void {
         .fail => c.fail += 1,
         .skip => c.skip += 1,
         .crash => c.crash += 1,
+        .timeout => c.timed_out += 1,
         .not_run, .running, .stopped => c.not_run += 1,
     }
 }
@@ -150,6 +154,7 @@ pub fn line(arena: Allocator, c: Counts) Allocator.Error![]const u8 {
         .{ .n = c.pass, .word = "passed" },
         .{ .n = c.fail, .word = "failed" },
         .{ .n = c.crash, .word = "crashed" },
+        .{ .n = c.timed_out, .word = "timed out" },
         .{ .n = c.leaked, .word = "leaked" },
         .{ .n = c.skip, .word = "skipped" },
         .{ .n = c.not_run, .word = "not run" },
@@ -172,14 +177,14 @@ pub fn fromSummary(arena: Allocator, r: tests.Results) Allocator.Error!Results {
         .name = s.name,
         .state = .ran,
         .listed = false,
-        .counts = .{ .pass = s.pass, .fail = s.fail, .skip = s.skip, .crash = s.crash + s.timeout, .leaked = s.leaks, .total = s.total },
+        .counts = .{ .pass = s.pass, .fail = s.fail, .skip = s.skip, .crash = s.crash, .timed_out = s.timeout, .leaked = s.leaks, .total = s.total },
     };
     // the failures are listed apart from the counts, under no binary
     const list = try arena.alloc(Test, r.failures.len);
     for (r.failures, list) |f, *t| t.* = .{
         .binary = std.math.maxInt(u32),
         .name = f.name,
-        .status = .fail,
+        .status = if (f.kind == .timed_out) .timeout else .fail,
         .leaks = @intFromBool(f.kind == .leaked),
         .output = f.text,
         .place = f.place,
