@@ -1,13 +1,15 @@
 //! The views of `riptide ui`: the files, the text editor, the designer, its
 //! toolbox and its properties, the build's output, problems and tests,
 //! what Find in Files found, the outline, the language servers' logs,
-//! the debugger's call stack and registers, the user's settings, the
-//! project's theme, and placeholders until their parts of RIPTIDE come.
+//! the project's git status, the debugger's call stack and registers,
+//! the user's settings, the project's theme, and placeholders until
+//! their parts of RIPTIDE come.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
 const stack_views = @import("debugger/stack_views.zig");
 const files_view = @import("files_view.zig");
+const git_view = @import("git_view.zig");
 const find_view = @import("find_view.zig");
 const output_view = @import("output_view.zig");
 const problems_view = @import("problems_view.zig");
@@ -37,6 +39,7 @@ pub const rules = [_]Rule{
     .{ .name = problems_view.name, .title = "Problems", .build = problems_view.build },
     .{ .name = find_view.name, .title = "Find Results", .build = find_view.build },
     .{ .name = tests_view.name, .title = "Tests", .build = tests_view.build },
+    .{ .name = git_view.name, .title = "Git", .build = git_view.build },
     .{ .name = server_log.zig_name, .title = "Zig Server Log", .build = server_log.buildZig },
     .{ .name = server_log.c_name, .title = "C Server Log", .build = server_log.buildC },
     .{ .name = "watch", .title = "Watch", .build = watch },

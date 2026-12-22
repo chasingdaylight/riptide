@@ -61,5 +61,6 @@ test {
     _ = @import("_test/whitespace.zig");
     _ = @import("_test/changes.zig");
     _ = @import("_test/cursors.zig");
+    _ = @import("_test/git_view.zig");
     _ = @import("debugger/__root__.zig");
 }

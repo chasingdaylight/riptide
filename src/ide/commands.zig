@@ -17,6 +17,7 @@ const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
 const design_commands = @import("design_commands.zig");
 const views = @import("views.zig");
+const git_view = @import("git_view.zig");
 
 const Spec = ui.commands.Spec;
 
@@ -85,7 +86,7 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ whitespace.specs ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ whitespace.specs ++ git_view.specs ++ view_specs;
 
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "new_project", "open_project", "open_recent_project", "project_settings", "", "exit" };
@@ -106,7 +107,7 @@ pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_
 pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'w', 'p', 'r', 't', 0, 'x' };
 
 /// The letters of the View menu's commands.
-pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 'o', 'r', 'i', 's', 'z', 'l', 'w', 'k', 0, 'u', 'e', 0, 'c', 'd' };
+pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 'o', 'r', 'i', 's', 0, 'z', 'l', 'w', 'k', 0, 'u', 'e', 0, 'c', 'd' };
 
 /// The letters of the Window menu's commands.
 pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };
@@ -114,5 +115,5 @@ pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };
 comptime {
     std.debug.assert(file_menu.len == file_menu_codepoints.len and view_menu.len == view_menu_codepoints.len and window_menu.len == window_menu_codepoints.len);
     // the views the letters were chosen for
-    std.debug.assert(views.rules.len == 17);
+    std.debug.assert(views.rules.len == 18);
 }
