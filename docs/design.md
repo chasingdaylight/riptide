@@ -266,11 +266,11 @@ The reasons to keep it: a program converted once starts fast every time after; R
 As the reference's:
 
 - **The interface's thread** builds frames and never waits. It sends messages to the control thread (launch, run, step, kill, breakpoints changed) and takes its events at the start of each frame. It reads the caches without waiting and draws what is there, stale or not, asking for another frame until fresh values arrive. The control thread wakes the window when it has events, as the build runner's thread does.
-- **The control thread** owns the debugged processes. Windows wants the thread that starts or attaches to a process to be the one that waits for its debug events, so everything that runs the processes happens there: the messages, running until the next event, and breakpoints resolved into traps as modules load.
+- **The control thread** owns the debugged processes. Windows wants the thread that starts or attaches to a process to be the one that waits for its debug events, so everything that runs the processes happens there: the messages, running until the next event, and breakpoints resolved into traps as modules load (`src/debug/engine`). Until the evaluator can read an address expression (#247 to #249), a breakpoint's address is a number or a procedure's name, and a condition is not evaluated, so the breakpoint stops as the reference's does when its condition fails to evaluate. A run waits up to a minute for a module's debug info before it resolves breakpoints without it, where the reference waits as long as it takes.
 - **Worker threads**, the reference's async lanes: the artifact cache's work (process memory, call stacks, disassembly), and the debug-info cache's loading on an artifact cache of its own, since a worker waits for each conversion it starts.
 - **Converter processes**: one `riptide rdi` per file being converted.
 
-What crosses between them is plain data: messages and events are values copied into the receiver's memory, as the reference's lists are.
+What crosses between them is plain data: messages and events are values copied into the receiver's memory, as the reference's lists are. The entities the events describe (processes, threads, modules and what hangs off them) are one store that the control thread writes and the other threads read under a lock, where the reference keeps a copy for each side.
 
 ### The first milestone
 

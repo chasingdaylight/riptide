@@ -1,0 +1,240 @@
+//! What the interface and the control thread say to each other: handles,
+//! entity kinds, user breakpoints, messages and events. Ported from the
+//! RAD Debugger's `dbg_engine/dbg_engine_core.h`, `dbg_engine_user.h` and
+//! the entity table of `dbg_engine.mdesk` at d33d0a49 (MIT; Epic Games
+//! Tools), without remote servers or crash dumps, so a handle is the
+//! demon's.
+// cspell:ignore vaddr
+
+const std = @import("std");
+const rstd = @import("rstd");
+
+const demon = rstd.demon;
+const Arch = rstd.arch.Arch;
+
+/// `D_Handle` of the local demon: its handle of a process, thread or
+/// module.
+pub const Handle = demon.Handle;
+
+/// `D_MsgID`.
+pub const MsgId = u64;
+
+/// `D_EntityID`.
+pub const EntityId = u32;
+
+/// `D_EntityKindTable`, without `Server`.
+pub const EntityKind = enum(u8) {
+    null,
+    root,
+    process,
+    thread,
+    module,
+    entry_point,
+    launch_msg_id,
+    debug_info_path,
+    pending_thread_name,
+    pending_thread_color,
+    breakpoint,
+    address_range_annotation,
+
+    /// `d_entity_kind_display_string_table`.
+    pub fn displayString(k: EntityKind) []const u8 {
+        return switch (k) {
+            .null => "",
+            .root => "Root",
+            .process => "Process",
+            .thread => "Thread",
+            .module => "Module",
+            .entry_point => "Entry Point",
+            .launch_msg_id => "Launch Message ID",
+            .debug_info_path => "Debug Info Path",
+            .pending_thread_name => "Pending Thread Name",
+            .pending_thread_color => "Pending Thread Color",
+            .breakpoint => "Breakpoint",
+            .address_range_annotation => "Address Range Annotation",
+        };
+    }
+};
+
+/// `D_BreakpointFlags`.
+pub const BreakpointFlags = packed struct(u32) {
+    break_on_write: bool = false,
+    break_on_read: bool = false,
+    break_on_execute: bool = false,
+    break_selected_thread_only: bool = false,
+    _: u28 = 0,
+
+    pub fn any(f: BreakpointFlags) bool {
+        return @as(u32, @bitCast(f)) != 0;
+    }
+
+    /// `d_dmn_trap_flags_from_breakpoint_flags`.
+    pub fn trapFlags(f: BreakpointFlags) u32 {
+        var r: u32 = 0;
+        if (f.break_on_write) r |= demon.TrapFlags.break_on_write;
+        if (f.break_on_read) r |= demon.TrapFlags.break_on_read;
+        if (f.break_on_execute) r |= demon.TrapFlags.break_on_execute;
+        return r;
+    }
+
+    /// `d_breakpoint_flags_from_dmn_trap_flags`.
+    pub fn fromTrapFlags(flags: u32) BreakpointFlags {
+        return .{
+            .break_on_write = flags & demon.TrapFlags.break_on_write != 0,
+            .break_on_read = flags & demon.TrapFlags.break_on_read != 0,
+            .break_on_execute = flags & demon.TrapFlags.break_on_execute != 0,
+        };
+    }
+};
+
+/// `D_Breakpoint`: a file and line, or an address expression, which here
+/// is a number or a procedure's name until the evaluator can read one.
+pub const Breakpoint = struct {
+    flags: BreakpointFlags = .{},
+    id: u64 = 0,
+    file_path: []const u8 = "",
+    line: u32 = 0,
+    vaddr_expr: []const u8 = "",
+    condition: []const u8 = "",
+    size: u64 = 0,
+};
+
+/// `D_MsgKind`, without remote servers, crash dumps and single steps.
+pub const MsgKind = enum(u8) {
+    null,
+    launch,
+    attach,
+    kill,
+    kill_all,
+    detach,
+    run,
+    set_user_entry_points,
+    set_module_debug_info_path,
+    freeze_thread,
+    thaw_thread,
+};
+
+/// `D_RunFlags`.
+pub const RunFlags = packed struct(u32) {
+    stop_on_entry_point: bool = false,
+    _: u31 = 0,
+};
+
+/// `D_Msg`. `job` and `no_window` are RIPTIDE's: the job a launched
+/// program goes into, and whether it starts without a console window.
+pub const Msg = struct {
+    kind: MsgKind = .null,
+    run_flags: RunFlags = .{},
+    msg_id: MsgId = 0,
+    entity: Handle = .zero,
+    parent: Handle = .zero,
+    os_id: u32 = 0,
+    exit_code: u32 = 0,
+    env_inherit: bool = true,
+    debug_subprocesses: bool = false,
+    path: []const u8 = "",
+    cmd_line: []const []const u8 = &.{},
+    env: []const []const u8 = &.{},
+    entry_points: []const []const u8 = &.{},
+    user_bps: []const Breakpoint = &.{},
+    job: ?*anyopaque = null,
+    no_window: bool = false,
+
+    /// `d_msg_deep_copy`.
+    pub fn clone(m: Msg, arena: std.mem.Allocator) std.mem.Allocator.Error!Msg {
+        var r = m;
+        r.path = try arena.dupe(u8, m.path);
+        r.cmd_line = try cloneStrings(arena, m.cmd_line);
+        r.env = try cloneStrings(arena, m.env);
+        r.entry_points = try cloneStrings(arena, m.entry_points);
+        const bps = try arena.alloc(Breakpoint, m.user_bps.len);
+        for (bps, m.user_bps) |*d, s| {
+            d.* = s;
+            d.file_path = try arena.dupe(u8, s.file_path);
+            d.vaddr_expr = try arena.dupe(u8, s.vaddr_expr);
+            d.condition = try arena.dupe(u8, s.condition);
+        }
+        r.user_bps = bps;
+        return r;
+    }
+};
+
+fn cloneStrings(arena: std.mem.Allocator, src: []const []const u8) std.mem.Allocator.Error![]const []const u8 {
+    const r = try arena.alloc([]const u8, src.len);
+    for (r, src) |*d, s| d.* = try arena.dupe(u8, s);
+    return r;
+}
+
+/// `D_EventKind`, without memory, server and remote controller events.
+pub const EventKind = enum(u8) {
+    null,
+    @"error",
+    started,
+    stopped,
+    status,
+    new_proc,
+    new_thread,
+    new_module,
+    end_proc,
+    end_thread,
+    end_module,
+    thread_frozen,
+    thread_thawed,
+    module_debug_info_path_change,
+    debug_string,
+    thread_name,
+    thread_color,
+    set_breakpoint,
+    unset_breakpoint,
+    set_vaddr_range_note,
+};
+
+/// `D_EventCause`.
+pub const EventCause = enum(u8) {
+    null,
+    @"error",
+    finished,
+    entry_point,
+    user_breakpoint,
+    interrupted_by_trap,
+    interrupted_by_exception,
+    interrupted_by_halt,
+
+    /// `d_event_cause_from_dmn_event_kind`.
+    pub fn fromDemon(kind: demon.EventKind) EventCause {
+        return switch (kind) {
+            .@"error" => .@"error",
+            .exception => .interrupted_by_exception,
+            .trap => .interrupted_by_trap,
+            .halt => .interrupted_by_halt,
+            else => .null,
+        };
+    }
+};
+
+/// `D_ExceptionKind`, the demon's (`d_exception_kind_from_dmn`).
+pub const ExceptionKind = demon.ExceptionKind;
+
+/// `D_Event`.
+pub const Event = struct {
+    kind: EventKind = .null,
+    cause: EventCause = .null,
+    exception_kind: ExceptionKind = .null,
+    msg_id: MsgId = 0,
+    entity: Handle = .zero,
+    parent: Handle = .zero,
+    arch: Arch = .null,
+    u64_code: u64 = 0,
+    os_id: u32 = 0,
+    vaddr_rng: demon.Range = .{},
+    rip_vaddr: u64 = 0,
+    stack_base: u64 = 0,
+    tls_root: u64 = 0,
+    tls_index: u64 = 0,
+    tls_offset: u64 = 0,
+    timestamp: u64 = 0,
+    exception_code: u32 = 0,
+    rgba: u32 = 0,
+    bp_flags: BreakpointFlags = .{},
+    string: []const u8 = "",
+};
