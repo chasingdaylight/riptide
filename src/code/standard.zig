@@ -19,12 +19,12 @@ const c_files = [_]File{
 /// The names riptide_form.h declares, which a C form's controls and
 /// handlers may not have; a test checks them against the header
 pub const c_names = [_][]const u8{
-    "RIPTIDE_FORM_H",        "RiptideKind",      "RIPTIDE_LABEL",      "RIPTIDE_BUTTON",   "RIPTIDE_CHECKBOX",
-    "RIPTIDE_RADIO",         "RIPTIDE_GROUPBOX", "RIPTIDE_TEXTBOX",    "RIPTIDE_LISTBOX",  "RIPTIDE_COMBOBOX",
-    "RIPTIDE_PROGRESSBAR",   "RIPTIDE_SLIDER",   "RIPTIDE_DATEPICKER", "RIPTIDE_LISTVIEW", "RIPTIDE_TREEVIEW", "RIPTIDE_STATUSBAR",
-    "RiptideAlignment",      "RIPTIDE_LEFT",     "RIPTIDE_CENTER",     "RIPTIDE_RIGHT",    "RiptideForm",
-    "RiptideHandler",        "RiptideControl",   "RiptideFormDesc",    "riptide_create",   "riptide_run",
-    "riptide_next_tab_stop",
+    "RIPTIDE_FORM_H",      "RiptideKind",           "RIPTIDE_LABEL",      "RIPTIDE_BUTTON",   "RIPTIDE_CHECKBOX",
+    "RIPTIDE_RADIO",       "RIPTIDE_GROUPBOX",      "RIPTIDE_TEXTBOX",    "RIPTIDE_LISTBOX",  "RIPTIDE_COMBOBOX",
+    "RIPTIDE_PROGRESSBAR", "RIPTIDE_SLIDER",        "RIPTIDE_DATEPICKER", "RIPTIDE_LISTVIEW", "RIPTIDE_TREEVIEW",
+    "RIPTIDE_STATUSBAR",   "RiptideAlignment",      "RIPTIDE_LEFT",       "RIPTIDE_CENTER",   "RIPTIDE_RIGHT",
+    "RiptideForm",         "RiptideHandler",        "RiptideControl",     "RiptideFormDesc",  "riptide_create",
+    "riptide_run",         "riptide_next_tab_stop",
 };
 
 /// The standard files of `language`
