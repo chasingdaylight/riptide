@@ -112,6 +112,18 @@ pub fn setAnchor(session: *Session, index: usize, anchor: kinds.Anchor) error{ P
     try session.commitKept();
 }
 
+/// Sets the range and value of the control at `index`, a progress bar or slider
+pub fn setRange(session: *Session, index: usize, minimum: i32, maximum: i32, value: i32) error{ NoRange, BadRange, OutOfMemory }!void {
+    const control = &session.controls.items[index];
+    if (control.minimum == minimum and control.maximum == maximum and control.value == value) return;
+    if (!control.kind.info().ranged) return error.NoRange;
+    if (maximum <= minimum or value < minimum or value > maximum) return error.BadRange;
+    control.minimum = minimum;
+    control.maximum = maximum;
+    control.value = value;
+    try session.commitKept();
+}
+
 /// Sets the edge the control at `index` is docked at, or none
 pub fn setDock(session: *Session, index: usize, dock: kinds.Dock) error{ PlacesItself, OutOfMemory }!void {
     const control = &session.controls.items[index];

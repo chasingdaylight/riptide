@@ -616,6 +616,28 @@ static void tabs(void) {
     done(&made);
 }
 
+// a progress bar without a range has 0 to 100, as Zig's row without one
+static const RiptideControl range_rows[] = {
+    {.kind = RIPTIDE_PROGRESSBAR, .x = 10, .y = 10, .width = 160, .height = 20, .value = 40},
+    {.kind = RIPTIDE_SLIDER, .x = 10, .y = 40, .width = 160, .height = 30, .minimum = -10, .maximum = 50, .value = 20},
+};
+static const RiptideFormDesc range_desc = {
+    .title = L"ranges", .width = 200, .height = 100, .controls = range_rows, .count = 2,
+};
+
+static void ranges(void) {
+    Made made;
+    if (!make(&made, &range_desc)) return;
+    HWND bar = made.controls[0], slider = made.controls[1];
+    CHECK(SendMessageW(bar, PBM_GETRANGE, TRUE, 0) == 0);
+    CHECK(SendMessageW(bar, PBM_GETRANGE, FALSE, 0) == 100);
+    CHECK(SendMessageW(bar, PBM_GETPOS, 0, 0) == 40);
+    CHECK(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0) == -10);
+    CHECK(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0) == 50);
+    CHECK(SendMessageW(slider, TBM_GETPOS, 0, 0) == 20);
+    done(&made);
+}
+
 static void closing(void) {
     Made made;
     if (!make(&made, &desc)) return;
@@ -642,6 +664,7 @@ int main(void) {
     keys();
     asked_to_close();
     tabs();
+    ranges();
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
     return failures;
 }

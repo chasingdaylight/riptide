@@ -144,6 +144,15 @@ static BOOL riptide_controls(RiptideForm *form) {
             TCITEMW item = {.mask = TCIF_TEXT, .pszText = (WCHAR *)row->pages[p]};
             if (SendMessageW(control, TCM_INSERTITEMW, (WPARAM)p, (LPARAM)&item) < 0) return FALSE;
         }
+        int maximum = row->minimum == 0 && row->maximum == 0 ? 100 : row->maximum;
+        if (row->kind == RIPTIDE_PROGRESSBAR) {
+            SendMessageW(control, PBM_SETRANGE32, (WPARAM)row->minimum, (LPARAM)maximum);
+            SendMessageW(control, PBM_SETPOS, (WPARAM)row->value, 0);
+        } else if (row->kind == RIPTIDE_SLIDER) {
+            SendMessageW(control, TBM_SETRANGEMIN, FALSE, (LPARAM)row->minimum);
+            SendMessageW(control, TBM_SETRANGEMAX, FALSE, (LPARAM)maximum);
+            SendMessageW(control, TBM_SETPOS, TRUE, (LPARAM)row->value);
+        }
     }
     // a tab control goes under the last control on its pages
     for (int i = 0; i < form->desc->count; i++) {

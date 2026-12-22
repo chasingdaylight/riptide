@@ -75,6 +75,10 @@ pub const Control = struct {
     /// of, `@backingInt(Control.NAME)`, and that page, counted from 1; 0 for none
     tab: u16 = 0,
     page: u16 = 0,
+    /// A progress bar's or slider's range and value; 0 to 0 is 0 to 100
+    minimum: i32 = 0,
+    maximum: i32 = 100,
+    value: i32 = 0,
     /// The events' handlers; a row that names none does nothing for the event
     click: ?Handler = null,
     change: ?Handler = null,
@@ -546,6 +550,15 @@ fn controls(form: *Instance) bool {
             item.mask = win32.TCIF_TEXT;
             item.pszText = @constCast(wide(&text, title) catch return false);
             if (win32.SendMessageW(hwnd.*, win32.TCM_INSERTITEMW, p, @bitCast(@intFromPtr(&item))) < 0) return false;
+        }
+        const maximum = if (row.minimum == 0 and row.maximum == 0) 100 else row.maximum;
+        if (row.kind == .progressbar) {
+            _ = win32.SendMessageW(hwnd.*, win32.PBM_SETRANGE32, @bitCast(@as(isize, row.minimum)), maximum);
+            _ = win32.SendMessageW(hwnd.*, win32.PBM_SETPOS, @bitCast(@as(isize, row.value)), 0);
+        } else if (row.kind == .slider) {
+            _ = win32.SendMessageW(hwnd.*, win32.TBM_SETRANGEMIN, 0, row.minimum);
+            _ = win32.SendMessageW(hwnd.*, win32.TBM_SETRANGEMAX, 0, maximum);
+            _ = win32.SendMessageW(hwnd.*, win32.TBM_SETPOS, 1, row.value);
         }
     }
     // a tab control goes under the last control on its pages

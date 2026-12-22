@@ -174,6 +174,8 @@ pub const Info = struct {
     /// Whether it sits along the bottom of the form, across it, at its own
     /// height, wherever its row puts it (a status bar)
     bottom: bool = false,
+    /// Whether it holds a value in a range (`minimum`, `maximum`, `value`)
+    ranged: bool = false,
     /// The size of a new control, in pixels at 96 DPI
     width: u16,
     height: u16,
@@ -245,9 +247,9 @@ const table = [_]Info{
     // CBS_DROPDOWNLIST
     .{ .label = "Combo box", .caption = false, .class = "COMBOBOX", .style = ws_tabstop | ws_vscroll | 0x0003, .events = &.{ .select, .got_focus, .lost_focus }, .flags = &.{.sorted}, .width = 160, .height = 200 },
     // PROGRESS_CLASS, from the common controls
-    .{ .label = "Progress bar", .caption = false, .class = "msctls_progress32", .style = 0, .width = 160, .height = 20 },
+    .{ .label = "Progress bar", .caption = false, .class = "msctls_progress32", .style = 0, .ranged = true, .width = 160, .height = 20 },
     // TRACKBAR_CLASS, from the common controls
-    .{ .label = "Slider", .caption = false, .class = "msctls_trackbar32", .style = ws_tabstop, .events = &.{.change}, .width = 160, .height = 30 },
+    .{ .label = "Slider", .caption = false, .class = "msctls_trackbar32", .style = ws_tabstop, .events = &.{.change}, .ranged = true, .width = 160, .height = 30 },
     // DATETIMEPICK_CLASS; its changes come as WM_NOTIFY
     .{ .label = "Date picker", .caption = false, .class = "SysDateTimePick32", .style = ws_tabstop, .events = &.{.change}, .width = 160, .height = 23 },
     // WC_LISTVIEW: LVS_REPORT, LVS_SINGLESEL, LVS_SHOWSELALWAYS

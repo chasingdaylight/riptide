@@ -117,6 +117,9 @@ const Writing = struct {
         }
         if (!std.mem.eql(u8, old.tab, new.tab)) try self.set(init, .tab, if (new.tab.len == 0) null else try self.value(.tab, new));
         if (old.page != new.page) try self.set(init, .page, if (new.page == 0) null else try self.value(.page, new));
+        if (old.minimum != new.minimum) try self.set(init, .minimum, if (new.minimum == 0) null else try self.value(.minimum, new));
+        if (old.maximum != new.maximum or old.minimum != new.minimum) try self.set(init, .maximum, if (self.omitsMaximum(new)) null else try self.value(.maximum, new));
+        if (old.value != new.value) try self.set(init, .value, if (new.value == 0) null else try self.value(.value, new));
         for (std.enums.values(kinds.Event)) |event| {
             const now = new.handlers.get(event);
             if (std.mem.eql(u8, old.handlers.get(event), now)) continue;
@@ -144,6 +147,9 @@ const Writing = struct {
             .page_count => w.print("{d}", .{c.pages.len}),
             .tab => literal.tab(w, language, c.tab),
             .page => w.print("{d}", .{c.page}),
+            .minimum => w.print("{d}", .{c.minimum}),
+            .maximum => w.print("{d}", .{c.maximum}),
+            .value => w.print("{d}", .{c.value}),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
             .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
@@ -228,6 +234,12 @@ const Writing = struct {
         try edits.append(self.arena, region);
     }
 
+    /// Whether the row leaves out its maximum of 100; C's only with a
+    /// minimum of 0, as its missing maximum is 0 otherwise
+    fn omitsMaximum(self: *const Writing, c: *const Form.Control) bool {
+        return c.maximum == 100 and (self.source.language == .zig or c.minimum == 0);
+    }
+
     /// A new control's row, in the order the designer writes fields
     fn newRow(self: *Writing, c: *const Form.Control) error{OutOfMemory}![]const u8 {
         var out: Writer.Allocating = .init(self.arena);
@@ -237,7 +249,7 @@ const Writing = struct {
             .c => w.print("[{s}] = {{ ", .{c.name}),
         }) catch return error.OutOfMemory;
         var first = true;
-        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .pages, .page_count, .tab, .page, .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character }) |f| {
+        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .pages, .page_count, .tab, .page, .minimum, .maximum, .value, .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character }) |f| {
             const omitted = switch (f) {
                 .text => c.text.len == 0,
                 inline .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => |flag| !c.flags.contains(@field(kinds.Flag, @tagName(flag))),
@@ -248,6 +260,9 @@ const Writing = struct {
                 .page_count => c.pages.len == 0 or self.source.language == .zig,
                 .tab => c.tab.len == 0,
                 .page => c.page == 0,
+                .minimum => c.minimum == 0,
+                .maximum => self.omitsMaximum(c),
+                .value => c.value == 0,
                 inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |e| c.handlers.get(@field(kinds.Event, @tagName(e))).len == 0,
                 else => false,
             };

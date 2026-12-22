@@ -274,6 +274,7 @@ pub const Reader = struct {
         var has_kind = false;
         var has_size: u2 = 0;
         var page_count: ?Node = null;
+        var has_maximum = false;
         for (fields.entries, values) |entry, value| switch (entry.field) {
             .kind => {
                 c.kind = try self.kind(value);
@@ -304,12 +305,20 @@ pub const Reader = struct {
             .page_count => page_count = value,
             .tab => c.tab = try read_pages.tab(self, value),
             .page => c.page = try self.number(u16, value),
+            .minimum => c.minimum = try self.number(i32, value),
+            .maximum => {
+                c.maximum = try self.number(i32, value);
+                has_maximum = true;
+            },
+            .value => c.value = try self.number(i32, value),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
             .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
         try read_pages.count(self, page_count, c.pages.len, node);
+        // C's missing maximum is 0, which the standard file takes as 100 with a minimum of 0
+        if (!has_maximum and self.language == .c and c.minimum != 0) c.maximum = 0;
         if (Form.controlProblem(&c)) |p| return self.fail(node, "{f}", .{p});
         return c;
     }
