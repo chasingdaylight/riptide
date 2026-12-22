@@ -40,6 +40,8 @@ pub const Stack = struct {
     rows: []const Row = &.{},
     /// Whether `rows` is all there is to have.
     done: bool = true,
+    /// The registers' generation `rows` were found at.
+    reg_gen: u64 = 0,
     tries: u32 = 0,
     selected: usize = 0,
 
@@ -69,28 +71,36 @@ pub const Stack = struct {
     }
 
     /// Finds the call stack of `thread` in `process`, without waiting: what
-    /// is there now, asked for again until all of it is.
+    /// is there now, asked for again until all of it is and the registers
+    /// it read were not a stale copy kept while the control thread ran.
     pub fn resolve(self: *Stack, e: *Engine, process: Handle, thread: Handle) Allocator.Error!void {
-        if (self.done) return;
+        const gen = e.ctrl.regGen();
+        if (self.done) {
+            if (gen == self.reg_gen) return;
+            self.tries = 0;
+        }
         self.tries += 1;
         _ = self.arena.reset(.retain_capacity);
         const got = try rows(e, self.arena.allocator(), process, thread);
         self.rows = got.rows;
-        self.done = got.complete or self.tries >= max_tries;
+        self.reg_gen = gen;
+        // the control thread ends each batch by moving the generation on
+        const fresh = e.ctrl.idle() and e.ctrl.regGen() == gen;
+        self.done = (got.complete and fresh) or self.tries >= max_tries;
     }
 };
 
 const Got = struct { rows: []const Row, complete: bool };
 
 /// The frames of `thread`'s call stack, in `arena`; not complete while the
-/// stack or a module's debug info is still coming.
+/// stack, a fresh one, or a module's debug info is still coming.
 fn rows(e: *Engine, arena: Allocator, process: Handle, thread: Handle) Allocator.Error!Got {
     var access: rstd.artifact.Access = .init(e.ctrl.gpa);
     defer access.close(e.ctrl.io);
     const cs = try call_stack.fromThread(e.ctrl, &access, thread, true, false, 0);
     if (cs.frames.len == 0) return .{ .rows = &.{}, .complete = false };
     const out = try arena.alloc(Row, cs.frames.len);
-    var complete = true;
+    var complete = !cs.stale;
     // the inlined frames of an unwound frame, counted from the first
     var inlined: u64 = 0;
     var unwind: ?u64 = null;

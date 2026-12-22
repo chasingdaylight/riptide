@@ -273,6 +273,13 @@ pub fn regBlock(c: *Ctrl, thread: Handle) Allocator.Error!RegBlock {
     return c.reg_cache.get(&c.dmn, thread, c.regGen());
 }
 
+/// Whether the control thread has handled every message pushed so far.
+pub fn idle(c: *Ctrl) bool {
+    c.msg_mutex.lockUncancelable(c.io);
+    defer c.msg_mutex.unlock(c.io);
+    return !c.busy and c.msgs.items.len == 0;
+}
+
 /// Waits up to `timeout_ns` until the control thread has handled every
 /// message pushed so far; false where it has not by then.
 pub fn waitIdle(c: *Ctrl, timeout_ns: u64) bool {
