@@ -39,28 +39,12 @@ fn valueOf(f: *Fixture, e: core.Eval) !core.Value {
     return (try bundles.valueEvalFromEval(&f.c, e)).value;
 }
 
-/// prog_scale stopped with `p` at a point {3, -4, 2.5} and an array of the
-/// squares of 0 to 7 at `heap + 0x100`.
-fn stopInScale(f: *Fixture, p: *Process, options: eval.scope.Options) !void {
-    p.setReg("rbp", s.stack);
-    try p.pokeInt(f.a(), u64, s.stack - 8, s.heap);
-    var point: [16]u8 = undefined;
-    std.mem.writeInt(i32, point[0..4], 3, .little);
-    std.mem.writeInt(i32, point[4..8], -4, .little);
-    std.mem.writeInt(u64, point[8..16], @bitCast(@as(f64, 2.5)), .little);
-    try p.poke(f.a(), s.heap, &point);
-    var squares: [4 * 8]u8 = undefined;
-    for (0..8) |i| std.mem.writeInt(u32, squares[i * 4 ..][0..4], @intCast(i * i), .little);
-    try p.poke(f.a(), s.heap + 0x100, &squares);
-    try s.stopWith(f, p, try s.ipIn(f, "prog_scale"), options);
-}
-
 test "the default expansion: members, elements by range, enum values" {
     var f: Fixture = undefined;
     try f.init(bins.prog_c_pdb, bins.prog_c_image, s.module_base);
     defer f.deinit();
     var p: Process = .{};
-    try stopInScale(&f, &p, .{});
+    try s.stopInScale(&f, &p, .{});
 
     // a struct's members, through a pointer to it
     const members = try expansion(&f, "p", null);
@@ -99,7 +83,7 @@ test "lenses: array, rows, omit, sequence, and a number lens" {
     try f.init(bins.prog_c_pdb, bins.prog_c_image, s.module_base);
     defer f.deinit();
     var p: Process = .{};
-    try stopInScale(&f, &p, .{});
+    try s.stopInScale(&f, &p, .{});
 
     const arr = try expansion(&f, "array((unsigned int *)0x500100, 8)", null);
     try testing.expectEqual(@as(usize, 8), arr.len);
@@ -155,7 +139,7 @@ test "type views apply to the types they match" {
     defer f.deinit();
     var p: Process = .{};
     const views = [_]eval.lenses.TypeView{.{ .pattern = "point", .expr = "y" }};
-    try stopInScale(&f, &p, .{ .type_views = &views });
+    try s.stopInScale(&f, &p, .{ .type_views = &views });
     try s.expectInt(&f, "*p", -4);
     try s.expectInt(&f, "raw(*p).x", 3);
 }
@@ -165,7 +149,7 @@ test "the debug log: tokens, tree, type and IR" {
     try f.init(bins.prog_c_pdb, bins.prog_c_image, s.module_base);
     defer f.deinit();
     var p: Process = .{};
-    try stopInScale(&f, &p, .{});
+    try s.stopInScale(&f, &p, .{});
     const log = try eval.debug_log.fromExprString(&f.c, f.a(), "p->x + 1");
     try testing.expect(std.mem.startsWith(u8, log, "`p->x + 1`\n    tokens:\n"));
     try testing.expect(std.mem.find(u8, log, "LeafIdentifier (`p`)") != null);

@@ -31,6 +31,16 @@ test {
     std.testing.refAllDecls(eval.types.expand);
     std.testing.refAllDecls(eval.types.lens_slice);
     std.testing.refAllDecls(eval.types.lens_list);
+    std.testing.refAllDecls(eval.viz.core);
+    std.testing.refAllDecls(eval.viz.View);
+    std.testing.refAllDecls(eval.viz.type_info);
+    std.testing.refAllDecls(eval.viz.blocks);
+    std.testing.refAllDecls(eval.viz.coords);
+    std.testing.refAllDecls(eval.viz.rows);
+    std.testing.refAllDecls(eval.viz.hresult);
+    std.testing.refAllDecls(eval.viz.leaf);
+    std.testing.refAllDecls(eval.viz.string_iter);
+    std.testing.refAllDecls(eval.viz.string_ptr);
     std.testing.refAllDecls(eval.ir.build);
     std.testing.refAllDecls(eval.ir.lower);
     std.testing.refAllDecls(eval.ir.location);
