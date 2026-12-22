@@ -71,12 +71,17 @@ pub const Fixture = struct {
         self.cache.deinit();
     }
 
-    pub fn step(self: *Fixture) !void {
+    /// A frame built; the commands it asks for wait.
+    pub fn build(self: *Fixture) !void {
         const ui = try self.h.begin();
         _ = try ui.push(.font, self.main);
         _ = try ui.push(.font_size, 11);
         try self.frame.build(ui, .{ .min = .{ .x = 2, .y = 40 }, .max = .{ .x = 398, .y = 270 } });
         try self.h.end();
+    }
+
+    pub fn step(self: *Fixture) !void {
+        try self.build();
         try self.frame.applyCommands();
     }
 
@@ -174,17 +179,22 @@ test "frame: dragging a boundary moves it, no panel under 50 pixels" {
     try testing.expectApproxEqAbs(50.0 / 396.0, f.right.pct_of_parent, 1e-4);
 }
 
-test "frame: the add button's menu opens a view in a new tab" {
+test "frame: the add button focuses its panel and asks for open_tab" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
     for (0..6) |_| try f.step();
-    try f.click(.left, (try f.box("+##add_new_tab_button_{d}", .{f.right.id})).rect.center());
-    for (0..6) |_| try f.step();
-    try f.click(.left, (try f.box("###cmd_c", .{})).rect.center());
-    try testing.expectEqual(@as(usize, 2), f.right.tabs.items.len);
-    try testing.expectEqualStrings("c", (f.right.selected_tab orelse return error.TestUnexpectedResult).view);
-    try testing.expectEqual(f.right, f.tree.focused);
+    const add = (try f.box("+##add_new_tab_button_{d}", .{f.right.id})).rect.center();
+    try f.h.moveMouse(add.x, add.y);
+    try f.step();
+    try f.h.press(.left);
+    try f.build();
+    const focus = f.queue.next() orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("focus_panel", focus.name);
+    const run = f.queue.next() orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(cmds.run_command.name, run.name);
+    try testing.expectEqualStrings(cmds.Lister.open_tab, run.regs.cmd_name);
+    try testing.expectEqual(f.right.id, run.regs.panel);
 }
 
 test "frame: a tab's menu runs a panel command" {

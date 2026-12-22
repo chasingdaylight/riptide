@@ -12,6 +12,7 @@ const std = @import("std");
 const commands = @import("commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
+const help_menu = @import("help_menu.zig");
 const ui = @import("../ui/__root__.zig");
 const views = @import("views.zig");
 const font = @import("rstd").rgl.font.cache;
@@ -33,12 +34,18 @@ pub const code_font_path = "C:\\Windows\\Fonts\\consola.ttf";
 
 pub const Fonts = struct { main: font.Tag, code: font.Tag };
 
-const Menu = struct { name: []const u8, items: []const []const u8 };
+/// A menu of commands, or one built by `custom`.
+const Menu = struct {
+    name: []const u8,
+    items: []const []const u8 = &.{},
+    custom: ?*const fn (*Frame, *State) core.Error!void = null,
+};
 const menus = [_]Menu{
     .{ .name = "File", .items = &commands.file_menu },
     .{ .name = "Window", .items = &commands.window_menu },
     .{ .name = "Panel", .items = &ui.panels.commands.panel_menu },
     .{ .name = "View", .items = &commands.view_menu },
+    .{ .name = "Help", .custom = help_menu.build },
 };
 
 fonts: Fonts,
@@ -49,6 +56,10 @@ tree: *panels.Tree,
 panel_frame: panels.Frame,
 queue: ui.commands.Queue,
 key_map: ui.commands.KeyMap,
+/// The palette, and the lister of views the add button opens.
+lister: ui.commands.Lister = .{},
+/// A binding being changed.
+rebind: ui.commands.Rebind = .{},
 /// Set while text is edited, for the next frame's keys (`text_edit_mode`).
 text_edit_mode: bool = false,
 /// Set by `exit`; the window closes.
@@ -73,6 +84,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.* = .{ .fonts = fonts, .tree = tree, .panel_frame = undefined, .queue = .init(gpa), .key_map = key_map };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
+    self.panel_frame.bindings = self.listerContext().bindings;
 }
 
 pub fn deinit(self: *Frame) void {
@@ -110,6 +122,10 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const bottom_bar: Bounds = .{ .min = .{ .x = window_rect.min.x, .y = window_dim.y - bar }, .max = window_rect.max };
     const content = (Bounds{ .min = .{ .x = window_rect.min.x, .y = top_bar.max.y + edge * 1.5 }, .max = .{ .x = window_rect.max.x, .y = bottom_bar.min.y } }).pad(-edge);
 
+    // first, as the reference builds its floating views, so it takes the events first
+    if (try self.lister.build(s, self.listerContext(), content, window_rect)) |name| try self.panel_frame.pushRun(name);
+    if (self.lister.open) self.text_edit_mode = true;
+    self.panel_frame.query_open = self.lister.open;
     try self.topBar(s, top_bar);
     try self.bottomBar(s, bottom_bar);
     try self.panel_frame.build(s, content);
@@ -121,8 +137,10 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
 pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Allocator.Error!void {
     var raw = events.*;
     events.* = .empty;
-    const hotkeys: ui.commands.dispatch.TextHotkeys = .{ .all = !self.text_edit_mode, .multiline = !self.text_edit_mode };
+    // text is edited one line at a time: Return stays bound (`text_edit_mode_multiline`)
+    const hotkeys: ui.commands.dispatch.TextHotkeys = .{ .all = !self.text_edit_mode, .multiline = true };
     self.text_edit_mode = false;
+    try self.rebind.consume(&self.key_map, &raw);
     try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);
     try self.runCommands(events, arena);
 }
@@ -136,6 +154,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         if (ui.commands.Spec.fromName(&commands.table, c.name)) |spec| if (spec.list_in_ui) {
             self.status = spec.display_name;
         };
+        if (self.lister.run(c)) continue;
         if (try self.panel_frame.run(c)) continue;
         if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.reset_to_default_panels))) {
             self.panel_frame.resetTree(try default_layout.build(self.panel_frame.gpa));
@@ -162,6 +181,15 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const bindings = try self.key_map.write(gpa);
     defer gpa.free(bindings);
     return std.mem.concat(gpa, u8, &.{ layout, bindings });
+}
+
+/// What the lister and binding buttons read and change.
+pub fn listerContext(self: *Frame) ui.commands.Lister.Context {
+    return .{
+        .bindings = .{ .key_map = &self.key_map, .specs = &commands.table, .rebind = &self.rebind },
+        .main_font = self.fonts.main,
+        .code_font = self.fonts.code,
+    };
 }
 
 /// The top bar: the menu names, each opening its menu below it.
@@ -229,6 +257,7 @@ fn menuKey(m: Menu) Key {
 
 /// A menu's buttons, its commands.
 fn menuContents(self: *Frame, s: *State, m: Menu) core.Error!void {
+    if (m.custom) |build_menu| return build_menu(self, s);
     try panels.menus.cmdListButtons(&self.panel_frame, s, m.items);
 }
 

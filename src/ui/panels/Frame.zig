@@ -35,14 +35,16 @@ user: ?*anyopaque = null,
 queue: *cmds.Queue,
 /// The program's table of commands, for the names menus show.
 specs: []const cmds.Spec,
+/// What the menus' binding buttons read and change; none without it.
+bindings: ?cmds.binding_buttons.Context = null,
 frames_alive: u64 = 0,
 /// The panels jump to their places instead of moving there once.
 layout_reset: bool = true,
 last_content: Bounds = .{},
-/// The panel whose add button opened the menu of views.
-add_menu_panel: Id = 0,
 /// The tab being dragged, if one is.
 drag: Drag = .{},
+/// A floating view, such as a lister, has the focus; no panel has it.
+query_open: bool = false,
 
 pub fn init(gpa: Allocator, tree: *Tree, rules: []const View.Rule, queue: *cmds.Queue, specs: []const cmds.Spec) Frame {
     return .{ .gpa = gpa, .tree = tree, .rules = rules, .states = .init(gpa), .queue = queue, .specs = specs };
@@ -116,7 +118,6 @@ pub fn build(self: *Frame, ui: *State, content: Bounds) core.Error!void {
         while (it) |p| : (it = p.nextPre(self.tree.root)) try leaf.build(self, ui, content, p, changing);
     }
     try menus.tabMenu(self, ui);
-    try menus.addTabMenu(self, ui);
     self.drag.endFrame(ui);
 }
 

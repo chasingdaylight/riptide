@@ -13,6 +13,7 @@
 //! button, which edits a tab's settings, is not here.
 
 const std = @import("std");
+const cmds = @import("../commands/__root__.zig");
 const core = @import("../core/__root__.zig");
 const draw = @import("rstd").rgl.drawlist;
 const leaf = @import("leaf.zig");
@@ -274,13 +275,17 @@ fn addButton(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: 
     const sig = ui.signalFromBox(box);
     if (sig.pressed()) {
         try frame.push(.focus_panel, .{ .panel = panel.id });
-        menus.openAddTabMenu(frame, ui, box, panel.id);
+        try frame.queue.push(cmds.run_command.name, .{ .cmd_name = cmds.Lister.open_tab, .panel = panel.id });
     }
     if (sig.hovering() and !ui.anyCtxMenuIsOpen()) {
         try ui.tooltipBegin();
         ui.tooltip_anchor_key = box.key;
+        _ = try ui.setNext(.pref_width, .childrenSum(1));
+        _ = try ui.rowBegin();
         _ = try ui.setNext(.pref_width, .textDim(10, 1));
         _ = try ui.buildBoxFromString(flag.draw_text, "Open New Tab");
+        if (frame.bindings) |ctx| try cmds.binding_buttons.bindingButtons(ui, ctx, cmds.Lister.open_tab, "", 1, .{ .no_edit = true });
+        _ = ui.rowEnd();
         try ui.tooltipEnd();
     }
 }

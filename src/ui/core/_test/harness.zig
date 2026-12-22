@@ -1,5 +1,5 @@
-//! Test helpers: a state with a window of 400 by 300 pixels, frames 16 ms
-//! apart, and events pushed for the next frame.
+//! Test helpers: a state with a window of 400 by 300 pixels unless set,
+//! frames 16 ms apart, and events pushed for the next frame.
 
 const std = @import("std");
 const core = @import("../__root__.zig");
@@ -21,6 +21,8 @@ pub const Harness = struct {
     icon_info: core.IconInfo = .{},
     clipboard: ?[]const u8 = null,
     input: core.FrameInput = undefined,
+    /// The window's client size.
+    size: PointF32 = .{ .x = 400, .y = 300 },
 
     pub fn init(cache: ?*font.Cache) Harness {
         return .{ .state = .init(testing.allocator, cache), .events_arena = .init(testing.allocator) };
@@ -69,7 +71,7 @@ pub const Harness = struct {
                 .scroll_animation_rate = 0.5,
             },
             .animation_dt = 1.0 / 60.0,
-            .client_rect = .{ .max = .{ .x = 400, .y = 300 } },
+            .client_rect = .{ .max = self.size },
             .mouse = self.mouse,
             .mouse_buttons_down = self.buttons,
             .now_us = self.now_us,
