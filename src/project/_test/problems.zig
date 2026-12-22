@@ -43,6 +43,7 @@ test "problems: escapes are taken out, paths made absolute against the root" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
+    // cspell:ignore merror mbad
     const text = "\x1b[1msrc/m.zig:1:2: \x1b[31merror: \x1b[0m\x1b[1mbad\x1b[0m\nnoise\nC:\\abs\\n.c:3:4: note: here\n";
     var out: std.ArrayList(problems.Problem) = .empty;
     try problems.parse(a, text, "C:\\root", &out);
