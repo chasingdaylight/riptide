@@ -97,3 +97,21 @@ pub fn setAlignment(session: *Session, index: usize, alignment: kinds.Alignment)
     control.alignment = alignment;
     try session.commitKept();
 }
+
+/// Sets the sides of the form the control at `index` keeps to
+pub fn setAnchor(session: *Session, index: usize, anchor: kinds.Anchor) error{ PlacesItself, OutOfMemory }!void {
+    const control = &session.controls.items[index];
+    if (std.meta.eql(control.anchor, anchor)) return;
+    if (control.kind.info().bottom) return error.PlacesItself;
+    control.anchor = anchor;
+    try session.commitKept();
+}
+
+/// Sets the edge the control at `index` is docked at, or none
+pub fn setDock(session: *Session, index: usize, dock: kinds.Dock) error{ PlacesItself, OutOfMemory }!void {
+    const control = &session.controls.items[index];
+    if (control.dock == dock) return;
+    if (control.kind.info().bottom) return error.PlacesItself;
+    control.dock = dock;
+    try session.commitKept();
+}

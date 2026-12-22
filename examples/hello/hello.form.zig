@@ -21,11 +21,11 @@ pub const form: riptide_form.Form = .{
     },
     .controls = &.{
         .{ .kind = .label, .text = "Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
-        .{ .kind = .textbox, .x = 100, .y = 17, .width = 224, .height = 23, .change = handlers.greet },
+        .{ .kind = .textbox, .x = 100, .y = 17, .width = 224, .height = 23, .anchor = .{ .left = true, .right = true }, .change = handlers.greet },
         // read when the name changes; a click alone does nothing
         .{ .kind = .checkbox, .text = "In capitals", .x = 100, .y = 50, .width = 120, .height = 20 },
         .{ .kind = .label, .text = "Hello!", .x = 16, .y = 84, .width = 308, .height = 20, .alignment = .center },
-        .{ .kind = .button, .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .click = handlers.close },
+        .{ .kind = .button, .text = "Close", .x = 236, .y = 110, .width = 88, .height = 26, .anchor = .{ .right = true, .bottom = true }, .click = handlers.close },
     },
     .tab_order = riptide_form.tabOrder(Control, &.{ .prompt, .name, .loud, .greeting, .close }),
 };

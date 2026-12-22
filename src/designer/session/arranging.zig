@@ -5,6 +5,7 @@ const std = @import("std");
 const Session = @import("../Session.zig");
 const arrange = @import("../arrange.zig");
 const geometry = @import("../geometry.zig");
+const layout = @import("../../form/layout.zig");
 const ordering = @import("ordering.zig");
 
 /// Puts the control at `index` where `r` says
@@ -14,9 +15,11 @@ pub fn place(session: *Session, index: usize, r: geometry.Rect) error{OutOfMemor
 }
 
 /// Keeps each control that sits along the bottom of the form (a status
-/// bar) there, across it, at its kind's height, as the program shows it
-pub fn keepAtBottom(session: *Session) void {
+/// bar) there, across it, at its kind's height, and each docked control
+/// where docking puts it at the form's size, as the program shows them
+pub fn keepPlaced(session: *Session) void {
     const form = &session.form;
+    var room: layout.Rect = .{ .x = 0, .y = 0, .width = form.width, .height = form.height };
     for (session.controls.items) |*c| {
         const info = c.kind.info();
         if (!info.bottom) continue;
@@ -24,6 +27,15 @@ pub fn keepAtBottom(session: *Session) void {
         c.width = form.width;
         c.x = 0;
         c.y = std.math.lossyCast(i16, @as(i32, form.height) - info.height);
+        room.height = @max(room.height - info.height, 0);
+    }
+    for (session.controls.items) |*c| {
+        if (c.dock == .none) continue;
+        const r = layout.docked(&room, .{ .x = c.x, .y = c.y, .width = c.width, .height = c.height }, c.dock);
+        c.x = std.math.lossyCast(i16, r.x);
+        c.y = std.math.lossyCast(i16, r.y);
+        c.width = std.math.lossyCast(u16, r.width);
+        c.height = std.math.lossyCast(u16, r.height);
     }
 }
 

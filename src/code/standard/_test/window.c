@@ -245,6 +245,71 @@ static void status_bar(void) {
     done(&made);
 }
 
+// A form whose controls follow its edges: kept, anchored, docked, and a status bar
+static const RiptideControl layout_rows[] = {
+    {.kind = RIPTIDE_LABEL, .text = L"kept", .x = 120, .y = 10, .width = 60, .height = 20},
+    {.kind = RIPTIDE_BUTTON, .text = L"OK", .x = 210, .y = 140, .width = 80, .height = 26, .anchor = RIPTIDE_ANCHOR_RIGHT | RIPTIDE_ANCHOR_BOTTOM},
+    {.kind = RIPTIDE_TEXTBOX, .x = 120, .y = 40, .width = 170, .height = 23, .anchor = RIPTIDE_ANCHOR_LEFT | RIPTIDE_ANCHOR_RIGHT},
+    {.kind = RIPTIDE_LABEL, .text = L"middle", .x = 120, .y = 80, .width = 60, .height = 20, .anchor = RIPTIDE_ANCHOR_NONE},
+    {.kind = RIPTIDE_LISTBOX, .x = 0, .y = 0, .width = 100, .height = 100, .dock = RIPTIDE_DOCK_LEFT},
+    {.kind = RIPTIDE_STATUSBAR, .text = L"Ready", .x = 0, .y = 178, .width = 300, .height = 22},
+};
+
+static const RiptideFormDesc layout_desc = {
+    .title = L"layout",
+    .width = 300,
+    .height = 200,
+    .controls = layout_rows,
+    .count = 6,
+};
+
+static int scaled(int value, UINT dpi) {
+    return MulDiv(value, (int)dpi, 96);
+}
+
+static RECT scaled_rect(UINT dpi, int x, int y, int w, int h) {
+    RECT r = {scaled(x, dpi), scaled(y, dpi), scaled(x, dpi) + scaled(w, dpi), scaled(y, dpi) + scaled(h, dpi)};
+    return r;
+}
+
+static void layout(void) {
+    Made made;
+    if (!make(&made, &layout_desc)) return;
+    UINT dpi = GetDpiForWindow(made.form.hwnd);
+    // as designed, but the docked list, which takes the left edge above the status bar
+    RECT ok = scaled_rect(dpi, 210, 140, 80, 26);
+    RECT at = place(&made, 1);
+    CHECK(EqualRect(&at, &ok));
+    RECT bar;
+    GetWindowRect(made.controls[5], &bar);
+    int bar_height = bar.bottom - bar.top;
+    RECT list = {0, 0, scaled(100, dpi), scaled(200, dpi) - bar_height};
+    at = place(&made, 4);
+    CHECK(EqualRect(&at, &list));
+    // 100 pixels wider and 60 taller
+    RECT rect = {0, 0, scaled(300, dpi) + 100, scaled(200, dpi) + 60};
+    AdjustWindowRectExForDpi(&rect, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_CONTROLPARENT, dpi);
+    SetWindowPos(made.form.hwnd, NULL, -30000, -30000, rect.right - rect.left, rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT kept = scaled_rect(dpi, 120, 10, 60, 20);
+    at = place(&made, 0);
+    CHECK(EqualRect(&at, &kept));
+    OffsetRect(&ok, 100, 60);
+    at = place(&made, 1);
+    CHECK(EqualRect(&at, &ok));
+    RECT name = scaled_rect(dpi, 120, 40, 170, 23);
+    name.right += 100;
+    at = place(&made, 2);
+    CHECK(EqualRect(&at, &name));
+    RECT middle = scaled_rect(dpi, 120, 80, 60, 20);
+    OffsetRect(&middle, 50, 30);
+    at = place(&made, 3);
+    CHECK(EqualRect(&at, &middle));
+    list.bottom += 60;
+    at = place(&made, 4);
+    CHECK(EqualRect(&at, &list));
+    done(&made);
+}
+
 // Where Windows puts a window asked to take `rect`: at its corner, no larger
 // than the largest window the screen allows (SM_CXMAXTRACK)
 static RECT placed(HWND hwnd, RECT rect) {
@@ -480,6 +545,7 @@ int main(void) {
     events();
     dpi_change();
     status_bar();
+    layout();
     minimum();
     menu();
     shortcuts();

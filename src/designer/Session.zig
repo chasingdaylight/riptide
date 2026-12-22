@@ -69,6 +69,8 @@ pub const formHandler = properties.formHandler;
 pub const setFormHandler = properties.setFormHandler;
 pub const setFlag = properties.setFlag;
 pub const setAlignment = properties.setAlignment;
+pub const setAnchor = properties.setAnchor;
+pub const setDock = properties.setDock;
 
 /// A session on a copy of `form`, which is taken as its file holds it. Its
 /// controls keep their IDs, which a new control's never repeat.
@@ -90,6 +92,7 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
         try session.controls.append(arena, copy);
         session.next_id = @max(session.next_id, control.id + 1);
     }
+    arranging.keepPlaced(&session);
     session.history = try .init(gpa, &session.current());
     return session;
 }
@@ -180,7 +183,7 @@ pub fn mark(session: *Session) error{OutOfMemory}!void {
 
 /// Records the form as a step, unless a step is open or nothing changed
 pub fn commit(session: *Session) error{OutOfMemory}!void {
-    arranging.keepAtBottom(session);
+    arranging.keepPlaced(session);
     if (session.open > 0 or session.recorded()) return;
     const form = session.current();
     try session.history.record(session.gpa, &form, session.before.items, session.selection.items.items);

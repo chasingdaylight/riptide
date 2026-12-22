@@ -7,6 +7,7 @@ const std = @import("std");
 const Form = @import("../form/Form.zig");
 const geometry = @import("geometry.zig");
 const kinds = @import("../form/kinds.zig");
+const layout = @import("../form/layout.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -24,6 +25,8 @@ pub const Child = struct {
     y: i32,
     width: i32,
     height: i32,
+    anchor: kinds.Anchor,
+    dock: kinds.Dock,
 };
 
 pub const Plan = struct {
@@ -58,6 +61,8 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
             .y = geometry.scale(control.y, dpi),
             .width = geometry.scale(control.width, dpi),
             .height = geometry.scale(control.height, dpi),
+            .anchor = control.anchor,
+            .dock = control.dock,
         };
     }
     return .{
@@ -70,6 +75,23 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
         .tab_order = try tabOrder(arena, form),
         .menu = form.menu,
     };
+}
+
+/// Where the children go in a client area `width` by `height`, above status
+/// bars `bottom` high: in `out`, one per child; null for those that stay
+/// where they are made (status bars, which place themselves, and the ones
+/// neither anchored nor docked)
+pub fn layOut(p: *const Plan, width: i32, height: i32, bottom: i32, out: []?layout.Rect) void {
+    var room: layout.Rect = .{ .x = 0, .y = 0, .width = width, .height = @max(height - bottom, 0) };
+    for (p.children, out) |child, *r| {
+        const made: layout.Rect = .{ .x = child.x, .y = child.y, .width = child.width, .height = child.height };
+        r.* = if (child.kind.info().bottom or (child.dock == .none and child.anchor.isDefault()))
+            null
+        else if (child.dock != .none)
+            layout.docked(&room, made, child.dock)
+        else
+            layout.anchored(made, child.anchor, width - p.width, height - p.height);
+    }
 }
 
 // the places in the table of the controls the tab order names, in its order

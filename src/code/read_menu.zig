@@ -53,7 +53,7 @@ fn level(reader: *Reader, out: *std.ArrayList(menu.Item), value: Node, count: ?N
     try countOf(reader, count, nodes.len, at, depth);
     for (nodes) |node| {
         var values: []const Node = undefined;
-        const init = try reader.init(try fieldsOf(reader, node, "a menu item"), "a menu item", &values);
+        const init = try reader.init(try reader.structOf(node, "a menu item"), "a menu item", &values);
         var item: menu.Item = .{ .depth = depth };
         var sub: ?Node = null;
         var sub_count: ?Node = null;
@@ -76,18 +76,10 @@ fn level(reader: *Reader, out: *std.ArrayList(menu.Item), value: Node, count: ?N
     }
 }
 
-/// The node whose children are the braces of the struct literal `node`
-fn fieldsOf(reader: *Reader, node: Node, what: []const u8) read.Error!Node {
-    return switch (reader.language) {
-        .zig => if (syntax.is(node, "anonymous_struct_initializer")) childOf(node, "initializer_list") orelse reader.fail(node, "{s} is a struct literal, .{{ ... }}", .{what}) else reader.fail(node, "{s} is a struct literal, .{{ ... }}, not {s}", .{ what, reader.text(node) }),
-        .c => if (syntax.is(node, "initializer_list")) node else reader.fail(node, "{s} is in braces, {{ ... }}, not {s}", .{ what, reader.text(node) }),
-    };
-}
-
 /// A shortcut: its key, and whether Ctrl, Shift and Alt are held
 fn shortcutOf(reader: *Reader, node: Node) read.Error!keys.Shortcut {
     var values: []const Node = undefined;
-    const init = try reader.init(try fieldsOf(reader, node, "a shortcut"), "a shortcut", &values);
+    const init = try reader.init(try reader.structOf(node, "a shortcut"), "a shortcut", &values);
     var out: keys.Shortcut = .{};
     for (init.entries, values) |entry, v| switch (entry.field) {
         .key => out.key = literal.readKey(reader.language, reader.text(v)) catch return reader.fail(v, "no key is named {s}", .{reader.text(v)}),
@@ -127,13 +119,4 @@ fn countOf(reader: *Reader, count: ?Node, len: usize, at: Node, depth: u8) read.
     }
     const node = count orelse return reader.fail(at, "the menu has its count, .{s} = {d}", .{ field, len });
     if (try reader.number(u32, node) != len) return reader.fail(node, "the menu's count of its items is {d}: .{s} = {d}", .{ len, field, len });
-}
-
-/// The first named child of `node` of the grammar's type `name`
-fn childOf(node: Node, name: []const u8) ?Node {
-    for (0..ts.ts_node_named_child_count(node)) |i| {
-        const c = ts.ts_node_named_child(node, @intCast(i));
-        if (syntax.is(c, name)) return c;
-    }
-    return null;
 }

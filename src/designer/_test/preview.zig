@@ -1,6 +1,7 @@
 const std = @import("std");
 
 const Form = @import("../../form/Form.zig");
+const layout = @import("../../form/layout.zig");
 const preview = @import("../preview.zig");
 
 const testing = std.testing;
@@ -70,4 +71,22 @@ test "preview: a form with no tab order of its own has none in the preview" {
     const p = try preview.plan(arena.allocator(), &plain, 96);
     try testing.expectEqual(0, p.tab_order.len);
     try testing.expectEqual(.{ 300, 200 }, .{ p.width, p.height });
+}
+
+test "preview: anchored and docked controls follow the window's size" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const docked: Form = .{ .width = 300, .height = 200, .controls = &.{
+        .{ .id = 1, .kind = .label, .name = "kept", .x = 10, .y = 10, .width = 80, .height = 20 },
+        .{ .id = 2, .kind = .button, .name = "ok", .x = 200, .y = 160, .width = 80, .height = 26, .anchor = .{ .right = true, .bottom = true } },
+        .{ .id = 3, .kind = .listbox, .name = "list", .x = 0, .y = 0, .width = 100, .height = 178, .dock = .left },
+        .{ .id = 4, .kind = .statusbar, .name = "bar", .x = 0, .y = 178, .width = 300, .height = 22 },
+    } };
+    const p = try preview.plan(arena.allocator(), &docked, 96);
+    var places: [4]?layout.Rect = undefined;
+    preview.layOut(&p, 400, 250, 22, &places);
+    try testing.expectEqual(null, places[0]);
+    try testing.expectEqual(layout.Rect{ .x = 300, .y = 210, .width = 80, .height = 26 }, places[1]);
+    try testing.expectEqual(layout.Rect{ .x = 0, .y = 0, .width = 100, .height = 228 }, places[2]);
+    try testing.expectEqual(null, places[3]);
 }

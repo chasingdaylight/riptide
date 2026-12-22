@@ -311,6 +311,62 @@ test "a status bar keeps along the bottom as the form is sized" {
     _ = try made.done();
 }
 
+/// A form whose controls follow its edges: kept, anchored, docked, and a status bar
+const layout_desc: riptide_form.Form = .{
+    .title = "layout",
+    .width = 300,
+    .height = 200,
+    .controls = &.{
+        .{ .kind = .label, .text = "kept", .x = 120, .y = 10, .width = 60, .height = 20 },
+        .{ .kind = .button, .text = "OK", .x = 210, .y = 140, .width = 80, .height = 26, .anchor = .{ .right = true, .bottom = true } },
+        .{ .kind = .textbox, .x = 120, .y = 40, .width = 170, .height = 23, .anchor = .{ .left = true, .right = true } },
+        .{ .kind = .label, .text = "middle", .x = 120, .y = 80, .width = 60, .height = 20, .anchor = .{ .none = true } },
+        .{ .kind = .listbox, .x = 0, .y = 0, .width = 100, .height = 100, .dock = .left },
+        .{ .kind = .statusbar, .text = "Ready", .x = 0, .y = 178, .width = 300, .height = 22 },
+    },
+};
+
+/// The rectangle of the control at `i` in the form's client area
+fn placeAt(made: *const Made, i: usize) win32.RECT {
+    var rect: win32.RECT = undefined;
+    _ = win32.GetWindowRect(made.controls[i], &rect);
+    _ = win32.MapWindowPoints(null, made.form.hwnd, @ptrCast(&rect), 2);
+    return rect;
+}
+
+test "anchored and docked controls follow the form's size" {
+    var made: Made = undefined;
+    try made.make(&layout_desc);
+    const dpi = win32.GetDpiForWindow(made.form.hwnd);
+    const s = struct {
+        fn rect(d: u32, x: i32, y: i32, w: i32, h: i32) win32.RECT {
+            return .{ .left = scaled(x, d), .top = scaled(y, d), .right = scaled(x, d) + scaled(w, d), .bottom = scaled(y, d) + scaled(h, d) };
+        }
+    };
+    // as designed, but the docked list, which takes the left edge above the status bar
+    try testing.expectEqual(s.rect(dpi, 210, 140, 80, 26), placeAt(&made, 1));
+    var bar: win32.RECT = undefined;
+    _ = win32.GetWindowRect(made.controls[5], &bar);
+    const bar_height = bar.bottom - bar.top;
+    try testing.expectEqual(win32.RECT{ .left = 0, .top = 0, .right = scaled(100, dpi), .bottom = scaled(200, dpi) - bar_height }, placeAt(&made, 4));
+    // 100 pixels wider and 60 taller
+    var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scaled(300, dpi) + 100, .bottom = scaled(200, dpi) + 60 };
+    _ = win32.AdjustWindowRectExForDpi(&rect, win32.WS_OVERLAPPEDWINDOW, 0, win32.WS_EX_CONTROLPARENT, dpi);
+    _ = win32.SetWindowPos(made.form.hwnd, null, -30000, -30000, rect.right - rect.left, rect.bottom - rect.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    try testing.expectEqual(s.rect(dpi, 120, 10, 60, 20), placeAt(&made, 0));
+    var ok = s.rect(dpi, 210, 140, 80, 26);
+    _ = win32.OffsetRect(&ok, 100, 60);
+    try testing.expectEqual(ok, placeAt(&made, 1));
+    var name = s.rect(dpi, 120, 40, 170, 23);
+    name.right += 100;
+    try testing.expectEqual(name, placeAt(&made, 2));
+    var middle = s.rect(dpi, 120, 80, 60, 20);
+    _ = win32.OffsetRect(&middle, 50, 30);
+    try testing.expectEqual(middle, placeAt(&made, 3));
+    try testing.expectEqual(win32.RECT{ .left = 0, .top = 0, .right = scaled(100, dpi), .bottom = scaled(200, dpi) + 60 - bar_height }, placeAt(&made, 4));
+    _ = try made.done();
+}
+
 test "the window is kept no smaller than the form's minimum" {
     var made: Made = undefined;
     try made.make(&desc);

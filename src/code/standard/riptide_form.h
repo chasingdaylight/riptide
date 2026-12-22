@@ -33,6 +33,29 @@ typedef enum RiptideAlignment {
     RIPTIDE_RIGHT,
 } RiptideAlignment;
 
+// The sides of the form a control keeps its distance to as the form is
+// resized, joined with |, as Windows Forms has them; 0 is left and top. An
+// axis with no side named keeps its start, or with RIPTIDE_ANCHOR_NONE its
+// place in proportion; both sides of an axis stretch the control along it.
+enum RiptideAnchor {
+    RIPTIDE_ANCHOR_LEFT = 1,
+    RIPTIDE_ANCHOR_TOP = 2,
+    RIPTIDE_ANCHOR_RIGHT = 4,
+    RIPTIDE_ANCHOR_BOTTOM = 8,
+    RIPTIDE_ANCHOR_NONE = 16,
+};
+
+// The edge of the form a control sticks to, across it, or the room it fills;
+// docked controls take their room in the table's order
+typedef enum RiptideDock {
+    RIPTIDE_DOCK_NONE,
+    RIPTIDE_DOCK_TOP,
+    RIPTIDE_DOCK_BOTTOM,
+    RIPTIDE_DOCK_LEFT,
+    RIPTIDE_DOCK_RIGHT,
+    RIPTIDE_DOCK_FILL,
+} RiptideDock;
+
 typedef struct RiptideForm RiptideForm;
 
 // A function that handles an event of a form's control
@@ -60,6 +83,9 @@ typedef struct RiptideControl {
     bool sorted;
     // a label's
     RiptideAlignment alignment;
+    // how it follows the form's edges when the form is resized: RIPTIDE_ANCHOR_ flags
+    unsigned anchor;
+    RiptideDock dock;
     // the events' handlers; a row that names none does nothing for the event
     RiptideHandler click;
     RiptideHandler change;

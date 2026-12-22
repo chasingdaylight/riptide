@@ -108,6 +108,8 @@ const Writing = struct {
             if (old.flags.contains(flag) != on) try self.set(init, flagField(flag), if (on) try self.value(flagField(flag), new) else null);
         }
         if (old.alignment != new.alignment) try self.set(init, .alignment, if (new.alignment == .left) null else try self.value(.alignment, new));
+        if (!std.meta.eql(old.anchor, new.anchor)) try self.set(init, .anchor, if (new.anchor.isDefault()) null else try self.value(.anchor, new));
+        if (old.dock != new.dock) try self.set(init, .dock, if (new.dock == .none) null else try self.value(.dock, new));
         for (std.enums.values(kinds.Event)) |event| {
             const now = new.handlers.get(event);
             if (std.mem.eql(u8, old.handlers.get(event), now)) continue;
@@ -129,8 +131,10 @@ const Writing = struct {
             .height => w.print("{d}", .{c.height}),
             .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => literal.boolean(w, true),
             .alignment => literal.tag(w, language, c.alignment),
+            .anchor => literal.anchor(w, language, c.anchor),
+            .dock => literal.dock(w, language, c.dock),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
-            .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
+            .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }
@@ -222,11 +226,13 @@ const Writing = struct {
             .c => w.print("[{s}] = {{ ", .{c.name}),
         }) catch return error.OutOfMemory;
         var first = true;
-        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .click, .change, .select, .double_click, .got_focus, .lost_focus }) |f| {
+        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .click, .change, .select, .double_click, .got_focus, .lost_focus }) |f| {
             const omitted = switch (f) {
                 .text => c.text.len == 0,
                 inline .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => |flag| !c.flags.contains(@field(kinds.Flag, @tagName(flag))),
                 .alignment => c.alignment == .left,
+                .anchor => c.anchor.isDefault(),
+                .dock => c.dock == .none,
                 inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |e| c.handlers.get(@field(kinds.Event, @tagName(e))).len == 0,
                 else => false,
             };

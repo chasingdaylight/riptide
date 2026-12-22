@@ -82,13 +82,14 @@ test "settings written: turned on, off, and in a new row" {
         added.id = 99;
         added.name = if (zig) "notes" else "HELLO_NOTES";
         added.flags = .initMany(&.{ .multiline, .disabled });
+        added.anchor = .{};
         added.handlers = .initFill("");
         form.controls = try std.mem.concat(a, Form.Control, &.{ controls, &.{added} });
         if (form.tab_order) |ids| form.tab_order = try std.mem.concat(a, u32, &.{ ids, &.{99} });
         const texts = try write.write(a, &source, &form);
         const body = texts[0];
-        try testing.expect(std.mem.find(u8, body, ".height = 23, .read_only = true, .change =") != null);
-        try testing.expect(std.mem.find(u8, body, ".height = 26, .default_button = true, .click =") != null);
+        try testing.expect(std.mem.find(u8, body, ".height = 23, .read_only = true, .anchor =") != null);
+        try testing.expect(std.mem.find(u8, body, ".height = 26, .default_button = true, .anchor =") != null);
         try testing.expect(std.mem.find(u8, body, ".alignment =") == null);
         try testing.expect(std.mem.find(u8, body, ".height = 23, .disabled = true, .multiline = true }") != null);
         const back = try files.update(a, &source, &form);

@@ -177,6 +177,49 @@ pub const Reader = struct {
         }
     }
 
+    /// The node whose children are the braces of the struct literal `node`
+    pub fn structOf(self: *Reader, node: Node, what: []const u8) Error!Node {
+        return switch (self.language) {
+            .zig => if (syntax.is(node, "anonymous_struct_initializer")) syntax.childOf(node, "initializer_list") orelse self.fail(node, "{s} is a struct literal, .{{ ... }}", .{what}) else self.fail(node, "{s} is a struct literal, .{{ ... }}, not {s}", .{ what, self.text(node) }),
+            .c => if (syntax.is(node, "initializer_list")) node else self.fail(node, "{s} is in braces, {{ ... }}, not {s}", .{ what, self.text(node) }),
+        };
+    }
+
+    /// An anchor: Zig's `.{ .right = true, .bottom = true }`, C's
+    /// `RIPTIDE_ANCHOR_RIGHT | RIPTIDE_ANCHOR_BOTTOM` or 0
+    fn anchor(self: *Reader, node: Node) Error!kinds.Anchor {
+        var out: kinds.Anchor = .{};
+        switch (self.language) {
+            .zig => {
+                var values: []const Node = undefined;
+                const literal_fields = try self.init(try self.structOf(node, "an anchor"), "an anchor", &values);
+                for (literal_fields.entries, values) |entry, v| switch (entry.field) {
+                    inline .left, .top, .right, .bottom, .none => |f| @field(out, @tagName(f)) = try self.boolean(v),
+                    else => return self.fail(v, "an anchor has no field \"{t}\"", .{entry.field}),
+                };
+            },
+            .c => if (!std.mem.eql(u8, self.text(node), "0")) try self.cAnchor(node, &out),
+        }
+        return out;
+    }
+
+    // C: the flags of an anchor joined by `|`
+    fn cAnchor(self: *Reader, node: Node, out: *kinds.Anchor) Error!void {
+        if (syntax.is(node, "binary_expression")) {
+            const op = syntax.field(node, "operator") orelse return self.fail(node, "an anchor is its sides joined by |", .{});
+            if (!std.mem.eql(u8, self.text(op), "|")) return self.fail(node, "an anchor is its sides joined by |, not {s}", .{self.text(op)});
+            for ([_][]const u8{ "left", "right" }) |side| {
+                const part = syntax.field(node, side) orelse return self.fail(node, "an anchor is its sides joined by |", .{});
+                try self.cAnchor(part, out);
+            }
+            return;
+        }
+        const flag = literal.readAnchorFlag(self.text(node)) catch return self.fail(node, "an anchor is " ++ literal.anchor_prefix ++ "LEFT, TOP, RIGHT, BOTTOM or NONE joined by |, not {s}", .{self.text(node)});
+        switch (flag) {
+            inline else => |f| @field(out, @tagName(f)) = true,
+        }
+    }
+
     pub fn string(self: *Reader, node: Node) Error![]const u8 {
         const string_type = switch (self.language) {
             .zig => "string",
@@ -253,8 +296,10 @@ pub const Reader = struct {
             .default_button => c.flags.setPresent(.default_button, try self.boolean(value)),
             .sorted => c.flags.setPresent(.sorted, try self.boolean(value)),
             .alignment => c.alignment = literal.readTag(kinds.Alignment, self.language, self.text(value)) catch return self.fail(value, "an alignment is left, center or right, not {s}", .{self.text(value)}),
+            .anchor => c.anchor = try self.anchor(value),
+            .dock => c.dock = literal.readDock(self.language, self.text(value)) catch return self.fail(value, "a dock is none, top, bottom, left, right or fill, not {s}", .{self.text(value)}),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
-            .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
