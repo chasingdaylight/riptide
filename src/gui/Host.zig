@@ -38,8 +38,6 @@ drag: ?surface_file.Drag = null,
 band: ?surface_file.Band = null,
 /// The design's count of changes the surface last showed
 seen: u64 = 0,
-/// A press takes the keyboard to the form; without it the parent keeps it
-takes_focus: bool = false,
 /// Called once the surface changed the form or its selection, or the tool
 on_change: *const fn (*Host) void,
 /// Where the surface is placed in its parent
