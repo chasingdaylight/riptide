@@ -12,13 +12,14 @@ const ui_window = @import("gui/ui_window.zig");
 const version = @import("build_options").version;
 
 const usage =
-    \\Usage: riptide [--user FILE] [NAME.form.zig | NAME.form.c]
+    \\Usage: riptide [--user FILE] [FOLDER] [NAME.form.zig | NAME.form.c]
     \\       riptide check FORM...
     \\       riptide init --lang c|zig [DIR]
     \\       riptide version | help
     \\
-    \\Without a command, riptide opens its window, with the form if one is named
-    \\in a designer tab. The window's layout and key bindings are kept in FILE, by
+    \\Without a command, riptide opens its window, on the project of FOLDER if one
+    \\is named (else the working folder), with the form if one is named in a
+    \\designer tab. The window's layout and key bindings are kept in FILE, by
     \\default %APPDATA%\riptide\default.riptide_user. "ui" before the options is
     \\the same as no command. "check" reads forms as the designer does and says
     \\what keeps one from being read. "init" writes the standard files that forms
@@ -38,13 +39,14 @@ pub fn main(init: std.process.Init) !u8 {
     defer out.flush() catch {};
 
     const window_args = if (args.len != 0 and std.mem.eql(u8, args[0], "ui")) args[1..] else args;
-    if (window_args.len == 0 or std.mem.eql(u8, window_args[0], "--user") or files.isFormFile(window_args[0]) or window_args.len != args.len) {
+    if (window_args.len == 0 or std.mem.eql(u8, window_args[0], "--user") or files.isFormFile(window_args[0]) or isFolder(io, window_args[0]) or window_args.len != args.len) {
         if (sysinfo.target.os.tag != .windows) {
             try out.writeAll("riptide: the window is for Windows only so far; see \"riptide help\"\n");
             return 1;
         }
         var user_path: ?[]const u8 = null;
         var form: ?[]const u8 = null;
+        var folder: ?[]const u8 = null;
         var i: usize = 0;
         while (i < window_args.len) : (i += 1) {
             const a = window_args[i];
@@ -53,13 +55,15 @@ pub fn main(init: std.process.Init) !u8 {
                 user_path = window_args[i];
             } else if (form == null and files.isFormFile(a)) {
                 form = a;
+            } else if (folder == null and isFolder(io, a)) {
+                folder = a;
             } else {
-                try out.print("riptide: \"{s}\" is neither --user FILE nor a form's file\n\n{s}", .{ a, usage });
+                try out.print("riptide: \"{s}\" is neither --user FILE, a folder nor a form's file\n\n{s}", .{ a, usage });
                 return 2;
             }
         }
         const user = user_path orelse try ide.user_file.defaultPath(arena, init.environ_map);
-        return ui_window.run(init.gpa, io, out, user, form);
+        return ui_window.run(init.gpa, io, out, user, folder, form);
     }
     const command = args[0];
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
@@ -74,4 +78,11 @@ pub fn main(init: std.process.Init) !u8 {
     }
     try out.print("riptide: no command \"{s}\"\n\n{s}", .{ command, usage });
     return 2;
+}
+
+/// Whether `path` names a folder.
+fn isFolder(io: std.Io, path: []const u8) bool {
+    var d = std.Io.Dir.cwd().openDir(io, path, .{}) catch return false;
+    d.close(io);
+    return true;
 }

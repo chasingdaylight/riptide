@@ -1,0 +1,74 @@
+//! RIPTIDE's own settings for a project, kept in the project's folder as
+//! config text in the user file's format, in a file named after the RAD
+//! Debugger's project file (`default.raddbg_project`): the language new
+//! forms are written in, the Zig that builds the project, and the build's
+//! steps that build and run it. A setting the file does not give keeps its
+//! default.
+
+const std = @import("std");
+const metadesk = @import("rstd").metadesk;
+const settings_text = @import("../ide/settings_text.zig");
+
+const Allocator = std.mem.Allocator;
+
+const Settings = @This();
+
+/// The settings file, in the project's folder.
+pub const file_name = "default.riptide_project";
+
+pub const Language = enum { zig, c };
+
+gpa: Allocator,
+/// The language of new forms; Zig when the file does not say.
+form_language: Language = .zig,
+/// The Zig that builds the project: a path, or empty for `zig` on `PATH`.
+zig: []const u8 = "",
+/// The step `build` runs: empty for the build's default step.
+build_step: []const u8 = "",
+/// The step `run` runs.
+run_step: []const u8 = "",
+
+/// The string settings, by name.
+const strings = [_][]const u8{ "zig", "build_step", "run_step" };
+
+pub fn init(gpa: Allocator) Settings {
+    return .{ .gpa = gpa };
+}
+
+pub fn deinit(self: *Settings) void {
+    inline for (strings) |name| self.gpa.free(@field(self, name));
+}
+
+/// The step `run` runs: `run_step`, or `run`.
+pub fn runStep(self: *const Settings) []const u8 {
+    return if (self.run_step.len == 0) "run" else self.run_step;
+}
+
+/// The settings of config text; the rest of it is passed over.
+pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const parsed = try metadesk.parseText(arena, "", text);
+    var self: Settings = .init(gpa);
+    errdefer self.deinit();
+    if (try settings_text.value(arena, parsed.root, "form_language")) |v| {
+        if (std.meta.stringToEnum(Language, v)) |l| self.form_language = l;
+    }
+    inline for (strings) |name| {
+        if (try settings_text.value(arena, parsed.root, name)) |v| @field(self, name) = try gpa.dupe(u8, v);
+    }
+    return self;
+}
+
+/// The settings as config text, which `read` reads back: every one, so
+/// that the file shows what can be set.
+pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var parts: std.ArrayList([]const u8) = .empty;
+    try parts.append(arena, try settings_text.setting(arena, "form_language", @tagName(self.form_language)));
+    inline for (strings) |name| try parts.append(arena, try settings_text.setting(arena, name, @field(self, name)));
+    return std.mem.concat(gpa, u8, parts.items);
+}

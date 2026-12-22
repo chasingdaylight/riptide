@@ -11,9 +11,9 @@
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
+const settings_text = @import("settings_text.zig");
 
 const Allocator = std.mem.Allocator;
-const Node = metadesk.Node;
 
 pub const Settings = struct {
     gpa: Allocator,
@@ -41,9 +41,9 @@ pub const Settings = struct {
         defer arena_state.deinit();
         const arena = arena_state.allocator();
         var parts: std.ArrayList([]const u8) = .empty;
-        if (self.use_alternative_font_for_ui) |b| try parts.append(arena, try setting(arena, "use_alternative_font_for_ui", if (b) "1" else "0"));
+        if (self.use_alternative_font_for_ui) |b| try parts.append(arena, try settings_text.setting(arena, "use_alternative_font_for_ui", if (b) "1" else "0"));
         for ([_][]const u8{ "main_font", "code_font", "font" }, [_][]const u8{ self.main_font, self.code_font, self.font }) |name, v| {
-            if (v.len != 0) try parts.append(arena, try setting(arena, name, v));
+            if (v.len != 0) try parts.append(arena, try settings_text.setting(arena, name, v));
         }
         return std.mem.concat(gpa, u8, parts.items);
     }
@@ -51,12 +51,6 @@ pub const Settings = struct {
 
 fn orNull(s: []const u8) ?[]const u8 {
     return if (s.len == 0) null else s;
-}
-
-fn setting(arena: Allocator, name: []const u8, string: []const u8) Allocator.Error![]u8 {
-    const n = try Node.new(arena, null, name);
-    _ = try Node.new(arena, n, string);
-    return metadesk.text(arena, n);
 }
 
 /// The settings of `text`'s top-level nodes; the rest is passed over.
@@ -67,15 +61,9 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     const parsed = try metadesk.parseText(arena, "", text);
     var self: Settings = .{ .gpa = gpa };
     errdefer self.deinit();
-    if (try value(arena, parsed.root, "use_alternative_font_for_ui")) |v| self.use_alternative_font_for_ui = !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "false"));
+    if (try settings_text.value(arena, parsed.root, "use_alternative_font_for_ui")) |v| self.use_alternative_font_for_ui = !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "false"));
     inline for (.{ "main_font", "code_font", "font" }) |name| {
-        if (try value(arena, parsed.root, name)) |v| @field(self, name) = try gpa.dupe(u8, v);
+        if (try settings_text.value(arena, parsed.root, name)) |v| @field(self, name) = try gpa.dupe(u8, v);
     }
     return self;
-}
-
-fn value(arena: Allocator, root: *const Node, name: []const u8) Allocator.Error!?[]const u8 {
-    const n = root.childFromString(name) orelse return null;
-    const v = n.first orelse return null;
-    return try metadesk.escape.raw(arena, v.string);
 }

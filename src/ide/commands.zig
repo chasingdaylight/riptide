@@ -31,6 +31,8 @@ pub const Kind = enum {
     inc_window_font_size,
     dec_window_font_size,
     reset_to_default_bindings,
+    open_project,
+    project_settings,
 };
 
 const own_specs = [_]Spec{
@@ -51,6 +53,8 @@ const own_specs = [_]Spec{
     .{ .name = "inc_window_font_size", .display_name = "Increase Window Font Size", .description = "Increases the window's font size by one point." },
     .{ .name = "dec_window_font_size", .display_name = "Decrease Window Font Size", .description = "Decreases the window's font size by one point." },
     .{ .name = "reset_to_default_bindings", .display_name = "Reset To Default Bindings", .description = "Resets all keybindings to their defaults." },
+    .{ .name = "open_project", .display_name = "Open Project", .description = "Opens a folder as the project.", .search_tags = "project,folder,session" },
+    .{ .name = "project_settings", .display_name = "Project Settings", .description = "Opens the project's settings file.", .search_tags = "project,settings" },
 };
 
 comptime {
@@ -74,7 +78,7 @@ const view_specs = specs: {
 pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ view_specs;
 
 /// The File menu's commands.
-pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "exit" };
+pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "open_project", "project_settings", "", "exit" };
 
 /// The View menu's commands: the views', and the switch between a
 /// form's text and its designer.
@@ -87,9 +91,9 @@ pub const view_menu = names: {
 /// The Window menu's commands.
 pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_size", "", "reset_to_default_bindings" };
 
-/// The letters of the File menu's commands: the reference's for Open and
-/// Exit.
-pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'x' };
+/// The letters of the File menu's commands: the reference's for Open, the
+/// project's and Exit.
+pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'p', 't', 0, 'x' };
 
 /// The letters of the View menu's commands.
 pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 'o', 'w', 0, 'c', 'd' };

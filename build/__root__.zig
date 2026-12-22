@@ -16,6 +16,8 @@ pub fn build(b: *std.Build) !void {
     options.addOption([]const u8, "version", zon.version);
     // for the tests that compare the examples' generated code with their forms
     options.addOptionPathUntracked("examples_dir", b.path("examples"));
+    // for the tests that run a build, as there may be no Zig on PATH
+    options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
 
     const mod = b.createModule(.{
         .root_source_file = b.path("src/__root__.zig"),

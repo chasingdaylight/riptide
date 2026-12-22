@@ -8,6 +8,7 @@ RIPTIDE is at its beginning. [The design](docs/design.md) says where it is going
 - **The command line:** `riptide init --lang c|zig` writes the standard files into a project, and `riptide check FORM` reads a form as the designer does. The project's own code handles the events and is never written over.
 - **The designer:** `riptide NAME.form.zig` (or `NAME.form.c`) opens the form in a designer tab: add controls from the toolbox, move, size, align and order them, set their properties and the functions that handle their events, save; the file is edited in place, comments and all.
 - **Its own interface:** `riptide` opens a window that RIPTIDE draws whole, as the RAD Debugger does: menus, a palette of commands, and panels that split, hold tabs (files as text, forms in the designer, the toolbox, the properties), are rearranged by dragging them and keep their layout between runs.
+- **Projects:** `riptide FOLDER` (or File, Open Project) opens a folder as the project: the Files view shows it as a tree, and RIPTIDE reads its build's steps, its `compile_commands.json` and its forms, and keeps its own settings for it in `default.riptide_project`.
 
 ## Building
 
