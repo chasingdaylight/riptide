@@ -18,6 +18,8 @@ pub const TabState = struct {
     ed: ui.editor.State = .{},
     /// The buffer's version last shown.
     version: u64 = 0,
+    /// The build's run last shown, by its count.
+    runs: u64 = 0,
 };
 
 pub fn build(ctx: Context) core.Error!void {
@@ -27,6 +29,12 @@ pub fn build(ctx: Context) core.Error!void {
     const st = try ctx.state(TabState);
     const buf = &fr.output.buf;
     if (buf.len() == 0) return text_view.message(ctx, "Nothing has been built yet.");
+    // a new run, or the text cleared, shows from the top
+    if (fr.output.runs != st.runs) {
+        st.runs = fr.output.runs;
+        st.ed.scroll = .{};
+        st.ed.contain_cursor = true;
+    }
     // the view follows the text while the cursor is at its end
     if (buf.version != st.version) {
         st.version = buf.version;

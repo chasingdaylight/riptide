@@ -13,6 +13,7 @@ const problems = @import("problems.zig");
 const ui = @import("../ui/__root__.zig");
 const unsaved = @import("unsaved.zig");
 const output_mod = @import("output.zig");
+const output_view = @import("output_view.zig");
 const project_mod = @import("../project/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -72,6 +73,18 @@ fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator) Allocator.E
         else => return fr.setStatus("Not built: no thread could be started for it"),
     };
     fr.setStatus(if (kind == .build) "Building" else "Running");
+    showOutput(fr);
+}
+
+/// Selects an Output tab in its panel, as Visual Studio shows its output
+/// when a build starts; the focus stays where it is.
+fn showOutput(fr: *Frame) void {
+    var it: ?*ui.panels.Panel = fr.tree.root;
+    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
+        if (!std.mem.eql(u8, t.view, output_view.name)) continue;
+        fr.tree.focusTab(p, t);
+        return;
+    };
 }
 
 /// Takes what the build wrote since the last frame into the output, and
