@@ -17,15 +17,6 @@ const Type = core.Type;
 const Member = core.Member;
 const rdi = rstd.rdi;
 
-/// `arch_from_rdi_arch`.
-pub fn archFromRdi(a: rdi.format.Arch) core.Arch {
-    return switch (a) {
-        .x64 => .x64,
-        .x86 => .x86,
-        else => .null,
-    };
-}
-
 /// `e_push_type_from_key`: the type `key` names, made in `a`; `Type.nil`
 /// where it names none.
 pub fn pushTypeFromKey(c: *Ctx, a: Allocator, key: TypeKey) core.Error!*const Type {
@@ -96,7 +87,7 @@ fn extType(c: *Ctx, a: Allocator, key: TypeKey) core.Error!*const Type {
     const idx = key.u32s[1];
     const num = key.u32s[2];
     const p = c.rdiFromNum(num) orelse return &Type.nil;
-    const arch = archFromRdi(p.element(.top_level_info, 0).arch);
+    const arch = rstd.arch.fromRdiArch(p.element(.top_level_info, 0).arch);
     const ptr_size = arch.bitSize() / 8;
     const node = p.element(.type_nodes, idx);
     if (node.kind == .null) return &Type.nil;
