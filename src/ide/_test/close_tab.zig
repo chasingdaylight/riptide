@@ -12,7 +12,7 @@ const testing = std.testing;
 const Fixture = frame_test.Fixture;
 
 /// Starts `f` showing the file `path` in a tab, focused.
-fn openIn(f: *Fixture, path: []const u8) !*panels.Tab {
+pub fn openIn(f: *Fixture, path: []const u8) !*panels.Tab {
     try f.init();
     errdefer f.deinit();
     f.frame.io = testing.io;
@@ -44,20 +44,20 @@ test "ide close tab: a changed file is asked about, kept on cancel, given up on 
     try f.step();
 
     try close(&f, tab);
-    try testing.expectEqual(id, f.frame.close_asked);
+    try testing.expectEqual(@as(?unsaved.Closing, .{ .tab = id }), f.frame.close_asked);
     try testing.expect(f.frame.tree.tabFromId(id) != null);
-    try testing.expectEqualStrings("Save the changes to c.txt?", (try unsaved.closeQuestion(&f.frame, id, a)) orelse return error.TestUnexpectedResult);
+    try testing.expectEqualStrings("Save the changes to c.txt?", (try unsaved.closeQuestion(&f.frame, .{ .tab = id }, a)) orelse return error.TestUnexpectedResult);
 
     // canceled: the tab stays, and the next close asks again
-    f.frame.close_asked = 0;
-    try unsaved.answerClose(&f.frame, id, null);
+    f.frame.close_asked = null;
+    try unsaved.answerClose(&f.frame, .{ .tab = id }, null);
     try f.step();
     try testing.expect(f.frame.tree.tabFromId(id) != null);
     try close(&f, tab);
-    try testing.expectEqual(id, f.frame.close_asked);
+    try testing.expectEqual(@as(?unsaved.Closing, .{ .tab = id }), f.frame.close_asked);
 
-    f.frame.close_asked = 0;
-    try unsaved.answerClose(&f.frame, id, .discard);
+    f.frame.close_asked = null;
+    try unsaved.answerClose(&f.frame, .{ .tab = id }, .discard);
     try f.step();
     try testing.expect(f.frame.tree.tabFromId(id) == null);
     try testing.expect(f.frame.documents.find(path) == null);
@@ -85,14 +85,14 @@ test "ide close tab: yes saves the file, and a file another tab shows is not ask
     const other = try f.frame.tree.openTab(tab.panel, tab.view);
     try f.frame.tree.setTabExpr(other, path);
     try close(&f, other);
-    try testing.expectEqual(@as(panels.Panel.Id, 0), f.frame.close_asked);
+    try testing.expectEqual(@as(?unsaved.Closing, null), f.frame.close_asked);
     try testing.expect(f.frame.documents.find(path) != null);
 
     const id = tab.id;
     try close(&f, tab);
-    try testing.expectEqual(id, f.frame.close_asked);
-    f.frame.close_asked = 0;
-    try unsaved.answerClose(&f.frame, id, .save);
+    try testing.expectEqual(@as(?unsaved.Closing, .{ .tab = id }), f.frame.close_asked);
+    f.frame.close_asked = null;
+    try unsaved.answerClose(&f.frame, .{ .tab = id }, .save);
     try f.step();
     try testing.expect(f.frame.tree.tabFromId(id) == null);
     try testing.expect(f.frame.documents.find(path) == null);
@@ -114,7 +114,7 @@ test "ide close tab: an unchanged file closes at once and is let go" {
     try testing.expect(f.frame.documents.find(path) != null);
     const id = tab.id;
     try close(&f, tab);
-    try testing.expectEqual(@as(panels.Panel.Id, 0), f.frame.close_asked);
+    try testing.expectEqual(@as(?unsaved.Closing, null), f.frame.close_asked);
     try testing.expect(f.frame.tree.tabFromId(id) == null);
     try testing.expect(f.frame.documents.find(path) == null);
 }
@@ -142,10 +142,10 @@ test "ide close tab: a changed form is asked about, and given up, its surface fi
 
     const id = tab.id;
     try close(&f, tab);
-    try testing.expectEqual(id, f.frame.close_asked);
-    try testing.expectEqualStrings("Save the changes to g.form.zig?", (try unsaved.closeQuestion(&f.frame, id, a)) orelse return error.TestUnexpectedResult);
-    f.frame.close_asked = 0;
-    try unsaved.answerClose(&f.frame, id, .discard);
+    try testing.expectEqual(@as(?unsaved.Closing, .{ .tab = id }), f.frame.close_asked);
+    try testing.expectEqualStrings("Save the changes to g.form.zig?", (try unsaved.closeQuestion(&f.frame, .{ .tab = id }, a)) orelse return error.TestUnexpectedResult);
+    f.frame.close_asked = null;
+    try unsaved.answerClose(&f.frame, .{ .tab = id }, .discard);
     try f.step();
     try testing.expect(f.frame.tree.tabFromId(id) == null);
     try testing.expect(f.frame.designs.find(path) == null);
