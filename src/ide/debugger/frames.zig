@@ -26,6 +26,9 @@ pub const Row = struct {
     regs: RegBlock,
     /// 0 for a concrete frame; for an inlined one, how deep it is.
     inline_depth: u64 = 0,
+    /// How many concrete frames it is unwound from the thread's own; an
+    /// inlined frame's is that of the frame it is inlined into.
+    unwind_count: u64 = 0,
 };
 
 /// How many frames a stop waits for its call stack before it shows what it
@@ -108,7 +111,7 @@ fn rows(e: *Engine, arena: Allocator, process: Handle, thread: Handle) Allocator
             },
             .none => .{},
         };
-        r.* = .{ .place = found, .vaddr = rip, .regs = f.regs.*, .inline_depth = f.inline_depth };
+        r.* = .{ .place = found, .vaddr = rip, .regs = f.regs.*, .inline_depth = f.inline_depth, .unwind_count = f.unwind_count };
     }
     return .{ .rows = out, .complete = complete };
 }

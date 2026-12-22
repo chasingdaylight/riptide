@@ -1,0 +1,229 @@
+//! The evaluator connected to the engine (#251): once a frame, an
+//! evaluation scope for the selected frame of the stopped thread, its
+//! modules and their debug info as the engine has them, read without
+//! waiting, and its memory and registers read through the engine's
+//! caches. Ported from the RAD Debugger's `rd_frame`
+//! (`src/raddbg/raddbg_core.c`: "unpack basic evaluation context",
+//! "produce all debug infos", "produce all eval modules", "build base
+//! evaluation context") and its space hooks (`rd_eval_space_gen`,
+//! `rd_eval_space_read`), commit d33d0a49 of EpicGames/raddebugger; MIT,
+//! Copyright (c) Epic Games Tools. With nothing stopped, the scope has no
+//! thread and no module, as the reference's.
+// cspell:ignore vaddr dbgi
+
+const std = @import("std");
+const rstd = @import("rstd");
+const debug = @import("../../debug/__root__.zig");
+const eval = @import("../../debug/eval/__root__.zig");
+const call_stack_sets = @import("call_stack_sets.zig");
+const collections = @import("collections.zig");
+const Engine = @import("Engine.zig");
+const frames = @import("frames.zig");
+
+const Allocator = std.mem.Allocator;
+const artifact = rstd.artifact;
+const core = eval.core;
+const Handle = debug.engine.Handle;
+pub const RegBlock = rstd.arch.x64.RegBlock;
+
+const Evaluator = @This();
+
+/// The spaces of the scope: a process's memory and a thread's registers
+/// (`D_EvalSpaceKind_Entity`), and the collections (`MetaQuery`).
+pub const space_kind = struct {
+    pub const memory: u64 = core.SpaceKind.first_user_defined;
+    pub const registers: u64 = core.SpaceKind.first_user_defined + 1;
+    pub const meta_query: u64 = core.SpaceKind.first_user_defined + 2;
+    /// A frame of the call stack, by its index (`MetaCallStack`).
+    pub const meta_call_stack: u64 = core.SpaceKind.first_user_defined + 3;
+};
+
+/// A frame of the call stack: its instruction, how deep in inlined
+/// functions, its module's name.
+pub const Frame = struct { ip: u64, inline_depth: u64, module: []const u8 };
+
+/// What the scope is made for.
+pub const Input = struct {
+    engine: ?*Engine = null,
+    process: Handle = .zero,
+    thread: Handle = .zero,
+    /// The selected frame's registers; null where nothing is stopped.
+    regs: ?RegBlock = null,
+    /// The project's watch expressions, for the `watches` collection.
+    watches: []const []const u8 = &.{},
+    /// The stopped thread's call stack, for the `call_stack` collection.
+    frames: []const frames.Row = &.{},
+};
+
+gpa: Allocator,
+ctx: eval.Ctx,
+/// What the scope points at, made again each time.
+arena: std.heap.ArenaAllocator,
+access: ?artifact.Access = null,
+input: Input = .{},
+/// The call stack of `input`, as the `call_stack` collection reads it.
+call_stack: []const Frame = &.{},
+/// The build the scope was made for.
+stamp: ?u64 = null,
+/// A module's debug info was not there yet.
+pending: bool = false,
+/// The visualizer's rules: none of the interface's views yet.
+rules: eval.viz.core.ExpandRuleTable = .empty,
+
+pub fn init(gpa: Allocator) Evaluator {
+    return .{ .gpa = gpa, .ctx = .init(gpa), .arena = .init(gpa) };
+}
+
+pub fn deinit(self: *Evaluator) void {
+    if (self.access) |*a| self.closeAccess(a);
+    self.ctx.deinit();
+    self.arena.deinit();
+}
+
+fn closeAccess(self: *Evaluator, a: *artifact.Access) void {
+    const e = self.input.engine orelse return;
+    a.close(e.ctrl.io);
+    self.access = null;
+}
+
+/// The evaluator of `c`'s hooks: the collections reach it there.
+pub fn fromCtx(c: *const eval.Ctx) ?*Evaluator {
+    const p = c.base.spaces.user orelse return null;
+    return @ptrCast(@alignCast(p));
+}
+
+/// The space of a process's memory or a thread's registers.
+pub fn spaceOf(kind: u64, h: Handle) core.Space {
+    return .{ .kind = kind, .u64s = .{ @as(u64, h.gen) << 32 | h.index, 0, 0 } };
+}
+
+fn handleOf(space: core.Space) Handle {
+    return .{ .index = @truncate(space.u64s[0]), .gen = @truncate(space.u64s[0] >> 32) };
+}
+
+/// The scope for `in`, made once for each `stamp`; the context, selected.
+pub fn scope(self: *Evaluator, stamp: u64, in: Input) core.Error!*eval.Ctx {
+    if (self.stamp == stamp) return &self.ctx;
+    try self.begin(in);
+    self.stamp = stamp;
+    return &self.ctx;
+}
+
+/// Lets go of the debug info and memory the scope reads, at the end of a
+/// frame as the reference does; the next `scope` makes it again.
+pub fn release(self: *Evaluator) void {
+    if (self.access) |*a| self.closeAccess(a);
+    self.stamp = null;
+}
+
+/// Makes the scope again at the next `scope`, for a change it shows.
+pub fn invalidate(self: *Evaluator) void {
+    self.stamp = null;
+}
+
+/// Makes the scope again for `in`.
+pub fn begin(self: *Evaluator, in: Input) core.Error!void {
+    if (self.access) |*a| self.closeAccess(a);
+    _ = self.arena.reset(.retain_capacity);
+    self.pending = false;
+    const a = self.arena.allocator();
+    self.input = in;
+    // the project's may change before the next scope
+    const watches = try a.alloc([]const u8, in.watches.len);
+    for (watches, in.watches) |*d, w| d.* = try a.dupe(u8, w);
+    self.input.watches = watches;
+    const fs = try a.alloc(Frame, in.frames.len);
+    for (fs, in.frames) |*d, r| d.* = .{ .ip = r.regs.rip, .inline_depth = r.inline_depth, .module = try a.dupe(u8, r.place.module) };
+    self.call_stack = fs;
+    self.input.frames = &.{};
+    const regs = in.regs orelse std.mem.zeroes(RegBlock);
+    var modules: []const eval.scope.Module = &.{};
+    var tls_base: u64 = 0;
+    if (in.engine) |e| if (in.regs != null) {
+        var ip_module: Handle = .zero;
+        modules = try self.modulesOf(a, e, regs.rip, &ip_module);
+        tls_base = try debug.engine.tls.cachedTlsVaddr(e.ctrl, in.thread, ip_module, 0, null);
+    };
+    const s = try eval.scope.begin(&self.ctx, a, .{
+        .arch = if (in.regs != null) .x64 else .null,
+        .ip_vaddr = regs.rip,
+        .reg_space = spaceOf(space_kind.registers, in.thread),
+        .process_space = spaceOf(space_kind.memory, in.process),
+        .modules = modules,
+        .spaces = .{ .user = self, .gen = genHook, .read = readHook },
+        .tls_base = tls_base,
+    }, .{});
+    // zwanzig-disable-next-line optional-unwrap -- `scope.begin` always makes the macro map
+    const macro_map = s.ir.macro_map.?;
+    try collections.insert(&self.ctx, a, macro_map);
+    try call_stack_sets.insert(&self.ctx, a, macro_map);
+}
+
+/// The process's modules, with the debug info `e` has loaded; the
+/// one at `ip` in `ip_module`.
+fn modulesOf(self: *Evaluator, a: Allocator, e: *Engine, ip: u64, ip_module: *Handle) Allocator.Error![]const eval.scope.Module {
+    const Found = struct { m: eval.scope.Module, key: debug.info.Key };
+    var found: std.ArrayList(Found) = .empty;
+    {
+        const store = e.ctrl.lockEntities();
+        defer e.ctrl.unlockEntities();
+        const p = store.fromHandle(self.input.process) orelse return &.{};
+        var it = p.first;
+        while (it) |m| : (it = m.next) {
+            if (m.kind != .module) continue;
+            if (m.vaddr_range.min <= ip and ip < m.vaddr_range.max) ip_module.* = m.handle;
+            const path = if (m.childFromKind(.debug_info_path)) |d| d.string else "";
+            try found.append(a, .{ .m = .{
+                .vaddr_range = .{ .min = m.vaddr_range.min, .max = m.vaddr_range.max },
+                .name = try a.dupe(u8, m.string),
+                .dbg_info_path = try a.dupe(u8, path),
+                .space = spaceOf(space_kind.memory, self.input.process),
+            }, .key = try e.ctrl.dbgiKeyFromModule(m) });
+        }
+    }
+    self.access = .init(e.ctrl.gpa);
+    // zwanzig-disable-next-line optional-unwrap -- set on the line before
+    const access = &self.access.?;
+    const out = try a.alloc(eval.scope.Module, found.items.len);
+    for (found.items, out) |f, *o| {
+        o.* = f.m;
+        if (f.key.isZero()) continue;
+        if (try e.di.rdiFromKey(access, f.key, false, 0)) |r| o.rdi = r else self.pending = true;
+    }
+    return out;
+}
+
+/// `rd_eval_space_gen`: the engine's memory or register generation.
+fn genHook(user: ?*anyopaque, space: core.Space) u64 {
+    const self: *Evaluator = @ptrCast(@alignCast(user orelse return 0));
+    const e = self.input.engine orelse return 0;
+    return switch (space.kind) {
+        space_kind.memory => e.ctrl.memGen(),
+        space_kind.registers => e.ctrl.regGen(),
+        else => 0,
+    };
+}
+
+/// `rd_eval_space_read`: process memory through the engine's cache,
+/// without waiting; registers from the selected frame's.
+fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceRangeInfo, range: core.Range) bool {
+    _ = info;
+    const self: *Evaluator = @ptrCast(@alignCast(user orelse return false));
+    switch (space.kind) {
+        space_kind.registers => {
+            const regs = self.input.regs orelse return false;
+            if (!handleOf(space).eql(self.input.thread)) return false;
+            const bytes = std.mem.asBytes(&regs);
+            if (range.min > range.max or range.max > bytes.len) return false;
+            const n: usize = @intCast(range.len());
+            @memcpy(out[0..n], bytes[@intCast(range.min)..][0..n]);
+            return true;
+        },
+        space_kind.memory => {
+            const e = self.input.engine orelse return false;
+            const n: usize = @intCast(range.len());
+            return debug.engine.memory.read(e.ctrl, handleOf(space), range.min, out[0..n], null, 0) catch false;
+        },
+        else => return false,
+    }
+}

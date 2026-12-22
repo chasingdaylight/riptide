@@ -15,6 +15,7 @@ const ui = @import("../../ui/__root__.zig");
 const unsaved = @import("../unsaved.zig");
 const Debugger = @import("Debugger.zig");
 const Frame = @import("../Frame.zig");
+const Place = @import("place.zig").Place;
 
 const Allocator = std.mem.Allocator;
 const Mark = ui.editor.debug_margins.Mark;
@@ -217,12 +218,22 @@ pub fn marks(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]c
         if (!std.mem.eql(u8, try debugging.normalized(arena, p.root, b.file), here)) continue;
         try out.append(arena, .{ .line = b.line - 1, .kind = .breakpoint, .disabled = !b.enabled, .id = i + 1 });
     }
-    if (fr.debugger.stopped) |s| if (s.place) |pl| if (pl.line != 0 and std.mem.eql(u8, try debugging.normalized(arena, "", pl.file), here)) {
+    if (fr.debugger.stopped) |s| if (threadPlace(fr)) |pl| if (pl.line != 0 and std.mem.eql(u8, try debugging.normalized(arena, "", pl.file), here)) {
         const why = if (fr.debugger.last_stop) |e| e.cause else .null;
         const bad = why == .interrupted_by_exception or why == .interrupted_by_trap or why == .interrupted_by_halt;
-        try out.append(arena, .{ .line = pl.line - 1, .kind = .thread, .bad = bad, .id = @as(u64, s.thread.gen) << 32 | s.thread.index });
+        const unwound = if (fr.debugger.stack.selectedRow()) |r| r.unwind_count != 0 else false;
+        try out.append(arena, .{ .line = pl.line - 1, .kind = .thread, .bad = bad, .unwound = unwound, .id = @as(u64, s.thread.gen) << 32 | s.thread.index });
     };
     return out.items;
+}
+
+/// Where the stopped thread is marked: at the frame selected in its call
+/// stack, as the reference marks the thread at its unwound address.
+fn threadPlace(fr: *const Frame) ?Place {
+    const s = fr.debugger.stopped orelse return null;
+    const stack = &fr.debugger.stack;
+    if (stack.selected != 0) if (stack.selectedRow()) |r| return r.place;
+    return s.place;
 }
 
 /// What a click in the margins of `path` does: an empty row of the

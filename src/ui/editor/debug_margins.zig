@@ -1,7 +1,9 @@
 //! The two margins a code slice has before its line numbers for a
-//! debugger: the priority margin, with the selected thread's next line,
-//! and the catchall margin, with the other threads and the breakpoints;
-//! each row's empty margin shows what a click would put there.
+//! debugger: the priority margin, with the selected thread's next line
+//! (in the frame selected in its call stack, colored as unwound when that
+//! is not its own), and the catchall margin, with the other threads and
+//! the breakpoints; each row's empty margin shows what a click would put
+//! there.
 //!
 //! After the priority and catchall margins of `rd_code_slice`
 //! (`src/raddbg/raddbg_widgets.c`) and its `rd_thread_box_draw_extensions`
@@ -32,6 +34,8 @@ pub const Mark = struct {
     disabled: bool = false,
     /// A thread stopped by a halt, a trap or an exception.
     bad: bool = false,
+    /// The thread's place in a frame unwound from its own.
+    unwound: bool = false,
     /// The selected thread, in the priority margin; others are in the
     /// catchall one.
     selected: bool = true,
@@ -79,6 +83,7 @@ pub fn build(ui: *State, top: *Box, p: Params) fnt.Error!?Click {
     const colors: Colors = .{
         .thread = try ui.colorFromName("thread_1"),
         .thread_bad = try ui.colorFromName("thread_error"),
+        .thread_unwound = try ui.colorFromName("thread_unwound"),
         .thread_hint = try ui.colorFromName("thread_0"),
         .breakpoint = try ui.colorFromName("breakpoint"),
     };
@@ -146,7 +151,7 @@ pub fn build(ui: *State, top: *Box, p: Params) fnt.Error!?Click {
     return click;
 }
 
-const Colors = struct { thread: RGBA, thread_bad: RGBA, thread_hint: RGBA, breakpoint: RGBA };
+const Colors = struct { thread: RGBA, thread_bad: RGBA, thread_unwound: RGBA, thread_hint: RGBA, breakpoint: RGBA };
 
 /// A mark's box in its row; its signal, if it takes clicks.
 fn markBox(ui: *State, top: *Box, p: Params, mk: Mark, colors: Colors) fnt.Error!?core.Signal {
@@ -160,7 +165,7 @@ fn markBox(ui: *State, top: *Box, p: Params, mk: Mark, colors: Colors) fnt.Error
     _ = try ui.setNext(.font_size, p.font_size);
     switch (mk.kind) {
         .thread => {
-            var color = if (mk.bad) colors.thread_bad else colors.thread;
+            var color = if (mk.unwound) colors.thread_unwound else if (mk.bad) colors.thread_bad else colors.thread;
             if (!mk.selected) color.a *= 0.8;
             _ = try ui.setNext(.text_color, color);
             const box = try ui.buildBoxFromPrint(flag.disable_text_trunc | flag.clickable | flag.draw_text, "\u{25BA}###ip_{x}_{x}", .{ mk.line, mk.id });

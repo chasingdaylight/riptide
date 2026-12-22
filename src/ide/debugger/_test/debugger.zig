@@ -2,7 +2,8 @@
 //! state and its events kept; breakpoints toggled from the window by F9 and
 //! the margin, kept in the project, and the margins' marks of a file; and a
 //! C debuggee run to a breakpoint through the window's frame, its line
-//! marked, its call stack found (#251), then killed (#250).
+//! marked, its call stack found and its frames' locals read (#251), then
+//! killed (#250).
 // cspell:ignore debuggee debuggees vaddr rdis
 
 const std = @import("std");
@@ -16,7 +17,12 @@ const frame_test = @import("../../_test/frame.zig");
 const harness = @import("../../../ui/core/_test/harness.zig");
 const Availability = @import("../../../ui/commands/Availability.zig");
 const Debugger = @import("../Debugger.zig");
+const eval = @import("../../../debug/eval/__root__.zig");
+const watch_views = @import("../watch/views.zig");
+const watch_rows = @import("watch_rows.zig");
 const Engine = @import("../Engine.zig");
+const frames = @import("../frames.zig");
+const Mark = @import("../../../ui/__root__.zig").editor.debug_margins.Mark;
 const Settings = @import("../../../project/Settings.zig");
 const Target = @import("../../../project/debugging.zig").Target;
 
@@ -195,6 +201,27 @@ test "ide debugger: F9 and the margin toggle breakpoints, kept in the project, a
     try testing.expect(ms[0].kind == .breakpoint and ms[0].line == 2);
     try testing.expect(ms[1].kind == .thread and ms[1].line == 3 and ms[1].bad);
     try testing.expectEqual(@as(usize, 0), (try commands.marks(&f.frame, a, "other.c")).len);
+
+    // a frame selected in the call stack: the thread marked at its line,
+    // unwound where the frame is a caller's, not where it is the function
+    // its own frame inlines
+    const regs = std.mem.zeroes(frames.RegBlock);
+    const rows = [_]frames.Row{
+        .{ .place = .{ .file = full, .line = 4 }, .vaddr = 0, .regs = regs, .inline_depth = 1 },
+        .{ .place = .{ .file = full, .line = 3 }, .vaddr = 0, .regs = regs },
+        .{ .place = .{ .file = full, .line = 2 }, .vaddr = 0, .regs = regs, .unwind_count = 1 },
+    };
+    f.frame.debugger.stack.rows = &rows;
+    defer {
+        f.frame.debugger.stack.rows = &.{};
+        f.frame.debugger.stack.selected = 0;
+    }
+    f.frame.debugger.stack.selected = 1;
+    const inner = try commands.marks(&f.frame, a, path);
+    try testing.expect(inner[1].kind == .thread and inner[1].line == 2 and !inner[1].unwound);
+    f.frame.debugger.stack.selected = 2;
+    const caller = try commands.marks(&f.frame, a, path);
+    try testing.expect(caller[1].kind == .thread and caller[1].line == 1 and caller[1].unwound);
     f.frame.debugger.stopped = null;
 }
 
@@ -242,6 +269,30 @@ fn stackFound(f: *Fixture) bool {
 
 fn ended(f: *Fixture) bool {
     return !f.frame.debugger.active();
+}
+
+/// The rows of `query` at frame `i`, once its debug info and the memory
+/// they read are there: every row of `name` says `want`.
+fn rowsOf(f: *Fixture, woke: *Io.Event, a: std.mem.Allocator, view: *eval.viz.View, i: usize, query: []const u8, name: []const u8, want: []const u8) ![]watch_rows.Row {
+    f.frame.debugger.stack.selected = i;
+    const ev = &f.frame.debugger.tables.evaluator;
+    defer ev.release();
+    for (0..600) |_| {
+        ev.invalidate();
+        const c = try ev.scope(0, watch_views.inputOf(&f.frame));
+        const rows = try watch_rows.of(c, a, view, &ev.rules, query);
+        // memory not yet read reads as zeros
+        var vs: usize = 0;
+        var zeros = false;
+        for (rows) |r| {
+            if (!std.mem.eql(u8, r.expr, name)) continue;
+            if (std.mem.eql(u8, r.value, want)) vs += 1 else zeros = true;
+        }
+        if (!ev.pending and vs != 0 and !zeros) return rows;
+        woke.waitTimeout(testing.io, .{ .duration = .{ .raw = .fromMilliseconds(200), .clock = .awake } }) catch {};
+        woke.reset();
+    }
+    return error.TestTimedOut;
 }
 
 /// A path for the settings: absolute, with forward slashes.
@@ -315,6 +366,42 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     }
     try testing.expect(rows[0].inline_depth != 0 and rows[1].inline_depth == 0);
     try testing.expectEqual(rows[0].regs.rip, rows[1].regs.rip);
+
+    // the locals of the inlined function with those of the one it is in, as
+    // the reference lists them, then of that one
+    var view: eval.viz.View = .init(testing.allocator);
+    defer view.deinit();
+    const twice = try rowsOf(&f, &woke, a, &view, 0, "query:locals", "v", "3");
+    try testing.expect(watch_rows.find(twice, "r") != null);
+    const inner = try rowsOf(&f, &woke, a, &view, 1, "query:locals", "v", "3");
+    try testing.expectEqualStrings("3", (watch_rows.find(inner, "v") orelse return error.TestUnexpectedResult).value);
+    const r = watch_rows.find(inner, "r") orelse return error.TestUnexpectedResult;
+    try testing.expect(!r.is_error);
+    // a thread-local in Watch, read at the thread's storage
+    try (try f.frame.projects.get(io)).setWatch(io, 0, "deb_tls");
+    _ = try rowsOf(&f, &woke, a, &view, 0, "query:watches", "deb_tls", "5");
+    f.frame.debugger.stack.selected = 0;
+    // the call stack's table: each frame's function, from its address
+    {
+        const ev = &f.frame.debugger.tables.evaluator;
+        defer ev.release();
+        ev.invalidate();
+        const c = try ev.scope(0, watch_views.inputOf(&f.frame));
+        const table_rows = try watch_rows.of(c, a, &view, &ev.rules, "query:call_stack");
+        try testing.expectEqual(rows.len, table_rows.len);
+        for (names, table_rows[0..names.len]) |n, tr| try testing.expect(std.mem.find(u8, tr.value, n) != null);
+        try testing.expect(std.mem.find(u8, table_rows[0].value, "[inlined]") != null);
+    }
+    // a caller's frame selected: the thread marked at its call, unwound
+    f.frame.debugger.stack.selected = 2;
+    var unwound: ?Mark = null;
+    for (try commands.marks(&f.frame, a, t.expr)) |m| if (m.kind == .thread) {
+        unwound = m;
+    };
+    const um = unwound orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(try engine_harness.markedLine(build_options.debuggee_c_src, "middle_call") - 1, um.line);
+    try testing.expect(um.unwound);
+    f.frame.debugger.stack.selected = 0;
 
     try f.frame.queue.push("kill_all", .{});
     try stepUntil(&f, &woke, ended);
