@@ -1,0 +1,433 @@
+//! The bytecode interpreter: a stack machine over values, reading the
+//! spaces through the context, and the selection of its context. Ported
+//! from the RAD Debugger's `eval/eval_interpret.c` (`e_interpret`,
+//! `e_select_interpret_ctx`) at d33d0a49 (MIT; Epic Games Tools).
+// cspell:ignore svals voff grtr nval oplist
+
+const std = @import("std");
+const rstd = @import("rstd");
+const core = @import("core.zig");
+const build = @import("ir/build.zig");
+const location = @import("ir/location.zig");
+const lower = @import("ir/lower.zig");
+
+const Ctx = @import("Ctx.zig");
+const EvalOp = core.EvalOp;
+const Value = core.Value;
+const Interpretation = core.Interpretation;
+const IrExtKind = core.IrExtKind;
+
+/// `E_InterpretCtx`. The bases are null where they are not known.
+pub const InterpretCtx = struct {
+    primary_space: core.Space = .{},
+    reg_arch: core.Arch = .null,
+    reg_space: core.Space = .{},
+    reg_unwind_count: u64 = 0,
+    module_base: ?u64 = null,
+    frame_base: ?u64 = null,
+    tls_base: ?u64 = null,
+    cfa: u64 = 0,
+};
+
+const stack_cap = 128;
+
+fn u8v(v: Value) u8 {
+    return v.bytes[0];
+}
+fn u16v(v: Value) u16 {
+    return std.mem.readInt(u16, v.bytes[0..2], .little);
+}
+fn u32v(v: Value) u32 {
+    return std.mem.readInt(u32, v.bytes[0..4], .little);
+}
+fn f32v(v: Value) f32 {
+    return @bitCast(u32v(v));
+}
+fn f64v(v: Value) f64 {
+    return v.float64;
+}
+fn setU(v: *Value, comptime T: type, x: T) void {
+    std.mem.writeInt(T, v.bytes[0..@sizeOf(T)], x, .little);
+}
+fn setF32(v: *Value, x: f32) void {
+    setU(v, u32, @bitCast(x));
+}
+
+/// A float as an integer as C converts it: truncated toward zero, and
+/// clamped where C's result would be undefined.
+fn intFromFloat(comptime T: type, x: anytype) T {
+    if (std.math.isNan(x)) return 0;
+    const lo: @TypeOf(x) = @floatFromInt(std.math.minInt(T));
+    const hi: @TypeOf(x) = @floatFromInt(std.math.maxInt(T));
+    if (x <= lo) return std.math.minInt(T);
+    if (x >= hi) return std.math.maxInt(T);
+    return @intFromFloat(x);
+}
+
+fn shift(comptime T: type, left: bool, x: T, by: T) T {
+    const Bits = std.math.Log2Int(T);
+    const n: u64 = @as(@Int(.unsigned, @bitSizeOf(T)), @bitCast(by));
+    if (n >= @bitSizeOf(T)) {
+        // C leaves these undefined; shifted out entirely
+        return if (left) 0 else if (@typeInfo(T).int.signedness == .signed and x < 0) -1 else 0;
+    }
+    const s: Bits = @intCast(n);
+    return if (left) x << s else x >> s;
+}
+
+/// `e_select_interpret_ctx`: `ctx` selected, its frame base that of the
+/// procedure at `ip_voff` of `primary_rdi`, or null where that does not
+/// evaluate.
+pub fn selectInterpret(c: *Ctx, ctx: InterpretCtx, primary_rdi: *const rstd.rdi.Parsed, ip_voff: u64) std.mem.Allocator.Error!void {
+    c.interp = ctx;
+    var scratch: std.heap.ArenaAllocator = .init(c.gpa);
+    defer scratch.deinit();
+    const proc = primary_rdi.procedureFromVoff(ip_voff);
+    const loc = primary_rdi.locationFromLocationVoff(proc.location, ip_voff);
+    const oplist = try location.oplistFromLocation(scratch.allocator(), primary_rdi, loc);
+    const bytecode = try lower.bytecodeFromOplist(scratch.allocator(), &oplist);
+    const frame_base = interpret(c, bytecode);
+    c.interp.frame_base = if (frame_base.code == .good) frame_base.value.int else null;
+}
+
+/// `e_interpret`: runs `bytecode`; the value is the bottom of the stack,
+/// and the space is the one last selected.
+pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
+    var result: Interpretation = .{};
+    var stack: [stack_cap]Value = undefined;
+    var stack_count: usize = 0;
+    var selected_space: core.Space = .{};
+    if (bytecode.len != 0) selected_space = c.interp.primary_space;
+    var base_off: u64 = c.interp.module_base orelse 0;
+
+    var ptr: usize = 0;
+    const opl = bytecode.len;
+    run: while (ptr < opl) {
+        const op: EvalOp = @fromBackingInt(bytecode[ptr]);
+        var decodes: usize = 0;
+        var pops: usize = 0;
+        var pushes: usize = 0;
+        if (@backingInt(op) < EvalOp.count) {
+            const info = op.info();
+            decodes = info.decodes;
+            pops = info.pops;
+            pushes = info.pushes;
+        } else if (op == IrExtKind.set_space) {
+            decodes = 32;
+        } else if (op == IrExtKind.set_base_off) {
+            decodes = 8;
+        } else {
+            result.code = .bad_op;
+            break :run;
+        }
+        ptr += 1;
+
+        // decode
+        var imm: Value = .zero;
+        if (ptr + decodes > opl) {
+            result.code = .bad_op;
+            break :run;
+        }
+        @memcpy(imm.bytes[0..decodes], bytecode[ptr..][0..decodes]);
+        ptr += decodes;
+        const type_group: core.EvalTypeGroup = @fromBackingInt(imm.bytes[0]);
+        const op_size: u64 = imm.bytes[1];
+
+        // pop
+        if (pops > stack_count) {
+            result.code = .bad_op;
+            break :run;
+        }
+        stack_count -= pops;
+        const svals = stack[stack_count..][0..pops];
+
+        var nval: Value = .zero;
+        const int_group = type_group == .u or type_group == .s;
+        if (op == IrExtKind.set_space) {
+            selected_space = build.spaceFromValue(imm);
+        } else if (op == IrExtKind.set_base_off) {
+            base_off = imm.int;
+        } else switch (op) {
+            .stop => break :run,
+            .noop => {},
+            .cond => if (svals[0].int != 0) {
+                ptr +|= @intCast(imm.int);
+            },
+            .skip => ptr +|= @intCast(imm.int),
+            .mem_read => {
+                const addr = svals[0].int;
+                const size = @min(imm.int, 64);
+                if (!c.spaceRead(selected_space, nval.bytes[0..@intCast(size)], null, .{ .min = addr, .max = addr +% size })) {
+                    result.code = .bad_mem_read;
+                    break :run;
+                }
+            },
+            .reg_read => {
+                const rdi_code: u8 = @truncate(imm.int);
+                const byte_size: u8 = @truncate(imm.int >> 8);
+                const byte_off: u8 = @truncate(imm.int >> 16);
+                const arch = c.interp.reg_arch;
+                const info = rstd.arch.infoFromArch(arch);
+                const code = rstd.arch.regCodeFromRdi(arch, rdi_code);
+                var good = false;
+                if (code < info.regCodeCount() and byte_size <= 64) {
+                    const off = @as(u64, info.ranges[code].min) + byte_off;
+                    good = c.spaceRead(c.interp.reg_space, nval.bytes[0..byte_size], null, .{ .min = off, .max = off + byte_size });
+                }
+                if (!good) {
+                    result.code = .bad_reg_read;
+                    break :run;
+                }
+            },
+            .frame_off => {
+                const fb = c.interp.frame_base orelse {
+                    result.code = .bad_frame_base;
+                    break :run;
+                };
+                nval.int = fb +% imm.int;
+            },
+            .module_off => nval.int = base_off +% imm.int,
+            .tls_off => {
+                const tb = c.interp.tls_base orelse {
+                    result.code = .bad_tls_base;
+                    break :run;
+                };
+                nval.int = tb +% imm.int;
+            },
+            .const_u8, .const_u16, .const_u32, .const_u64, .const_u128 => nval = imm,
+            .const_string => {
+                const src_size = imm.int;
+                const avail = opl - ptr;
+                const n: usize = @intCast(@min(@min(64, src_size), avail));
+                @memcpy(nval.bytes[0..n], bytecode[ptr..][0..n]);
+                ptr +|= @intCast(@min(src_size, avail));
+            },
+            .abs => switch (type_group) {
+                .f32 => setF32(&nval, @abs(f32v(svals[0]))),
+                .f64 => nval.float64 = @abs(f64v(svals[0])),
+                else => nval.sint = if (svals[0].sint < 0) -%svals[0].sint else svals[0].sint,
+            },
+            .neg => switch (type_group) {
+                .f32 => setF32(&nval, -f32v(svals[0])),
+                .f64 => nval.float64 = -f64v(svals[0]),
+                else => nval.int = (~svals[0].int) +% 1,
+            },
+            .add => switch (type_group) {
+                .f32 => setF32(&nval, f32v(svals[0]) + f32v(svals[1])),
+                .f64 => nval.float64 = f64v(svals[0]) + f64v(svals[1]),
+                else => nval.int = svals[0].int +% svals[1].int,
+            },
+            .sub => switch (type_group) {
+                .f32 => setF32(&nval, f32v(svals[0]) - f32v(svals[1])),
+                .f64 => nval.float64 = f64v(svals[0]) - f64v(svals[1]),
+                else => nval.int = svals[0].int -% svals[1].int,
+            },
+            .mul => switch (type_group) {
+                .f32 => setF32(&nval, f32v(svals[0]) * f32v(svals[1])),
+                .f64 => nval.float64 = f64v(svals[0]) * f64v(svals[1]),
+                else => nval.int = svals[0].int *% svals[1].int,
+            },
+            .div => switch (type_group) {
+                .f32 => {
+                    if (f32v(svals[1]) == 0) {
+                        result.code = .divide_by_zero;
+                        break :run;
+                    }
+                    setF32(&nval, f32v(svals[0]) / f32v(svals[1]));
+                },
+                .f64 => {
+                    if (f64v(svals[1]) == 0) {
+                        result.code = .divide_by_zero;
+                        break :run;
+                    }
+                    nval.float64 = f64v(svals[0]) / f64v(svals[1]);
+                },
+                // the reference divides signed values as unsigned ones
+                .u, .s => {
+                    if (svals[1].int == 0) {
+                        result.code = .divide_by_zero;
+                        break :run;
+                    }
+                    nval.int = svals[0].int / svals[1].int;
+                },
+                else => {
+                    result.code = .bad_op_types;
+                    break :run;
+                },
+            },
+            .mod => {
+                if (!int_group) {
+                    result.code = .bad_op_types;
+                    break :run;
+                }
+                // a zero divisor leaves zero, as in the reference
+                if (svals[1].int != 0) nval.int = svals[0].int % svals[1].int;
+            },
+            .lshift, .rshift => {
+                const left = op == .lshift;
+                if (type_group == .u) {
+                    switch (op_size) {
+                        1 => nval.bytes[0] = shift(u8, left, u8v(svals[0]), u8v(svals[1])),
+                        2 => setU(&nval, u16, shift(u16, left, u16v(svals[0]), u16v(svals[1]))),
+                        4 => setU(&nval, u32, shift(u32, left, u32v(svals[0]), u32v(svals[1]))),
+                        8 => nval.int = shift(u64, left, svals[0].int, svals[1].int),
+                        else => {},
+                    }
+                } else if (type_group == .s) {
+                    switch (op_size) {
+                        1 => nval.bytes[0] = @bitCast(shift(i8, left, @bitCast(u8v(svals[0])), @bitCast(u8v(svals[1])))),
+                        2 => setU(&nval, u16, @bitCast(shift(i16, left, @bitCast(u16v(svals[0])), @bitCast(u16v(svals[1]))))),
+                        4 => setU(&nval, u32, @bitCast(shift(i32, left, @bitCast(u32v(svals[0])), @bitCast(u32v(svals[1]))))),
+                        8 => nval.sint = shift(i64, left, svals[0].sint, svals[1].sint),
+                        else => {},
+                    }
+                } else {
+                    result.code = .bad_op_types;
+                    break :run;
+                }
+            },
+            .bit_and, .bit_or, .bit_xor, .bit_not, .log_and, .log_or, .log_not => {
+                if (!int_group) {
+                    result.code = .bad_op_types;
+                    break :run;
+                }
+                nval.int = switch (op) {
+                    .bit_and => svals[0].int & svals[1].int,
+                    .bit_or => svals[0].int | svals[1].int,
+                    .bit_xor => svals[0].int ^ svals[1].int,
+                    .bit_not => ~svals[0].int,
+                    .log_and => @intFromBool(svals[0].int != 0 and svals[1].int != 0),
+                    .log_or => @intFromBool(svals[0].int != 0 or svals[1].int != 0),
+                    else => @intFromBool(svals[0].int == 0),
+                };
+            },
+            .eq_eq => nval.int = @intFromBool(std.mem.eql(u64, &svals[0].u512, &svals[1].u512)),
+            .nt_eq => nval.int = @intFromBool(!std.mem.eql(u64, &svals[0].u512, &svals[1].u512)),
+            .ls_eq, .gr_eq, .less, .grtr => {
+                const order: std.math.Order = switch (type_group) {
+                    .f32 => std.math.order(f32v(svals[0]), f32v(svals[1])),
+                    .f64 => std.math.order(f64v(svals[0]), f64v(svals[1])),
+                    .u => std.math.order(svals[0].int, svals[1].int),
+                    .s => std.math.order(svals[0].sint, svals[1].sint),
+                    else => {
+                        result.code = .bad_op_types;
+                        break :run;
+                    },
+                };
+                // a NaN compares false, as in C
+                const nan = switch (type_group) {
+                    .f32 => std.math.isNan(f32v(svals[0])) or std.math.isNan(f32v(svals[1])),
+                    .f64 => std.math.isNan(f64v(svals[0])) or std.math.isNan(f64v(svals[1])),
+                    else => false,
+                };
+                nval.int = @intFromBool(!nan and switch (op) {
+                    .ls_eq => order != .gt,
+                    .gr_eq => order != .lt,
+                    .less => order == .lt,
+                    else => order == .gt,
+                });
+            },
+            .trunc, .trunc_signed => if (imm.int > 0) {
+                const mask: u64 = if (imm.int < 64) ~@as(u64, 0) >> @intCast(64 - imm.int) else 0;
+                var high: u64 = 0;
+                if (op == .trunc_signed and imm.int <= 64 and svals[0].int & (@as(u64, 1) << @intCast(imm.int - 1)) != 0) high = ~mask;
+                nval.int = high | (svals[0].int & mask);
+            },
+            .convert => {
+                const in: core.EvalTypeGroup = @fromBackingInt(@as(u8, @truncate(imm.int)));
+                const out: core.EvalTypeGroup = @fromBackingInt(@as(u8, @truncate(imm.int >> 8)));
+                if (in != out) convert(&nval, svals[0], in, out);
+            },
+            .pick => {
+                if (stack_count <= imm.int) {
+                    result.code = .bad_op;
+                    break :run;
+                }
+                nval = stack[stack_count - @as(usize, @intCast(imm.int)) - 1];
+            },
+            .pop => {},
+            .value_read => {
+                const n = imm.int;
+                const off = svals[0].int;
+                if (off <= 64 and n <= 64 - off) {
+                    const src = svals[1];
+                    @memcpy(nval.bytes[0..@intCast(n)], src.bytes[@intCast(off)..][0..@intCast(n)]);
+                }
+            },
+            .byte_swap => switch (imm.int) {
+                2 => setU(&nval, u16, @byteSwap(u16v(svals[0]))),
+                4 => setU(&nval, u32, @byteSwap(u32v(svals[0]))),
+                8 => nval.int = @byteSwap(svals[0].int),
+                else => {
+                    result.code = .bad_op;
+                    break :run;
+                },
+            },
+            .call_site_value => {
+                // the caller's entry-time registers are not known: skip the
+                // embedded bytecode and fail, as the reference does
+                const sub_size: usize = u32v(imm);
+                if (ptr + sub_size <= opl) ptr += sub_size;
+                result.code = .bad_op;
+                break :run;
+            },
+            .partial_value, .partial_value_bit => {
+                result.code = .bad_op;
+                break :run;
+            },
+            .swap => {
+                // as in the reference: the pair was already popped, so this
+                // swaps the two values below it and pushes nothing back
+                if (stack_count < 2) {
+                    result.code = .insufficient_stack_space;
+                    break :run;
+                }
+                std.mem.swap(Value, &stack[stack_count - 2], &stack[stack_count - 1]);
+            },
+            .push_cfa => nval.int = c.interp.cfa,
+            else => {},
+        }
+
+        // push (only single pushes, as in the reference)
+        if (pushes == 1) {
+            if (stack_count >= stack_cap) {
+                result.code = .insufficient_stack_space;
+                break :run;
+            }
+            stack[stack_count] = nval;
+            stack_count += 1;
+        }
+    }
+
+    if (stack_count >= 1) result.value = stack[0];
+    result.space = selected_space;
+    return result;
+}
+
+fn convert(nval: *Value, v: Value, in: core.EvalTypeGroup, out: core.EvalTypeGroup) void {
+    switch (out) {
+        .u => switch (in) {
+            .f32 => nval.int = @bitCast(intFromFloat(i64, f32v(v))),
+            .f64 => nval.int = @bitCast(intFromFloat(i64, f64v(v))),
+            else => {},
+        },
+        .s => switch (in) {
+            .f32 => nval.sint = intFromFloat(i64, f32v(v)),
+            .f64 => nval.sint = intFromFloat(i64, f64v(v)),
+            else => {},
+        },
+        .f32 => switch (in) {
+            .u => setF32(nval, @floatFromInt(v.int)),
+            .s => setF32(nval, @floatFromInt(v.sint)),
+            .f64 => setF32(nval, @floatCast(f64v(v))),
+            else => {},
+        },
+        .f64 => switch (in) {
+            .u => nval.float64 = @floatFromInt(v.int),
+            .s => nval.float64 = @floatFromInt(v.sint),
+            .f32 => nval.float64 = f32v(v),
+            else => {},
+        },
+        else => {},
+    }
+}
