@@ -237,7 +237,7 @@ The port, in the order it is built. The sizes are the reference's lines of C, he
 | RDI, its reader | `lib_rdi`, `rdi` | 8,200 | rstd (`rstd.rdi`) | #236 |
 | RDI, its maker | `lib_rdi_make`, `rdi_make` | 7,500 | rstd (`rstd.rdi.make`) | #237 |
 | PDB to RDI | `rdi_from_pdb`, `rdi_from_codeview`; run by `riptide rdi` | 6,500 | rstd (`rstd.rdi.frompdb`); the command in `src/debug` | #238 to #240 |
-| Registers and unwinding | `x64`, `arch`, `pe/x64/unwind`, `unwind` | 3,800 | rstd | #241 |
+| Registers and unwinding | `x64`, `arch`, `pe/x64/unwind`, `unwind` | 3,800 | rstd (`rstd.arch`, `rstd.unwind`) | #241 |
 | Process control | `demon`, `win32/demon` | 4,500 | rstd, Windows only | #242 |
 | Artifact cache | `artifact_cache`, part of `content` | 1,700 | rstd | #243 |
 | Debug-info cache | `dbg_info` | 2,300 | `src/debug/info` | #244 |
