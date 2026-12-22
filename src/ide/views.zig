@@ -4,6 +4,7 @@
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
+const designer_view = @import("designer_view.zig");
 const files_view = @import("files_view.zig");
 const text_view = @import("text_view.zig");
 
@@ -16,6 +17,7 @@ const Rule = ui.panels.View.Rule;
 pub const rules = [_]Rule{
     .{ .name = "files", .title = "Files", .build = files_view.build },
     .{ .name = text_view.name, .title = "Text", .build = text_view.build, .tab_title = text_view.title },
+    .{ .name = designer_view.name, .title = "Designer", .build = designer_view.build, .tab_title = designer_view.title },
     .{ .name = "symbols", .title = "Symbols", .build = symbols },
     .{ .name = "output", .title = "Output", .build = output },
     .{ .name = "watch", .title = "Watch", .build = watch },

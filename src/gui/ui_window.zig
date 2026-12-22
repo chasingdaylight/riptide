@@ -12,6 +12,7 @@ const rstd = @import("rstd");
 
 const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
+const Surfaces = @import("surfaces.zig");
 const ui_events = @import("ui_events.zig");
 
 const core = ui.core;
@@ -42,6 +43,8 @@ const Window = struct {
     bgra: []u8 = &.{},
     cursor: core.wm.Cursor = .pointer,
     qpc_per_s: u64,
+    /// The forms' design surfaces, once the window is made
+    surfaces: ?Surfaces = null,
     failure: ?anyerror = null,
 };
 
@@ -104,7 +107,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
         .lpszClassName = class,
     }));
-    window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), win32.WS_OVERLAPPEDWINDOW, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
+    window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), @bitCast(@as(u32, @bitCast(win32.WS_OVERLAPPEDWINDOW)) | @as(u32, @bitCast(win32.WS_CLIPCHILDREN))), win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
+    window.surfaces = .init(gpa, instance, window.hwnd);
     _ = win32.ShowWindow(window.hwnd, win32.SW_SHOWDEFAULT);
 
     var msg: win32.MSG = undefined;
@@ -132,10 +136,14 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         },
         win32.WM_ERASEBKGND => return 1,
         win32.WM_DESTROY => {
+            // the surfaces go before the designs they show
+            if (window.surfaces) |*s| s.deinit();
+            window.surfaces = null;
             win32.PostQuitMessage(0);
             return 0;
         },
-        win32.WM_SETCURSOR => if (lparam & 0xffff == win32.HTCLIENT) {
+        // the surfaces set their own
+        win32.WM_SETCURSOR => if (wparam == @intFromPtr(hwnd) and lparam & 0xffff == win32.HTCLIENT) {
             _ = win32.SetCursor(win32.LoadCursorW(null, cursorName(window.cursor)));
             return 1;
         },
@@ -217,6 +225,7 @@ fn frame(hwnd: win32.HWND) !void {
     }));
     try w.ide_frame.build(&w.state, @floatFromInt(win32.GetDpiForWindow(hwnd)));
     try w.state.endBuild();
+    if (w.surfaces) |*s| try s.place(w.ide_frame, &w.state);
     w.input.endFrame();
     if (w.state.output.clipboard_text) |text| clipboard.setText(w.gpa, hwnd, text) catch |err| switch (err) {
         error.OutOfMemory => return err,

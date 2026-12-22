@@ -28,6 +28,9 @@ pub const Context = struct {
     states: *States,
     /// The program's, as the frame was given it.
     user: ?*anyopaque,
+    /// Set when the view is built as a preview, in the tooltip of a tab
+    /// dragged, besides its place in its panel.
+    preview: bool = false,
 
     /// The tab's state of type `T`, made from `T`'s defaults when first
     /// asked for (`rd_view_state`).

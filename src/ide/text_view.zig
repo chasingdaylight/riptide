@@ -201,7 +201,7 @@ fn missing(ctx: Context, err: documents.OpenError) core.Error!void {
 }
 
 /// `string` in the middle of the view.
-fn message(ctx: Context, string: []const u8) core.Error!void {
+pub fn message(ctx: Context, string: []const u8) core.Error!void {
     const s = ctx.ui;
     _ = try s.setNext(.pref_width, .pct(1, 0));
     _ = try s.setNext(.pref_height, .pct(1, 0));
