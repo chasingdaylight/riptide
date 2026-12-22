@@ -31,6 +31,10 @@ pub const Kind = enum {
     next_panel,
     prev_panel,
     focus_panel,
+    focus_panel_right,
+    focus_panel_left,
+    focus_panel_up,
+    focus_panel_down,
     close_panel,
     focus_tab,
     next_tab,
@@ -55,6 +59,10 @@ pub const specs = [_]Spec{
     .{ .name = "next_panel", .display_name = "Focus Next Panel", .description = "Cycles the active panel forward." },
     .{ .name = "prev_panel", .display_name = "Focus Previous Panel", .description = "Cycles the active panel backwards." },
     .{ .name = "focus_panel", .display_name = "Focus Panel", .description = "Focuses a new panel.", .list_in_ui = false },
+    .{ .name = "focus_panel_right", .display_name = "Focus Panel Right", .description = "Focuses a panel rightward of the currently focused panel." },
+    .{ .name = "focus_panel_left", .display_name = "Focus Panel Left", .description = "Focuses a panel leftward of the currently focused panel." },
+    .{ .name = "focus_panel_up", .display_name = "Focus Panel Up", .description = "Focuses a panel upward of the currently focused panel." },
+    .{ .name = "focus_panel_down", .display_name = "Focus Panel Down", .description = "Focuses a panel downward of the currently focused panel." },
     .{ .name = "close_panel", .display_name = "Close Panel", .description = "Closes the currently active panel." },
     .{ .name = "focus_tab", .display_name = "Focus Tab", .description = "Focuses the passed tab within its containing panel.", .list_in_ui = false },
     .{ .name = "next_tab", .display_name = "Focus Next Tab", .description = "Focuses the next tab on the active panel." },
@@ -114,6 +122,10 @@ pub fn run(tree: *Tree, cmd: Cmd) Allocator.Error!bool {
         .next_panel => tree.cyclePanel(.next),
         .prev_panel => tree.cyclePanel(.prev),
         .focus_panel => if (tree.panelFromId(r.panel)) |p| tree.focusPanel(p),
+        .focus_panel_right => focusToward(tree, .right),
+        .focus_panel_left => focusToward(tree, .left),
+        .focus_panel_up => focusToward(tree, .up),
+        .focus_panel_down => focusToward(tree, .down),
         .close_panel => if (tree.panelFromId(r.panel)) |p| tree.closePanel(p),
         .focus_tab => focusTab(tree, r),
         .next_tab => tree.cycleTab(.next),
@@ -129,6 +141,10 @@ pub fn run(tree: *Tree, cmd: Cmd) Allocator.Error!bool {
         .tab_bar_bottom => if (tree.panelFromId(r.panel)) |p| tree.setTabSide(p, .max),
     }
     return true;
+}
+
+fn focusToward(tree: *Tree, dir: Dir2) void {
+    if (tree.panelToward(dir)) |p| tree.focusPanel(p);
 }
 
 fn newPanel(tree: *Tree, panel: u64, dir: Dir2) Allocator.Error!void {

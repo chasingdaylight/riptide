@@ -29,6 +29,10 @@ pub const entries = [_]Entry{
     // focused panel changing
     e("next_panel", .comma, ctrl),
     e("prev_panel", .comma, ctrl | shift),
+    e("focus_panel_right", .right, ctrl | alt),
+    e("focus_panel_left", .left, ctrl | alt),
+    e("focus_panel_up", .up, ctrl | alt),
+    e("focus_panel_down", .down, ctrl | alt),
     // panel removal
     e("close_panel", .p, ctrl | shift | alt),
     // panel tab
