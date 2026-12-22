@@ -59,13 +59,27 @@ var window: Window = undefined;
 /// Opens the window and returns the program's exit code when it is
 /// closed; says on `out` which font is missing, if one is. The layout and
 /// the key bindings are read from the user's file at `user_path` and
-/// written back to it at the end. The file `open` is shown in a tab.
+/// written back to it at the end, with the theme and the fonts, which are
+/// read from it too. The file `open` is shown in a tab.
 pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, open: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
+    var user_arena: std.heap.ArenaAllocator = .init(gpa);
+    defer user_arena.deinit();
+    const user = if (user_path) |p| try ide.user_file.load(user_arena.allocator(), io, p) else null;
+    var named = if (user) |text| try ide.font_settings.read(gpa, text) else ide.font_settings.Settings{ .gpa = gpa };
+    defer named.deinit();
+    const paths = named.paths();
     var fonts: ide.Frame.Fonts = undefined;
     inline for (.{ .{ "main", ide.Frame.main_font_path }, .{ "code", ide.Frame.code_font_path } }) |f| {
-        @field(fonts, f[0]) = cache.tagFromPath(io, f[1]) catch |err| switch (err) {
+        const own: ?font.Tag = if (@field(paths, f[0])) |p| cache.tagFromPath(io, p) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => own: {
+                try out.print("riptide: the font {s} could not be read ({t}); the default is used\n", .{ p, err });
+                break :own null;
+            },
+        } else null;
+        @field(fonts, f[0]) = own orelse cache.tagFromPath(io, f[1]) catch |err| switch (err) {
             error.FontNotFound => {
                 try out.print("riptide: the font {s} is missing; the window needs Segoe UI and Consolas\n", .{f[1]});
                 return 1;
@@ -73,9 +87,6 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
             else => return err,
         };
     }
-    var user_arena: std.heap.ArenaAllocator = .init(gpa);
-    defer user_arena.deinit();
-    const user = if (user_path) |p| try ide.user_file.load(user_arena.allocator(), io, p) else null;
     var frame_ui: ide.Frame = undefined;
     try frame_ui.init(gpa, fonts, user);
     defer frame_ui.deinit();
@@ -127,7 +138,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     if (user_path) |p| {
         const text = try frame_ui.userText(gpa);
         defer gpa.free(text);
-        ide.user_file.save(io, p, text) catch |err| try out.print("riptide: the layout and key bindings were not saved to {s}: {s}\n", .{ p, @errorName(err) });
+        ide.user_file.save(io, p, text) catch |err| try out.print("riptide: the settings were not saved to {s}: {s}\n", .{ p, @errorName(err) });
     }
     if (window.failure) |err| return err;
     return @intCast(msg.wParam & 0xff);
@@ -262,7 +273,7 @@ fn frame(hwnd: win32.HWND) !void {
         .dt = dt,
         .modifiers = modifiers(),
         .double_click_time = @as(f32, @floatFromInt(win32.GetDoubleClickTime())) / 1000,
-        .theme = ui.dark_theme.theme,
+        .theme = w.ide_frame.theme,
         .animation_info = ui.Input.animationInfo(dt),
         .clipboard_text = try pastedText(events_arena),
     }));

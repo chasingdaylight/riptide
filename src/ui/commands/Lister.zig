@@ -90,7 +90,9 @@ pub fn run(self: *Lister, cmd: Queue.Cmd) bool {
     return true;
 }
 
-fn openWith(self: *Lister, filter_tag: []const u8, big_rows: bool, opener: core.Key) void {
+/// Opens the lister on the commands with `filter_tag` (empty: those listed
+/// in the interface), opened by the box `opener`.
+pub fn openWith(self: *Lister, filter_tag: []const u8, big_rows: bool, opener: core.Key) void {
     self.* = .{ .open = true, .filter_tag = filter_tag, .big_rows = big_rows, .reset_open = true, .opener = opener };
 }
 
