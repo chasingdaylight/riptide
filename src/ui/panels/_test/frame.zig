@@ -210,3 +210,39 @@ test "frame: a tab's menu runs a panel command" {
     try testing.expectEqual(@as(u64, 2), (f.right.parent orelse return error.TestUnexpectedResult).child_count);
     try testing.expect(f.tree.focused.tabs.items.len == 0);
 }
+
+/// The animated edge `part` (`x0`, `y0`, `x1`, `y1`) of panel `id`, as a
+/// fraction of the content.
+fn animated(f: *Fixture, id: Panel.Id, part: []const u8) !f32 {
+    var buf: [64]u8 = undefined;
+    const string = try std.mem.print(&buf, "panel_{d}_{s}", .{ id, part });
+    const node = f.h.state.anim_cache.nodes.get(core.Key.fromString(.zero, string).v) orelse return error.TestUnexpectedResult;
+    return node.current;
+}
+
+test "frame: a new panel grows from the edge of the panel it was split from" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    for (0..6) |_| try f.step();
+    // along the parent's axis: from the right panel's right edge
+    const right_x1 = try animated(&f, f.right.id, "x1");
+    try f.frame.push(.new_panel_right, .{ .panel = f.right.id });
+    try f.frame.applyCommands();
+    const along = f.tree.focused;
+    try f.build();
+    try testing.expectApproxEqAbs(right_x1, try animated(&f, along.id, "x1"), 1e-4);
+    const along_x0 = try animated(&f, along.id, "x0");
+    for (0..60) |_| try f.step();
+    try testing.expect(along_x0 > try animated(&f, along.id, "x0") + 0.1);
+    // across it: from the bottom of the panel split
+    const right_y1 = try animated(&f, f.right.id, "y1");
+    try f.frame.push(.new_panel_down, .{ .panel = f.right.id });
+    try f.frame.applyCommands();
+    const across = f.tree.focused;
+    try f.build();
+    try testing.expectApproxEqAbs(right_y1, try animated(&f, across.id, "y1"), 1e-4);
+    const across_y0 = try animated(&f, across.id, "y0");
+    for (0..60) |_| try f.step();
+    try testing.expect(across_y0 > try animated(&f, across.id, "y0") + 0.1);
+}
