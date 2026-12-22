@@ -11,10 +11,10 @@ const kinds = @import("../form/kinds.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const Field = enum { name, text, x, y, width, height, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
+pub const Field = enum { name, text, pages, x, y, width, height, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
 
 /// In `Field`'s order
-pub const labels = [_][]const u8{ "Name", "Text", "X", "Y", "Width", "Height", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
+pub const labels = [_][]const u8{ "Name", "Text", "Pages", "X", "Y", "Width", "Height", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
 /// In `kinds.Flag`'s order
 pub const flag_labels = [_][]const u8{ "Disabled", "Hidden", "Read only", "Password", "Multiline", "Default button", "Sorted" };
 /// In `kinds.Alignment`'s order
@@ -67,6 +67,7 @@ pub fn shown(session: *const Session, field: Field) bool {
     };
     if (eventOf(field)) |event| return session.controls.items[index].kind.info().has(event);
     return switch (field) {
+        .pages => session.controls.items[index].kind == .tabs,
         .min_width, .min_height, .load, .resize, .closing => false,
         else => true,
     };
@@ -91,6 +92,7 @@ pub fn value(arena: Allocator, session: *const Session, field: Field) Allocator.
     return switch (field) {
         .name => control.name,
         .text => control.text,
+        .pages => std.mem.join(arena, page_separator, control.pages),
         .x => arena.print("{d}", .{control.x}),
         .y => arena.print("{d}", .{control.y}),
         .width => arena.print("{d}", .{control.width}),
@@ -143,8 +145,31 @@ pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) 
             return null;
         },
         .text => setText(arena, session, index, text),
+        .pages => if (session.controls.items[index].kind == .tabs) setPages(arena, session, index, trimmed) else null,
         else => null,
     };
+}
+
+/// What the pages' titles are written apart with
+const page_separator = " | ";
+
+/// Sets a tab control's pages from their titles written apart with `|`
+fn setPages(arena: Allocator, session: *Session, index: usize, text: []const u8) Allocator.Error!?[]const u8 {
+    var titles: std.ArrayList([]const u8) = .empty;
+    if (text.len != 0) {
+        var it = std.mem.splitScalar(u8, text, '|');
+        while (it.next()) |part| {
+            const title = std.mem.trim(u8, part, " \t");
+            if (title.len == 0) return "A page has no title; write the titles apart with |.";
+            try titles.append(arena, title);
+        }
+    }
+    session.setPages(index, titles.items) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.InvalidUtf8 => try arena.dupe(u8, "The text is not valid UTF-8."),
+        error.PageInUse => try arena.dupe(u8, "A control is on a page that would go; move it off first."),
+    };
+    return null;
 }
 
 /// Why C refuses `name` for a control or a function

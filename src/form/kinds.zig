@@ -18,6 +18,7 @@ pub const Kind = enum {
     datepicker,
     listview,
     treeview,
+    tabs,
     statusbar,
 
     pub fn info(kind: Kind) *const Info {
@@ -193,6 +194,7 @@ pub const Info = struct {
 const ws_disabled = 0x08000000;
 const ws_tabstop = 0x00010000;
 const ws_vscroll = 0x00200000;
+const ws_clipsiblings = 0x04000000;
 const ws_ex_clientedge = 0x00000200;
 
 /// The window styles of a control of `kind` with `flags` and `alignment`,
@@ -252,6 +254,8 @@ const table = [_]Info{
     .{ .label = "List view", .caption = false, .class = "SysListView32", .style = ws_tabstop | 0x0001 | 0x0004 | 0x0008, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click }, .width = 240, .height = 120 },
     // WC_TREEVIEW: TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT, TVS_SHOWSELALWAYS
     .{ .label = "Tree view", .caption = false, .class = "SysTreeView32", .style = ws_tabstop | 0x0001 | 0x0002 | 0x0004 | 0x0020, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click }, .width = 160, .height = 160 },
+    // WC_TABCONTROL; the controls on its pages are drawn over it, which it leaves alone
+    .{ .label = "Tab control", .caption = false, .class = "SysTabControl32", .style = ws_tabstop | ws_clipsiblings, .events = &.{.select}, .width = 320, .height = 200 },
     // STATUSCLASSNAME
     .{ .label = "Status bar", .class = "msctls_statusbar32", .style = 0, .bottom = true, .width = 200, .height = 22 },
 };

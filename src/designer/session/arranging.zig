@@ -7,6 +7,7 @@ const arrange = @import("../arrange.zig");
 const geometry = @import("../geometry.zig");
 const layout = @import("../../form/layout.zig");
 const ordering = @import("ordering.zig");
+const pages = @import("pages.zig");
 
 /// Puts the control at `index` where `r` says
 pub fn place(session: *Session, index: usize, r: geometry.Rect) error{OutOfMemory}!void {
@@ -44,10 +45,18 @@ pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
     if (session.selection.count() == 0) return;
     try session.mark();
     // highest first, so that each index still names its control
-    const doomed = try session.gpa.dupe(usize, session.selection.items.items);
-    defer session.gpa.free(doomed);
-    std.mem.sort(usize, doomed, {}, std.sort.desc(usize));
-    for (doomed) |i| _ = session.controls.orderedRemove(i);
+    var doomed: std.ArrayList(usize) = .empty;
+    defer doomed.deinit(session.gpa);
+    try doomed.appendSlice(session.gpa, session.selection.items.items);
+    // a tab control goes with the controls on its pages
+    for (session.selection.items.items) |i| {
+        const control = &session.controls.items[i];
+        if (control.kind == .tabs) try pages.onPages(session, control.name, &doomed);
+    }
+    std.mem.sort(usize, doomed.items, {}, std.sort.desc(usize));
+    for (doomed.items, 0..) |i, k| {
+        if (k == 0 or doomed.items[k - 1] != i) _ = session.controls.orderedRemove(i);
+    }
     session.selection.clear();
     try ordering.keepTabOrder(session);
     try session.commit();
@@ -57,12 +66,25 @@ pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
 pub fn moveSelected(session: *Session, dx: i32, dy: i32) error{OutOfMemory}!void {
     try session.mark();
     for (session.selection.items.items) |i| {
-        var r = Session.rect(&session.controls.items[i]);
-        r.x += dx;
-        r.y += dy;
-        _ = put(session, i, r);
+        moveBy(session, i, dx, dy);
+        const control = &session.controls.items[i];
+        if (control.kind != .tabs) {
+            pages.follow(session, i);
+            continue;
+        }
+        // a tab control takes the controls on its pages along
+        for (session.controls.items, 0..) |*c, k| {
+            if (c.page != 0 and std.mem.eql(u8, c.tab, control.name) and !session.selection.contains(k)) moveBy(session, k, dx, dy);
+        }
     }
     try session.commit();
+}
+
+fn moveBy(session: *Session, index: usize, dx: i32, dy: i32) void {
+    var r = Session.rect(&session.controls.items[index]);
+    r.x += dx;
+    r.y += dy;
+    _ = put(session, index, r);
 }
 
 /// Whether enough controls are selected to align them

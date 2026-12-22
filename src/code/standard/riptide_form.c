@@ -68,6 +68,8 @@ static const RiptideInfo riptide_infos[] = {
     {DATETIMEPICK_CLASSW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {WC_TREEVIEWW, WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    // drawn under the controls on its pages, which it leaves alone
+    {WC_TABCONTROLW, WS_TABSTOP | WS_CLIPSIBLINGS, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     // it places itself along the bottom (see riptide_lay_out)
     {STATUSCLASSNAMEW, 0, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
 };
@@ -79,7 +81,8 @@ static int riptide_scale(int value, UINT dpi) {
 // The window styles of the control in `row`
 static DWORD riptide_style_of(const RiptideControl *row) {
     DWORD style = WS_CHILD | riptide_infos[row->kind].style;
-    if (!row->hidden) style |= WS_VISIBLE;
+    // a tab control shows its first page
+    if (!row->hidden && row->page <= 1) style |= WS_VISIBLE;
     if (row->disabled) style |= WS_DISABLED;
     if (row->double_click != NULL || row->got_focus != NULL || row->lost_focus != NULL) style |= riptide_infos[row->kind].notify;
     switch (row->kind) {
@@ -137,8 +140,30 @@ static BOOL riptide_controls(RiptideForm *form) {
         form->controls[i] = control;
         if (control == NULL) return FALSE;
         SendMessageW(control, WM_SETFONT, (WPARAM)form->font, TRUE);
+        for (int p = 0; p < row->page_count; p++) {
+            TCITEMW item = {.mask = TCIF_TEXT, .pszText = (WCHAR *)row->pages[p]};
+            if (SendMessageW(control, TCM_INSERTITEMW, (WPARAM)p, (LPARAM)&item) < 0) return FALSE;
+        }
+    }
+    // a tab control goes under the last control on its pages
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        if (row->page != 0 && row->tab >= 0 && row->tab < i) {
+            SetWindowPos(form->controls[row->tab], form->controls[i], 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
     }
     return TRUE;
+}
+
+// Shows the controls on the selected page of the tab control at `place` in
+// the table, and hides those on its other pages
+static void riptide_show_page(const RiptideForm *form, int place) {
+    LRESULT page = SendMessageW(form->controls[place], TCM_GETCURSEL, 0, 0) + 1;
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        if (row->page == 0 || row->tab != place) continue;
+        ShowWindow(form->controls[i], !row->hidden && row->page == page ? SW_SHOWNA : SW_HIDE);
+    }
 }
 
 // One axis of riptide_anchored: 0 across, 1 down
@@ -406,6 +431,10 @@ static RiptideHandler riptide_notified(const RiptideForm *form, const NMHDR *hea
     case RIPTIDE_TREEVIEW:
         if (header->code == NM_DBLCLK) return row->double_click;
         return header->code == TVN_SELCHANGEDW ? row->select : NULL;
+    case RIPTIDE_TABS:
+        if (header->code != TCN_SELCHANGE) return NULL;
+        riptide_show_page(form, (int)index);
+        return row->select;
     default:
         return NULL;
     }

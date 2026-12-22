@@ -85,6 +85,17 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         window.* = win32.CreateWindowExW(@bitCast(child.ex_style), class_name, text, @bitCast(child.style), child.x, child.y, child.width, child.height, hwnd, null, instance, null);
         if (window.*) |w| _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
     }
+    // a tab control's tabs, and it under the controls on its pages
+    for (p.plan.children, p.children, 0..) |child, window, i| {
+        for (child.pages, 0..) |page, k| {
+            var item = std.mem.zeroes(win32.TCITEMW);
+            item.mask = win32.TCIF_TEXT;
+            item.pszText = (try Host.widen(a, page)).ptr;
+            _ = win32.SendMessageW(window, win32.TCM_INSERTITEMW, k, @bitCast(@intFromPtr(&item)));
+        }
+        const under = child.tab orelse continue;
+        if (under < i) _ = win32.SetWindowPos(p.children[under], window, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
+    }
     // a status bar's height is its own; the docked controls take the rest
     layOut(p, hwnd);
     // not activated, so the focus stays where the user has it
@@ -221,6 +232,17 @@ fn free(p: *Open) void {
     p.gpa.destroy(p);
 }
 
+/// Shows the controls on the page chosen of the tab control `tabs`, and hides
+/// those on its other pages, as the standard files do
+fn showPage(p: *const Open, tabs: ?win32.HWND) void {
+    const at = std.mem.findScalar(?win32.HWND, p.children, tabs) orelse return;
+    const page = win32.SendMessageW(tabs, win32.TCM_GETCURSEL, 0, 0) + 1;
+    for (p.plan.children, p.children) |child, window| {
+        if (child.tab != at) continue;
+        _ = win32.ShowWindow(window, if (!child.hidden and child.page == page) win32.SW_SHOWNA else win32.SW_HIDE);
+    }
+}
+
 fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     const p = open orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
@@ -239,6 +261,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             const r: *const win32.RECT = @ptrFromInt(@as(usize, @bitCast(lparam)));
             _ = win32.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
             return 0;
+        },
+        win32.WM_NOTIFY => {
+            const header: *const win32.NMHDR = @ptrFromInt(@as(usize, @bitCast(lparam)));
+            if (header.code == rstd.windows.commctrl.TCN_SELCHANGE) showPage(p, header.hwndFrom);
         },
         win32.WM_NCDESTROY => {
             open = null;

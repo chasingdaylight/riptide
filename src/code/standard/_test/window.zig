@@ -4,7 +4,8 @@
 //! nothing calls SetFocus, and each test checks the foreground is left alone.
 
 const std = @import("std");
-const win32 = @import("rstd").win32.everything;
+const rstd = @import("rstd");
+const win32 = rstd.win32.everything;
 
 const riptide_form = @import("riptide_form");
 
@@ -532,6 +533,41 @@ test "the closing handler may keep the form open" {
     try testing.expectEqual(2, made.log.asked_close);
     try testing.expectEqual(null, made.form.hwnd);
     try testing.expect(try made.done());
+}
+
+const TabsControl = enum { tabs, first, second };
+
+const tabs_desc: riptide_form.Form = .{
+    .title = "tabs",
+    .width = 300,
+    .height = 200,
+    .controls = &.{
+        .{ .kind = .tabs, .x = 8, .y = 8, .width = 280, .height = 180, .pages = &.{ "One", "Two" }, .select = selected },
+        .{ .kind = .label, .text = "first", .x = 20, .y = 40, .width = 80, .height = 20, .tab = @backingInt(TabsControl.tabs), .page = 1 },
+        .{ .kind = .button, .text = "second", .x = 20, .y = 40, .width = 80, .height = 26, .tab = @backingInt(TabsControl.tabs), .page = 2 },
+    },
+};
+
+fn visible(window: ?win32.HWND) bool {
+    const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+    return style & @as(u32, @bitCast(win32.WS_VISIBLE)) != 0;
+}
+
+test "a tab control shows the controls of the page chosen, and is under them" {
+    var made: Made = undefined;
+    try made.make(&tabs_desc);
+    const tab, const first, const second = .{ made.controls[0], made.controls[1], made.controls[2] };
+    try testing.expectEqual(2, win32.SendMessageW(tab, win32.TCM_GETITEMCOUNT, 0, 0));
+    try testing.expect(visible(first) and !visible(second));
+    try testing.expectEqual(tab, win32.GetWindow(second, win32.GW_HWNDNEXT));
+    try testing.expectEqual(second, win32.GetWindow(first, win32.GW_HWNDNEXT));
+    // the user chooses the second tab
+    _ = win32.SendMessageW(tab, win32.TCM_SETCURSEL, 1, 0);
+    var header: win32.NMHDR = .{ .hwndFrom = tab, .idFrom = @intCast(win32.GetDlgCtrlID(tab)), .code = rstd.windows.commctrl.TCN_SELCHANGE };
+    _ = made.send(win32.WM_NOTIFY, header.idFrom, @bitCast(@intFromPtr(&header)));
+    try testing.expect(!visible(first) and visible(second));
+    try testing.expectEqual(1, made.log.select);
+    _ = try made.done();
 }
 
 test "closing the form lets go of its window and font" {

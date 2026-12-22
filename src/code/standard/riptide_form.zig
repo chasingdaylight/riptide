@@ -11,7 +11,7 @@ const commctrl = rstd.windows.commctrl;
 const win32 = rstd.win32.everything;
 
 /// The kinds of control a form's table holds
-pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider, datepicker, listview, treeview, statusbar };
+pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider, datepicker, listview, treeview, tabs, statusbar };
 
 /// How a label lines up its text
 pub const Alignment = enum { left, center, right };
@@ -69,6 +69,12 @@ pub const Control = struct {
     /// How it follows the form's edges when the form is resized
     anchor: Anchor = .{},
     dock: Dock = .none,
+    /// A tab control's pages, by their titles
+    pages: []const []const u8 = &.{},
+    /// The place in the table of the tab control the control is on a page
+    /// of, `@backingInt(Control.NAME)`, and that page, counted from 1; 0 for none
+    tab: u16 = 0,
+    page: u16 = 0,
     /// The events' handlers; a row that names none does nothing for the event
     click: ?Handler = null,
     change: ?Handler = null,
@@ -450,6 +456,8 @@ fn info(kind: Kind) Info {
         .datepicker => .{ .class = win32.DATETIMEPICK_CLASS, .style = tabstop },
         .listview => .{ .class = win32.WC_LISTVIEW, .style = tabstop | win32.LVS_REPORT | win32.LVS_SINGLESEL | win32.LVS_SHOWSELALWAYS, .ex_style = edge },
         .treeview => .{ .class = win32.WC_TREEVIEW, .style = tabstop | win32.TVS_HASBUTTONS | win32.TVS_HASLINES | win32.TVS_LINESATROOT | win32.TVS_SHOWSELALWAYS, .ex_style = edge },
+        // drawn under the controls on its pages, which it leaves alone
+        .tabs => .{ .class = win32.WC_TABCONTROLW, .style = tabstop | bits(win32.WS_CLIPSIBLINGS) },
         // it places itself along the bottom (see `layOut`)
         .statusbar => .{ .class = win32.STATUSCLASSNAME, .style = 0 },
     };
@@ -458,7 +466,8 @@ fn info(kind: Kind) Info {
 /// The window styles of the control in `row`
 fn styleOf(row: *const Control) u32 {
     var style = bits(win32.WS_CHILD) | info(row.kind).style;
-    if (!row.hidden) style |= bits(win32.WS_VISIBLE);
+    // a tab control shows its first page
+    if (!row.hidden and row.page <= 1) style |= bits(win32.WS_VISIBLE);
     if (row.disabled) style |= bits(win32.WS_DISABLED);
     if (row.double_click != null or row.got_focus != null or row.lost_focus != null) style |= info(row.kind).notify;
     switch (row.kind) {
@@ -532,8 +541,28 @@ fn controls(form: *Instance) bool {
         hwnd.* = win32.CreateWindowExW(@bitCast(kind.ex_style), wide(&class, kind.class) catch return false, wide(&text, row.text) catch return false, @bitCast(style), scale(row.x, dpi), scale(row.y, dpi), scale(row.width, dpi), scale(row.height, dpi), form.hwnd, @ptrFromInt(id), instance, null);
         if (hwnd.* == null) return false;
         _ = win32.SendMessageW(hwnd.*, win32.WM_SETFONT, @intFromPtr(form.font), 1);
+        for (row.pages, 0..) |title, p| {
+            var item = std.mem.zeroes(win32.TCITEMW);
+            item.mask = win32.TCIF_TEXT;
+            item.pszText = @constCast(wide(&text, title) catch return false);
+            if (win32.SendMessageW(hwnd.*, win32.TCM_INSERTITEMW, p, @bitCast(@intFromPtr(&item))) < 0) return false;
+        }
+    }
+    // a tab control goes under the last control on its pages
+    for (form.desc.controls, 0..) |*row, i| {
+        if (row.page != 0 and row.tab < i) _ = win32.SetWindowPos(form.controls[row.tab], form.controls[i], 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
     }
     return true;
+}
+
+/// Shows the controls on the selected page of the tab control at `place`
+/// in the table, and hides those on its other pages
+fn showPage(form: *const Instance, place: usize) void {
+    const page = win32.SendMessageW(form.controls[place], win32.TCM_GETCURSEL, 0, 0) + 1;
+    for (form.desc.controls, form.controls[0..form.desc.controls.len]) |*row, window| {
+        if (row.page == 0 or row.tab != place) continue;
+        _ = win32.ShowWindow(window, if (!row.hidden and row.page == page) win32.SW_SHOWNA else win32.SW_HIDE);
+    }
 }
 
 /// The controls' font at `dpi`
@@ -798,6 +827,10 @@ fn notified(form: *const Instance, lparam: win32.LPARAM) ?Handler {
         .datepicker => if (code == commctrl.DTN_DATETIMECHANGE) row.change else null,
         .listview => if (code == commctrl.NM_DBLCLK) row.double_click else if (code == commctrl.LVN_ITEMCHANGED and selectionChanged(lparam)) row.select else null,
         .treeview => if (code == commctrl.NM_DBLCLK) row.double_click else if (code == commctrl.TVN_SELCHANGEDW) row.select else null,
+        .tabs => if (code == commctrl.TCN_SELCHANGE) tabbed: {
+            showPage(form, header.idFrom - first_id);
+            break :tabbed row.select;
+        } else null,
         else => null,
     };
 }
