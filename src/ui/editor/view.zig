@@ -12,6 +12,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../core/__root__.zig");
+const annotations = @import("annotations.zig");
 const debug_margins = @import("debug_margins.zig");
 const folds_mod = @import("folds.zig");
 const highlight = @import("highlight.zig");
@@ -80,6 +81,9 @@ pub const Params = struct {
     /// The debugger's marks, in its margins before the numbers; no margins
     /// for null.
     debug_marks: ?[]const debug_margins.Mark = null,
+    /// Notes on lines, by line from 0, in a column before the numbers
+    /// (`annotations.zig`); no column without any.
+    annotations: []const annotations.Annotation = &.{},
 };
 
 pub const Result = struct {
@@ -124,9 +128,10 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const area: PointF32 = .{ .x = @max(0, dim.x - bar), .y = @max(0, dim.y - bar) };
     const possible_rows: i64 = @as(i64, @intFromFloat(area.y / line_height)) + 1;
     const debug_w: f32 = if (params.debug_marks != null) debug_margins.width(big_glyph) else 0;
+    const notes_w = annotations.width(params.annotations, big_glyph);
     // wrapped, the numbers are as wide as the last line's, and the rows' columns fit what is left
     const wrap_columns: u64 = if (!params.wrap or big_glyph <= 0) 0 else columns: {
-        const room = area.x - numWidth(params, big_glyph, std.math.log10_int(buf.lineCount())) - 2 * debug_w - 2 * size;
+        const room = area.x - numWidth(params, big_glyph, std.math.log10_int(buf.lineCount())) - 2 * debug_w - notes_w - 2 * size;
         break :columns @max(1, @as(u64, @intFromFloat(@max(0, room / big_glyph))));
     };
     // where the edits begin, for the closed folds to follow them
@@ -245,7 +250,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     if (wrap_columns != 0) st.scroll.x = .{};
     const digits = std.math.log10_int(if (wrap_columns != 0) buf.lineCount() else rows[count - 1] + 1);
     const line_num_width = numWidth(params, big_glyph, digits);
-    const gutter = line_num_width + 2 * debug_w;
+    const gutter = line_num_width + 2 * debug_w + notes_w;
 
     // the code area
     _ = try ui.setNext(.pref_width, .px(area.x, 1));
@@ -285,6 +290,8 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .column_width = big_glyph,
             .debug = params.debug_marks,
             .margin_width = debug_w,
+            .annotations = params.annotations,
+            .annotation_width = notes_w,
         };
         _ = try ui.push(.focus_active, .on);
         defer _ = ui.pop(.focus_active);

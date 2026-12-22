@@ -27,6 +27,7 @@ const Design = @import("../designer/Design.zig");
 const file_actions = @import("file_actions.zig");
 const file_tabs = @import("file_tabs.zig");
 const find_in_files = @import("find_in_files.zig");
+const git_blame = @import("git_blame.zig");
 const git_diffs_mod = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
 const font_settings_mod = @import("font_settings.zig");
@@ -126,6 +127,8 @@ tests: tests_view.History,
 git: git_status.Git,
 /// The diffs the Git Diff tabs show.
 git_diffs: git_diffs_mod.Diffs,
+/// The blames the text tabs show.
+git_blames: git_blame.Blames,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -209,6 +212,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .tests = .init(gpa),
         .git = .init(gpa),
         .git_diffs = .init(gpa),
+        .git_blames = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -244,6 +248,7 @@ pub fn deinit(self: *Frame) void {
     self.tests.deinit();
     self.git.deinit();
     self.git_diffs.deinit();
+    self.git_blames.deinit();
     self.problem_list.deinit();
     self.history.deinit();
     self.servers.deinit();
@@ -333,6 +338,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try self.assist.poll(self, arena);
     try git_status.poll(self, arena);
     try git_diffs_mod.poll(self);
+    try git_blame.poll(self, arena);
     _ = try problems.list(self);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
@@ -394,6 +400,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.meta.stringToEnum(line_commands.Kind, c.name)) |kind| {
             try line_commands.run(self, kind, c.regs.tab);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, "toggle_blame")) {
+            try git_blame.toggle(self, c.regs.tab);
             continue;
         }
         if (std.mem.eql(u8, c.name, "refresh_git")) {

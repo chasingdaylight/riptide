@@ -176,3 +176,57 @@ test "git diff: a changed, a staged and an untracked file's, through git itself"
     const untracked = try diffOf(a, io, root, .{ .group = .untracked, .change = .untracked, .path = "c.zig" });
     try testing.expectEqual(@as(usize, 2), count(untracked, .added));
 }
+
+test "git blame: each line's commit, and lines not committed" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const h1 = "1111111111111111111111111111111111111111";
+    const h2 = "2222222222222222222222222222222222222222";
+    const zero = "0000000000000000000000000000000000000000";
+    const out = h1 ++ " 1 1 2\nauthor Ann\nauthor-time 1000\nsummary first\nfilename a.zig\n\tone\n" ++
+        h1 ++ " 2 2\nfilename a.zig\n\ttwo\n" ++
+        zero ++ " 3 3 1\nauthor Not Committed Yet\nauthor-time 3000\nsummary Version of a.zig from -\nfilename a.zig\n\tnew\n" ++
+        h2 ++ " 3 4 1\nauthor Bo\nauthor-time 2000\nsummary second\nprevious " ++ h1 ++ " a.zig\nfilename a.zig\n\tthree\n";
+    const b = try git.blame.parse(a, out);
+    try testing.expectEqual(@as(usize, 4), b.lines.len);
+    const first = b.lines[0] orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("Ann", first.author);
+    try testing.expectEqual(@as(i64, 1000), first.time);
+    try testing.expect(b.lines[1] == b.lines[0]);
+    try testing.expect(b.lines[2] == null);
+    try testing.expectEqualStrings("Bo", (b.lines[3] orelse return error.TestUnexpectedResult).author);
+    try testing.expectEqual(@as(i64, 1000), b.oldest);
+    try testing.expectEqual(@as(i64, 2000), b.newest);
+    try testing.expectError(error.Malformed, git.blame.parse(a, "zz\n"));
+}
+
+test "git blame: the text as it is now, given on standard input" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const root = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
+    try git_repo.init(io, tmp.dir, root, &.{.{ "a.zig", "one\ntwo\n" }});
+
+    var q = try git.Query.startFed(testing.allocator, io, root, try git.blame.args(a, "a.zig"), "one\nnew\ntwo\n", .{});
+    defer q.deinit();
+    const out = for (0..1000) |_| {
+        if (try q.poll()) |o| switch (o) {
+            .done => |d| break try a.dupe(u8, d),
+            .failed => |e| {
+                std.debug.print("git blame failed: {s}\n", .{e});
+                return error.TestUnexpectedResult;
+            },
+            .no_git => return error.SkipZigTest,
+        };
+        try io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    const b = try git.blame.parse(a, out);
+    try testing.expectEqual(@as(usize, 3), b.lines.len);
+    try testing.expectEqualStrings("Test", (b.lines[0] orelse return error.TestUnexpectedResult).author);
+    try testing.expect(b.lines[1] == null);
+    try testing.expect(b.lines[2] != null);
+}
