@@ -37,6 +37,13 @@ pub fn scrolled(pos: i32, content: i32, view: i32, line: i32, command: Command) 
     return clamp(to, content, view);
 }
 
+/// The position that shows at `to` DPI what `pos` showed at `from` DPI,
+/// the content having been scaled with it
+pub fn rescaled(pos: i32, from: u32, to: u32) i32 {
+    if (from == 0) return pos;
+    return @intCast(@divTrunc(@as(i64, pos) * to + from / 2, from));
+}
+
 /// The position nearest `pos` that shows the pixel at `point`, with
 /// `room` pixels beside it where there are, so that what is dragged past
 /// the edge of the view stays in it

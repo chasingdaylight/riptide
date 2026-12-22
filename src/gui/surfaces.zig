@@ -81,6 +81,11 @@ fn hostOf(self: *Surfaces, d: *Design) Allocator.Error!*Host {
     return h;
 }
 
+/// Has every surface follow the window to `dpi`.
+pub fn rescale(self: *Surfaces, dpi: c_uint) Allocator.Error!void {
+    for (self.hosts.items) |h| try h.rescale(dpi);
+}
+
 /// Destroys the surface of `d`, which is going.
 pub fn forget(self: *Surfaces, d: *const Design) void {
     for (self.hosts.items, 0..) |h, i| if (h.design == d) {
