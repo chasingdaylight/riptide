@@ -111,7 +111,12 @@ fn answered(id: i64, s: *Server) bool {
 
 /// Asks `method` at `position` of `uri` and waits for the answer.
 fn ask(server: *Server, method: []const u8, uri: []const u8, position: lsp.types.Position) !Server.Answer {
-    const id = (try server.request(method, .{ .textDocument = .{ .uri = uri }, .position = position })) orelse return error.TestNotRunning;
+    return askWith(server, method, .{ .textDocument = .{ .uri = uri }, .position = position });
+}
+
+/// Asks `method` with `params` and waits for the answer.
+fn askWith(server: *Server, method: []const u8, params: anytype) !Server.Answer {
+    const id = (try server.request(method, params)) orelse return error.TestNotRunning;
     try waitFor(server, id, answered);
     return server.take(id) orelse error.TestExpectedAnswer;
 }
@@ -165,6 +170,36 @@ test "lsp server: requests and their answers" {
     try testing.expectEqual(1, tokens.len);
     try testing.expectEqualStrings("function", legend.typeName(tokens[0].type));
     try testing.expectEqual(lsp.tokens.Token{ .line = 1, .start = 0, .length = 3, .type = 1, .modifiers = 0 }, tokens[0]);
+
+    // navigation, in a document that declares `foo` and calls it
+    const nav = lsp.navigation;
+    try server.update(path, 2, "fn foo() void {}\nconst x = foo();\n");
+    const at_call: lsp.types.Position = .{ .line = 1, .character = 11 };
+    var d = try ask(server, "textDocument/definition", uri, at_call);
+    defer d.deinit();
+    const defs = try nav.locations(a, d.result);
+    try testing.expectEqual(1, defs.len);
+    try testing.expectEqual(lsp.types.Position{ .line = 0, .character = 3 }, defs[0].range.start);
+    var r = try askWith(server, "textDocument/references", .{ .textDocument = .{ .uri = uri }, .position = at_call, .context = .{ .includeDeclaration = true } });
+    defer r.deinit();
+    try testing.expectEqual(2, (try nav.locations(a, r.result)).len);
+    var n = try askWith(server, "textDocument/rename", .{ .textDocument = .{ .uri = uri }, .position = at_call, .newName = "bar" });
+    defer n.deinit();
+    const renamed = try nav.workspaceEdit(a, n.result);
+    try testing.expectEqual(1, renamed.len);
+    try testing.expectEqual(2, renamed[0].edits.len);
+    try testing.expectEqualStrings("bar", renamed[0].edits[0].new_text);
+    var o = try askWith(server, "textDocument/documentSymbol", .{ .textDocument = .{ .uri = uri } });
+    defer o.deinit();
+    const outline = try nav.symbols(a, o.result);
+    try testing.expectEqual(2, outline.len);
+    try testing.expectEqualStrings("foo", outline[0].name);
+    try testing.expectEqual(nav.SymbolKind.function, outline[0].kind orelse return error.TestExpectedKind);
+    var w = try askWith(server, "workspace/symbol", .{ .query = "fo" });
+    defer w.deinit();
+    const found = try nav.symbols(a, w.result);
+    try testing.expectEqual(1, found.len);
+    try testing.expectEqualStrings(uri, found[0].uri);
 
     // a method it does not have is an error; a request canceled is forgotten
     var e = try ask(server, "textDocument/unknown", uri, .{ .line = 0, .character = 0 });
