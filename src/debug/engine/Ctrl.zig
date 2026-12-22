@@ -36,6 +36,10 @@ pub const Options = struct {
     /// How long a run waits for a module's debug info before it resolves
     /// breakpoints without it; the reference waits for as long as it takes.
     debug_info_wait_us: u64 = 60 * std.time.us_per_s,
+    /// Called after events are pushed, from the control thread; the
+    /// window asks for a frame.
+    wakeup_hook: ?*const fn (ctx: ?*anyopaque) void = null,
+    wakeup_ctx: ?*anyopaque = null,
 };
 
 gpa: Allocator,
@@ -110,6 +114,8 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
         .dmn_arena = .init(gpa),
         .user_entry_points_arena = .init(gpa),
     };
+    c.wakeup_hook = opts.wakeup_hook;
+    c.wakeup_ctx = opts.wakeup_ctx;
     errdefer c.freeState();
     c.store = try .init(gpa);
     errdefer c.store.deinit();
