@@ -28,6 +28,7 @@ const find_in_files = @import("find_in_files.zig");
 const font_settings_mod = @import("font_settings.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
+const new_project_mod = @import("new_project.zig");
 const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
@@ -110,6 +111,8 @@ history: history_mod.History,
 assist: Assist,
 /// Find in Files: what is searched for, how, and what was found.
 find: find_in_files.Find,
+/// A run of `zig init` for New Project, while it goes on.
+new_project: new_project_mod.Run = .{},
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
@@ -218,6 +221,7 @@ pub fn deinit(self: *Frame) void {
     self.output.deinit();
     self.assist.deinit();
     self.find.deinit();
+    self.new_project.deinit(gpa);
     self.problem_list.deinit();
     self.history.deinit();
     self.servers.deinit();
@@ -298,6 +302,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     self.text_edit_multiline = false;
     try self.projects.poll();
     try build_commands.poll(self);
+    try new_project_mod.poll(self, arena);
     try language_servers.poll(self, arena);
     try self.assist.poll(self, arena);
     _ = try problems.list(self);
@@ -343,6 +348,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try file_actions.run(self, kind, c.regs, arena);
             continue;
         }
+        if (std.meta.stringToEnum(new_project_mod.Kind, c.name)) |kind| {
+            try new_project_mod.run(self, kind, c.regs, arena);
+            continue;
+        }
         if (std.meta.stringToEnum(find_in_files.Kind, c.name)) |kind| {
             try find_in_files.command(self, kind, c.regs, arena);
             continue;
@@ -378,7 +387,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project => "",
                 });
             },
             .find_next, .find_prev => if (self.textTab(c.regs.tab)) |t| {
