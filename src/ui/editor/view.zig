@@ -48,6 +48,7 @@ pub const Params = struct {
     tab_width: u64 = 4,
     line_numbers: bool = true,
     highlighter: ?highlight.Highlighter = null,
+    indenter: ?highlight.Indenter = null,
     /// Text whose matches are marked.
     search: []const u8 = "",
     read_only: bool = false,
@@ -97,6 +98,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
                 .motion = .{ .page_rows = @intCast(@max(1, possible_rows - 3)), .tab_width = params.tab_width },
                 .indent = params.indent,
                 .read_only = params.read_only,
+                .indenter = params.indenter,
             };
             var it: ?*core.EventNode = null;
             while (ui.nextEvent(it)) |n| {

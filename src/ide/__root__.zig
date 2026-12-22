@@ -14,6 +14,7 @@ test {
     _ = @import("_test/palette.zig");
     _ = @import("_test/menus.zig");
     _ = @import("_test/user_file.zig");
+    _ = @import("_test/code_colors.zig");
     _ = @import("_test/query.zig");
     _ = @import("_test/text.zig");
 }

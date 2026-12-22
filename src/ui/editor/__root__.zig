@@ -16,6 +16,7 @@ pub const build = view.build;
 pub const CodeColor = highlight.CodeColor;
 pub const Span = highlight.Span;
 pub const Highlighter = highlight.Highlighter;
+pub const Indenter = highlight.Indenter;
 
 test {
     _ = @import("_test/find.zig");

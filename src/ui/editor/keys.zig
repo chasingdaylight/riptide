@@ -12,6 +12,7 @@
 const std = @import("std");
 const text = @import("rstd").text;
 const core = @import("../core/__root__.zig");
+const highlight = @import("highlight.zig");
 const motion = @import("motion.zig");
 
 const Allocator = std.mem.Allocator;
@@ -25,6 +26,8 @@ pub const Options = struct {
     /// What a tab key puts in, and one level of indentation.
     indent: []const u8 = "    ",
     read_only: bool = false,
+    /// The language's indentation of a new line, where it knows one.
+    indenter: ?highlight.Indenter = null,
 };
 
 pub const Result = struct {
@@ -89,7 +92,7 @@ pub fn apply(arena: Allocator, buf: *Buffer, ev: *const core.Event, opts: Option
         }
         if (ev.flags & f.keep_mark == 0) mark = cur;
         if (ev.string.len != 0 and !opts.read_only) {
-            try reps.append(arena, .{ .range = s.range(), .text = try typed(arena, buf, ev, s.range().min), .sel = i });
+            try reps.append(arena, .{ .range = s.range(), .text = try typed(arena, buf, ev, s.range().min, opts), .sel = i });
             cur = s.range().min;
             mark = cur;
         }
@@ -113,9 +116,12 @@ pub fn apply(arena: Allocator, buf: *Buffer, ev: *const core.Event, opts: Option
 const Rep = struct { range: Range, text: []const u8, sel: usize };
 
 /// The text an event puts in: pasted text with the buffer's line endings,
-/// a new line with the indentation of the line it breaks.
-fn typed(arena: Allocator, buf: *const Buffer, ev: *const core.Event, at: u64) Allocator.Error![]const u8 {
+/// a new line with the language's indentation or that of the line it breaks.
+fn typed(arena: Allocator, buf: *const Buffer, ev: *const core.Event, at: u64, opts: Options) Allocator.Error![]const u8 {
     if (std.mem.eql(u8, ev.string, "\n")) {
+        if (opts.indenter) |ind| if (try ind.indent(ind.ctx, arena, buf, at, opts.indent)) |lead| {
+            return std.mem.concat(arena, u8, &.{ buf.format.line_ending.bytes(), lead });
+        };
         const line = buf.lineRange(buf.lineOf(at));
         var end = line.min;
         while (end < at and (buf.byteAt(end) == ' ' or buf.byteAt(end) == '\t')) end += 1;
