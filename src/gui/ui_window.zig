@@ -16,6 +16,7 @@ const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
 const debug_engine = @import("debug_engine.zig");
+const terminal_pty = @import("terminal_pty.zig");
 const preview = @import("preview.zig");
 const process_group = @import("process_group.zig");
 const ui_events = @import("ui_events.zig");
@@ -98,6 +99,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     try frame_ui.applyTheme();
     frame_ui.projects.process_options.wake = .{ .func = wake };
     frame_ui.projects.process_options.group = process_group.group;
+    frame_ui.terminals.starter = terminal_pty.starter(&io);
+    frame_ui.terminals.wake = .{ .func = wake };
     frame_ui.shell = .{ .recycle = rstd.windows.shell.recycle, .open = rstd.windows.shell.openWithDefault, .reveal = rstd.windows.shell.showInExplorer };
     if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);
     if (open) |path| try frame_ui.openFile(path);

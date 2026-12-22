@@ -51,6 +51,10 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
         const t = frame.textTab(id) orelse return .{ .enabled = false };
         return .{ .checked = git_blame.shown(t) };
     }
+    if (std.mem.eql(u8, name, "restart_terminal")) {
+        const t = frame.terminals.of(id) orelse return .{ .enabled = false };
+        return .{ .enabled = !t.running() };
+    }
     if (std.mem.eql(u8, name, "toggle_ignored_files")) {
         const t = file_actions.filesTab(frame, id) orelse return .{ .checked = true };
         return .{ .checked = if (frame.panel_frame.states.find(files_view.TabState, t.id)) |st| st.show_ignored else true };

@@ -1,0 +1,54 @@
+//! A shell running in a pseudo console, which the window starts
+//! (`Starter`, `src/gui/terminal_pty.zig`): the Terminal view reads its
+//! output and writes its keys through this, and tests give one of their own.
+const std = @import("std");
+const Process = @import("../../project/Process.zig");
+
+const Allocator = std.mem.Allocator;
+const Pty = @This();
+
+pub const Size = struct { columns: u16, rows: u16 };
+
+pub const StartError = Allocator.Error || error{CannotStart};
+
+/// Starts `command_line` in the folder `cwd` (the working folder if empty)
+/// on a console of `size`; `wake` is called from another thread when
+/// there is output to take or the shell ended.
+pub const Starter = struct {
+    ctx: ?*anyopaque = null,
+    start: *const fn (ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, size: Size, wake: ?Process.Wake) StartError!Pty,
+};
+
+pub const VTable = struct {
+    /// Appends to `out` what the shell wrote since the last call.
+    take: *const fn (ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void,
+    write: *const fn (ctx: *anyopaque, bytes: []const u8) void,
+    resize: *const fn (ctx: *anyopaque, size: Size) void,
+    /// The shell's exit code once it ended and its output was all taken.
+    exitCode: *const fn (ctx: *anyopaque) ?u32,
+    /// Ends the shell and what it started, and frees the pty.
+    close: *const fn (ctx: *anyopaque) void,
+};
+
+ctx: *anyopaque,
+vtable: *const VTable,
+
+pub fn take(self: Pty, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void {
+    return self.vtable.take(self.ctx, gpa, out);
+}
+
+pub fn write(self: Pty, bytes: []const u8) void {
+    if (bytes.len != 0) self.vtable.write(self.ctx, bytes);
+}
+
+pub fn resize(self: Pty, size: Size) void {
+    self.vtable.resize(self.ctx, size);
+}
+
+pub fn exitCode(self: Pty) ?u32 {
+    return self.vtable.exitCode(self.ctx);
+}
+
+pub fn close(self: Pty) void {
+    self.vtable.close(self.ctx);
+}
