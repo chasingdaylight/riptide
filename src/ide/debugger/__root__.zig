@@ -24,4 +24,5 @@ test {
     _ = @import("_test/launch.zig");
     _ = @import("_test/targets.zig");
     _ = @import("_test/margins.zig");
+    _ = @import("_test/commit_value.zig");
 }
