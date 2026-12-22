@@ -1,10 +1,11 @@
 //! The lines in view of an editor: floating line numbers on a blurred
 //! background, the lines' text in its colors, the selections with corners
 //! rounded where they meet the lines above and below, the cursors with the
-//! primary one's trail, the matches of a search, unusual characters
-//! tinted with a dot beside their lines' numbers, and the mouse: a click
-//! puts the cursor, a drag selects, by words when it began with a double
-//! click and by lines with a triple, Shift extends and Alt adds a cursor.
+//! primary one's trail, the matches of a search and the selection's other
+//! occurrences, unusual characters tinted, the marks beside the lines'
+//! numbers (`margin.zig`), and the mouse: a click puts the cursor, a drag
+//! selects, by words when it began with a double click and by lines with a
+//! triple, Shift extends and Alt adds a cursor.
 //!
 //! After `rd_code_slice` (`src/raddbg/raddbg_widgets.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools; without
@@ -56,6 +57,8 @@ pub const Params = struct {
     /// Each row's characters outside plain ASCII; none at all when they
     /// are not marked.
     unusual: []const []const Unusual = &.{},
+    /// Each row's marks beside its number; none at all without any.
+    margin: []const margin.Marks = &.{},
     /// The width of the line numbers, in digits, for the marks to line up.
     digits: u64 = 1,
     /// Each row's text, without its line ending, and its bytes.
@@ -63,6 +66,8 @@ pub const Params = struct {
     ranges: []const Range,
     fstrs: []const FStrList,
     search: []const u8 = "",
+    /// The primary selection's text, whose other occurrences are marked.
+    occurrence: []const u8 = "",
 };
 
 /// A row's fold: none, one open, or one closed.
@@ -116,7 +121,6 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         _ = try ui.push(.font, p.font);
         _ = try ui.push(.font_size, p.font_size);
         try ui.pushCornerRadius(0);
-        const unusual_colors = if (p.unusual.len != 0) try margin.unusualColors(ui) else @as([3]core.RGBAf32, @splat(.blank));
         for (p.ranges, p.rows, 0..) |r, row, i| {
             const selected = touches(buf.selections.items, r);
             const severity = if (p.severities.len != 0) p.severities[i] else null;
@@ -136,12 +140,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 if (mark != .none and ui.signalFromBox(b).pressed()) fold = row;
                 break :box b;
             };
-            // a dot in the color of the line's most unusual character
-            if (p.unusual.len != 0 and p.unusual[i].len != 0) {
-                const dot = try arena.create(core.RGBAf32);
-                dot.* = unusual_colors[@backingInt(margin.mostUnusual(p.unusual[i]))];
-                ui.equipCustomDraw(box, margin.drawDot, dot);
-            }
+            if (p.margin.len != 0 and p.margin[i].any()) ui.equipCustomDraw(box, margin.draw, @constCast(&p.margin[i]));
         }
         ui.popCornerRadius();
         _ = ui.pop(.font_size);
@@ -216,8 +215,13 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 defer _ = ui.popTag();
                 break :pop try ui.colorFromName("background");
             },
+            .match = match: {
+                _ = try ui.pushTag("match");
+                defer _ = ui.popTag();
+                break :match try ui.colorFromName("background");
+            },
             .notes = if (p.severities.len != 0) try notes_mod.colors(ui) else @splat(.blank),
-            .unusual = if (p.unusual.len != 0) try margin.unusualColors(ui) else @splat(.blank),
+            .unusual = if (p.unusual.len != 0) (try margin.colors(ui)).unusual else @splat(.blank),
         };
         const selections = try arena.dupe(Selection, buf.selections.items);
         const dragging = ui.activeKey(.left).eql(container.key);
@@ -245,6 +249,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 .underlines = if (p.underlines.len != 0) p.underlines[i] else &.{},
                 .unusual = if (p.unusual.len != 0) p.unusual[i] else &.{},
                 .search = if (sig.dragging() or sig.released()) "" else p.search,
+                .occurrence = if (sig.dragging() or sig.released()) "" else p.occurrence,
                 .font_size = p.font_size,
                 .tab_size = p.tab_size,
                 .line_height = p.line_height,
@@ -313,7 +318,7 @@ fn mouseSelect(arena: Allocator, buf: *Buffer, sig: core.Signal, drag: Range, mo
     try buf.setSelections(list.items, primary);
 }
 
-const Colors = struct { selection: core.RGBAf32, cursor: core.RGBAf32, pop: core.RGBAf32, notes: [3]core.RGBAf32, unusual: [3]core.RGBAf32 };
+const Colors = struct { selection: core.RGBAf32, cursor: core.RGBAf32, pop: core.RGBAf32, match: core.RGBAf32, notes: [3]core.RGBAf32, unusual: [3]core.RGBAf32 };
 
 /// What a line's custom drawing needs.
 const LineDraw = struct {
@@ -334,6 +339,7 @@ const LineDraw = struct {
     underlines: []const notes_mod.Underline,
     unusual: []const Unusual,
     search: []const u8,
+    occurrence: []const u8,
     font_size: f32,
     tab_size: f32,
     line_height: f32,
@@ -378,6 +384,20 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
         var color = d.colors.unusual[@backingInt(m.kind)];
         color.a *= 0.35;
         _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = box.rect.min.y + 1 }, .max = .{ .x = x0 + b, .y = box.rect.max.y - 1 } }, color, 2, 0, 1);
+    }
+
+    // the primary selection's other occurrences
+    if (d.occurrence.len != 0) {
+        const sel = d.selections[d.primary].range();
+        var color = d.colors.match;
+        color.a *= 0.5;
+        var at: usize = 0;
+        while (std.mem.findPos(u8, d.line, at, d.occurrence)) |pos| : (at = pos + 1) {
+            if (d.range.min + pos == sel.min) continue;
+            const a = try d.px(box, d.range.min + pos);
+            const b = try d.px(box, d.range.min + pos + d.occurrence.len);
+            _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = box.rect.min.y }, .max = .{ .x = x0 + b + 2, .y = box.rect.max.y } }, color, 4, 0, 1);
+        }
     }
 
     // matches of the search

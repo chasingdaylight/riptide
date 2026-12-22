@@ -48,4 +48,5 @@ test {
     _ = @import("_test/server_log.zig");
     _ = @import("_test/line_commands.zig");
     _ = @import("_test/whitespace.zig");
+    _ = @import("_test/changes.zig");
 }
