@@ -226,6 +226,8 @@ The RAD Debugger (Epic Games Tools, MIT license) is the reference for its archit
 
 The port, in the order it is built. The sizes are the reference's lines of C, headers and generated tables included; about 85,000 in all before the views.
 
+<!-- cspell:ignore frompdb -->
+
 | Layer | Ported from | Lines | Where | Issues |
 | --- | --- | --- | --- | --- |
 | PE images | the readers of `pe` and `coff` (not their writers, which are its linker's) | 6,100 | rstd (`rstd.pe`) | #233 |
@@ -233,7 +235,7 @@ The port, in the order it is built. The sizes are the reference's lines of C, he
 | CodeView | the readers of `codeview` | 9,000 | rstd (`rstd.codeview`) | #235 |
 | RDI, its reader | `lib_rdi`, `rdi` | 8,200 | rstd (`rstd.rdi`) | #236 |
 | RDI, its maker | `lib_rdi_make`, `rdi_make` | 7,500 | rstd (`rstd.rdi.make`) | #237 |
-| PDB to RDI | `rdi_from_pdb`, `rdi_from_codeview`; run by `riptide rdi` | 6,500 | rstd; the command in `src/debug` | #238 to #240 |
+| PDB to RDI | `rdi_from_pdb`, `rdi_from_codeview`; run by `riptide rdi` | 6,500 | rstd (`rstd.rdi.frompdb`); the command in `src/debug` | #238 to #240 |
 | Registers and unwinding | `x64`, `arch`, `pe/x64/unwind`, `unwind` | 3,800 | rstd | #241 |
 | Process control | `demon`, `win32/demon` | 4,500 | rstd, Windows only | #242 |
 | Artifact cache | `artifact_cache`, part of `content` | 1,700 | rstd | #243 |
