@@ -26,9 +26,9 @@ pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarge
         .files = &.{ "_test/window.c", "riptide_form.c" },
         .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror", "-DUNICODE", "-D_UNICODE" },
     });
-    c_mod.linkSystemLibrary("user32", .{});
-    c_mod.linkSystemLibrary("gdi32", .{});
-    c_mod.linkSystemLibrary("comctl32", .{});
+    c_mod.linkSystemLibrary("user32", .{ .use_pkg_config = .no });
+    c_mod.linkSystemLibrary("gdi32", .{ .use_pkg_config = .no });
+    c_mod.linkSystemLibrary("comctl32", .{ .use_pkg_config = .no });
     const c_tests = b.addExecutable(.{ .name = "standard-c-test", .root_module = c_mod });
     const run_c = b.addRunArtifact(c_tests);
     run_c.expectExitCode(0);
