@@ -66,6 +66,8 @@ stopped: ?Stopped = null,
 place_pending: bool = false,
 /// Set when that place is found, for the window to go there once.
 place_new: bool = false,
+/// That place is a thread's selected, not a stop: the status stays.
+place_quiet: bool = false,
 stop_arena: std.heap.ArenaAllocator,
 /// The stopped thread's call stack, and the frame selected (#251).
 stack: frames.Stack,
@@ -224,6 +226,26 @@ fn halt(self: *Debugger) void {
     _ = e.ctrl.dmn.halt(0, 0);
 }
 
+/// `select_thread`, while stopped: the views follow `thread` of `process`,
+/// its first frame selected, its line gone to once found.
+pub fn selectThread(self: *Debugger, thread: dbg_engine.Handle, process: dbg_engine.Handle) Allocator.Error!void {
+    const s = &(self.stopped orelse return);
+    if (s.thread.eql(thread)) return;
+    const rip = if (self.engine) |e| (try e.ctrl.regBlock(thread)).rip else 0;
+    s.* = .{ .thread = thread, .process = process, .vaddr = rip };
+    self.place_pending = true;
+    self.place_quiet = true;
+    self.stack.reset();
+    self.tables.evaluator.invalidate();
+}
+
+/// `freeze_entity` and `thaw_entity` on a thread: a run going on is
+/// halted for it and run again.
+pub fn freeze(self: *Debugger, thread: dbg_engine.Handle, frozen: bool) Allocator.Error!void {
+    try self.msgs.append(self.gpa, .{ .kind = if (frozen) .freeze_thread else .thaw_thread, .entity = thread, .msg_id = self.newId() });
+    if (self.running) try self.push(.soft_halt_refresh);
+}
+
 /// Sends the messages waiting, after halting a run going on so that the
 /// control thread takes them; without an engine they wait.
 pub fn flush(self: *Debugger) Allocator.Error!void {
@@ -266,6 +288,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             self.last_stop = copy;
             self.stopped = null;
             self.place_pending = false;
+            self.place_quiet = false;
             self.stack.clear();
             if (!ev.entity.isZero() and !ev.parent.isZero()) {
                 self.stopped = .{ .thread = ev.entity, .process = ev.parent, .vaddr = ev.rip_vaddr };
