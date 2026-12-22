@@ -198,13 +198,21 @@ pub const Instance = struct {
     font: ?win32.HFONT = null,
     /// The menu's shortcuts
     accel: ?win32.HACCEL = null,
+    /// The form that owns this one, set before `create`: this one stays above
+    /// it, and goes when it does
+    owner: ?*Instance = null,
+    /// What `close` gave, which `showModal` returns; 0 when the form was closed another way
+    result: i32 = 0,
+    /// Whether `showModal` shows it
+    modal: bool = false,
     /// For the project's own use
     user: ?*anyopaque = null,
 
     pub const CreateError = error{ CreateFailed, TextTooLong, InvalidUtf8, TooFewHandles, MenuTooLarge };
 
-    /// Makes the form's window and its controls and shows it as `show` says;
-    /// a window that this makes active gives the focus to its first control
+    /// Makes the form's window and its controls, owned by `owner` if it has
+    /// one, and shows it as `show` says; a window that this makes active gives
+    /// the focus to its first control
     pub fn create(self: *Instance, instance: ?win32.HINSTANCE, show: win32.SHOW_WINDOW_CMD) CreateError!void {
         if (self.controls.len < self.desc.controls.len) return error.TooFewHandles;
         // the window classes of the common controls
@@ -234,7 +242,7 @@ pub const Instance = struct {
         };
         var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scale(self.desc.width, dpi), .bottom = scale(self.desc.height, dpi) };
         _ = win32.AdjustWindowRectExForDpi(&rect, window_style, @intFromBool(bar != null), window_ex_style, dpi);
-        const made = win32.CreateWindowExW(window_ex_style, class_name, try wide(&title, self.desc.title), window_style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, bar, instance, self);
+        const made = win32.CreateWindowExW(window_ex_style, class_name, try wide(&title, self.desc.title), window_style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, if (self.owner) |o| o.hwnd else null, bar, instance, self);
         if (made == null) {
             if (bar) |m| _ = win32.DestroyMenu(m);
             if (accel) |a| _ = win32.DestroyAcceleratorTable(a);
@@ -248,19 +256,44 @@ pub const Instance = struct {
         if (win32.GetActiveWindow() == self.hwnd) _ = win32.SetFocus(self.nextTabStop(null, false));
     }
 
-    /// Runs the message loop until it is told to quit, and returns the exit code
+    /// Runs the message loop of the thread's forms until it is told to quit,
+    /// when the last form closes, and returns the exit code
     pub fn run(self: *Instance) u8 {
+        _ = self;
         var msg: win32.MSG = undefined;
-        while (win32.GetMessageW(&msg, null, 0, 0) > 0) {
-            // a menu item's shortcut
-            if (self.hwnd != null and self.accel != null and win32.TranslateAcceleratorW(self.hwnd, self.accel, &msg) != 0) continue;
-            if (self.tab(&msg)) continue;
-            // the Tab key and the other keys of a dialog
-            if (self.hwnd != null and win32.IsDialogMessageW(self.hwnd, &msg) != 0) continue;
-            _ = win32.TranslateMessage(&msg);
-            _ = win32.DispatchMessageW(&msg);
-        }
+        while (win32.GetMessageW(&msg, null, 0, 0) > 0) dispatch(&msg);
         return @truncate(msg.wParam);
+    }
+
+    /// Shows the form as a modal dialog of `owner`, which takes no input until
+    /// the form closes, and returns the result `close` gave
+    pub fn showModal(self: *Instance, instance: ?win32.HINSTANCE, owner: *Instance, show: win32.SHOW_WINDOW_CMD) CreateError!i32 {
+        self.owner = owner;
+        self.result = 0;
+        self.modal = true;
+        defer self.modal = false;
+        try self.create(instance, show);
+        _ = win32.EnableWindow(owner.hwnd, 0);
+        var msg: win32.MSG = undefined;
+        while (self.hwnd != null) {
+            const got = win32.GetMessageW(&msg, null, 0, 0);
+            if (got <= 0) {
+                // the program is ending: so does the loop of `run`
+                if (got == 0) win32.PostQuitMessage(@bitCast(@as(u32, @truncate(msg.wParam))));
+                break;
+            }
+            dispatch(&msg);
+        }
+        _ = win32.EnableWindow(owner.hwnd, 1);
+        return self.result;
+    }
+
+    /// Closes the form, giving `showModal` the result `result`
+    pub fn close(self: *Instance, result: i32) void {
+        self.result = result;
+        // a modal form's owner takes input again before the form goes, so it is the one activated
+        if (self.modal) enableOwner(self);
+        if (self.hwnd) |hwnd| _ = win32.DestroyWindow(hwnd);
     }
 
     /// On Tab or Shift+Tab in the form, when it has a tab order of its own,
@@ -314,6 +347,8 @@ pub const Instance = struct {
 };
 
 const class_name = std.unicode.utf8ToUtf16LeStringLiteral("RiptideForm");
+/// How many of the thread's forms are open: the last one to close ends the message loop
+threadlocal var open_forms: usize = 0;
 const window_style = win32.WS_OVERLAPPEDWINDOW;
 const window_ex_style = win32.WS_EX_CONTROLPARENT;
 /// The ID of a form's first control; the others follow in the table's order
@@ -669,12 +704,39 @@ fn slid(form: *const Instance, lparam: win32.LPARAM, code: u16) ?Handler {
     return if (row.kind == .slider) row.change else null;
 }
 
+/// Hands a message to the form it is for: a menu item's shortcut, the Tab
+/// key and the other keys of a dialog; then to its window
+fn dispatch(msg: *win32.MSG) void {
+    if (formOf(msg.hwnd)) |form| {
+        if (form.accel != null and win32.TranslateAcceleratorW(form.hwnd, form.accel, msg) != 0) return;
+        if (form.tab(msg)) return;
+        if (win32.IsDialogMessageW(form.hwnd, msg) != 0) return;
+    }
+    _ = win32.TranslateMessage(msg);
+    _ = win32.DispatchMessageW(msg);
+}
+
+/// The form whose window is `hwnd` or holds it, if it is one of these forms
+fn formOf(hwnd: ?win32.HWND) ?*Instance {
+    const root = win32.GetAncestor(hwnd orelse return null, win32.GA_ROOT) orelse return null;
+    var name: [16]u16 = undefined;
+    const len = win32.GetClassNameW(root, @ptrCast(&name), name.len);
+    if (!std.mem.eql(u16, name[0..@intCast(@max(len, 0))], class_name)) return null;
+    return @ptrFromInt(@as(usize, @bitCast(win32.GetWindowLongPtrW(root, win32.GWLP_USERDATA))));
+}
+
+fn enableOwner(form: *const Instance) void {
+    const owner = form.owner orelse return;
+    _ = win32.EnableWindow(owner.hwnd, 1);
+}
+
 fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     const stored: ?*Instance = @ptrFromInt(@as(usize, @bitCast(win32.GetWindowLongPtrW(hwnd, win32.GWLP_USERDATA))));
     const found = if (message == win32.WM_NCCREATE) created: {
         const params: *const win32.CREATESTRUCTW = @ptrFromInt(@as(usize, @bitCast(lparam)));
         const made: *Instance = @ptrCast(@alignCast(params.lpCreateParams orelse break :created stored));
         made.hwnd = hwnd;
+        open_forms += 1;
         _ = win32.SetWindowLongPtrW(hwnd, win32.GWLP_USERDATA, @bitCast(@intFromPtr(made)));
         break :created made;
     } else stored;
@@ -684,6 +746,11 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_COMMAND => {
             const id: u16 = @truncate(wparam);
             const code: u16 = @truncate(wparam >> 16);
+            // Escape in a modal form, as in a dialog box
+            if (form.modal and lparam == 0 and id == @backingInt(win32.IDCANCEL)) {
+                form.close(0);
+                return 0;
+            }
             // from the menu, or a shortcut (code 1)
             if (lparam == 0 and code <= 1 and id >= first_menu_id) {
                 var next: usize = 0;
@@ -730,9 +797,12 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             if (form.accel) |accel| _ = win32.DestroyAcceleratorTable(accel);
             form.accel = null;
             form.hwnd = null;
-            win32.PostQuitMessage(0);
+            open_forms -= 1;
+            if (open_forms == 0) win32.PostQuitMessage(0);
             return 0;
         },
+        // the close box or Alt+F4: a modal form's owner takes input again first (see `close`)
+        win32.WM_CLOSE => if (form.modal) enableOwner(form),
         else => {},
     }
     return win32.DefWindowProcW(hwnd, message, wparam, lparam);

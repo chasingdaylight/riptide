@@ -127,7 +127,7 @@ Every change the designer makes to a form (a control added, removed, moved or si
 
 ### What the designer still needs
 
-In rough order: anchors and docking (controls that follow the form's edges when it is resized); the rest of the common controls (list view, tree view, tab control, progress bar, slider, date picker, rich edit); toolbars; dialogs and several forms in one program; fonts and colors per control; icons and other resources (a generated `.rc` file); a preview that runs the form; going from an event in the designer to its handler in the editor, writing the stub when there is none.
+In rough order: anchors and docking (controls that follow the form's edges when it is resized); the rest of the common controls (list view, tree view, tab control, progress bar, slider, date picker, rich edit); toolbars; fonts and colors per control; icons and other resources (a generated `.rc` file); a preview that runs the form; going from an event in the designer to its handler in the editor, writing the stub when there is none.
 
 ## The interface
 

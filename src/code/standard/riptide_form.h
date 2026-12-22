@@ -145,17 +145,35 @@ struct RiptideForm {
     HFONT font;
     // the menu's shortcuts
     HACCEL accel;
+    // the form that owns this one, set before riptide_create: this one stays
+    // above it, and goes when it does
+    RiptideForm *owner;
+    // what riptide_close gave, which riptide_show_modal returns; 0 when the
+    // form was closed another way
+    int result;
+    // whether riptide_show_modal shows it
+    bool modal;
     // for the project's own use
     void *user;
 };
 
-// Makes the form's window and its controls and shows it as `show` says
-// (SW_SHOWDEFAULT and the like); a window that this makes active gives the
-// focus to its first control. Returns FALSE when Windows refuses.
+// Makes the form's window and its controls, owned by `owner` if it has one,
+// and shows it as `show` says (SW_SHOWDEFAULT and the like); a window that
+// this makes active gives the focus to its first control. Returns FALSE when
+// Windows refuses.
 BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show);
 
-// Runs the message loop until it is told to quit, and returns the exit code
+// Runs the message loop of the thread's forms until it is told to quit, when
+// the last form closes, and returns the exit code
 int riptide_run(RiptideForm *form);
+
+// Shows the form as a modal dialog of `owner`, which takes no input until the
+// form closes, and puts the result riptide_close gave in `result`. Returns
+// FALSE when Windows refuses.
+BOOL riptide_show_modal(RiptideForm *form, HINSTANCE instance, RiptideForm *owner, int show, int *result);
+
+// Closes the form, giving riptide_show_modal the result `result`
+void riptide_close(RiptideForm *form, int result);
 
 // The control Tab, or Shift+Tab when `back`, takes the focus to from the
 // control `from`, or from NULL to the first: by the form's tab order, the next

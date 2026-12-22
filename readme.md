@@ -19,7 +19,7 @@ zig build
 zig build test
 ```
 
-The program is `zig-out/bin/riptide.exe`. [`examples/hello`](examples/hello) is one form with a C and a Zig program around it; `zig build examples` builds both.
+The program is `zig-out/bin/riptide.exe`. [`examples/hello`](examples/hello) is a form, and a second shown from it as a modal dialog, with a C and a Zig program around them; `zig build examples` builds both.
 
 ## License
 

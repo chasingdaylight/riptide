@@ -24,14 +24,16 @@ pub fn add(b: *std.Build, optimize: std.lang.Optimize) !void {
     const c_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
     c_mod.addCSourceFiles(.{
         .root = dir,
-        .files = &.{ "main.c", "hello.form.c", "riptide_form.c" },
+        .files = &.{ "main.c", "hello.form.c", "clear.form.c", "riptide_form.c" },
         .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror", "-DUNICODE", "-D_UNICODE" },
     });
     c_mod.addIncludePath(dir);
     c_mod.linkSystemLibrary("user32", .{ .use_pkg_config = .no });
     c_mod.linkSystemLibrary("gdi32", .{ .use_pkg_config = .no });
     c_mod.linkSystemLibrary("comctl32", .{ .use_pkg_config = .no });
-    const c_exe = b.addExecutable(.{ .name = "hello-c", .root_module = c_mod, .win32_manifest = b.path("examples/app.manifest") });
+    // the manifest `riptide init` writes into a project that has none
+    const manifest = b.path(standard_dir ++ "/app.manifest");
+    const c_exe = b.addExecutable(.{ .name = "hello-c", .root_module = c_mod, .win32_manifest = manifest });
     c_exe.subsystem = .windows;
     step.dependOn(&b.addInstallArtifact(c_exe, dest).step);
 
@@ -39,7 +41,7 @@ pub fn add(b: *std.Build, optimize: std.lang.Optimize) !void {
     // rstd, which the standard Zig file takes its Win32 from, as a project does
     const rstd_mod = try rstd.buildutils.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none });
     rstd_mod.addImportToModule(zig_mod);
-    const zig_exe = b.addExecutable(.{ .name = "hello-zig", .root_module = zig_mod, .win32_manifest = b.path("examples/app.manifest") });
+    const zig_exe = b.addExecutable(.{ .name = "hello-zig", .root_module = zig_mod, .win32_manifest = manifest });
     zig_exe.subsystem = .windows;
     step.dependOn(&b.addInstallArtifact(zig_exe, dest).step);
 }

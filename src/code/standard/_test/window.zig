@@ -145,6 +145,45 @@ fn drain() bool {
     return quit;
 }
 
+/// What a dialog of the tests does when it is made, and what it saw
+const Asked = struct { escape: bool = false, quit: bool = false, owner_disabled: bool = false };
+
+fn askedOf(form: *Instance) *Asked {
+    return @ptrCast(@alignCast(form.user orelse @panic("the test's dialog has no state")));
+}
+
+/// Posts what ends the dialog: a click of its button, Escape, or a quit
+fn ask(form: *Instance) void {
+    const asked = askedOf(form);
+    if (asked.quit) return win32.PostQuitMessage(5);
+    if (asked.escape) {
+        _ = win32.PostMessageW(form.hwnd, win32.WM_COMMAND, @backingInt(win32.IDCANCEL), 0);
+        return;
+    }
+    const button = form.controls[0] orelse @panic("the dialog's button was not made");
+    _ = win32.PostMessageW(form.hwnd, win32.WM_COMMAND, @as(usize, @intCast(win32.GetDlgCtrlID(button))), @bitCast(@intFromPtr(button)));
+}
+
+fn answer(form: *Instance) void {
+    const owner = form.owner orelse @panic("the dialog has no owner");
+    askedOf(form).owner_disabled = win32.IsWindowEnabled(owner.hwnd) == 0;
+    form.close(7);
+}
+
+const dialog_desc: riptide_form.Form = .{
+    .title = "dialog",
+    .width = 200,
+    .height = 100,
+    .load = ask,
+    .controls = &.{.{ .kind = .button, .text = "Yes", .x = 10, .y = 10, .width = 80, .height = 26, .click = answer }},
+};
+
+/// Shows a dialog of `owner`, made hidden, that does what `asked` says; returns its result
+fn showDialog(owner: *Instance, asked: *Asked, dialog: *Instance) !i32 {
+    dialog.* = .{ .desc = &dialog_desc, .controls = dialog.controls, .user = asked };
+    return dialog.showModal(win32.GetModuleHandleW(null), owner, win32.SW_HIDE);
+}
+
 fn scaled(value: i32, dpi: u32) i32 {
     return win32.MulDiv(value, @intCast(dpi), 96);
 }
@@ -383,4 +422,51 @@ test "closing the form lets go of its window and font" {
     try testing.expectEqual(null, made.form.hwnd);
     try testing.expectEqual(null, made.form.font);
     try testing.expect(try made.done());
+}
+
+test "a form owned by another is above it, and closing it does not end the loop" {
+    var main: Made = undefined;
+    try main.make(&desc);
+    var second: Made = undefined;
+    second = .{ .form = .{ .desc = &desc, .controls = undefined, .owner = &main.form }, .foreground = main.foreground };
+    second.form.controls = &second.controls;
+    second.form.user = &second.log;
+    try second.form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
+    try testing.expectEqual(main.form.hwnd, win32.GetWindow(second.form.hwnd, win32.GW_OWNER));
+    try testing.expect(!try second.done());
+    try testing.expect(try main.done());
+}
+
+test "a modal form disables its owner until it closes, and gives its result" {
+    var main: Made = undefined;
+    try main.make(&desc);
+    var controls: [1]?win32.HWND = @splat(null);
+    var dialog: Instance = .{ .desc = &dialog_desc, .controls = &controls };
+    var asked: Asked = .{};
+    try testing.expectEqual(7, try showDialog(&main.form, &asked, &dialog));
+    try testing.expect(asked.owner_disabled);
+    try testing.expectEqual(null, dialog.hwnd);
+    try testing.expect(win32.IsWindowEnabled(main.form.hwnd) != 0);
+    // Escape closes it with 0
+    asked = .{ .escape = true };
+    try testing.expectEqual(0, try showDialog(&main.form, &asked, &dialog));
+    try testing.expectEqual(null, dialog.hwnd);
+    // the owner stays open
+    try testing.expect(!drain());
+    try testing.expect(try main.done());
+}
+
+test "a quit while a modal form is shown ends its loop and is posted again" {
+    var main: Made = undefined;
+    try main.make(&desc);
+    var controls: [1]?win32.HWND = @splat(null);
+    var dialog: Instance = .{ .desc = &dialog_desc, .controls = &controls };
+    var asked: Asked = .{ .quit = true };
+    try testing.expectEqual(0, try showDialog(&main.form, &asked, &dialog));
+    try testing.expect(win32.IsWindowEnabled(main.form.hwnd) != 0);
+    var msg: win32.MSG = undefined;
+    try testing.expect(win32.PeekMessageW(&msg, null, win32.WM_QUIT, win32.WM_QUIT, win32.PM_REMOVE) != 0);
+    try testing.expectEqual(5, msg.wParam);
+    if (dialog.hwnd) |hwnd| _ = win32.DestroyWindow(hwnd);
+    try testing.expect(try main.done());
 }

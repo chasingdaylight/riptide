@@ -363,6 +363,88 @@ static void shortcuts(void) {
     CHECK(made.form.accel == NULL);
 }
 
+// What a dialog of the tests does when it is made, and what it saw
+typedef struct Asked {
+    bool escape;
+    bool quit;
+    bool owner_disabled;
+} Asked;
+
+// Posts what ends the dialog: a click of its button, Escape, or a quit
+static void ask(RiptideForm *form) {
+    Asked *asked = form->user;
+    if (asked->quit) {
+        PostQuitMessage(5);
+    } else if (asked->escape) {
+        PostMessageW(form->hwnd, WM_COMMAND, IDCANCEL, 0);
+    } else {
+        PostMessageW(form->hwnd, WM_COMMAND, (WPARAM)GetDlgCtrlID(form->controls[0]), (LPARAM)form->controls[0]);
+    }
+}
+
+static void answer(RiptideForm *form) {
+    ((Asked *)form->user)->owner_disabled = !IsWindowEnabled(form->owner->hwnd);
+    riptide_close(form, 7);
+}
+
+static const RiptideFormDesc dialog_desc = {
+    .title = L"dialog",
+    .width = 200,
+    .height = 100,
+    .load = ask,
+    .controls = (const RiptideControl[]){
+        { .kind = RIPTIDE_BUTTON, .text = L"Yes", .x = 10, .y = 10, .width = 80, .height = 26, .click = answer },
+    },
+    .count = 1,
+};
+
+// Shows a dialog of `owner`, made hidden, that does what `asked` says; returns its result
+static int show_dialog(RiptideForm *owner, Asked *asked, RiptideForm *dialog, HWND controls[1]) {
+    *dialog = (RiptideForm){.desc = &dialog_desc, .controls = controls, .user = asked};
+    int result = -1;
+    CHECK(riptide_show_modal(dialog, GetModuleHandleW(NULL), owner, SW_HIDE, &result));
+    return result;
+}
+
+static void owned(void) {
+    Made main_form;
+    if (!make(&main_form, &desc)) return;
+    Made second;
+    memset(&second, 0, sizeof second);
+    second.foreground = main_form.foreground;
+    second.form = (RiptideForm){.desc = &desc, .controls = second.controls, .user = &second.log, .owner = &main_form.form};
+    CHECK(riptide_create(&second.form, GetModuleHandleW(NULL), SW_HIDE));
+    CHECK(GetWindow(second.form.hwnd, GW_OWNER) == main_form.form.hwnd);
+    CHECK(!done(&second));
+    CHECK(done(&main_form));
+}
+
+static void modal(void) {
+    Made main_form;
+    if (!make(&main_form, &desc)) return;
+    HWND controls[1];
+    RiptideForm dialog;
+    Asked asked = {0};
+    CHECK(show_dialog(&main_form.form, &asked, &dialog, controls) == 7);
+    CHECK(asked.owner_disabled);
+    CHECK(dialog.hwnd == NULL);
+    CHECK(IsWindowEnabled(main_form.form.hwnd));
+    // Escape closes it with 0
+    asked = (Asked){.escape = true};
+    CHECK(show_dialog(&main_form.form, &asked, &dialog, controls) == 0);
+    CHECK(dialog.hwnd == NULL);
+    // the owner stays open
+    CHECK(!drain());
+    // a quit while it is shown ends its loop and is posted again
+    asked = (Asked){.quit = true};
+    CHECK(show_dialog(&main_form.form, &asked, &dialog, controls) == 0);
+    CHECK(IsWindowEnabled(main_form.form.hwnd));
+    MSG msg;
+    CHECK(PeekMessageW(&msg, NULL, WM_QUIT, WM_QUIT, PM_REMOVE) && msg.wParam == 5);
+    if (dialog.hwnd != NULL) DestroyWindow(dialog.hwnd);
+    CHECK(done(&main_form));
+}
+
 static void tab_order(void) {
     Made made;
     if (!make(&made, &desc)) return;
@@ -402,6 +484,8 @@ int main(void) {
     menu();
     shortcuts();
     tab_order();
+    owned();
+    modal();
     closing();
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
     return failures;
