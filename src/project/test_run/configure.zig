@@ -55,7 +55,12 @@ pub fn build(run: *TestRun, argv: []const []const u8) Allocator.Error!?Built {
                 try addBinaries(run, plan);
                 var steps: std.ArrayList(u32) = .empty;
                 // only the binaries that have a test to run are built
-                for (plan) |b| if (picks.binary(run, b.name) and std.mem.findScalar(u32, steps.items, b.compile_step) == null) try steps.append(a, b.compile_step);
+                for (plan) |b| {
+                    if (!picks.binary(run, b.name)) continue;
+                    if (std.mem.findScalar(u32, steps.items, b.compile_step) == null) try steps.append(a, b.compile_step);
+                    // and the DLLs they link, for their paths
+                    for (b.dlls) |d| if (std.mem.findScalar(u32, steps.items, d.compile_step) == null) try steps.append(a, d.compile_step);
+                }
                 waiting = steps.items.len;
                 out.clearRetainingCapacity();
                 if (waiting == 0) {
@@ -156,11 +161,15 @@ fn addBinaries(run: *TestRun, plan: []const test_plan.Binary) Allocator.Error!vo
 }
 
 /// Takes a compile step's end: the binaries it makes are built, at the
-/// path its generated file gives, or not.
+/// path its generated file gives, or not; a DLL's path is kept.
 fn stepDone(run: *TestRun, plan: []const test_plan.Binary, sc: zig_protocol.StepCompleted) Allocator.Error!void {
     const a = run.arena.allocator();
     run.mutex.lockUncancelable(run.io);
     defer run.mutex.unlock(run.io);
+    if (sc.status == .success) for (plan) |p| for (p.dlls) |d| {
+        if (d.compile_step != sc.step) continue;
+        for (sc.files) |f| if (f.index == d.bin) if (try pathOf(run, a, f)) |path| try run.dll_paths.put(a, d.bin, path);
+    };
     for (plan, run.binaries.items) |p, *b| {
         if (p.compile_step != sc.step or !picks.binary(run, p.name)) continue;
         b.state = .not_built;

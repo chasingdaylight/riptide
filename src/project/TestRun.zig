@@ -9,7 +9,8 @@
 //! it, and so is one whose test runs past the time limit `--test-timeout`
 //! gives (#341). Each binary runs as its run step starts it, with its
 //! arguments, folder and environment (`test_launch.zig`), and is given the
-//! cache folder and the seed as the build gives them. Each process is
+//! cache folder, the seed and the folders of its DLLs (`test_dlls.zig`) as
+//! the build gives them. Each process is
 //! a `Process`, in the window's job. The thread shares
 //! `results`, `log` and `end` under `mutex`; the interface takes them with
 //! `snapshot` and `takeLog`.
@@ -81,6 +82,9 @@ limit_ns: ?u64 = null,
 seed: u32 = 0,
 /// The binaries the configuration names, as `binaries`; the run's thread's.
 plan: []const test_plan.Binary = &.{},
+/// The paths of the DLLs the build made, by their generated files; in
+/// `arena`, under `mutex`.
+dll_paths: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
 mutex: Io.Mutex = .init,
 /// Signaled when a process wrote or ended, and when the run is to stop.
 ready: Io.Condition = .init,

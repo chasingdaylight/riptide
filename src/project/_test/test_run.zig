@@ -4,7 +4,9 @@
 //! and read without a process.
 
 const std = @import("std");
+const sysinfo = @import("builtin");
 const build_options = @import("build_options");
+const win32 = @import("rstd").win32.everything;
 const zig_protocol = @import("../zig_protocol.zig");
 const test_results = @import("../test_results.zig");
 const Project = @import("../Project.zig");
@@ -211,6 +213,65 @@ test "test run: the run step's folder and environment, the time limit and the se
     try testing.expect(std.mem.find(u8, p.build.output.items, "failed command: cd ") != null);
     try testing.expect(std.mem.find(u8, p.build.output.items, " --seed=0x2a --listen=-") != null);
     try testing.expect(std.mem.find(u8, p.build.output.items, "--cache-dir=") != null);
+}
+
+const dll_build_zig =
+    \\const std = @import("std");
+    \\pub fn build(b: *std.Build) void {
+    \\    const step = b.step("test", "Runs the tests");
+    \\    const lib = b.addLibrary(.{ .name = "twice", .linkage = .dynamic, .root_module = b.createModule(.{
+    \\        .root_source_file = b.path("twice.zig"),
+    \\        .target = b.graph.host,
+    \\    }) });
+    \\    const t = b.addTest(.{ .root_module = b.createModule(.{
+    \\        .root_source_file = b.path("d.zig"),
+    \\        .target = b.graph.host,
+    \\    }) });
+    \\    t.root_module.linkLibrary(lib);
+    \\    step.dependOn(&b.addRunArtifact(t).step);
+    \\}
+    \\
+;
+
+const twice_zig =
+    \\export fn twice(x: i32) i32 {
+    \\    return 2 * x;
+    \\}
+    \\
+;
+
+const d_zig =
+    \\const std = @import("std");
+    \\extern fn twice(x: i32) i32;
+    \\test "calls the DLL" {
+    \\    try std.testing.expectEqual(@as(i32, 84), twice(42));
+    \\}
+    \\
+;
+
+test "test run: a test binary finds the DLL it links" {
+    if (sysinfo.os.tag != .windows) return error.SkipZigTest;
+    // should it not, Windows ends it without a message box
+    _ = win32.SetErrorMode(win32.SEM_FAILCRITICALERRORS);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try tmp.dir.writeFile(io, .{ .sub_path = "build.zig", .data = dll_build_zig });
+    try tmp.dir.writeFile(io, .{ .sub_path = "twice.zig", .data = twice_zig });
+    try tmp.dir.writeFile(io, .{ .sub_path = "d.zig", .data = d_zig });
+    try tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = try a.print("zig: \"{f}\"\n", .{std.zig.fmtString(build_options.zig_exe)}) });
+    const root = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
+    var p = try Project.open(testing.allocator, io, root);
+    defer p.deinit();
+    try p.startBuild(io, .@"test", .{});
+    try waitEnded(io, &p);
+    try testing.expectEqual(test_results.Status.pass, (try find(p.build.tests, "calls the DLL")).status);
+    // not found beside the binary, so through `PATH`
+    const bin_dir = Io.Dir.path.dirname(p.build.tests.binaries[0].path) orelse return error.TestUnexpectedResult;
+    try testing.expectError(error.FileNotFound, Io.Dir.cwd().access(io, try Io.Dir.path.join(a, &.{ bin_dir, "twice.dll" }), .{}));
 }
 
 test "test launch: the seed as the build reads it" {
