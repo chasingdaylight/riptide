@@ -348,7 +348,7 @@ fn reportError(c: *Ctrl, err: anyerror) void {
 fn handleMsg(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     switch (m.kind) {
         .null => {},
-        .launch => try ops.launch(c, m),
+        .launch => try ops.launch(c, arena, m),
         .attach => try ops.attach(c, arena, m),
         .kill => try ops.kill(c, arena, m),
         .kill_all => try ops.killAll(c, arena, m),

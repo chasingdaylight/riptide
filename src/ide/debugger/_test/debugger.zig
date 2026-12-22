@@ -226,29 +226,29 @@ test "ide debugger: F9 and the margin toggle breakpoints, kept in the project, a
 }
 
 /// Ends the job's programs if the test runs past its time.
-const Watchdog = struct {
+pub const Watchdog = struct {
     job: Job,
     done: Io.Event = .unset,
     thread: std.Thread = undefined,
 
-    fn watch(w: *Watchdog) void {
+    pub fn watch(w: *Watchdog) void {
         w.done.waitTimeout(testing.io, .{ .duration = .{ .raw = .fromSeconds(120), .clock = .awake } }) catch w.job.terminate(0xdead);
     }
 
-    fn end(w: *Watchdog) void {
+    pub fn end(w: *Watchdog) void {
         w.done.set(testing.io);
         w.thread.join();
     }
 };
 
-fn wakeTest(ctx: ?*anyopaque) void {
+pub fn wakeTest(ctx: ?*anyopaque) void {
     const e: *Io.Event = @ptrCast(@alignCast(ctx orelse return));
     e.set(testing.io);
 }
 
 /// Steps until `cond` holds, waiting for the engine's wake between steps,
 /// for two minutes at most.
-fn stepUntil(f: *Fixture, woke: *Io.Event, comptime cond: fn (*Fixture) bool) !void {
+pub fn stepUntil(f: *Fixture, woke: *Io.Event, comptime cond: fn (*Fixture) bool) !void {
     for (0..600) |_| {
         try f.step();
         if (cond(f)) return;

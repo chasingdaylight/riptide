@@ -21,4 +21,5 @@ test {
     _ = @import("_test/call_stack.zig");
     _ = @import("_test/watch.zig");
     _ = @import("_test/lists.zig");
+    _ = @import("_test/launch.zig");
 }
