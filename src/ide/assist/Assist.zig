@@ -4,12 +4,13 @@
 //! (`follow.zig`), taken as their answers come (`poll`), and shown
 //! floating over the text (`floating.zig`); and the semantic tokens of
 //! the documents shown (`semantic.zig`); going to definitions and
-//! references, renaming, the workspace's symbols (`navigate.zig`) and the
-//! outline (`outline.zig`).
+//! references, renaming, the workspace's symbols (`navigate.zig`), the
+//! outline (`outline.zig`) and formatting (`format.zig`).
 
 const std = @import("std");
 const rstd = @import("rstd");
 const ask = @import("ask.zig");
+const format_mod = @import("format.zig");
 const navigate = @import("navigate.zig");
 const outline_mod = @import("outline.zig");
 const semantic_mod = @import("semantic.zig");
@@ -90,6 +91,8 @@ nav: navigate.Nav = .{},
 symbols: navigate.Symbols = .{},
 /// The Symbols view's.
 outline: outline_mod.Outline = .{},
+/// A formatting asked for.
+format: format_mod.Format = .{},
 /// The servers' starts counted when last polled (`Servers.starts`).
 starts_seen: u64 = 0,
 
@@ -105,6 +108,7 @@ pub fn deinit(self: *Assist) void {
     self.semantic.deinit(self.gpa);
     navigate.deinit(self.gpa, &self.nav, &self.symbols);
     self.outline.deinit(self.gpa);
+    self.format.deinit(self.gpa);
 }
 
 fn drop(a: *?Answer) void {
@@ -172,6 +176,7 @@ pub fn poll(self: *Assist, fr: *Frame, arena: Allocator) Allocator.Error!void {
     try semantic_mod.poll(fr);
     try navigate.poll(fr, arena);
     try outline_mod.poll(fr);
+    try format_mod.poll(fr, arena);
 }
 
 fn takeCompletion(self: *Assist, fr: *Frame, a: Answer) Allocator.Error!void {

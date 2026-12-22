@@ -5,7 +5,7 @@
 //! steps that build and run it, the language servers, and the project's
 //! own theme and colors, as the RAD Debugger's project has (`theme` and
 //! `theme_colors` of its project schema), and how its texts are indented and
-//! saved (#282). A setting the file does not give keeps its default.
+//! saved (#282, #291). A setting the file does not give keeps its default.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -45,6 +45,8 @@ indentation: ?Indent = null,
 tab_width: u8 = 4,
 /// Whether saving a text takes the spaces and tabs at its lines' ends out.
 trim_trailing_whitespace: bool = true,
+/// Whether saving a text formats it through its language server first.
+format_on_save: bool = false,
 
 /// The string settings, by name.
 const strings = [_][]const u8{ "zig", "build_step", "run_step", "zig_server", "c_server" };
@@ -114,6 +116,7 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
         if (std.fmt.parseInt(u8, v, 10)) |n| self.tab_width = std.math.clamp(n, 1, 32) else |_| {}
     }
     if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = !std.mem.eql(u8, v, "0");
+    if (try settings_text.value(arena, parsed.root, "format_on_save")) |v| self.format_on_save = !std.mem.eql(u8, v, "0");
     return self;
 }
 
@@ -130,6 +133,7 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
         try settings_text.setting(arena, "indentation", indentName(self.indentation)),
         try settings_text.setting(arena, "tab_width", try arena.print("{d}", .{self.tab_width})),
         try settings_text.setting(arena, "trim_trailing_whitespace", if (self.trim_trailing_whitespace) "1" else "0"),
+        try settings_text.setting(arena, "format_on_save", if (self.format_on_save) "1" else "0"),
     });
     try parts.append(arena, try self.theme.write(arena));
     return std.mem.concat(gpa, u8, parts.items);

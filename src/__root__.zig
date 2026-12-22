@@ -3,6 +3,7 @@
 pub const Form = @import("form/Form.zig");
 pub const code = @import("code/__root__.zig");
 pub const debug = @import("debug/__root__.zig");
+pub const eval = @import("debug/eval/__root__.zig");
 pub const designer = @import("designer/__root__.zig");
 pub const ide = @import("ide/__root__.zig");
 pub const kinds = @import("form/kinds.zig");
@@ -16,6 +17,7 @@ test {
     _ = code;
     _ = debug;
     _ = designer;
+    _ = eval;
     _ = ide;
     _ = lsp;
     _ = project;

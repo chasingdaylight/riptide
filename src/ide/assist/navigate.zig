@@ -134,7 +134,7 @@ fn answered(fr: *Frame, arena: Allocator, got: Answer) Allocator.Error!void {
             error.OutOfMemory => return error.OutOfMemory,
             error.BadParams => &.{},
         };
-        const changed = (try applyEdit(fr, arena, files)) orelse return;
+        const changed = (try applyEdit(fr, arena, files, "rename")) orelse return;
         return fr.setStatus(switch (changed) {
             0 => "Nothing was renamed",
             1 => "Renamed in 1 file",
@@ -237,8 +237,8 @@ pub fn symbolRows(fr: *Frame, arena: Allocator, query: []const u8) Allocator.Err
 /// not open; how many files changed. A form's file is shown as text first,
 /// since the designer reads its form from the files (#225); none changes
 /// while such a form has changes not saved (null, the status bar saying
-/// why). The focus stays where it was.
-fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits) Allocator.Error!?usize {
+/// why, naming `what` makes them). The focus stays where it was.
+pub fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits, what: []const u8) Allocator.Error!?usize {
     const io = fr.io orelse return 0;
     const panel = fr.tree.focused;
     const tab = panel.selected_tab;
@@ -249,7 +249,7 @@ fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits) Allocat
         p.* = if (path.len != 0) try problems.openPath(fr, arena, path) else "";
         const e = fr.designs.find(p.*) orelse continue;
         if (file_tabs.unsavedForm(e)) |d| {
-            fr.setStatus(try arena.print("Save {s} first: the rename changes its files.", .{std.Io.Dir.path.basename(d.sourcePath())}));
+            fr.setStatus(try arena.print("Save {s} first: the {s} changes its files.", .{ std.Io.Dir.path.basename(d.sourcePath()), what }));
             return null;
         }
     }

@@ -9,6 +9,7 @@ const std = @import("std");
 const ask = @import("assist/ask.zig");
 const event_handlers = @import("event_handlers.zig");
 const follow = @import("assist/follow.zig");
+const format = @import("assist/format.zig");
 const history = @import("history.zig");
 const navigate = @import("assist/navigate.zig");
 const text_view = @import("text_view.zig");
@@ -19,7 +20,7 @@ const Allocator = std.mem.Allocator;
 const Regs = ui.commands.Regs;
 const Spec = ui.commands.Spec;
 
-pub const Kind = enum { complete, signature_help, goto_definition, goto_declaration, find_references, rename_symbol, goto_symbol, go_back, go_forward, goto_event_handler, restart_language_servers };
+pub const Kind = enum { complete, signature_help, goto_definition, goto_declaration, find_references, rename_symbol, goto_symbol, go_back, go_forward, format_document, format_selection, goto_event_handler, restart_language_servers };
 
 pub const specs = [_]Spec{
     .{ .name = "complete", .display_name = "Complete Word", .description = "Lists what the language server would put at the cursor.", .search_tags = "completion,intellisense,suggest" },
@@ -31,6 +32,8 @@ pub const specs = [_]Spec{
     .{ .name = "goto_symbol", .display_name = "Go To Symbol", .description = "Lists the project's symbols whose names match what is typed.", .search_tags = "symbol,workspace,navigate" },
     .{ .name = "go_back", .display_name = "Go Back", .description = "Returns to the place gone from before, in the history of places gone to.", .search_tags = "back,history,navigate" },
     .{ .name = "go_forward", .display_name = "Go Forward", .description = "Returns to the next place in the history of places gone to.", .search_tags = "forward,history,navigate" },
+    .{ .name = "format_document", .display_name = "Format Document", .description = "Formats the file through its language server.", .search_tags = "format,fmt,indent,beautify" },
+    .{ .name = "format_selection", .display_name = "Format Selection", .description = "Formats the selected lines through the file's language server.", .search_tags = "format,fmt,indent,beautify" },
     .{ .name = "goto_event_handler", .display_name = "Go To Event Handler", .description = "Opens the handler of the selected control's first event, or of the form's load, writing it when there is none.", .search_tags = "event,handler,designer,code" },
     .{ .name = "restart_language_servers", .display_name = "Restart Language Servers", .description = "Stops the language servers; each starts again with a file of its language open.", .search_tags = "lsp,server,restart" },
 };
@@ -40,8 +43,8 @@ comptime {
 }
 
 /// The Code menu's commands, and their letters.
-pub const menu = [_][]const u8{ "complete", "signature_help", "goto_definition", "goto_declaration", "find_references", "rename_symbol", "goto_symbol", "go_back", "go_forward", "goto_event_handler", "restart_language_servers" };
-pub const menu_codepoints = [_]u21{ 'w', 'p', 'd', 'e', 'r', 'n', 's', 'b', 'f', 'h', 'l' };
+pub const menu = [_][]const u8{ "complete", "signature_help", "goto_definition", "goto_declaration", "find_references", "rename_symbol", "goto_symbol", "go_back", "go_forward", "format_document", "format_selection", "goto_event_handler", "restart_language_servers" };
+pub const menu_codepoints = [_]u21{ 'w', 'p', 'd', 'e', 'r', 'n', 's', 'b', 'f', 'o', 'c', 'h', 'l' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -76,6 +79,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.Error
             try follow.askCompletion(fr, arena, doc, follow.wordStart(&doc.buf, doc.buf.primarySelection().cursor));
         },
         .signature_help => try follow.askCall(fr, arena, doc),
+        .format_document, .format_selection => _ = try format.begin(fr, arena, doc, t, kind == .format_selection, false),
         .goto_definition => try navigate.begin(fr, arena, doc, .definition, ""),
         .goto_declaration => try navigate.begin(fr, arena, doc, .declaration, ""),
         .find_references => try navigate.begin(fr, arena, doc, .references, ""),

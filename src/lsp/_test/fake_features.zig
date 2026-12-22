@@ -1,7 +1,9 @@
 //! The fake server's language features, from a document's text: completion
 //! (three fixed items, one with an edit over the word before the cursor),
 //! hover (the word under the cursor), signature help (the call the
-//! cursor is in, each call taking `a: u8` and `b: u8`).
+//! cursor is in, each call taking `a: u8` and `b: u8`), formatting (the
+//! spaces at the lines' ends taken out, a tab that begins a line made four
+//! spaces).
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
@@ -26,6 +28,8 @@ pub const capabilities = .{
     .renameProvider = true,
     .documentSymbolProvider = true,
     .workspaceSymbolProvider = true,
+    .documentFormattingProvider = true,
+    .documentRangeFormattingProvider = true,
 };
 
 fn isWord(c: u8) bool {
@@ -124,4 +128,24 @@ pub fn semanticTokens(arena: Allocator, text: []const u8) Allocator.Error![]cons
         prev = p;
     }
     return std.json.Stringify.valueAlloc(arena, .{ .data = data.items }, .{});
+}
+
+/// The answer to `textDocument/formatting`, or to `rangeFormatting` for the
+/// lines from `first` to `last`: the spaces at the lines' ends taken out,
+/// and a tab that begins a line made four spaces.
+pub fn formatting(arena: Allocator, text: []const u8, first: u32, last: u32) Allocator.Error![]const u8 {
+    const Edit = struct { range: Range, newText: []const u8 };
+    var edits: std.ArrayList(Edit) = .empty;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    var n: u32 = 0;
+    var start: usize = 0;
+    while (lines.next()) |line| : (n += 1) {
+        defer start += line.len + 1;
+        if (n < first or n > last) continue;
+        const body = std.mem.trimEnd(u8, line, "\r");
+        if (body.len != 0 and body[0] == '\t') try edits.append(arena, .{ .range = rangeOf(text, start, start + 1), .newText = "    " });
+        const kept = std.mem.trimEnd(u8, body, " ");
+        if (kept.len != body.len) try edits.append(arena, .{ .range = rangeOf(text, start + kept.len, start + body.len), .newText = "" });
+    }
+    return std.json.Stringify.valueAlloc(arena, edits.items, .{});
 }

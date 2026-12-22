@@ -5,8 +5,8 @@
 //! wrong change sees wrong diagnostics. It answers `initialize` (with
 //! incremental changes) and `shutdown`, logs a message when it starts,
 //! asks the client for its configuration once, and exits at `exit`; it
-//! answers completion, hover, signature help and semantic tokens
-//! (`fake_features.zig`), and navigation (`fake_navigation.zig`).
+//! answers completion, hover, signature help, semantic tokens and
+//! formatting (`fake_features.zig`), and navigation (`fake_navigation.zig`).
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
@@ -115,6 +115,12 @@ const Server = struct {
             .{ "textDocument/hover", fake_features.hover },
             .{ "textDocument/signatureHelp", fake_features.signatureHelp },
         };
+        if (std.mem.eql(u8, method, "textDocument/formatting") or std.mem.eql(u8, method, "textDocument/rangeFormatting")) {
+            const p = params orelse return "null";
+            const uri = str(field(field(p, "textDocument") orelse return "null", "uri") orelse return "null") orelse return "null";
+            const r: ?lsp.types.Range = if (field(p, "range")) |v| lsp.types.range(v) catch null else null;
+            return try fake_features.formatting(arena, self.docs.get(uri) orelse return "null", if (r) |x| x.start.line else 0, if (r) |x| x.end.line else std.math.maxInt(u32));
+        }
         if (params) |p| {
             const uri = if (field(p, "textDocument")) |d| str(field(d, "uri") orelse .null) orelse "" else "";
             const position = if (field(p, "position")) |v| lsp.types.position(v) catch null else null;
