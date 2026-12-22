@@ -11,6 +11,7 @@ const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const code_colors = @import("code_colors.zig");
 const assist = @import("assist/follow.zig");
+const semantic = @import("assist/semantic.zig");
 const documents = @import("documents.zig");
 const problems = @import("problems.zig");
 const query_bar = @import("query_bar.zig");
@@ -107,11 +108,12 @@ pub fn build(ctx: Context) core.Error!void {
         _ = try s.push(.focus_active, text_focus);
         defer _ = s.pop(.focus_active);
         const key = try s.buildArena().print("text_{d}", .{ctx.tab.id});
+        try semantic.follow(fr, s.buildArena(), d);
         const params: editor.Params = .{
             .font = fr.fonts.code,
             .font_size = size,
             .search = if (q.open and q.kind.isSearch()) q.text() else "",
-            .highlighter = code_colors.highlighter(d),
+            .highlighter = try semantic.highlighter(fr, s.buildArena(), d),
             .indenter = code_colors.indenter(d),
             .folder = code_colors.folder(d),
             .notes = try problems.notesOf(fr, s.buildArena(), d.path),

@@ -157,6 +157,15 @@ test "lsp server: requests and their answers" {
     try testing.expectEqualStrings("foo(a: u8, b: u8)", act.signature.label);
     try testing.expectEqual(1, act.parameter orelse return error.TestExpectedParameter);
 
+    // semantic tokens: `foo` before `(` a function
+    const legend = (try lsp.tokens.legend(a, server.capabilities)) orelse return error.TestExpectedLegend;
+    var t = try ask(server, "textDocument/semanticTokens/full", uri, .{ .line = 0, .character = 0 });
+    defer t.deinit();
+    const tokens = try lsp.tokens.decode(a, t.result);
+    try testing.expectEqual(1, tokens.len);
+    try testing.expectEqualStrings("function", legend.typeName(tokens[0].type));
+    try testing.expectEqual(lsp.tokens.Token{ .line = 1, .start = 0, .length = 3, .type = 1, .modifiers = 0 }, tokens[0]);
+
     // a method it does not have is an error; a request canceled is forgotten
     var e = try ask(server, "textDocument/unknown", uri, .{ .line = 0, .character = 0 });
     defer e.deinit();

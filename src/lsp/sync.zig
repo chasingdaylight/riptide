@@ -8,9 +8,10 @@ const lsp = @import("rstd").lsp;
 
 const ContentChange = lsp.types.ContentChange;
 
-/// The change that makes `old` into `new`; null when they are the same.
-/// Its text is a slice of `new`.
-pub fn change(old: []const u8, new: []const u8) ?ContentChange {
+/// What `old` and `new` have the same: the bytes at the start and at the
+/// end, not within a character or a line break; null when they are the
+/// same throughout.
+pub fn same(old: []const u8, new: []const u8) ?struct { start: usize, tail: usize } {
     if (std.mem.eql(u8, old, new)) return null;
     var start: usize = 0;
     const most = @min(old.len, new.len);
@@ -23,9 +24,16 @@ pub fn change(old: []const u8, new: []const u8) ?ContentChange {
     while (tail < most - start and old[old.len - 1 - tail] == new[new.len - 1 - tail]) tail += 1;
     while (tail > 0 and isContinuation(old, old.len - tail)) tail -= 1;
     if (tail > 0 and isInBreak(old, old.len - tail)) tail -= 1;
+    return .{ .start = start, .tail = tail };
+}
+
+/// The change that makes `old` into `new`; null when they are the same.
+/// Its text is a slice of `new`.
+pub fn change(old: []const u8, new: []const u8) ?ContentChange {
+    const s = same(old, new) orelse return null;
     return .{
-        .range = .{ .start = lsp.types.positionOf(old, start), .end = lsp.types.positionOf(old, old.len - tail) },
-        .text = new[start .. new.len - tail],
+        .range = .{ .start = lsp.types.positionOf(old, s.start), .end = lsp.types.positionOf(old, old.len - s.tail) },
+        .text = new[s.start .. new.len - s.tail],
     };
 }
 

@@ -84,3 +84,28 @@ pub fn lineFstrs(arena: Allocator, params: draw.FStrParams, colors: *const [Code
     if (at < range.max or out.items.items.len == 0) try out.pushNew(arena, params, .{}, line[@intCast(at - range.min)..]);
     return out;
 }
+
+/// The spans of `paint`, each byte's color from `min` on, in `arena`.
+pub fn fromPaint(arena: Allocator, min: u64, paint: []const ?CodeColor) Allocator.Error![]const Span {
+    var out: std.ArrayList(Span) = .empty;
+    var i: usize = 0;
+    while (i < paint.len) {
+        const color = paint[i];
+        var j = i + 1;
+        while (j < paint.len and paint[j] == color) j += 1;
+        if (color) |c| try out.append(arena, .{ .range = .{ .min = min + i, .max = min + j }, .color = c });
+        i = j;
+    }
+    return out.items;
+}
+
+/// Paints `spans` over `paint`, the colors of the bytes from `min` on.
+pub fn paintOver(paint: []?CodeColor, min: u64, spans: []const Span) void {
+    const max = min + paint.len;
+    for (spans) |s| {
+        if (s.range.max <= min or s.range.min >= max) continue;
+        const lo: usize = @intCast(@max(s.range.min, min) - min);
+        const hi: usize = @intCast(@min(s.range.max, max) - min);
+        @memset(paint[lo..hi], s.color);
+    }
+}
