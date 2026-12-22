@@ -27,7 +27,7 @@ fn focusFiles(f: *Fixture) !*Tab {
 /// The number of rows the Files view shows.
 fn rowCount(f: *Fixture, arena: std.mem.Allocator) !usize {
     const p = if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult;
-    return (try p.tree.rows(arena, testing.io)).len;
+    return (try p.tree.rows(arena, testing.io, .{})).len;
 }
 
 fn rowKey(buf: []u8, tab: *const Tab, i: usize) ![]const u8 {

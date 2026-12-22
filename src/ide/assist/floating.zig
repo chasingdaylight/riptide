@@ -1,4 +1,5 @@
-//! The completion list, the call helper and the hover box, built first in
+//! The completion list, the code actions' list (`actions.zig`), the call
+//! helper and the hover box, built first in
 //! the frame as the RAD Debugger builds its floating views, so that they
 //! are drawn over the panels and take their keys before the editor; at the
 //! places the text view gave in the last build.
@@ -8,6 +9,7 @@ const rstd = @import("rstd");
 const ui = @import("../../ui/__root__.zig");
 const Document = @import("../documents.zig").Document;
 const Frame = @import("../Frame.zig");
+const actions = @import("actions.zig");
 const follow = @import("follow.zig");
 
 const Allocator = std.mem.Allocator;
@@ -47,7 +49,9 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
     if (as.call.shown) |call| at.y += try editor.call_helper.build(s, call, anchor, fr.fonts.code);
 
     const c = &as.completion;
-    if (c.open and c.start <= cursor) {
+    if (try actions.build(fr, s, doc, at, window)) {
+        // the code actions' list in place of the completion's
+    } else if (c.open and c.start <= cursor) {
         const needle = try buf.slice(arena, .{ .min = c.start, .max = cursor });
         var rows: std.ArrayList(editor.completion_list.Row) = .empty;
         var which: std.ArrayList(usize) = .empty;

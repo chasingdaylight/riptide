@@ -10,6 +10,7 @@
 const std = @import("std");
 const Assist = @import("assist/Assist.zig");
 const assist_floating = @import("assist/floating.zig");
+const assist_format = @import("assist/format.zig");
 const availability = @import("availability.zig");
 const build_commands = @import("build_commands.zig");
 const code_commands = @import("code_commands.zig");
@@ -21,6 +22,7 @@ const design_commands = @import("design_commands.zig");
 const designs_mod = @import("designs.zig");
 const documents_mod = @import("documents.zig");
 const Design = @import("../designer/Design.zig");
+const file_actions = @import("file_actions.zig");
 const file_tabs = @import("file_tabs.zig");
 const font_settings_mod = @import("font_settings.zig");
 const history_mod = @import("history.zig");
@@ -109,6 +111,10 @@ assist: Assist,
 last_text_panel: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
 last_design_tab: panels.Panel.Id = 0,
+/// What the shell does with files (`file_actions.zig`), given by the window.
+shell: ?file_actions.Shell = null,
+/// Text a command put on the clipboard, in the frame's arena, for the build.
+copy_text: ?[]const u8 = null,
 /// Whether the clipboard holds text, for paste; the window sets it each frame.
 clipboard_has_text: bool = true,
 /// Whether the window had the focus, and a menu was open, at the last build.
@@ -229,6 +235,10 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         self.last_dpi = dpi;
     }
     if (self.fonts_changed) try self.openFonts(s);
+    if (self.copy_text) |t| {
+        s.output.clipboard_text = try s.buildArena().dupe(u8, t);
+        self.copy_text = null;
+    }
     // the files read on threads that are done become documents
     try self.documents.poll();
     const fs = self.font_size;
@@ -322,6 +332,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try build_commands.run(self, kind, c.regs.string, arena);
             continue;
         }
+        if (std.meta.stringToEnum(file_actions.Kind, c.name)) |kind| {
+            try file_actions.run(self, kind, c.regs, arena);
+            continue;
+        }
         if (std.meta.stringToEnum(code_commands.Kind, c.name)) |kind| {
             try code_commands.run(self, kind, c.regs, arena);
             continue;
@@ -353,7 +367,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder => "",
                 });
             },
             .find_next, .find_prev => if (self.textTab(c.regs.tab)) |t| {
@@ -375,6 +389,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             .save => if (self.textTab(c.regs.tab)) |t| {
                 const d = self.documents.find(t.expr) orelse continue;
                 const io = self.io orelse continue;
+                // formatted first where the project says, then saved again
+                if (!std.mem.eql(u8, c.regs.string, assist_format.formatted) and (try self.projects.get(io)).settings.format_on_save) {
+                    if (try assist_format.begin(self, arena, d, t, false, true)) continue;
+                }
                 try whitespace.beforeSave(self, d, t);
                 self.documents.save(io, d) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,

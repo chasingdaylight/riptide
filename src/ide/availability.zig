@@ -5,12 +5,15 @@
 //! builds, the problems' commands while there is no error or warning, and
 //! Clear Output while there is none (#204), the line and whitespace
 //! commands outside a text tab, and Go Back and Go Forward with no place
-//! that way (#293). Other commands always can.
+//! that way (#293); and Show Hidden and Ignored Files is checked while the
+//! Files view shows them (#290). Other commands always can.
 
 const std = @import("std");
 const build_commands = @import("build_commands.zig");
 const design_commands = @import("design_commands.zig");
 const designer_view = @import("designer_view.zig");
+const file_actions = @import("file_actions.zig");
+const files_view = @import("files_view.zig");
 const line_commands = @import("line_commands.zig");
 const whitespace = @import("whitespace.zig");
 const properties_view = @import("properties_view.zig");
@@ -39,6 +42,10 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     if (std.meta.stringToEnum(build_commands.Kind, name)) |b| return buildStatus(frame, b);
     if (std.mem.eql(u8, name, "go_back")) return .{ .enabled = frame.history.canGoBack() };
     if (std.mem.eql(u8, name, "go_forward")) return .{ .enabled = frame.history.canGoForward() };
+    if (std.mem.eql(u8, name, "toggle_ignored_files")) {
+        const t = file_actions.filesTab(frame, id) orelse return .{ .checked = true };
+        return .{ .checked = if (frame.panel_frame.states.find(files_view.TabState, t.id)) |st| st.show_ignored else true };
+    }
     // the line commands act on a text tab's file
     if (std.meta.stringToEnum(line_commands.Kind, name) != null or std.meta.stringToEnum(whitespace.Kind, name) != null) {
         const t = frame.textTab(id) orelse return .{ .enabled = false };

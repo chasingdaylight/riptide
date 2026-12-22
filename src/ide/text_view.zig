@@ -187,8 +187,8 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 try fr.queue.push("rename_symbol", .{ .tab = tab.id, .string = q.text() });
                 q.close();
             },
-            // a designer tab's
-            .save_as, .new_form => q.close(),
+            // a designer tab's, and the Files view's
+            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder => q.close(),
         },
     }
 }

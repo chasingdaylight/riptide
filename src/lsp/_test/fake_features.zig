@@ -1,7 +1,9 @@
 //! The fake server's language features, from a document's text: completion
 //! (three fixed items, one with an edit over the word before the cursor),
 //! hover (the word under the cursor), signature help (the call the
-//! cursor is in, each call taking `a: u8` and `b: u8`).
+//! cursor is in, each call taking `a: u8` and `b: u8`), formatting (the
+//! spaces at the lines' ends taken out, a tab that begins a line made four
+//! spaces), code actions (a fix for each problem about `bad`).
 
 const std = @import("std");
 const lsp = @import("rstd").lsp;
@@ -9,6 +11,7 @@ const lsp = @import("rstd").lsp;
 const Allocator = std.mem.Allocator;
 const Position = lsp.types.Position;
 const Range = lsp.types.Range;
+const Value = std.json.Value;
 
 /// What the server offers.
 pub const capabilities = .{
@@ -26,6 +29,9 @@ pub const capabilities = .{
     .renameProvider = true,
     .documentSymbolProvider = true,
     .workspaceSymbolProvider = true,
+    .documentFormattingProvider = true,
+    .documentRangeFormattingProvider = true,
+    .codeActionProvider = true,
 };
 
 fn isWord(c: u8) bool {
@@ -124,4 +130,49 @@ pub fn semanticTokens(arena: Allocator, text: []const u8) Allocator.Error![]cons
         prev = p;
     }
     return std.json.Stringify.valueAlloc(arena, .{ .data = data.items }, .{});
+}
+
+/// The answer to `textDocument/formatting`, or to `rangeFormatting` for the
+/// lines from `first` to `last`: the spaces at the lines' ends taken out,
+/// and a tab that begins a line made four spaces.
+pub fn formatting(arena: Allocator, text: []const u8, first: u32, last: u32) Allocator.Error![]const u8 {
+    const Edit = struct { range: Range, newText: []const u8 };
+    var edits: std.ArrayList(Edit) = .empty;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    var n: u32 = 0;
+    var start: usize = 0;
+    while (lines.next()) |line| : (n += 1) {
+        defer start += line.len + 1;
+        if (n < first or n > last) continue;
+        const body = std.mem.trimEnd(u8, line, "\r");
+        if (body.len != 0 and body[0] == '\t') try edits.append(arena, .{ .range = rangeOf(text, start, start + 1), .newText = "    " });
+        const kept = std.mem.trimEnd(u8, body, " ");
+        if (kept.len != body.len) try edits.append(arena, .{ .range = rangeOf(text, start + kept.len, start + body.len), .newText = "" });
+    }
+    return std.json.Stringify.valueAlloc(arena, edits.items, .{});
+}
+
+/// The answer to `textDocument/codeAction` for the document `uri`: for each
+/// of the problems given that is about `bad`, a fix that puts `good` at its
+/// range, preferred; and an action that only runs a command, and one that
+/// cannot be taken now, which a client lists or leaves out.
+pub fn codeActions(arena: Allocator, uri: []const u8, problems: []const Value) Allocator.Error![]const u8 {
+    const Edit = struct { range: Range, newText: []const u8 };
+    const Doc = struct { textDocument: struct { uri: []const u8, version: ?i64 = null }, edits: []const Edit };
+    const Fix = struct { title: []const u8, kind: []const u8 = "quickfix", isPreferred: bool = true, edit: struct { documentChanges: []const Doc } };
+    var parts: std.ArrayList([]const u8) = .empty;
+    for (problems) |p| {
+        const o = if (p == .object) p.object else continue;
+        const message = o.get("message") orelse continue;
+        if (message != .string or !std.mem.startsWith(u8, message.string, "bad")) continue;
+        const r = lsp.types.range(o.get("range") orelse continue) catch continue;
+        const edits = try arena.dupe(Edit, &.{.{ .range = r, .newText = "good" }});
+        const fix: Fix = .{ .title = "Change bad to good", .edit = .{ .documentChanges = try arena.dupe(Doc, &.{.{ .textDocument = .{ .uri = uri }, .edits = edits }}) } };
+        try parts.append(arena, try std.json.Stringify.valueAlloc(arena, fix, .{}));
+    }
+    const Other = struct { title: []const u8, command: []const u8 };
+    const Disabled = struct { title: []const u8, kind: []const u8, disabled: struct { reason: []const u8 } };
+    try parts.append(arena, try std.json.Stringify.valueAlloc(arena, Other{ .title = "Explain", .command = "fake.explain" }, .{}));
+    try parts.append(arena, try std.json.Stringify.valueAlloc(arena, Disabled{ .title = "Extract", .kind = "refactor.extract", .disabled = .{ .reason = "nothing selected" } }, .{}));
+    return std.mem.concat(arena, u8, &.{ "[", try std.mem.join(arena, ",", parts.items), "]" });
 }

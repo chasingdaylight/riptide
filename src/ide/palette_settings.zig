@@ -78,5 +78,6 @@ pub fn userAndProject(fr: *Frame, arena: Allocator, out: *std.ArrayList(Item)) A
         .{ .name = "Project Indentation", .detail = Settings.indentName(s.indentation), .command = file },
         .{ .name = "Tab Width", .detail = try arena.print("{d}", .{s.tab_width}), .command = file },
         .{ .name = "Project Trim Trailing Whitespace", .detail = onOff(s.trim_trailing_whitespace), .command = file },
+        .{ .name = "Format On Save", .detail = onOff(s.format_on_save), .command = file },
     });
 }
