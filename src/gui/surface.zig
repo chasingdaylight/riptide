@@ -60,6 +60,8 @@ pub fn register(instance: ?win32.HINSTANCE) void {
     }));
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
         .cbSize = @sizeOf(win32.WNDCLASSEXW),
+        // a double click on a control opens its handler
+        .style = .{ .DBLCLKS = 1 },
         .lpfnWndProc = clientProc,
         .hInstance = instance,
         // none: the form sets the cursor as the mouse moves
@@ -356,13 +358,19 @@ fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win3
             _ = win32.FillRect(dc, &ps.rcPaint, win32.GetSysColorBrush(win32.COLOR_BTNFACE));
             return 0;
         },
-        win32.WM_LBUTTONDOWN => {
+        win32.WM_LBUTTONDOWN, win32.WM_LBUTTONDBLCLK => {
             pressed(h);
             endDrag(h);
             endBand(h, false);
             const p = win32.pointFromLparam(lparam);
             const x = h.unscale(p.x);
             const y = h.unscale(p.y);
+            // the first press selected what the second goes to the handler of
+            if (message == win32.WM_LBUTTONDBLCLK and !d.tab_order and d.tool == null) {
+                d.handler_asked = true;
+                h.on_change(h);
+                return 0;
+            }
             if (d.tab_order) {
                 const done = tab_order_mode.click(d, x, y) catch {
                     h.alert("Out of memory.");

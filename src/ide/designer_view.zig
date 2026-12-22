@@ -82,6 +82,11 @@ pub fn build(ctx: Context) core.Error!void {
         q.contents_focused = true;
         try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
     }
+    // a double click goes to the handler of the control's event
+    if (d.handler_asked) {
+        d.handler_asked = false;
+        try fr.queue.push("goto_event_handler", .{ .tab = ctx.tab.id });
+    }
     var rect = ctx.rect;
     rect.min.y = @min(rect.max.y, rect.min.y + row_h);
     try fr.placements.append(fr.panel_frame.gpa, .{ .design = d, .rect = rect });

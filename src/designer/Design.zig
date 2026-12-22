@@ -41,6 +41,9 @@ busy: bool = false,
 /// Set by the surface when the mouse pressed on it, for its view to take
 /// the keyboard
 pressed: bool = false,
+/// Set by the surface at a double click, for the handler of the selected
+/// control's event to be opened
+handler_asked: bool = false,
 /// Set by the preview command, for the window to show the form's preview
 preview_asked: bool = false,
 
