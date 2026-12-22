@@ -47,6 +47,8 @@ pub fn split(tree: *Tree, panel: *Panel, dir: Dir2) Allocator.Error!*Panel {
             new_parent.split_axis = axis;
             tree.root = new_parent;
         }
+        // a zoomed panel's zoom goes to the parent that takes its place
+        if (tree.zoom_root == panel) tree.zoom_root = new_parent;
         const min, const max = if (side == .min) .{ new, panel } else .{ panel, new };
         new_parent.insertChild(null, min);
         new_parent.insertChild(min, max);
@@ -82,7 +84,8 @@ pub fn splitWithTab(tree: *Tree, dst: *Panel, dir: Dir2, origin: *Panel, tab: *T
 /// left with one child is replaced by that child, whose own children join
 /// the grandparent when they lie along its axis. The root stays. A focus
 /// that went with the panels closed moves to the first leaf of the kept
-/// child, or of the sibling before (or else after) the panel.
+/// child, or of the sibling before (or else after) the panel. A zoom that
+/// went with them is gone.
 pub fn closePanel(tree: *Tree, panel: *Panel) void {
     const parent = panel.parent orelse return;
     var new_focus: *Panel = undefined;
@@ -130,6 +133,9 @@ pub fn closePanel(tree: *Tree, panel: *Panel) void {
     }
     // only compares addresses: nothing was allocated since the frees
     if (!tree.contains(tree.focused)) tree.focusPanel(new_focus);
+    if (tree.zoom_root) |z| if (!tree.contains(z)) {
+        tree.zoom_root = null;
+    };
 }
 
 /// Moves `tab` into `dst` after `prev`, or first without one, selects it

@@ -3,13 +3,13 @@
 //! x (else along y) and whose `panels` is the root. A panel's children are
 //! its child panels, named by their share, its tabs, named by their view
 //! (one of them with the child `selected`, any with an `expression`),
-//! `tabs_on_bottom` and, for the focused panel, `selected`.
+//! `tabs_on_bottom`, for the focused panel `selected`, and for the zoomed
+//! panel `zoom_root`.
 //!
 //! Reading after `cfg_panel_tree_from_cfg` (`src/config/config_panels.c`),
 //! writing after the config nodes the reference keeps for its panels
 //! (`rd_frame`'s panel commands, `src/raddbg/raddbg_core.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-//! The reference's `zoom_root` is read past: there is no zoom yet.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -57,7 +57,7 @@ fn readPanel(arena: Allocator, tree: *Tree, src: *const Node, panel: *Panel, foc
         } else if (std.mem.eql(u8, c.string, "selected")) {
             focused.* = panel;
         } else if (std.mem.eql(u8, c.string, "zoom_root")) {
-            // no zoom yet
+            tree.zoom_root = panel;
         } else if (kind == .identifier) {
             const tab = try tree.newTab(panel, if (panel.tabs.items.len > 0) panel.tabs.items[panel.tabs.items.len - 1] else null, c.string);
             if (c.childFromString("selected") != null) panel.selected_tab = tab;
@@ -100,4 +100,5 @@ fn writePanel(arena: Allocator, tree: *const Tree, panel: *const Panel, dst: *No
     }
     if (panel.tab_side == .max) _ = try node(arena, dst, "tabs_on_bottom");
     if (tree.focused == panel) _ = try node(arena, dst, "selected");
+    if (tree.zoom_root == panel) _ = try node(arena, dst, "zoom_root");
 }

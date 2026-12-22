@@ -5,14 +5,16 @@
 //!
 //! After the "panel leaf UI" part of `rd_window_frame`
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
-//! MIT, Copyright (c) Epic Games Tools. The reference's zoom button, its
-//! loading overlay and its drops of expressions and files are not here.
+//! MIT, Copyright (c) Epic Games Tools. The zoom button is `zoom_button.zig`;
+//! the reference's loading overlay and its drops of expressions and files
+//! are not here.
 
 const std = @import("std");
 const core = @import("../core/__root__.zig");
 const drop_sites = @import("drop_sites.zig");
 const tab_bar = @import("tab_bar.zig");
 const widgets = @import("../widgets/__root__.zig");
+const zoom_button = @import("zoom_button.zig");
 const Frame = @import("Frame.zig");
 const Panel = @import("Panel.zig");
 const View = @import("View.zig");
@@ -36,7 +38,7 @@ pub const Rects = struct {
 pub fn rects(frame: *Frame, ui: *State, content: Bounds, panel: *const Panel) core.Error!Rects {
     const fs = ui.top(.font_size);
     const dim = content.size();
-    const pct = try Frame.panelRectPct(ui, panel, Frame.targetPct(content, frame.tree.root, panel), false);
+    const pct = try Frame.panelRectPct(ui, panel, Frame.targetPct(content, frame.tree, panel), false);
     var r: Bounds = .{
         .min = .{ .x = pct.min.x * dim.x, .y = pct.min.y * dim.y },
         .max = .{ .x = pct.max.x * dim.x, .y = pct.max.y * dim.y },
@@ -122,6 +124,7 @@ pub fn build(frame: *Frame, ui: *State, content: Bounds, panel: *Panel, changing
         try viewContents(frame, ui, panel, r.content);
     }
     if (ui.signalFromBox(panel_box).pressed()) try frame.push(.focus_panel, .{ .panel = panel.id });
+    if (focused) try zoom_button.build(frame, ui, panel, r);
 
     try tab_bar.build(frame, ui, panel, r, catchall, changing);
 }

@@ -23,11 +23,12 @@ const min_px = 50;
 /// returns whether one is being dragged (`is_changing_panel_boundaries`).
 pub fn build(frame: *Frame, ui: *State, content: Bounds) core.Error!bool {
     var changing = false;
-    const root = frame.tree.root;
+    // within the zoomed panel, which fills the content, when one is
+    const root = frame.tree.navRoot();
     var it: ?*Panel = root;
     while (it) |panel| : (it = panel.nextPre(root)) {
         if (panel.isLeaf()) continue;
-        const panel_rect = Panel.targetRect(content, root, panel);
+        const panel_rect = if (panel == frame.tree.zoom_root) content else Panel.targetRect(content, root, panel);
         try drop_sites.nonLeaf(frame, ui, panel, panel_rect);
         var child = panel.first;
         while (child) |min_child| : (child = min_child.next) {

@@ -30,6 +30,8 @@ gpa: Allocator,
 root: *Panel,
 /// A leaf, unless a parent was focused on purpose.
 focused: *Panel,
+/// The panel shown in the whole window in place of the tree, if one is.
+zoom_root: ?*Panel = null,
 next_id: Id = 1,
 
 /// A tree of one empty panel whose children, when it has some, are laid
@@ -137,6 +139,11 @@ pub fn contains(self: *const Tree, panel: *const Panel) bool {
     return false;
 }
 
+/// The zoomed panel, or else the root: where moving the focus stays.
+pub fn navRoot(self: *const Tree) *Panel {
+    return self.zoom_root orelse self.root;
+}
+
 /// `FocusPanel`
 pub fn focusPanel(self: *Tree, panel: *Panel) void {
     self.focused = panel;
@@ -164,19 +171,21 @@ pub fn cycleTab(self: *Tree, dir: enum { next, prev }) void {
 }
 
 /// The leaf after the focused one, children before siblings, around to
-/// the first (`NextPanel`), or before it (`PrevPanel`).
+/// the first (`NextPanel`), or before it (`PrevPanel`), within the zoomed
+/// panel when one is.
 pub fn cyclePanel(self: *Tree, dir: enum { next, prev }) void {
     const step = switch (dir) {
         .next => &Panel.nextPre,
         .prev => &Panel.nextPreRev,
     };
+    const nav = self.navRoot();
     const from = self.focused;
     var it: ?*Panel = from;
-    while (it) |p| : (it = step(p, self.root)) {
+    while (it) |p| : (it = step(p, nav)) {
         if (p != from and p.isLeaf()) return self.focusPanel(p);
     }
-    it = self.root;
-    while (it) |p| : (it = step(p, self.root)) {
+    it = nav;
+    while (it) |p| : (it = step(p, nav)) {
         if (p != from and p.isLeaf()) return self.focusPanel(p);
     }
 }
@@ -190,7 +199,8 @@ pub fn cyclePanel(self: *Tree, dir: enum { next, prev }) void {
 pub fn panelToward(self: *const Tree, dir: Dir2) ?*Panel {
     const area: Bounds = .{ .max = .{ .x = 1000, .y = 1000 } };
     const src = self.focused;
-    const src_rect = Panel.targetRect(area, self.root, src);
+    const nav = self.navRoot();
+    const src_rect = Panel.targetRect(area, nav, src);
     const step: PointF32 = switch (dir) {
         .left => .{ .x = -1, .y = 0 },
         .up => .{ .x = 0, .y = -1 },
@@ -203,10 +213,10 @@ pub fn panelToward(self: *const Tree, dir: Dir2) ?*Panel {
         .x = c.x + (dim.x / 2 + 10) * step.x,
         .y = c.y + (dim.y / 2 + 10) * step.y,
     };
-    var it: ?*Panel = self.root;
-    while (it) |p| : (it = p.nextPre(self.root)) {
+    var it: ?*Panel = nav;
+    while (it) |p| : (it = p.nextPre(nav)) {
         if (p == src or !p.isLeaf()) continue;
-        if (Panel.targetRect(area, self.root, p).contains(travel_dst)) return p;
+        if (Panel.targetRect(area, nav, p).contains(travel_dst)) return p;
     }
     return null;
 }
