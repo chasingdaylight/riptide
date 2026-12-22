@@ -100,16 +100,7 @@ fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range)
         if (hi > lo) @memset(paint[lo..hi], color);
         last_painted = true;
     }
-    var out: std.ArrayList(Span) = .empty;
-    var i: usize = 0;
-    while (i < n) {
-        const color = paint[i];
-        var j = i + 1;
-        while (j < n and paint[j] == color) j += 1;
-        if (color) |col| try out.append(arena, .{ .range = .{ .min = range.min + i, .max = range.min + j }, .color = col });
-        i = j;
-    }
-    return out.items;
+    return editor.fromPaint(arena, range.min, paint);
 }
 
 /// The editor's folder of `d`; null without a grammar. C's folds query is

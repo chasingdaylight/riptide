@@ -2,11 +2,13 @@
 //! completion list, the call helper (signature help) and hover, asked for
 //! as the text changes, the cursor moves or the mouse rests
 //! (`follow.zig`), taken as their answers come (`poll`), and shown
-//! floating over the text (`floating.zig`).
+//! floating over the text (`floating.zig`); and the semantic tokens of
+//! the documents shown (`semantic.zig`).
 
 const std = @import("std");
 const rstd = @import("rstd");
 const ask = @import("ask.zig");
+const semantic_mod = @import("semantic.zig");
 const lsp = @import("../../lsp/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const Frame = @import("../Frame.zig");
@@ -62,6 +64,7 @@ pub const Hover = struct {
     over: bool = false,
 };
 
+gpa: Allocator,
 /// The text tab it is about, by ID; 0 for none.
 tab: u64 = 0,
 /// The last build's time, in seconds.
@@ -76,9 +79,11 @@ dismissed: u64 = std.math.maxInt(u64),
 completion: Completion = .{},
 call: Call = .{},
 hover: Hover,
+/// The documents' semantic tokens.
+semantic: semantic_mod.Store = .{},
 
 pub fn init(gpa: Allocator) Assist {
-    return .{ .hover = .{ .arena = .init(gpa) } };
+    return .{ .gpa = gpa, .hover = .{ .arena = .init(gpa) } };
 }
 
 pub fn deinit(self: *Assist) void {
@@ -86,6 +91,7 @@ pub fn deinit(self: *Assist) void {
     drop(&self.call.answer);
     drop(&self.hover.answer);
     self.hover.arena.deinit();
+    self.semantic.deinit(self.gpa);
 }
 
 fn drop(a: *?Answer) void {
@@ -144,6 +150,7 @@ pub fn poll(self: *Assist, fr: *Frame) Allocator.Error!void {
     } else if (!ask.waiting(fr, p)) {
         self.hover.pending = null;
     };
+    try semantic_mod.poll(fr);
 }
 
 fn takeCompletion(self: *Assist, fr: *Frame, a: Answer) Allocator.Error!void {
