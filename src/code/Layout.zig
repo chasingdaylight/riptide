@@ -42,6 +42,15 @@ pub const Init = struct {
     }
 };
 
+/// A menu item as written
+pub const MenuItem = struct {
+    init: Init,
+    /// Its shortcut's struct literal, when it has one
+    shortcut: ?Init = null,
+    /// Its submenu's list, when it has one
+    items: ?List = null,
+};
+
 /// A declaration of a handler in C's header: `void NAME(RiptideForm *form);` and the like
 pub const Prototype = struct { name: []const u8, line: Span };
 
@@ -57,8 +66,10 @@ description: Init,
 tab_order: ?List = null,
 /// The names in it, each without Zig's `.`
 tab_names: []const Span = &.{},
-/// Whether the menu's value holds a comment, which writing it again would lose
-menu_comments: bool = false,
+/// The menu bar's list, when the form has a menu
+menu: ?List = null,
+/// Its items, in the order of `Form.menu`
+menu_items: []const MenuItem = &.{},
 /// C: the handlers' declarations in the header
 prototypes: []const Prototype = &.{},
 /// C: where a new declaration goes: the end of the line of the last, or of the description's `extern`

@@ -37,18 +37,18 @@ test "menu: items added after the selected one and its submenu, or in it" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var e = try menu_editing.add(a, &sample, 2, .item);
+    var e = try menu_editing.add(a, &sample, 2, .item, 9);
     try expectOutline("0File 1Open 1Recent 2One 1Item 1Close 0Help ", e.items);
     try testing.expectEqual(4, e.index);
-    e = try menu_editing.add(a, &sample, 2, .sub_item);
+    e = try menu_editing.add(a, &sample, 2, .sub_item, 9);
     try expectOutline("0File 1Open 1Recent 2One 2Item 1Close 0Help ", e.items);
-    e = try menu_editing.add(a, &sample, null, .separator);
+    e = try menu_editing.add(a, &sample, null, .separator, 9);
     try expectOutline("0File 1Open 1Recent 2One 1Close 0Help 0- ", e.items);
     // an item with a handler opens no submenu
     var clicked = sample;
     clicked[1].click = "open";
-    try testing.expectError(error.NoRoom, menu_editing.add(a, &clicked, 1, .sub_item));
-    try testing.expectError(error.NothingThere, menu_editing.add(a, &sample, null, .sub_item));
+    try testing.expectError(error.NoRoom, menu_editing.add(a, &clicked, 1, .sub_item, 9));
+    try testing.expectError(error.NothingThere, menu_editing.add(a, &sample, null, .sub_item, 9));
 }
 
 test "menu: removed with its submenu, and moved past a whole submenu" {
@@ -143,6 +143,26 @@ test "menu: the shortcut is set by its text, and no two items share one" {
     try testing.expectEqual(.none, session.form.menu[0].shortcut.key);
     try testing.expect(try session.undo());
     try testing.expectEqual(.o, session.form.menu[0].shortcut.key);
+}
+
+test "menu: a new item's ID is no other item's or control's" {
+    const form: Form = .{
+        .controls = &.{.{ .id = 4, .kind = .button, .name = "ok", .width = 8, .height = 8 }},
+        .menu = &.{ .{ .id = 0, .text = "File" }, .{ .id = 7, .depth = 1, .text = "Open" } },
+    };
+    var session: Session = try .init(testing.allocator, &form);
+    defer session.deinit();
+    _ = try menu_properties.apply(&session, 1, .item);
+    _ = try menu_properties.apply(&session, null, .separator);
+    const items = session.form.menu;
+    try testing.expectEqual(4, items.len);
+    try testing.expectEqual(8, items[2].id);
+    try testing.expectEqual(9, items[3].id);
+    // a change of an item's fields keeps its ID
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    try testing.expectEqual(null, try menu_properties.set(arena.allocator(), &session, 1, .text, "Open file"));
+    try testing.expectEqual(7, session.form.menu[1].id);
 }
 
 test "menu: a C form's handler may not have a control's name" {

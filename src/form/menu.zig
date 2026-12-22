@@ -6,6 +6,8 @@ const std = @import("std");
 pub const keys = @import("keys.zig");
 
 pub const Item = struct {
+    /// Which item it is through changes, as a control's ID; not in the file
+    id: u32 = 0,
     /// 0 for the menu bar, 1 for a submenu of it, and so on
     depth: u8 = 0,
     text: []const u8 = "",
@@ -102,7 +104,7 @@ pub fn hasLetter(text: []const u8, letter: u8) bool {
     return false;
 }
 
-/// Whether two menus say the same
+/// Whether two menus say the same, whatever their items' IDs
 pub fn same(a: []const Item, b: []const Item) bool {
     if (a.len != b.len) return false;
     for (a, b) |x, y| {
@@ -118,3 +120,42 @@ pub fn after(items: []const Item, index: usize) usize {
     while (k < items.len and items[k].depth > items[index].depth) k += 1;
     return k;
 }
+
+/// The index of the item whose submenu the item at `index` is in; null on the menu bar
+pub fn parent(items: []const Item, index: usize) ?usize {
+    var k = index;
+    while (k > 0) {
+        k -= 1;
+        if (items[k].depth < items[index].depth) return k;
+    }
+    return null;
+}
+
+/// The items of the submenu of the item at `index`, or of the menu bar for
+/// null: an iterator of their indices
+pub fn children(items: []const Item, index: ?usize) Children {
+    const start = if (index) |i| i + 1 else 0;
+    const depth: u8 = if (index) |i| items[i].depth + 1 else 0;
+    return .{ .items = items, .at = start, .depth = depth };
+}
+
+pub const Children = struct {
+    items: []const Item,
+    at: usize,
+    depth: u8,
+
+    pub fn next(self: *Children) ?usize {
+        if (self.at >= self.items.len or self.items[self.at].depth != self.depth) return null;
+        const i = self.at;
+        self.at = after(self.items, i);
+        return i;
+    }
+
+    /// How many are left
+    pub fn count(self: Children) usize {
+        var copy = self;
+        var n: usize = 0;
+        while (copy.next() != null) n += 1;
+        return n;
+    }
+};

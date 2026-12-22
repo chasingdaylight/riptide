@@ -10,13 +10,14 @@ pub const Edit = struct {
     text: []const u8,
 };
 
-/// Sorts `edits` by where they start, keeping the order of those at one place
+/// Sorts `edits` by where they start, an insertion before a replacement
+/// that starts where it is, keeping the order of those at one place
 pub fn sort(edits: []Edit) void {
     std.sort.insertion(Edit, edits, {}, before);
 }
 
 fn before(_: void, a: Edit, b: Edit) bool {
-    return a.start < b.start;
+    return a.start < b.start or (a.start == b.start and a.end < b.end);
 }
 
 /// Writes `text[start..end]` with the edits that lie within it applied.
