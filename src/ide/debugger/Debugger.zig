@@ -12,6 +12,7 @@ const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const project = @import("../../project/__root__.zig");
 const Engine = @import("Engine.zig");
+const frames = @import("frames.zig");
 const place_mod = @import("place.zig");
 
 const Allocator = std.mem.Allocator;
@@ -65,13 +66,15 @@ place_pending: bool = false,
 /// Set when that place is found, for the window to go there once.
 place_new: bool = false,
 stop_arena: std.heap.ArenaAllocator,
+/// The stopped thread's call stack, and the frame selected (#251).
+stack: frames.Stack,
 /// The hash of the breakpoints the last run was sent with.
 run_hash: u64 = 0,
 /// A launch waits for the build to end well.
 launch_after_build: bool = false,
 
 pub fn init(gpa: Allocator) Debugger {
-    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa) };
+    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa) };
 }
 
 pub fn deinit(self: *Debugger) void {
@@ -80,6 +83,7 @@ pub fn deinit(self: *Debugger) void {
     self.msgs.deinit(self.gpa);
     self.msg_arena.deinit();
     self.stop_arena.deinit();
+    self.stack.deinit();
 }
 
 pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
@@ -235,6 +239,7 @@ pub fn poll(self: *Debugger, arena: Allocator) Allocator.Error![]const Event {
     const evs = try e.ctrl.popEvents(arena);
     try self.apply(evs);
     try self.resolvePlace();
+    if (self.stopped) |s| if (self.engine) |*eng| try self.stack.resolve(eng, s.process, s.thread);
     return evs;
 }
 
@@ -244,6 +249,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
         .started => {
             self.running = true;
             self.run_state = true;
+            self.stack.clear();
         },
         .stopped => {
             self.running = false;
@@ -255,15 +261,20 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             self.last_stop = copy;
             self.stopped = null;
             self.place_pending = false;
+            self.stack.clear();
             if (!ev.entity.isZero() and !ev.parent.isZero()) {
                 self.stopped = .{ .thread = ev.entity, .process = ev.parent, .vaddr = ev.rip_vaddr };
                 self.place_pending = true;
+                self.stack.reset();
             }
         },
         .new_proc => self.processes += 1,
         .end_proc => {
             self.processes -|= 1;
-            if (self.processes == 0) self.stopped = null;
+            if (self.processes == 0) {
+                self.stopped = null;
+                self.stack.clear();
+            }
         },
         else => {},
     };

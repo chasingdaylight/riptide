@@ -106,7 +106,7 @@ pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_
 pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'w', 'p', 'r', 't', 0, 'x' };
 
 /// The letters of the View menu's commands.
-pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 'o', 'r', 'i', 'z', 'l', 'w', 'u', 'e', 0, 'c', 'd' };
+pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 'o', 'r', 'i', 'z', 'l', 'w', 'k', 's', 'u', 'e', 0, 'c', 'd' };
 
 /// The letters of the Window menu's commands.
 pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };
@@ -114,5 +114,5 @@ pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };
 comptime {
     std.debug.assert(file_menu.len == file_menu_codepoints.len and view_menu.len == view_menu_codepoints.len and window_menu.len == window_menu_codepoints.len);
     // the views the letters were chosen for
-    std.debug.assert(views.rules.len == 14);
+    std.debug.assert(views.rules.len == 16);
 }
