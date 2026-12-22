@@ -254,7 +254,7 @@ pub const Reader = struct {
             .sorted => c.flags.setPresent(.sorted, try self.boolean(value)),
             .alignment => c.alignment = literal.readTag(kinds.Alignment, self.language, self.text(value)) catch return self.fail(value, "an alignment is left, center or right, not {s}", .{self.text(value)}),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
-            .title, .letter, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});

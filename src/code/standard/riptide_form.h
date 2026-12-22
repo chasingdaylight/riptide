@@ -69,12 +69,42 @@ typedef struct RiptideControl {
     RiptideHandler lost_focus;
 } RiptideControl;
 
+// The keys a menu item's shortcut can be: letters, digits (RIPTIDE_KEY_D0),
+// function keys and the others below; RIPTIDE_KEY_NONE for no shortcut
+typedef enum RiptideKey {
+    RIPTIDE_KEY_NONE, RIPTIDE_KEY_A, RIPTIDE_KEY_B, RIPTIDE_KEY_C, RIPTIDE_KEY_D, RIPTIDE_KEY_E,
+    RIPTIDE_KEY_F, RIPTIDE_KEY_G, RIPTIDE_KEY_H, RIPTIDE_KEY_I, RIPTIDE_KEY_J, RIPTIDE_KEY_K,
+    RIPTIDE_KEY_L, RIPTIDE_KEY_M, RIPTIDE_KEY_N, RIPTIDE_KEY_O, RIPTIDE_KEY_P, RIPTIDE_KEY_Q,
+    RIPTIDE_KEY_R, RIPTIDE_KEY_S, RIPTIDE_KEY_T, RIPTIDE_KEY_U, RIPTIDE_KEY_V, RIPTIDE_KEY_W,
+    RIPTIDE_KEY_X, RIPTIDE_KEY_Y, RIPTIDE_KEY_Z, RIPTIDE_KEY_D0, RIPTIDE_KEY_D1, RIPTIDE_KEY_D2,
+    RIPTIDE_KEY_D3, RIPTIDE_KEY_D4, RIPTIDE_KEY_D5, RIPTIDE_KEY_D6, RIPTIDE_KEY_D7, RIPTIDE_KEY_D8,
+    RIPTIDE_KEY_D9, RIPTIDE_KEY_F1, RIPTIDE_KEY_F2, RIPTIDE_KEY_F3, RIPTIDE_KEY_F4, RIPTIDE_KEY_F5,
+    RIPTIDE_KEY_F6, RIPTIDE_KEY_F7, RIPTIDE_KEY_F8, RIPTIDE_KEY_F9, RIPTIDE_KEY_F10, RIPTIDE_KEY_F11,
+    RIPTIDE_KEY_F12, RIPTIDE_KEY_F13, RIPTIDE_KEY_F14, RIPTIDE_KEY_F15, RIPTIDE_KEY_F16, RIPTIDE_KEY_F17,
+    RIPTIDE_KEY_F18, RIPTIDE_KEY_F19, RIPTIDE_KEY_F20, RIPTIDE_KEY_F21, RIPTIDE_KEY_F22, RIPTIDE_KEY_F23,
+    RIPTIDE_KEY_F24, RIPTIDE_KEY_INSERT, RIPTIDE_KEY_DELETE, RIPTIDE_KEY_HOME, RIPTIDE_KEY_END, RIPTIDE_KEY_PAGE_UP,
+    RIPTIDE_KEY_PAGE_DOWN, RIPTIDE_KEY_LEFT, RIPTIDE_KEY_UP, RIPTIDE_KEY_RIGHT, RIPTIDE_KEY_DOWN, RIPTIDE_KEY_SPACE,
+    RIPTIDE_KEY_ENTER, RIPTIDE_KEY_ESCAPE, RIPTIDE_KEY_BACKSPACE, RIPTIDE_KEY_TAB, RIPTIDE_KEY_PLUS, RIPTIDE_KEY_MINUS,
+    RIPTIDE_KEY_COMMA, RIPTIDE_KEY_PERIOD,
+    RIPTIDE_KEY_COUNT,
+} RiptideKey;
+
+// A menu item's shortcut: its key, with any of Ctrl, Shift and Alt
+typedef struct RiptideShortcut {
+    RiptideKey key;
+    bool ctrl;
+    bool shift;
+    bool alt;
+} RiptideShortcut;
+
 // An item of a form's menu bar or of a submenu: a command, a submenu
 // (`items`, `count` of them), or a separator
 typedef struct RiptideMenuItem {
     const WCHAR *text;
     // the letter or digit Alt picks it by, which its text has; 0 for none
     char letter;
+    // the keys that click it from anywhere in the form; shown after its text
+    RiptideShortcut shortcut;
     // a line between items, with nothing else
     bool separator;
     RiptideHandler click;
@@ -113,6 +143,8 @@ struct RiptideForm {
     HWND *controls;
     HWND hwnd;
     HFONT font;
+    // the menu's shortcuts
+    HACCEL accel;
     // for the project's own use
     void *user;
 };

@@ -57,10 +57,10 @@ const desc: riptide_form.Form = .{
     .resize = resized,
     .menu = &.{
         .{ .text = "File", .letter = 'F', .items = &.{
-            .{ .text = "Open & save", .letter = 's', .click = chose },
+            .{ .text = "Open & save", .letter = 's', .shortcut = .{ .key = .s, .ctrl = true }, .click = chose },
             .{ .separator = true },
             .{ .text = "More", .items = &.{
-                .{ .text = "Deeper", .letter = 'D', .click = chose },
+                .{ .text = "Deeper", .letter = 'D', .shortcut = .{ .key = .f5, .shift = true, .alt = true }, .click = chose },
             } },
         } },
         .{ .text = "Help", .letter = 'H', .click = chose },
@@ -315,9 +315,9 @@ test "the menu is made from the description, and its items call their handlers" 
     try expectLabel(bar, 1, "&Help");
     const file = win32.GetSubMenu(bar, 0);
     try testing.expectEqual(3, win32.GetMenuItemCount(file));
-    // a word that begins with the letter takes the mark, and `&` is doubled
-    try expectLabel(file, 0, "Open && &save");
-    try expectLabel(win32.GetSubMenu(file, 2), 0, "&Deeper");
+    // a word that begins with the letter takes the mark, `&` is doubled, and the shortcut follows a tab
+    try expectLabel(file, 0, "Open && &save\tCtrl+S");
+    try expectLabel(win32.GetSubMenu(file, 2), 0, "&Deeper\tShift+Alt+F5");
     // the IDs count the items depth first from 0x4000; a menu's command has no lparam
     for ([_]usize{ 1, 4, 5 }, 1..) |index, calls| {
         _ = made.send(win32.WM_COMMAND, 0x4000 + index, 0);
@@ -333,6 +333,26 @@ test "the menu is made from the description, and its items call their handlers" 
     try testing.expectEqual(scaled(desc.width, dpi), client.right);
     try testing.expectEqual(scaled(desc.height, dpi), client.bottom);
     _ = try made.done();
+}
+
+fn flagBits(flags: win32.ACCEL_VIRT_FLAGS) u8 {
+    return @bitCast(flags);
+}
+
+test "the menu's shortcuts are an accelerator table, whose commands call the items' handlers" {
+    var made: Made = undefined;
+    try made.make(&desc);
+    var table: [4]win32.ACCEL = undefined;
+    try testing.expectEqual(2, win32.CopyAcceleratorTableW(made.form.accel, &table, table.len));
+    try testing.expectEqual(flagBits(win32.FVIRTKEY) | flagBits(win32.FCONTROL), flagBits(table[0].fVirt));
+    try testing.expectEqual(.{ 'S', 0x4001 }, .{ table[0].key, table[0].cmd });
+    try testing.expectEqual(flagBits(win32.FVIRTKEY) | flagBits(win32.FSHIFT) | flagBits(win32.FALT), flagBits(table[1].fVirt));
+    try testing.expectEqual(.{ @backingInt(win32.VK_F5), 0x4004 }, .{ table[1].key, table[1].cmd });
+    // an accelerator's command has the code 1
+    _ = made.send(win32.WM_COMMAND, (1 << 16) | 0x4004, 0);
+    try testing.expectEqual(1, made.log.menu);
+    _ = try made.done();
+    try testing.expectEqual(null, made.form.accel);
 }
 
 test "Tab goes by the tab order, past what takes no focus" {

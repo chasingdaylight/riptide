@@ -130,7 +130,7 @@ const Writing = struct {
             .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => literal.boolean(w, true),
             .alignment => literal.tag(w, language, c.alignment),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
-            .title, .letter, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
+            .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }

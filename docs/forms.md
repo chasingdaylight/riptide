@@ -147,7 +147,7 @@ A form's menu bar is a list of items, written in the description after `resize`;
 ```zig
 .menu = &.{
     .{ .text = "File", .letter = 'F', .items = &.{
-        .{ .text = "Open", .letter = 'O', .click = handlers.open },
+        .{ .text = "Open", .letter = 'O', .shortcut = .{ .key = .o, .ctrl = true }, .click = handlers.open },
         .{ .separator = true },
         .{ .text = "Close", .letter = 'C', .click = handlers.close },
     } },
@@ -157,7 +157,7 @@ A form's menu bar is a list of items, written in the description after `resize`;
 ```c
 .menu = (const RiptideMenuItem[]){
     { .text = L"File", .letter = 'F', .items = (const RiptideMenuItem[]){
-        { .text = L"Open", .letter = 'O', .click = hello_open },
+        { .text = L"Open", .letter = 'O', .shortcut = { .key = RIPTIDE_KEY_O, .ctrl = true }, .click = hello_open },
         { .separator = true },
         { .text = L"Close", .letter = 'C', .click = hello_close },
     }, .count = 3 },
@@ -171,12 +171,15 @@ An item's fields:
 | --- | --- | --- |
 | `text` | Its text, plain: no `&` marks the letter, and a `&` in it is shown as one | empty |
 | `letter` | The letter or digit Alt picks it by, one its text has (`'F'`, in either case): the standard files mark it where a word begins with it, else at its first place | none |
+| `shortcut` | The keys that click it from anywhere in the form (see below); an item that opens a submenu, or a separator, has none, and no two items have the same | none |
 | `separator` | A line between items, with no other field | `false` |
 | `click` | The function that handles a click on it; an item that opens a submenu has none | none |
 | `items` | Its submenu, written as the menu bar is; never empty | none |
 | `count` | C only: how many items `items` holds | required in C with `items` |
 
-The standard files make the menu bar when they make the window, the client area keeping the form's size below it, and give the items the IDs `0x4000` and on, counting every item depth first; a click on an item calls its `click`. A C form's header declares the items' handlers with the others. Items go seven submenus deep at most, and a menu holds at most 1024 items.
+A shortcut is a key, with any of Ctrl, Shift and Alt held: `.{ .key = .o, .ctrl = true }`, in C `{ .key = RIPTIDE_KEY_O, .ctrl = true }`, each modifier `false` when left out, and the key required. The keys are the standard files' enumeration (`Key`, C's `RiptideKey`): the letters `a` to `z`, the digits `d0` to `d9` (as Windows Forms names them, since a name cannot begin with a digit), `f1` to `f24`, and `insert`, `delete`, `home`, `end`, `page_up`, `page_down`, `left`, `up`, `right`, `down`, `space`, `enter`, `escape`, `backspace`, `tab`, `plus`, `minus`, `comma` and `period`; C's names are Zig's in capitals after `RIPTIDE_KEY_`. The menu shows it after the item's text, as `Ctrl+O`, `Shift+F5` or `Ctrl+Alt+Del`, and the designer's properties take it written that way.
+
+The standard files make the menu bar when they make the window, the client area keeping the form's size below it, and give the items the IDs `0x4000` and on, counting every item depth first; a click on an item calls its `click`. They make an accelerator table of the shortcuts, which `run` translates, so a shortcut calls the item's `click` as a click on it does. A C form's header declares the items' handlers with the others. Items go seven submenus deep at most, and a menu holds at most 1024 items.
 
 ## How the designer reads and writes it
 
@@ -199,11 +202,11 @@ A comment belongs to the name or the row it stands on or directly above, and mov
 
 They give, the same in both languages:
 
-- the types a table is made of: the kinds of control, the alignments, a row, a form's description;
-- a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, and `user`, a pointer for the project's own use;
+- the types a table is made of: the kinds of control, the alignments, a row, the keys and a shortcut, a menu item, a form's description;
+- a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, the menu's accelerator table, and `user`, a pointer for the project's own use;
 - `create`, which registers the common controls' window classes (`InitCommonControlsEx`), makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, shows the window as its `show` says, and, when that made the window active, gives the focus to the first control Tab reaches (a form made hidden, `SW_HIDE`, or shown without activating takes no focus), and `run`, the message loop, which returns the exit code;
-- with a tab order of its own, `run` moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in; `nextTabStop` (C's `riptide_next_tab_stop`) says which control Tab or Shift+Tab takes the focus to from a control, by either order;
-- the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, calls a menu item's `click` when it is clicked, places the status bars along the bottom when the window is sized, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
+- `run` gives the menu's shortcuts to `TranslateAccelerator` first; with a tab order of its own, it moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in; `nextTabStop` (C's `riptide_next_tab_stop`) says which control Tab or Shift+Tab takes the focus to from a control, by either order;
+- the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, calls a menu item's `click` when it is clicked or its shortcut pressed, places the status bars along the bottom when the window is sized, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
 

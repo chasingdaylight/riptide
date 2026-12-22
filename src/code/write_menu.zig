@@ -50,6 +50,14 @@ fn level(w: *Writer, language: syntax.Language, items: []const menu.Item, start:
             try w.writeAll(", .letter = ");
             try literal.letter(w, item.letter);
         }
+        if (item.shortcut.key != .none) {
+            try w.writeAll(if (language == .zig) ", .shortcut = .{ .key = " else ", .shortcut = { .key = ");
+            try literal.key(w, language, item.shortcut.key);
+            if (item.shortcut.ctrl) try w.writeAll(", .ctrl = true");
+            if (item.shortcut.shift) try w.writeAll(", .shift = true");
+            if (item.shortcut.alt) try w.writeAll(", .alt = true");
+            try w.writeAll(" }");
+        }
         if (item.click.len != 0) {
             try w.writeAll(", .click = ");
             try literal.handler(w, language, item.click);

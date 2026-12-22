@@ -50,12 +50,107 @@ pub const Control = struct {
     lost_focus: ?Handler = null,
 };
 
+/// The keys a menu item's shortcut can be: letters, digits (`d0`), function
+/// keys and the others below; `none` for no shortcut
+pub const Key = enum {
+    none,
+    a,
+    b,
+    c,
+    d,
+    e,
+    f,
+    g,
+    h,
+    i,
+    j,
+    k,
+    l,
+    m,
+    n,
+    o,
+    p,
+    q,
+    r,
+    s,
+    t,
+    u,
+    v,
+    w,
+    x,
+    y,
+    z,
+    d0,
+    d1,
+    d2,
+    d3,
+    d4,
+    d5,
+    d6,
+    d7,
+    d8,
+    d9,
+    f1,
+    f2,
+    f3,
+    f4,
+    f5,
+    f6,
+    f7,
+    f8,
+    f9,
+    f10,
+    f11,
+    f12,
+    f13,
+    f14,
+    f15,
+    f16,
+    f17,
+    f18,
+    f19,
+    f20,
+    f21,
+    f22,
+    f23,
+    f24,
+    insert,
+    delete,
+    home,
+    end,
+    page_up,
+    page_down,
+    left,
+    up,
+    right,
+    down,
+    space,
+    enter,
+    escape,
+    backspace,
+    tab,
+    plus,
+    minus,
+    comma,
+    period,
+};
+
+/// A menu item's shortcut: its key, with any of Ctrl, Shift and Alt
+pub const Shortcut = struct {
+    key: Key = .none,
+    ctrl: bool = false,
+    shift: bool = false,
+    alt: bool = false,
+};
+
 /// An item of a form's menu bar or of a submenu: a command, a submenu
 /// (`items`), or a separator
 pub const MenuItem = struct {
     text: []const u8 = "",
     /// The letter or digit Alt picks it by, which its text has; 0 for none
     letter: u8 = 0,
+    /// The keys that click it from anywhere in the form; shown after its text
+    shortcut: Shortcut = .{},
     /// A line between items, with nothing else
     separator: bool = false,
     click: ?Handler = null,
@@ -101,10 +196,12 @@ pub const Instance = struct {
     controls: []?win32.HWND,
     hwnd: ?win32.HWND = null,
     font: ?win32.HFONT = null,
+    /// The menu's shortcuts
+    accel: ?win32.HACCEL = null,
     /// For the project's own use
     user: ?*anyopaque = null,
 
-    pub const CreateError = error{ CreateFailed, TextTooLong, InvalidUtf8, TooFewHandles };
+    pub const CreateError = error{ CreateFailed, TextTooLong, InvalidUtf8, TooFewHandles, MenuTooLarge };
 
     /// Makes the form's window and its controls and shows it as `show` says;
     /// a window that this makes active gives the focus to its first control
@@ -131,13 +228,19 @@ pub const Instance = struct {
         var title: [max_text:0]u16 = undefined;
         const dpi = win32.GetDpiForSystem();
         const bar = try makeMenu(self.desc.menu);
+        const accel = makeAccelerators(self.desc.menu) catch |err| {
+            if (bar) |m| _ = win32.DestroyMenu(m);
+            return err;
+        };
         var rect: win32.RECT = .{ .left = 0, .top = 0, .right = scale(self.desc.width, dpi), .bottom = scale(self.desc.height, dpi) };
         _ = win32.AdjustWindowRectExForDpi(&rect, window_style, @intFromBool(bar != null), window_ex_style, dpi);
         const made = win32.CreateWindowExW(window_ex_style, class_name, try wide(&title, self.desc.title), window_style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, null, bar, instance, self);
         if (made == null) {
             if (bar) |m| _ = win32.DestroyMenu(m);
+            if (accel) |a| _ = win32.DestroyAcceleratorTable(a);
             return error.CreateFailed;
         }
+        self.accel = accel;
         if (self.desc.load) |load| load(self);
         _ = win32.ShowWindow(self.hwnd, show);
         _ = win32.UpdateWindow(self.hwnd);
@@ -149,6 +252,8 @@ pub const Instance = struct {
     pub fn run(self: *Instance) u8 {
         var msg: win32.MSG = undefined;
         while (win32.GetMessageW(&msg, null, 0, 0) > 0) {
+            // a menu item's shortcut
+            if (self.hwnd != null and self.accel != null and win32.TranslateAcceleratorW(self.hwnd, self.accel, &msg) != 0) continue;
             if (self.tab(&msg)) continue;
             // the Tab key and the other keys of a dialog
             if (self.hwnd != null and win32.IsDialogMessageW(self.hwnd, &msg) != 0) continue;
@@ -215,6 +320,8 @@ const window_ex_style = win32.WS_EX_CONTROLPARENT;
 const first_id = 1001;
 /// The ID of a form's first menu item; the others follow, depth first
 const first_menu_id = 0x4000;
+/// The most shortcuts a form's menu has
+const max_shortcuts = 1024;
 /// The longest text of a control or title, in UTF-16 units
 const max_text = 1024;
 const font_points = 9;
@@ -379,6 +486,53 @@ fn minimum(form: *const Instance, limits: *win32.MINMAXINFO) void {
     if (desc.min_height > 0) limits.ptMinTrackSize.y = rect.bottom - rect.top;
 }
 
+/// Each key's Win32 code and its name as a menu shows it, in `Key`'s order from `a`
+const key_table: [@typeInfo(Key).@"enum".field_names.len - 1]struct { win32.VIRTUAL_KEY, []const u8 } = .{
+    .{ .A, "A" },          .{ .B, "B" },            .{ .C, "C" },         .{ .D, "D" },        .{ .E, "E" },         .{ .F, "F" },
+    .{ .G, "G" },          .{ .H, "H" },            .{ .I, "I" },         .{ .J, "J" },        .{ .K, "K" },         .{ .L, "L" },
+    .{ .M, "M" },          .{ .N, "N" },            .{ .O, "O" },         .{ .P, "P" },        .{ .Q, "Q" },         .{ .R, "R" },
+    .{ .S, "S" },          .{ .T, "T" },            .{ .U, "U" },         .{ .V, "V" },        .{ .W, "W" },         .{ .X, "X" },
+    .{ .Y, "Y" },          .{ .Z, "Z" },            .{ .@"0", "0" },      .{ .@"1", "1" },     .{ .@"2", "2" },      .{ .@"3", "3" },
+    .{ .@"4", "4" },       .{ .@"5", "5" },         .{ .@"6", "6" },      .{ .@"7", "7" },     .{ .@"8", "8" },      .{ .@"9", "9" },
+    .{ .F1, "F1" },        .{ .F2, "F2" },          .{ .F3, "F3" },       .{ .F4, "F4" },      .{ .F5, "F5" },       .{ .F6, "F6" },
+    .{ .F7, "F7" },        .{ .F8, "F8" },          .{ .F9, "F9" },       .{ .F10, "F10" },    .{ .F11, "F11" },     .{ .F12, "F12" },
+    .{ .F13, "F13" },      .{ .F14, "F14" },        .{ .F15, "F15" },     .{ .F16, "F16" },    .{ .F17, "F17" },     .{ .F18, "F18" },
+    .{ .F19, "F19" },      .{ .F20, "F20" },        .{ .F21, "F21" },     .{ .F22, "F22" },    .{ .F23, "F23" },     .{ .F24, "F24" },
+    .{ .INSERT, "Ins" },   .{ .DELETE, "Del" },     .{ .HOME, "Home" },   .{ .END, "End" },    .{ .PRIOR, "PgUp" },  .{ .NEXT, "PgDn" },
+    .{ .LEFT, "Left" },    .{ .UP, "Up" },          .{ .RIGHT, "Right" }, .{ .DOWN, "Down" },  .{ .SPACE, "Space" }, .{ .RETURN, "Enter" },
+    .{ .ESCAPE, "Esc" },   .{ .BACK, "Backspace" }, .{ .TAB, "Tab" },     .{ .OEM_PLUS, "+" }, .{ .OEM_MINUS, "-" }, .{ .OEM_COMMA, "," },
+    .{ .OEM_PERIOD, "." },
+};
+
+/// The accelerator table of the menu's shortcuts, or null when it has none
+fn makeAccelerators(items: []const MenuItem) error{ CreateFailed, MenuTooLarge }!?win32.HACCEL {
+    var table: [max_shortcuts]win32.ACCEL = undefined;
+    var len: usize = 0;
+    var next: usize = 0;
+    try shortcuts(items, &table, &len, &next);
+    if (len == 0) return null;
+    return win32.CreateAcceleratorTableW(&table, @intCast(len)) orelse error.CreateFailed;
+}
+
+/// Adds the shortcuts of `items` to `table`; `next` counts the items, depth first, for their IDs
+fn shortcuts(items: []const MenuItem, table: *[max_shortcuts]win32.ACCEL, len: *usize, next: *usize) error{MenuTooLarge}!void {
+    for (items) |*item| {
+        const id = std.math.cast(u16, first_menu_id + next.*) orelse return error.MenuTooLarge;
+        next.* += 1;
+        const shortcut = item.shortcut;
+        if (shortcut.key != .none) {
+            if (len.* == table.len) return error.MenuTooLarge;
+            var flags = bits(win32.FVIRTKEY);
+            if (shortcut.ctrl) flags |= bits(win32.FCONTROL);
+            if (shortcut.shift) flags |= bits(win32.FSHIFT);
+            if (shortcut.alt) flags |= bits(win32.FALT);
+            table[len.*] = .{ .fVirt = @bitCast(@as(u8, @intCast(flags))), .key = @backingInt(key_table[@backingInt(shortcut.key) - 1][0]), .cmd = id };
+            len.* += 1;
+        }
+        try shortcuts(item.items, table, len, next);
+    }
+}
+
 /// The form's menu bar, or null when it has none
 fn makeMenu(items: []const MenuItem) error{ CreateFailed, TextTooLong, InvalidUtf8 }!?win32.HMENU {
     if (items.len == 0) return null;
@@ -401,7 +555,7 @@ fn fillMenu(menu: win32.HMENU, items: []const MenuItem, next: *usize) error{ Cre
             continue;
         }
         var buf: [max_text:0]u16 = undefined;
-        const text = try menuLabel(&buf, item.text, item.letter);
+        const text = try menuLabel(&buf, item.text, item.letter, item.shortcut);
         if (item.items.len == 0) {
             if (win32.AppendMenuW(menu, win32.MF_STRING, id, text) == 0) return error.CreateFailed;
             continue;
@@ -429,9 +583,9 @@ fn menuItem(items: []const MenuItem, target: usize, next: *usize) ?*const MenuIt
 }
 
 /// A menu item's text as Windows takes it, in `buf`: `&` before `letter`
-/// where a word begins with it, else at its first place, and each `&` of the
-/// text doubled
-fn menuLabel(buf: *[max_text:0]u16, text: []const u8, letter: u8) error{ TextTooLong, InvalidUtf8 }![*:0]const u16 {
+/// where a word begins with it, else at its first place, each `&` of the
+/// text doubled, and the shortcut after a tab
+fn menuLabel(buf: *[max_text:0]u16, text: []const u8, letter: u8, shortcut: Shortcut) error{ TextTooLong, InvalidUtf8 }![*:0]const u16 {
     const at = markAt(text, letter);
     var marked: [max_text]u8 = undefined;
     var len: usize = 0;
@@ -444,6 +598,14 @@ fn menuLabel(buf: *[max_text:0]u16, text: []const u8, letter: u8) error{ TextToo
         }
         marked[len] = c;
         len += 1;
+    }
+    if (shortcut.key != .none) {
+        const parts = [_][]const u8{ "\t", if (shortcut.ctrl) "Ctrl+" else "", if (shortcut.shift) "Shift+" else "", if (shortcut.alt) "Alt+" else "", key_table[@backingInt(shortcut.key) - 1][1] };
+        for (parts) |part| {
+            if (len + part.len > marked.len) return error.TextTooLong;
+            @memcpy(marked[len..][0..part.len], part);
+            len += part.len;
+        }
     }
     return wide(buf, marked[0..len]);
 }
@@ -522,8 +684,8 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_COMMAND => {
             const id: u16 = @truncate(wparam);
             const code: u16 = @truncate(wparam >> 16);
-            // from the menu
-            if (lparam == 0 and code == 0 and id >= first_menu_id) {
+            // from the menu, or a shortcut (code 1)
+            if (lparam == 0 and code <= 1 and id >= first_menu_id) {
                 var next: usize = 0;
                 const item = menuItem(form.desc.menu, id - first_menu_id, &next) orelse return 0;
                 if (item.click) |click| click(form);
@@ -565,6 +727,8 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_DESTROY => {
             if (form.font) |font| _ = win32.DeleteObject(font);
             form.font = null;
+            if (form.accel) |accel| _ = win32.DestroyAcceleratorTable(accel);
+            form.accel = null;
             form.hwnd = null;
             win32.PostQuitMessage(0);
             return 0;
