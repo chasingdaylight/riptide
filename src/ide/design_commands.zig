@@ -34,6 +34,7 @@ pub const Kind = enum {
     view_designer,
     new_form,
     save_as,
+    preview,
 };
 
 pub const specs = [_]Spec{
@@ -55,6 +56,7 @@ pub const specs = [_]Spec{
     .{ .name = "view_designer", .display_name = "View Designer", .description = "Shows the form's file of the current text tab in the designer.", .search_tags = "designer,form,switch" },
     .{ .name = "new_form", .display_name = "New Form", .description = "Starts a new form in a file of its own, named first.", .search_tags = "designer,create,file" },
     .{ .name = "save_as", .display_name = "Save As", .description = "Saves the current form to other files, which it keeps.", .search_tags = "designer,write,file,rename" },
+    .{ .name = "preview", .display_name = "Preview", .description = "Shows the form in a window of its own, its controls live, without its handlers.", .search_tags = "designer,run,test,try" },
 };
 
 comptime {
@@ -68,7 +70,7 @@ pub const edit_menu = [_][]const u8{ "undo", "redo", "", "cut", "copy", "paste",
 pub const format_menu = [_][]const u8{
     "align_lefts",  "align_centers", "align_rights", "",               "align_tops",   "align_middles", "align_bottoms", "",
     "space_across", "space_down",    "",             "bring_to_front", "send_to_back", "bring_forward", "send_backward", "",
-    "tab_order",
+    "tab_order",    "",              "preview",
 };
 
 /// The letters of the Edit menu's commands, Visual Studio's.
@@ -78,7 +80,7 @@ pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 0, 't', 'c', 'p', 'i', 'd', '
 pub const format_menu_codepoints = [_]u21{
     'l', 'c', 'r', 0,   't', 'm', 'b', 0,
     'a', 'd', 0,   'f', 'k', 'w', 's', 0,
-    'o',
+    'o', 0,   'p',
 };
 
 comptime {
@@ -107,6 +109,11 @@ pub fn run(d: *Design, kind: Kind) Allocator.Error!void {
         .bring_forward => try session.restack(.forward),
         .send_backward => try session.restack(.backward),
         .tab_order => return tab_order_mode.toggle(d),
+        // not a change of the form: the window shows it after the frame
+        .preview => {
+            d.preview_asked = true;
+            return;
+        },
         .view_code, .view_designer, .new_form, .save_as => return,
     }
     d.changed();

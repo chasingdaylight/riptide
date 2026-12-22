@@ -9,6 +9,7 @@ pub const form_handles = @import("form_handles.zig");
 pub const geometry = @import("geometry.zig");
 pub const marks = @import("marks.zig");
 pub const order = @import("order.zig");
+pub const preview = @import("preview.zig");
 pub const properties = @import("properties.zig");
 pub const scroll = @import("scroll.zig");
 pub const tab_order_mode = @import("tab_order_mode.zig");
@@ -25,6 +26,7 @@ test {
     _ = @import("_test/menu.zig");
     _ = @import("_test/order.zig");
     _ = @import("_test/paste.zig");
+    _ = @import("_test/preview.zig");
     _ = @import("_test/properties.zig");
     _ = @import("_test/scroll.zig");
     _ = @import("_test/selection.zig");

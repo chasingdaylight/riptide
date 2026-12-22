@@ -78,7 +78,7 @@ pub fn rescale(self: *Host, dpi: c_uint) Allocator.Error!void {
 }
 
 /// The font of the form's controls and of the marks at `dpi`
-fn makeFont(dpi: c_uint) ?win32.HFONT {
+pub fn makeFont(dpi: c_uint) ?win32.HFONT {
     return win32.CreateFontW(-win32.MulDiv(9, @intCast(dpi), 72), 0, 0, 0, 400, 0, 0, 0, @backingInt(win32.DEFAULT_CHARSET), 0, 0, @backingInt(win32.CLEARTYPE_QUALITY), 0, win32.L("Segoe UI"));
 }
 
@@ -121,8 +121,13 @@ pub fn alert(self: *const Host, message: []const u8) void {
 
 /// `text` as Windows takes it, allocated with `gpa`; text that is not UTF-8 gives an empty string
 pub fn wide(self: *const Host, text: []const u8) error{OutOfMemory}![:0]u16 {
-    return std.unicode.utf8ToUtf16LeAllocZ(self.gpa, text) catch |err| switch (err) {
+    return widen(self.gpa, text);
+}
+
+/// As `wide`, with any allocator
+pub fn widen(gpa: Allocator, text: []const u8) error{OutOfMemory}![:0]u16 {
+    return std.unicode.utf8ToUtf16LeAllocZ(gpa, text) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
-        error.InvalidUtf8 => self.gpa.dupeSentinel(u16, &.{}, 0),
+        error.InvalidUtf8 => gpa.dupeSentinel(u16, &.{}, 0),
     };
 }
