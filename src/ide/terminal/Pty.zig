@@ -22,7 +22,8 @@ pub const Starter = struct {
 pub const VTable = struct {
     /// Appends to `out` what the shell wrote since the last call.
     take: *const fn (ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void,
-    write: *const fn (ctx: *anyopaque, bytes: []const u8) void,
+    /// Gives `bytes` to the shell, written in order without waiting for it.
+    write: *const fn (ctx: *anyopaque, bytes: []const u8) Allocator.Error!void,
     resize: *const fn (ctx: *anyopaque, size: Size) void,
     /// The shell's exit code once it ended and its output was all taken.
     exitCode: *const fn (ctx: *anyopaque) ?u32,
@@ -37,8 +38,8 @@ pub fn take(self: Pty, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!
     return self.vtable.take(self.ctx, gpa, out);
 }
 
-pub fn write(self: Pty, bytes: []const u8) void {
-    if (bytes.len != 0) self.vtable.write(self.ctx, bytes);
+pub fn write(self: Pty, bytes: []const u8) Allocator.Error!void {
+    if (bytes.len != 0) try self.vtable.write(self.ctx, bytes);
 }
 
 pub fn resize(self: Pty, size: Size) void {

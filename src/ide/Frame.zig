@@ -143,6 +143,9 @@ shell: ?file_actions.Shell = null,
 copy_text: ?[]const u8 = null,
 /// Whether the clipboard holds text, for paste; the window sets it each frame.
 clipboard_has_text: bool = true,
+/// Set by a view that changes with time alone (a blinking cursor): another
+/// frame is wanted after this many microseconds, which the window waits.
+redraw_in_us: ?u64 = null,
 /// Whether the window had the focus, and a menu was open, at the last build.
 window_focused: bool = true,
 menu_open: bool = false,
@@ -280,6 +283,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     }
     if (self.fonts_changed) try self.openFonts(s);
     if (debugger_commands.animating(self)) s.is_animating = true;
+    self.redraw_in_us = null;
+    self.terminals.now_us = s.input.now_us;
     if (self.copy_text) |t| {
         s.output.clipboard_text = try s.buildArena().dupe(u8, t);
         self.copy_text = null;
@@ -326,6 +331,11 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     // for the next frame's events
     self.window_focused = s.input.window_focused;
     self.menu_open = s.anyCtxMenuIsOpen();
+}
+
+/// Asks for a frame after `us` microseconds, or sooner if another asked.
+pub fn redrawIn(self: *Frame, us: u64) void {
+    self.redraw_in_us = @min(us, self.redraw_in_us orelse us);
 }
 
 /// Starts a frame: the window's `events` become commands, which run, and

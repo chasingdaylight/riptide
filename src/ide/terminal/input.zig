@@ -2,7 +2,8 @@
 //! keyboard, its presses and typed text go to the shell, as xterm sends
 //! them, before they can run commands. Left to the interface: presses with
 //! Ctrl and Shift together and with Alt alone (the palette, the menus),
-//! the paste keys (Ctrl+V, Shift+Insert), and releases.
+//! the paste keys (Ctrl+V, Shift+Insert), Ctrl+C while text is selected
+//! (the copy key, as in Windows Terminal), and releases.
 const std = @import("std");
 const vt = @import("rstd").vt;
 const ui = @import("../../ui/__root__.zig");
@@ -13,8 +14,9 @@ const Key = core.wm.Key;
 const modifier = core.wm.modifier;
 
 /// Eats the events of `events` that go to the shell, appending their bytes
-/// to `out`; `modes` are the screen's. `enter` is set by a Return.
-pub fn take(gpa: Allocator, events: *core.EventList, modes: vt.Screen.Modes, out: *std.ArrayList(u8), enter: *bool) Allocator.Error!void {
+/// to `out`; `modes` are the screen's, and `selected` whether it has a
+/// selection. `enter` is set by a Return.
+pub fn take(gpa: Allocator, events: *core.EventList, modes: vt.Screen.Modes, selected: bool, out: *std.ArrayList(u8), enter: *bool) Allocator.Error!void {
     var it = events.next(null);
     while (it) |n| : (it = events.next(n)) {
         const ev = n.v;
@@ -26,7 +28,7 @@ pub fn take(gpa: Allocator, events: *core.EventList, modes: vt.Screen.Modes, out
             },
             .press => {
                 const key = ev.key orelse continue;
-                if (!forShell(key, ev.modifiers)) continue;
+                if (!forShell(key, ev.modifiers, selected)) continue;
                 var buf: [16]u8 = undefined;
                 const mods: vt.keys.Mods = .{
                     .shift = ev.modifiers & modifier.shift != 0,
@@ -53,7 +55,7 @@ pub fn take(gpa: Allocator, events: *core.EventList, modes: vt.Screen.Modes, out
 }
 
 /// Whether a press of `key` with `mods` goes to the shell.
-fn forShell(key: Key, mods: core.wm.Modifiers) bool {
+fn forShell(key: Key, mods: core.wm.Modifiers, selected: bool) bool {
     switch (key) {
         .ctrl, .shift, .alt, .menu, .left_mouse_button, .middle_mouse_button, .right_mouse_button => return false,
         else => {},
@@ -66,6 +68,7 @@ fn forShell(key: Key, mods: core.wm.Modifiers) bool {
     // Ctrl and Alt together are AltGr, whose characters come as text
     if (alt and ctrl) return special(key) != null;
     if (ctrl and !shift and key == .v) return false;
+    if (ctrl and !shift and key == .c and selected) return false;
     if (shift and !ctrl and key == .insert) return false;
     return true;
 }
