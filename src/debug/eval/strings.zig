@@ -134,3 +134,10 @@ test "escapes round-trip and C-rule integers read" {
     try std.testing.expectEqual(@as(?u64, null), u64FromCRules("12a"));
     try std.testing.expectEqual(@as(f64, 1.5), f64FromStr("1.5f"));
 }
+
+/// `str8_match` with `StringMatchFlag_RightSideSloppy`: the shorter
+/// string's length of each compared.
+pub fn matchSloppy(a: []const u8, b: []const u8) bool {
+    const n = @min(a.len, b.len);
+    return std.mem.eql(u8, a[0..n], b[0..n]);
+}
