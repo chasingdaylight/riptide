@@ -24,6 +24,7 @@ const Design = @import("../designer/Design.zig");
 const file_tabs = @import("file_tabs.zig");
 const font_settings_mod = @import("font_settings.zig");
 const language_servers = @import("language_servers.zig");
+const line_commands = @import("line_commands.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
 const problems = @import("problems.zig");
@@ -317,6 +318,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.meta.stringToEnum(code_commands.Kind, c.name)) |kind| {
             try code_commands.run(self, kind, c.regs, arena);
+            continue;
+        }
+        if (std.meta.stringToEnum(line_commands.Kind, c.name)) |kind| {
+            try line_commands.run(self, kind, c.regs.tab);
             continue;
         }
         if (std.meta.stringToEnum(design_commands.Kind, c.name)) |kind| {
