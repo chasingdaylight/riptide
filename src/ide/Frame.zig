@@ -269,7 +269,8 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 if (d.busy) continue;
                 if (try d.save(io, arena)) |why| self.setStatus(why);
             },
-            .undo, .redo => if (self.textTab(c.regs.tab)) |t| {
+            // a field being edited has no history of its own; the form is left alone
+            .undo, .redo => if (properties_view.fieldEdited(self, c.regs.tab)) {} else if (self.textTab(c.regs.tab)) |t| {
                 const d = self.documents.find(t.expr) orelse continue;
                 const done = if (std.mem.eql(u8, c.name, "undo")) try d.buf.undo() else try d.buf.redo();
                 if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;

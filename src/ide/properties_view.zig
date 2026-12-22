@@ -28,6 +28,8 @@ pub const TabState = struct {
     /// The field being edited, one at a time
     buf: [256]u8 = undefined,
     edit: widgets.Edit = .{ .buffer = &.{} },
+    /// A field was being edited at the last build
+    editing: bool = false,
 };
 
 const Row = union(enum) {
@@ -83,13 +85,16 @@ pub fn build(ctx: Context) core.Error!void {
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
     const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
     var pressed = false;
+    var editing = false;
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
         const out = try row(fr, s, d, st, rows.items[@intCast(i)]);
         if (out.editing) fr.text_edit_mode = fr.text_edit_mode or focused;
+        editing = editing or out.editing;
         pressed = pressed or out.pressed;
     }
     sl.end(s);
+    st.editing = editing;
     // a press on a row focuses the panel, as one on a view does
     if (pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
 }
@@ -161,4 +166,13 @@ fn nameCell(s: *core.State, string: []const u8) core.Error!void {
     _ = try s.setNext(.pref_width, s.em(9, 1));
     _ = try s.setNextTag("weak");
     _ = try widgets.label(s, string);
+}
+
+/// Whether tab `id` is a properties tab with a field being edited, whose
+/// keys are the field's: undo and redo leave the form alone meanwhile.
+pub fn fieldEdited(fr: *const Frame, id: ui.panels.Panel.Id) bool {
+    const t = fr.tree.tabFromId(id) orelse return false;
+    if (!std.mem.eql(u8, t.view, name)) return false;
+    const st = fr.panel_frame.states.find(TabState, id) orelse return false;
+    return st.editing;
 }
