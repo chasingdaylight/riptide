@@ -217,7 +217,7 @@ fn wide(buf: *[max_text:0]u16, text: []const u8) error{ TextTooLong, InvalidUtf8
 /// Makes the controls of the table; false when one could not be made
 fn controls(form: *Instance) bool {
     const dpi = win32.GetDpiForWindow(form.hwnd);
-    form.font = win32.CreateFontW(-win32.MulDiv(font_points, @intCast(dpi), 72), 0, 0, 0, @intCast(bits(win32.FW_NORMAL)), 0, 0, 0, bits(win32.DEFAULT_CHARSET), bits(win32.OUT_DEFAULT_PRECIS), bits(win32.CLIP_DEFAULT_PRECIS), bits(win32.CLEARTYPE_QUALITY), bits(win32.DEFAULT_PITCH) | bits(win32.FF_DONTCARE), std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"));
+    form.font = makeFont(dpi);
     const instance: ?win32.HINSTANCE = @ptrFromInt(@as(usize, @bitCast(win32.GetWindowLongPtrW(form.hwnd, win32.GWLP_HINSTANCE))));
     var class: [max_text:0]u16 = undefined;
     var text: [max_text:0]u16 = undefined;
@@ -230,6 +230,25 @@ fn controls(form: *Instance) bool {
         _ = win32.SendMessageW(hwnd.*, win32.WM_SETFONT, @intFromPtr(form.font), 1);
     }
     return true;
+}
+
+/// The controls' font at `dpi`
+fn makeFont(dpi: u32) ?win32.HFONT {
+    return win32.CreateFontW(-win32.MulDiv(font_points, @intCast(dpi), 72), 0, 0, 0, @intCast(bits(win32.FW_NORMAL)), 0, 0, 0, bits(win32.DEFAULT_CHARSET), bits(win32.OUT_DEFAULT_PRECIS), bits(win32.CLIP_DEFAULT_PRECIS), bits(win32.CLEARTYPE_QUALITY), bits(win32.DEFAULT_PITCH) | bits(win32.FF_DONTCARE), std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"));
+}
+
+/// Follows a change of the window's DPI: makes the font again, places the
+/// controls for the new DPI and takes the rectangle Windows suggests
+fn rescale(form: *Instance, dpi: u32, suggested: *const win32.RECT) void {
+    const made = makeFont(dpi);
+    const windows = form.controls[0..form.desc.controls.len];
+    for (form.desc.controls, windows) |*row, hwnd| {
+        _ = win32.SendMessageW(hwnd, win32.WM_SETFONT, @intFromPtr(made), 1);
+        _ = win32.SetWindowPos(hwnd, null, scale(row.x, dpi), scale(row.y, dpi), scale(row.width, dpi), scale(row.height, dpi), .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    }
+    if (form.font) |old| _ = win32.DeleteObject(old);
+    form.font = made;
+    _ = win32.SetWindowPos(form.hwnd, null, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
 }
 
 /// Keeps the window no smaller than the form's minimum client area
@@ -275,6 +294,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
                     return 0;
                 }
             }
+        },
+        win32.WM_DPICHANGED => {
+            rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
+            return 0;
         },
         win32.WM_GETMINMAXINFO => {
             minimum(form, @ptrFromInt(@as(usize, @bitCast(lparam))));

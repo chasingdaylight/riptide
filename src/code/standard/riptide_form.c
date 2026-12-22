@@ -35,12 +35,17 @@ static int riptide_scale(int value, UINT dpi) {
     return MulDiv(value, (int)dpi, 96);
 }
 
+// The controls' font at `dpi`
+static HFONT riptide_font(UINT dpi) {
+    return CreateFontW(-MulDiv(RIPTIDE_FONT_POINTS, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+}
+
 // Makes the controls of the table; FALSE when one could not be made
 static BOOL riptide_controls(RiptideForm *form) {
     UINT dpi = GetDpiForWindow(form->hwnd);
     HINSTANCE instance = (HINSTANCE)GetWindowLongPtrW(form->hwnd, GWLP_HINSTANCE);
-    form->font = CreateFontW(-MulDiv(RIPTIDE_FONT_POINTS, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    form->font = riptide_font(dpi);
     for (int i = 0; i < form->desc->count; i++) {
         const RiptideControl *row = &form->desc->controls[i];
         const RiptideInfo *info = &riptide_infos[row->kind];
@@ -53,6 +58,22 @@ static BOOL riptide_controls(RiptideForm *form) {
         SendMessageW(control, WM_SETFONT, (WPARAM)form->font, TRUE);
     }
     return TRUE;
+}
+
+// Follows a change of the window's DPI: makes the font again, places the
+// controls for the new DPI and takes the rectangle Windows suggests
+static void riptide_rescale(RiptideForm *form, UINT dpi, const RECT *suggested) {
+    HFONT font = riptide_font(dpi);
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        SendMessageW(form->controls[i], WM_SETFONT, (WPARAM)font, TRUE);
+        SetWindowPos(form->controls[i], NULL, riptide_scale(row->x, dpi), riptide_scale(row->y, dpi), riptide_scale(row->width, dpi),
+            riptide_scale(row->height, dpi), SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (form->font != NULL) DeleteObject(form->font);
+    form->font = font;
+    SetWindowPos(form->hwnd, NULL, suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top,
+        SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 // Keeps the window no smaller than the form's minimum client area
@@ -136,6 +157,9 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         }
         break;
     }
+    case WM_DPICHANGED:
+        riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
+        return 0;
     case WM_GETMINMAXINFO:
         riptide_minimum(form, (MINMAXINFO *)lparam);
         return 0;
