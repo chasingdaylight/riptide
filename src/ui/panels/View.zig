@@ -25,6 +25,8 @@ pub const Context = struct {
     /// Where the view is, in the window.
     rect: Bounds,
     tab: *const Tab,
+    /// The tree the tab is in, which sets its settings.
+    tree: *Tree,
     states: *States,
     /// The program's, as the frame was given it.
     user: ?*anyopaque,
@@ -37,7 +39,48 @@ pub const Context = struct {
     pub fn state(self: Context, comptime T: type) Allocator.Error!*T {
         return self.states.get(T, self.tab.id);
     }
+
+    /// Sets the tab's setting `name` to `value`; empty takes it out.
+    pub fn setSetting(self: Context, name: []const u8, value: []const u8) Allocator.Error!void {
+        const tab = self.tree.tabFromId(self.tab.id) orelse return;
+        try self.tree.setTabSetting(tab, name, value);
+    }
 };
+
+/// The tab setting of the font size the tab's view is built at, in points
+/// (the reference's `tab` schema, which every view's inherits).
+pub const font_size_setting = "font_size";
+
+/// The font sizes a tab may have (`@range[6, 72]`).
+pub const min_font_size = 6;
+pub const max_font_size = 72;
+
+/// `tab`'s own font size, if it has one.
+pub fn fontSize(tab: *const Tab) ?f32 {
+    const v = tab.setting(font_size_setting) orelse return null;
+    const n = std.fmt.parseFloat(f32, v) catch return null;
+    return std.math.clamp(@round(n), min_font_size, max_font_size);
+}
+
+/// Gives `tab` the font size `points`, clamped to its range.
+pub fn setFontSize(tree: *Tree, tab: *Tab, points: f32) Allocator.Error!void {
+    var buf: [8]u8 = undefined;
+    const size: u32 = @intFromFloat(std.math.clamp(@round(points), min_font_size, max_font_size));
+    // two digits always fit
+    const text = std.mem.print(&buf, "{d}", .{size}) catch return;
+    try tree.setTabSetting(tab, font_size_setting, text);
+}
+
+/// Builds `rule`'s view of `ctx.tab` at the tab's font size, if it has one,
+/// as the reference builds each view at `rd_font_size()`.
+pub fn buildAtTabSize(rule: *const Rule, ctx: Context) core.Error!void {
+    const size = fontSize(ctx.tab);
+    if (size) |v| _ = try ctx.ui.push(.font_size, v);
+    defer if (size != null) {
+        _ = ctx.ui.pop(.font_size);
+    };
+    try rule.build(ctx);
+}
 
 pub const BuildFn = *const fn (ctx: Context) core.Error!void;
 
