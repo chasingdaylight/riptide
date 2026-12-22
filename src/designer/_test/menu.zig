@@ -122,6 +122,29 @@ test "menu: the properties set an item's fields and the buttons change it, each 
     try testing.expectEqual(null, session.form.problem());
 }
 
+test "menu: the shortcut is set by its text, and no two items share one" {
+    var session: Session = try .init(testing.allocator, &.{});
+    defer session.deinit();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    _ = try menu_properties.apply(&session, null, .item);
+    _ = try menu_properties.apply(&session, 0, .item);
+    try testing.expectEqual(null, try menu_properties.set(a, &session, 0, .shortcut, "ctrl+o"));
+    try testing.expect(session.form.menu[0].shortcut.eql(.{ .key = .o, .ctrl = true }));
+    try testing.expectEqualStrings("Ctrl+O", try menu_properties.value(a, &session, 0, .shortcut));
+    try testing.expectEqualStrings("Item    Ctrl+O", try menu_properties.rowText(a, &session.form.menu[0]));
+    try testing.expect(try menu_properties.set(a, &session, 1, .shortcut, "Ctrl+O") != null);
+    try testing.expect(try menu_properties.set(a, &session, 1, .shortcut, "Hyper+O") != null);
+    // an item with a shortcut is a command, which opens no submenu
+    const done = try menu_properties.apply(&session, 0, .sub_item);
+    try testing.expect(done.why != null);
+    try testing.expectEqual(null, try menu_properties.set(a, &session, 0, .shortcut, ""));
+    try testing.expectEqual(.none, session.form.menu[0].shortcut.key);
+    try testing.expect(try session.undo());
+    try testing.expectEqual(.o, session.form.menu[0].shortcut.key);
+}
+
 test "menu: a C form's handler may not have a control's name" {
     var session: Session = try .init(testing.allocator, &.{ .controls = &.{.{ .kind = .button, .name = "HELLO_OK", .width = 8, .height = 8 }} });
     defer session.deinit();

@@ -44,8 +44,8 @@ pub fn add(arena: std.mem.Allocator, items: []const Item, selected: ?usize, what
         at = menu.after(items, i);
         depth = items[i].depth;
         if (what == .sub_item) {
-            // a separator opens nothing, nor does an item with a handler
-            if (items[i].separator or items[i].click.len != 0 or depth == menu.max_depth) return error.NoRoom;
+            // a separator opens nothing, nor does a command
+            if (items[i].separator or menu.command(&items[i]) or depth == menu.max_depth) return error.NoRoom;
             depth += 1;
         }
     } else if (what == .sub_item) return error.NothingThere;
@@ -97,7 +97,7 @@ pub fn move(arena: std.mem.Allocator, items: []const Item, index: usize, up: boo
 pub fn indent(arena: std.mem.Allocator, items: []const Item, index: usize) EditError!Edited {
     if (index >= items.len) return error.NothingThere;
     const parent = previousSibling(items, index) orelse return error.NoRoom;
-    if (items[parent].separator or items[parent].click.len != 0) return error.NoRoom;
+    if (items[parent].separator or menu.command(&items[parent])) return error.NoRoom;
     const end = menu.after(items, index);
     for (items[index..end]) |item| {
         if (item.depth == menu.max_depth) return error.NoRoom;

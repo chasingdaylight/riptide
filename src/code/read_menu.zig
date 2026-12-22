@@ -1,9 +1,11 @@
 //! Reading a form's menu: Zig's `.menu = &.{ .{ ... }, ... }`, C's
 //! `.menu = (const RiptideMenuItem[]){ { ... }, ... }` with `.menu_count`;
-//! an item's submenu is its `.items`, written the same way (C's with `.count`).
+//! an item's submenu is its `.items`, written the same way (C's with `.count`),
+//! and its shortcut `.shortcut = .{ .key = .o, .ctrl = true }` (C's without the `.`).
 
 const std = @import("std");
 
+const keys = @import("../form/keys.zig");
 const literal = @import("literal.zig");
 const menu = @import("../form/menu.zig");
 const read = @import("read.zig");
@@ -50,18 +52,15 @@ fn level(reader: *Reader, out: *std.ArrayList(menu.Item), value: Node, count: ?N
     _ = try reader.list(braces, node_type, "a menu", &nodes);
     try countOf(reader, count, nodes.len, at, depth);
     for (nodes) |node| {
-        const fields = switch (reader.language) {
-            .zig => childOf(node, "initializer_list") orelse return reader.fail(node, "a menu item is a struct literal, .{{ ... }}", .{}),
-            .c => node,
-        };
         var values: []const Node = undefined;
-        const init = try reader.init(fields, "a menu item", &values);
+        const init = try reader.init(try fieldsOf(reader, node, "a menu item"), "a menu item", &values);
         var item: menu.Item = .{ .depth = depth };
         var sub: ?Node = null;
         var sub_count: ?Node = null;
         for (init.entries, values) |entry, v| switch (entry.field) {
             .text => item.text = try reader.string(v),
             .letter => item.letter = literal.readLetter(reader.text(v)) catch return reader.fail(v, "a letter is a letter or digit in quotes, 'F', not {s}", .{reader.text(v)}),
+            .shortcut => item.shortcut = try shortcutOf(reader, v),
             .separator => item.separator = try reader.boolean(v),
             .click => item.click = try reader.handler(v),
             .items => sub = v,
@@ -75,6 +74,29 @@ fn level(reader: *Reader, out: *std.ArrayList(menu.Item), value: Node, count: ?N
             if (out.items.len == index + 1) return reader.fail(s, "a submenu has no items; leave .items out for none", .{});
         } else if (sub_count) |c| return reader.fail(c, "a menu item without .items has no .count", .{});
     }
+}
+
+/// The node whose children are the braces of the struct literal `node`
+fn fieldsOf(reader: *Reader, node: Node, what: []const u8) read.Error!Node {
+    return switch (reader.language) {
+        .zig => if (syntax.is(node, "anonymous_struct_initializer")) childOf(node, "initializer_list") orelse reader.fail(node, "{s} is a struct literal, .{{ ... }}", .{what}) else reader.fail(node, "{s} is a struct literal, .{{ ... }}, not {s}", .{ what, reader.text(node) }),
+        .c => if (syntax.is(node, "initializer_list")) node else reader.fail(node, "{s} is in braces, {{ ... }}, not {s}", .{ what, reader.text(node) }),
+    };
+}
+
+/// A shortcut: its key, and whether Ctrl, Shift and Alt are held
+fn shortcutOf(reader: *Reader, node: Node) read.Error!keys.Shortcut {
+    var values: []const Node = undefined;
+    const init = try reader.init(try fieldsOf(reader, node, "a shortcut"), "a shortcut", &values);
+    var out: keys.Shortcut = .{};
+    for (init.entries, values) |entry, v| switch (entry.field) {
+        .key => out.key = literal.readKey(reader.language, reader.text(v)) catch return reader.fail(v, "no key is named {s}", .{reader.text(v)}),
+        .ctrl => out.ctrl = try reader.boolean(v),
+        .shift => out.shift = try reader.boolean(v),
+        .alt => out.alt = try reader.boolean(v),
+        else => return reader.fail(v, "a shortcut has no field \"{t}\"", .{entry.field}),
+    };
+    return out;
 }
 
 /// The braces of a menu's list: Zig's `&.{ ... }`, C's `(const RiptideMenuItem[]){ ... }`

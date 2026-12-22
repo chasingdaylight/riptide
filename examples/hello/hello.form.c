@@ -20,7 +20,7 @@ const RiptideFormDesc hello_form = {
     .load = hello_greet,
     .menu = (const RiptideMenuItem[]){
         { .text = L"File", .letter = 'F', .items = (const RiptideMenuItem[]){
-            { .text = L"Close", .letter = 'C', .click = hello_close },
+            { .text = L"Close", .letter = 'C', .shortcut = { .key = RIPTIDE_KEY_W, .ctrl = true }, .click = hello_close },
         }, .count = 1 },
     },
     .menu_count = 1,

@@ -68,10 +68,10 @@ static const RiptideFormDesc desc = {
     .resize = resized,
     .menu = (const RiptideMenuItem[]){
         { .text = L"File", .letter = 'F', .items = (const RiptideMenuItem[]){
-            { .text = L"Open & save", .letter = 's', .click = chose },
+            { .text = L"Open & save", .letter = 's', .shortcut = { .key = RIPTIDE_KEY_S, .ctrl = true }, .click = chose },
             { .separator = true },
             { .text = L"More", .items = (const RiptideMenuItem[]){
-                { .text = L"Deeper", .letter = 'D', .click = chose },
+                { .text = L"Deeper", .letter = 'D', .shortcut = { .key = RIPTIDE_KEY_F5, .shift = true, .alt = true }, .click = chose },
             }, .count = 1 },
         }, .count = 3 },
         { .text = L"Help", .letter = 'H', .click = chose },
@@ -328,9 +328,9 @@ static void menu(void) {
     label_is(bar, 1, L"&Help");
     HMENU file = GetSubMenu(bar, 0);
     CHECK(GetMenuItemCount(file) == 3);
-    // a word that begins with the letter takes the mark, and & is doubled
-    label_is(file, 0, L"Open && &save");
-    label_is(GetSubMenu(file, 2), 0, L"&Deeper");
+    // a word that begins with the letter takes the mark, & is doubled, and the shortcut follows a tab
+    label_is(file, 0, L"Open && &save\tCtrl+S");
+    label_is(GetSubMenu(file, 2), 0, L"&Deeper\tShift+Alt+F5");
     // the IDs count the items depth first from 0x4000; a menu's command has no lparam
     const int called[] = {1, 4, 5};
     for (int i = 0; i < 3; i++) {
@@ -347,6 +347,20 @@ static void menu(void) {
     GetClientRect(made.form.hwnd, &client);
     CHECK(client.right == MulDiv(desc.width, (int)dpi, 96) && client.bottom == MulDiv(desc.height, (int)dpi, 96));
     done(&made);
+}
+
+static void shortcuts(void) {
+    Made made;
+    if (!make(&made, &desc)) return;
+    ACCEL table[4];
+    CHECK(CopyAcceleratorTableW(made.form.accel, table, 4) == 2);
+    CHECK(table[0].fVirt == (FVIRTKEY | FCONTROL) && table[0].key == 'S' && table[0].cmd == 0x4001);
+    CHECK(table[1].fVirt == (FVIRTKEY | FSHIFT | FALT) && table[1].key == VK_F5 && table[1].cmd == 0x4004);
+    // an accelerator's command has the code 1
+    send_form(&made, WM_COMMAND, MAKEWPARAM(0x4004, 1), 0);
+    CHECK(made.log.menu == 1);
+    done(&made);
+    CHECK(made.form.accel == NULL);
 }
 
 static void tab_order(void) {
@@ -386,6 +400,7 @@ int main(void) {
     status_bar();
     minimum();
     menu();
+    shortcuts();
     tab_order();
     closing();
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);

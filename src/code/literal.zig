@@ -1,9 +1,10 @@
 //! The values of a form's file as each language writes them: strings,
-//! whole numbers, kinds of control and handlers. The one place where the
+//! whole numbers, kinds of control, keys and handlers. The one place where the
 //! two languages' literals differ.
 
 const std = @import("std");
 
+const keys = @import("../form/keys.zig");
 const kinds = @import("../form/kinds.zig");
 const syntax = @import("syntax.zig");
 
@@ -14,6 +15,8 @@ const Language = syntax.Language;
 pub const handlers_name = "handlers";
 /// What the standard file's C enumeration of kinds begins with
 pub const kind_prefix = "RIPTIDE_";
+/// What its C enumeration of keys begins with
+pub const key_prefix = "RIPTIDE_KEY_";
 
 /// Writes valid UTF-8 `text` as a string literal of `language`
 pub fn string(writer: *Writer, language: Language, text: []const u8) Writer.Error!void {
@@ -46,10 +49,20 @@ fn cWideString(writer: *Writer, text: []const u8) Writer.Error!void {
 
 /// A name of an enumeration of the standard files: `.label`; `RIPTIDE_LABEL`
 pub fn tag(writer: *Writer, language: Language, value: anytype) Writer.Error!void {
+    return prefixed(writer, language, kind_prefix, value);
+}
+
+/// A key of a shortcut: `.o`; `RIPTIDE_KEY_O`
+pub fn key(writer: *Writer, language: Language, k: keys.Key) Writer.Error!void {
+    return prefixed(writer, language, key_prefix, k);
+}
+
+// a name of an enumeration whose C names begin with `prefix`
+fn prefixed(writer: *Writer, language: Language, prefix: []const u8, value: anytype) Writer.Error!void {
     switch (language) {
         .zig => try writer.print(".{t}", .{value}),
         .c => {
-            try writer.writeAll(kind_prefix);
+            try writer.writeAll(prefix);
             for (@tagName(value)) |c| try writer.writeByte(std.ascii.toUpper(c));
         },
     }
@@ -76,7 +89,7 @@ pub fn letter(writer: *Writer, c: u8) Writer.Error!void {
     try writer.print("'{c}'", .{c});
 }
 
-pub const ValueError = error{ NotAString, NotAWideString, BadEscape, NotUtf8, NotAWholeNumber, OutOfRange, NotAKind, NotAName, NotABoolean, NotAHandler, NotALetter, OutOfMemory };
+pub const ValueError = error{ NotAString, NotAWideString, BadEscape, NotUtf8, NotAWholeNumber, OutOfRange, NotAKind, NotAName, NotABoolean, NotAHandler, NotALetter, NotAKey, OutOfMemory };
 
 /// The text of a string literal of `language`, `literal` as written, in UTF-8
 pub fn readString(arena: std.mem.Allocator, language: Language, literal: []const u8) ValueError![]const u8 {
@@ -167,10 +180,19 @@ pub fn readKind(language: Language, text: []const u8) ValueError!kinds.Kind {
 
 /// The value of the standard files' enumeration `E` that `text` names (see `tag`)
 pub fn readTag(comptime E: type, language: Language, text: []const u8) ValueError!E {
+    return readPrefixed(E, language, kind_prefix, text);
+}
+
+/// The key `text` names (see `key`)
+pub fn readKey(language: Language, text: []const u8) ValueError!keys.Key {
+    return readPrefixed(keys.Key, language, key_prefix, text) catch error.NotAKey;
+}
+
+fn readPrefixed(comptime E: type, language: Language, prefix: []const u8, text: []const u8) ValueError!E {
     for (std.enums.values(E)) |value| {
         var buf: [32]u8 = undefined;
         var writer: Writer = .fixed(&buf);
-        tag(&writer, language, value) catch continue;
+        prefixed(&writer, language, prefix, value) catch continue;
         if (std.mem.eql(u8, writer.buffered(), text)) return value;
     }
     return error.NotAName;

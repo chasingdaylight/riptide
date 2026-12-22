@@ -9,8 +9,29 @@ static const DWORD riptide_ex_style = WS_EX_CONTROLPARENT;
 
 // the ID of a form's first control, the others following in the table's
 // order, and of its first menu item, the others following depth first; the
-// longest menu item's text, in UTF-16 units
-enum { RIPTIDE_FIRST_ID = 1001, RIPTIDE_FIRST_MENU_ID = 0x4000, RIPTIDE_MAX_TEXT = 1024, RIPTIDE_FONT_POINTS = 9, RIPTIDE_NO_EVENT = -1 };
+// longest menu item's text, in UTF-16 units; the most shortcuts of a menu
+enum { RIPTIDE_FIRST_ID = 1001, RIPTIDE_FIRST_MENU_ID = 0x4000, RIPTIDE_MAX_TEXT = 1024, RIPTIDE_MAX_SHORTCUTS = 1024, RIPTIDE_FONT_POINTS = 9, RIPTIDE_NO_EVENT = -1 };
+
+// A key's Win32 code and its name as a menu shows it
+typedef struct RiptideKeyInfo {
+    WORD code;
+    const WCHAR *name;
+} RiptideKeyInfo;
+
+// in the order of RiptideKey, from RIPTIDE_KEY_A
+static const RiptideKeyInfo riptide_keys[] = {
+    {'A', L"A"}, {'B', L"B"}, {'C', L"C"}, {'D', L"D"}, {'E', L"E"}, {'F', L"F"}, {'G', L"G"}, {'H', L"H"},
+    {'I', L"I"}, {'J', L"J"}, {'K', L"K"}, {'L', L"L"}, {'M', L"M"}, {'N', L"N"}, {'O', L"O"}, {'P', L"P"},
+    {'Q', L"Q"}, {'R', L"R"}, {'S', L"S"}, {'T', L"T"}, {'U', L"U"}, {'V', L"V"}, {'W', L"W"}, {'X', L"X"},
+    {'Y', L"Y"}, {'Z', L"Z"}, {'0', L"0"}, {'1', L"1"}, {'2', L"2"}, {'3', L"3"}, {'4', L"4"}, {'5', L"5"},
+    {'6', L"6"}, {'7', L"7"}, {'8', L"8"}, {'9', L"9"}, {VK_F1, L"F1"}, {VK_F2, L"F2"}, {VK_F3, L"F3"}, {VK_F4, L"F4"},
+    {VK_F5, L"F5"}, {VK_F6, L"F6"}, {VK_F7, L"F7"}, {VK_F8, L"F8"}, {VK_F9, L"F9"}, {VK_F10, L"F10"}, {VK_F11, L"F11"}, {VK_F12, L"F12"},
+    {VK_F13, L"F13"}, {VK_F14, L"F14"}, {VK_F15, L"F15"}, {VK_F16, L"F16"}, {VK_F17, L"F17"}, {VK_F18, L"F18"}, {VK_F19, L"F19"}, {VK_F20, L"F20"},
+    {VK_F21, L"F21"}, {VK_F22, L"F22"}, {VK_F23, L"F23"}, {VK_F24, L"F24"}, {VK_INSERT, L"Ins"}, {VK_DELETE, L"Del"}, {VK_HOME, L"Home"}, {VK_END, L"End"},
+    {VK_PRIOR, L"PgUp"}, {VK_NEXT, L"PgDn"}, {VK_LEFT, L"Left"}, {VK_UP, L"Up"}, {VK_RIGHT, L"Right"}, {VK_DOWN, L"Down"}, {VK_SPACE, L"Space"}, {VK_RETURN, L"Enter"},
+    {VK_ESCAPE, L"Esc"}, {VK_BACK, L"Backspace"}, {VK_TAB, L"Tab"}, {VK_OEM_PLUS, L"+"}, {VK_OEM_MINUS, L"-"}, {VK_OEM_COMMA, L","}, {VK_OEM_PERIOD, L"."},
+};
+_Static_assert(sizeof riptide_keys / sizeof riptide_keys[0] == RIPTIDE_KEY_COUNT - 1, "a key without its code and name");
 
 // What a kind of control is in Win32
 typedef struct RiptideInfo {
@@ -169,10 +190,19 @@ static int riptide_mark_at(const WCHAR *text, char letter) {
     return first;
 }
 
+// Adds `part` to the `*len` units of `buf`; FALSE when it is too long
+static BOOL riptide_append(WCHAR buf[RIPTIDE_MAX_TEXT], int *len, const WCHAR *part) {
+    for (int i = 0; part[i] != 0; i++) {
+        if (*len + 1 > RIPTIDE_MAX_TEXT - 1) return FALSE;
+        buf[(*len)++] = part[i];
+    }
+    return TRUE;
+}
+
 // A menu item's text as Windows takes it, in `buf`: & before `letter` where a
-// word begins with it, else at its first place, and each & of the text
-// doubled; FALSE when it is too long
-static BOOL riptide_menu_label(WCHAR buf[RIPTIDE_MAX_TEXT], const WCHAR *text, char letter) {
+// word begins with it, else at its first place, each & of the text doubled,
+// and the shortcut after a tab; FALSE when it is too long
+static BOOL riptide_menu_label(WCHAR buf[RIPTIDE_MAX_TEXT], const WCHAR *text, char letter, const RiptideShortcut *shortcut) {
     int at = riptide_mark_at(text, letter);
     int len = 0;
     for (int i = 0; text[i] != 0; i++) {
@@ -180,6 +210,12 @@ static BOOL riptide_menu_label(WCHAR buf[RIPTIDE_MAX_TEXT], const WCHAR *text, c
         if (len + extra + 1 > RIPTIDE_MAX_TEXT - 1) return FALSE;
         if (extra) buf[len++] = L'&';
         buf[len++] = text[i];
+    }
+    if (shortcut->key > RIPTIDE_KEY_NONE && shortcut->key < RIPTIDE_KEY_COUNT) {
+        BOOL fits = riptide_append(buf, &len, L"\t") && (!shortcut->ctrl || riptide_append(buf, &len, L"Ctrl+")) &&
+            (!shortcut->shift || riptide_append(buf, &len, L"Shift+")) && (!shortcut->alt || riptide_append(buf, &len, L"Alt+")) &&
+            riptide_append(buf, &len, riptide_keys[shortcut->key - 1].name);
+        if (!fits) return FALSE;
     }
     buf[len] = 0;
     return TRUE;
@@ -195,7 +231,7 @@ static BOOL riptide_fill_menu(HMENU menu, const RiptideMenuItem *items, int coun
             continue;
         }
         WCHAR text[RIPTIDE_MAX_TEXT];
-        if (!riptide_menu_label(text, item->text != NULL ? item->text : L"", item->letter)) return FALSE;
+        if (!riptide_menu_label(text, item->text != NULL ? item->text : L"", item->letter, &item->shortcut)) return FALSE;
         if (item->items == NULL || item->count <= 0) {
             if (!AppendMenuW(menu, MF_STRING, id, text)) return FALSE;
             continue;
@@ -208,6 +244,38 @@ static BOOL riptide_fill_menu(HMENU menu, const RiptideMenuItem *items, int coun
         }
     }
     return TRUE;
+}
+
+// Adds the shortcuts of `count` items to `table`, which has `*len`; `next`
+// counts the items, depth first, for their IDs; FALSE when there are too many
+static BOOL riptide_shortcuts(const RiptideMenuItem *items, int count, ACCEL table[RIPTIDE_MAX_SHORTCUTS], int *len, int *next) {
+    for (int i = 0; i < count; i++) {
+        const RiptideMenuItem *item = &items[i];
+        int id = RIPTIDE_FIRST_MENU_ID + (*next)++;
+        if (id > 0xffff) return FALSE;
+        const RiptideShortcut *shortcut = &item->shortcut;
+        if (shortcut->key > RIPTIDE_KEY_NONE && shortcut->key < RIPTIDE_KEY_COUNT) {
+            if (*len == RIPTIDE_MAX_SHORTCUTS) return FALSE;
+            BYTE flags = (BYTE)(FVIRTKEY | (shortcut->ctrl ? FCONTROL : 0) | (shortcut->shift ? FSHIFT : 0) | (shortcut->alt ? FALT : 0));
+            table[(*len)++] = (ACCEL){flags, riptide_keys[shortcut->key - 1].code, (WORD)id};
+        }
+        if (item->items != NULL && !riptide_shortcuts(item->items, item->count, table, len, next)) return FALSE;
+    }
+    return TRUE;
+}
+
+// The accelerator table of the menu's shortcuts in `accel`, NULL when it has
+// none; FALSE when it cannot be made
+static BOOL riptide_accelerators(const RiptideFormDesc *desc, HACCEL *accel) {
+    ACCEL table[RIPTIDE_MAX_SHORTCUTS];
+    int len = 0;
+    int next = 0;
+    *accel = NULL;
+    if (desc->menu == NULL) return TRUE;
+    if (!riptide_shortcuts(desc->menu, desc->menu_count, table, &len, &next)) return FALSE;
+    if (len == 0) return TRUE;
+    *accel = CreateAcceleratorTableW(table, len);
+    return *accel != NULL;
 }
 
 // The item that is `target`th of `items`, depth first, counting from `next`, or NULL
@@ -323,8 +391,8 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_CREATE:
         return riptide_controls(form) ? 0 : -1;
     case WM_COMMAND: {
-        // from the menu
-        if (lparam == 0 && HIWORD(wparam) == 0 && LOWORD(wparam) >= RIPTIDE_FIRST_MENU_ID) {
+        // from the menu, or a shortcut (code 1)
+        if (lparam == 0 && HIWORD(wparam) <= 1 && LOWORD(wparam) >= RIPTIDE_FIRST_MENU_ID) {
             int next = 0;
             const RiptideMenuItem *item = riptide_menu_item(form->desc->menu, form->desc->menu_count, LOWORD(wparam) - RIPTIDE_FIRST_MENU_ID, &next);
             if (item != NULL && item->click != NULL) item->click(form);
@@ -372,6 +440,8 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_DESTROY:
         if (form->font != NULL) DeleteObject(form->font);
         form->font = NULL;
+        if (form->accel != NULL) DestroyAcceleratorTable(form->accel);
+        form->accel = NULL;
         form->hwnd = NULL;
         PostQuitMessage(0);
         return 0;
@@ -403,14 +473,21 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
             return FALSE;
         }
     }
+    HACCEL accel;
+    if (!riptide_accelerators(form->desc, &accel)) {
+        if (bar != NULL) DestroyMenu(bar);
+        return FALSE;
+    }
     UINT dpi = GetDpiForSystem();
     RECT rect = {0, 0, riptide_scale(form->desc->width, dpi), riptide_scale(form->desc->height, dpi)};
     AdjustWindowRectExForDpi(&rect, riptide_style, bar != NULL, riptide_ex_style, dpi);
     if (CreateWindowExW(riptide_ex_style, riptide_class, form->desc->title != NULL ? form->desc->title : L"", riptide_style,
             CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, NULL, bar, instance, form) == NULL) {
         if (bar != NULL) DestroyMenu(bar);
+        if (accel != NULL) DestroyAcceleratorTable(accel);
         return FALSE;
     }
+    form->accel = accel;
     if (form->desc->load != NULL) form->desc->load(form);
     ShowWindow(form->hwnd, show);
     UpdateWindow(form->hwnd);
@@ -422,6 +499,8 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
 int riptide_run(RiptideForm *form) {
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        // a menu item's shortcut
+        if (form->hwnd != NULL && form->accel != NULL && TranslateAcceleratorW(form->hwnd, form->accel, &msg)) continue;
         if (riptide_tab(form, &msg)) continue;
         // the Tab key and the other keys of a dialog
         if (form->hwnd != NULL && IsDialogMessageW(form->hwnd, &msg)) continue;
