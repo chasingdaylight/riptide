@@ -55,6 +55,7 @@ pub const spaceSelected = arranging.spaceSelected;
 pub const rename = properties.rename;
 pub const setText = properties.setText;
 pub const resizeForm = properties.resizeForm;
+pub const setMinSize = properties.setMinSize;
 pub const handler = properties.handler;
 pub const setHandler = properties.setHandler;
 

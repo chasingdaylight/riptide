@@ -240,7 +240,7 @@ pub const Reader = struct {
             .click => c.handlers.set(.click, try self.handler(value)),
             .change => c.handlers.set(.change, try self.handler(value)),
             .select => c.handlers.set(.select, try self.handler(value)),
-            .title, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            .title, .min_width, .min_height, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
@@ -320,6 +320,8 @@ pub const Reader = struct {
             .title => form.title = try self.string(value),
             .width => form.width = try self.number(u16, value),
             .height => form.height = try self.number(u16, value),
+            .min_width => form.min_width = try self.number(u16, value),
+            .min_height => form.min_height = try self.number(u16, value),
             // the finders checked them
             .controls, .count => {},
             .tab_order => tab_value = value,

@@ -36,6 +36,17 @@ pub fn resizeForm(session: *Session, width: i32, height: i32) error{OutOfMemory}
     try session.commitKept();
 }
 
+/// Sets the smallest size the user may make the form's client area; 0 for
+/// no limit, along either axis
+pub fn setMinSize(session: *Session, width: i32, height: i32) error{OutOfMemory}!void {
+    const w = std.math.lossyCast(u16, @max(width, 0));
+    const h = std.math.lossyCast(u16, @max(height, 0));
+    if (w == session.form.min_width and h == session.form.min_height) return;
+    session.form.min_width = w;
+    session.form.min_height = h;
+    try session.commitKept();
+}
+
 /// The name of the function that handles `event` of the control at `index`; empty for none
 pub fn handler(session: *const Session, index: usize, event: kinds.Event) []const u8 {
     return session.controls.items[index].handlers.get(event);

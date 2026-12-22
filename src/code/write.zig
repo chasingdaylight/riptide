@@ -122,7 +122,7 @@ const Writing = struct {
             .click => literal.handler(w, language, c.handlers.get(.click)),
             .change => literal.handler(w, language, c.handlers.get(.change)),
             .select => literal.handler(w, language, c.handlers.get(.select)),
-            .title, .controls, .count, .tab_order, .tab_count => unreachable,
+            .title, .min_width, .min_height, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }
@@ -240,6 +240,8 @@ const Writing = struct {
         }
         if (old.width != new.width) try self.set(init, .width, try self.print("{d}", .{new.width}));
         if (old.height != new.height) try self.set(init, .height, try self.print("{d}", .{new.height}));
+        if (old.min_width != new.min_width) try self.set(init, .min_width, if (new.min_width == 0) null else try self.print("{d}", .{new.min_width}));
+        if (old.min_height != new.min_height) try self.set(init, .min_height, if (new.min_height == 0) null else try self.print("{d}", .{new.min_height}));
         try self.tabOrder(old, new);
     }
 

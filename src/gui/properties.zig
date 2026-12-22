@@ -15,8 +15,8 @@ const app = &App.app;
 
 const class_name = L("RiptideProperties");
 
-const Field = enum { name, text, x, y, width, height, click, change, select };
-const field_labels = [_][*:0]const u16{ L("Name"), L("Text"), L("X"), L("Y"), L("Width"), L("Height"), L("Click"), L("Change"), L("Select") };
+const Field = enum { name, text, x, y, width, height, min_width, min_height, click, change, select };
+const field_labels = [_][*:0]const u16{ L("Name"), L("Text"), L("X"), L("Y"), L("Width"), L("Height"), L("Min width"), L("Min height"), L("Click"), L("Change"), L("Select") };
 /// The events whose handlers the last fields name, in `Field`'s order
 const events = [_]kinds.Event{ .click, .change, .select };
 const first_event = @backingInt(Field.click);
@@ -24,10 +24,12 @@ const first_event = @backingInt(Field.click);
 var heading: ?win32.HWND = null;
 var labels: [field_labels.len]?win32.HWND = @splat(null);
 var edits: [field_labels.len]?win32.HWND = @splat(null);
+var visible: [field_labels.len]bool = @splat(true);
 // set while the panel fills or reads its fields, whose messages then mean nothing
 var busy = false;
 
 const row = 28;
+const label_width = 64;
 
 pub fn register(instance: ?win32.HINSTANCE) void {
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
@@ -47,12 +49,10 @@ pub fn create(parent: ?win32.HWND) void {
     const child: u32 = @bitCast(win32.WINDOW_STYLE{ .CHILD = 1, .VISIBLE = 1 });
     const tabstop: u32 = @bitCast(win32.WS_TABSTOP);
     heading = make(L("STATIC"), null, child, .{}, 8, 8, 224, 20, 0);
+    // placed by `stack` as they are shown
     for (field_labels, 0..) |label, i| {
-        // the handlers stand apart from the rest
-        const gap: usize = if (i >= first_event) 8 else 0;
-        const y: i32 = @intCast(36 + i * row + gap);
-        labels[i] = make(L("STATIC"), label, child, .{}, 8, y + 3, 56, 20, 0);
-        edits[i] = make(L("EDIT"), null, child | tabstop | win32.ES_AUTOHSCROLL, win32.WS_EX_CLIENTEDGE, 68, y, 164, 23, i + 1);
+        labels[i] = make(L("STATIC"), label, child, .{}, 0, 0, 0, 0, 0);
+        edits[i] = make(L("EDIT"), null, child | tabstop | win32.ES_AUTOHSCROLL, win32.WS_EX_CLIENTEDGE, 0, 0, 0, 0, i + 1);
     }
 }
 
@@ -87,14 +87,31 @@ pub fn refresh() void {
         app.setText(edits[@backingInt(Field.text)], session.form.title);
         setNumber(.width, session.form.width);
         setNumber(.height, session.form.height);
+        setNumber(.min_width, session.form.min_width);
+        setNumber(.min_height, session.form.min_height);
         for (first_event..field_labels.len) |i| show(i, false);
     }
     // a form has a title and a size alone
     const selected = session.primary() != null;
     for ([_]Field{ .name, .x, .y }) |field| show(@backingInt(field), selected);
+    for ([_]Field{ .min_width, .min_height }) |field| show(@backingInt(field), !selected);
+    stack();
+}
+
+// puts the fields shown one under another, the handlers a little apart
+fn stack() void {
+    var y: i32 = 36;
+    for (labels, edits, visible, 0..) |label, edit, on, i| {
+        if (!on) continue;
+        if (i == first_event and y > 36) y += 8;
+        _ = win32.MoveWindow(label, app.scale(8), app.scale(y + 3), app.scale(label_width), app.scale(20), 1);
+        _ = win32.MoveWindow(edit, app.scale(12 + label_width), app.scale(y), app.scale(220 - label_width), app.scale(23), 1);
+        y += row;
+    }
 }
 
 fn show(field: usize, on: bool) void {
+    visible[field] = on;
     const how: win32.SHOW_WINDOW_CMD = if (on) win32.SW_SHOW else win32.SW_HIDE;
     _ = win32.ShowWindow(labels[field], how);
     _ = win32.ShowWindow(edits[field], how);
@@ -146,7 +163,10 @@ fn applyEach() error{OutOfMemory}!void {
         // getText gives UTF-8
         error.InvalidUtf8 => unreachable,
     };
-    const i = index orelse return session.resizeForm(number(.width, session.form.width), number(.height, session.form.height));
+    const i = index orelse {
+        try session.resizeForm(number(.width, session.form.width), number(.height, session.form.height));
+        return session.setMinSize(number(.min_width, session.form.min_width), number(.min_height, session.form.min_height));
+    };
     const name = try app.getText(edits[@backingInt(Field.name)]);
     defer app.gpa.free(name);
     session.rename(i, name) catch |err| switch (err) {

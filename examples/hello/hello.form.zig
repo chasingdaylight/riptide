@@ -10,6 +10,8 @@ pub const form: riptide_form.Form = .{
     .title = "Hello from RIPTIDE",
     .width = 340,
     .height = 150,
+    .min_width = 340,
+    .min_height = 150,
     .controls = &.{
         .{ .kind = .label, .text = "Your name:", .x = 16, .y = 20, .width = 80, .height = 20 },
         .{ .kind = .textbox, .x = 100, .y = 17, .width = 224, .height = 23, .change = handlers.greet },
