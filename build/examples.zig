@@ -24,7 +24,7 @@ pub fn add(b: *std.Build, optimize: std.lang.Optimize) !void {
     const c_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
     c_mod.addCSourceFiles(.{
         .root = dir,
-        .files = &.{ "main.c", "hello.form.c", "riptide_form.c" },
+        .files = &.{ "main.c", "hello.form.c", "clear.form.c", "riptide_form.c" },
         .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror", "-DUNICODE", "-D_UNICODE" },
     });
     c_mod.addIncludePath(dir);

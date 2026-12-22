@@ -58,7 +58,7 @@ test "the examples' forms read, and say the same in both languages" {
     try testing.expectEqualStrings("HELLO_", c.form.prefix);
     try testing.expectEqualStrings("HELLO_NAME", c.form.controls[1].name);
     try testing.expectEqualStrings("hello_greet", c.form.controls[1].handlers.get(.change));
-    try testing.expectEqual(2, c.layout.prototypes.len);
+    try testing.expectEqual(3, c.layout.prototypes.len);
     try testing.expectEqualStrings(zig.form.title, c.form.title);
     for (zig.form.controls, c.form.controls) |z, k| {
         try testing.expectEqual(z.kind, k.kind);

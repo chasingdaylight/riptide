@@ -203,12 +203,13 @@ A comment belongs to the name or the row it stands on or directly above, and mov
 They give, the same in both languages:
 
 - the types a table is made of: the kinds of control, the alignments, a row, the keys and a shortcut, a menu item, a form's description;
-- a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, the menu's accelerator table, and `user`, a pointer for the project's own use;
-- `create`, which registers the common controls' window classes (`InitCommonControlsEx`), makes the window and its controls, scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, shows the window as its `show` says, and, when that made the window active, gives the focus to the first control Tab reaches (a form made hidden, `SW_HIDE`, or shown without activating takes no focus), and `run`, the message loop, which returns the exit code;
-- `run` gives the menu's shortcuts to `TranslateAccelerator` first; with a tab order of its own, it moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in; `nextTabStop` (C's `riptide_next_tab_stop`) says which control Tab or Shift+Tab takes the focus to from a control, by either order;
+- a form's instance: its description, an `HWND` per control (indexed by the form's enumeration, in an array the project gives), the window, its font, the menu's accelerator table, `owner`, the form that owns it, `result`, what `close` gave, and `user`, a pointer for the project's own use;
+- `create`, which registers the common controls' window classes (`InitCommonControlsEx`), makes the window and its controls, owned by `owner` when the project set it (an owned form stays above its owner and goes when it does), scaled to the window's DPI, with the window styles of their settings, calls the description's `load`, shows the window as its `show` says, and, when that made the window active, gives the focus to the first control Tab reaches (a form made hidden, `SW_HIDE`, or shown without activating takes no focus), and `run`, the message loop of all the thread's forms, which returns the exit code;
+- `showModal` (C's `riptide_show_modal`), which makes the form as `create` does, owned by the form it is given, which takes no input while the form is open, runs a message loop of its own until the form closes, and returns its result; and `close` (C's `riptide_close`), which closes a form and gives it its result. A modal form closed another way (its close box, Alt+F4, or Escape, which closes it as it does a dialog box) has the result 0. `close` gives the owner its input back before the form goes, so that Windows activates the owner and not another program; a handler that closes a modal form calls it rather than `DestroyWindow`. A quit posted while a modal form is open ends its loop and is posted again, for `run`;
+- `run` and `showModal` hand each message to the form it is for: the menu's shortcuts to `TranslateAccelerator` first; with a tab order of its own, it moves the focus on Tab and Shift+Tab by it, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does; without one, `IsDialogMessage` takes the controls in the rows' order, the order the window has them in; `nextTabStop` (C's `riptide_next_tab_stop`) says which control Tab or Shift+Tab takes the focus to from a control, by either order;
 - the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, calls a menu item's `click` when it is clicked or its shortcut pressed, places the status bars along the bottom when the window is sized, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 
-The instance must stay where it is once `create` was called: the window keeps a pointer to it. Closing the form ends the message loop.
+The instance must stay where it is once `create` was called: the window keeps a pointer to it. A program may show several forms, each its own instance; closing the last one that is open ends the message loop.
 
 ### In C
 
@@ -218,7 +219,7 @@ The instance must stay where it is once `create` was called: the window keeps a 
 #include "hello.form.h"
 
 void hello_close(RiptideForm *form) {
-    DestroyWindow(form->hwnd);
+    riptide_close(form, 0);
 }
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, int show) {
