@@ -8,6 +8,8 @@
 //! tab cases of `rd_frame` (`src/raddbg/raddbg_core.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
+// cspell:ignore unzoom unzooms -- the reference's command name
+
 const std = @import("std");
 const cmds = @import("../commands/__root__.zig");
 const core = @import("../core/__root__.zig");
@@ -88,9 +90,9 @@ comptime {
 
 /// The Panel menu's commands, an empty name a divider.
 pub const panel_menu = [_][]const u8{
-    "new_panel_up",            "new_panel_down", "new_panel_right", "new_panel_left", "close_panel",    "",
-    "next_panel", "prev_panel", "", "zoom_panel", "unzoom_panel", "toggle_zoom_panel", "",
-    "tab_bar_top", "tab_bar_bottom", "", "reset_to_default_panels",
+    "new_panel_up", "new_panel_down", "new_panel_right", "new_panel_left", "close_panel",             "",
+    "next_panel",   "prev_panel",     "",                "zoom_panel",     "unzoom_panel",            "toggle_zoom_panel",
+    "",             "tab_bar_top",    "tab_bar_bottom",  "",               "reset_to_default_panels",
 };
 
 /// The letters of the Panel menu's commands, the reference's.

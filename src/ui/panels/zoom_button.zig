@@ -19,7 +19,7 @@ const flag = core.box_flag;
 /// The reference's `Window` icon, shown while the panel is not zoomed.
 pub const zoom_icon = "\u{25A1}";
 /// Its `WindowRestore` icon, shown while it is.
-pub const unzoom_icon = "\u{25A0}";
+pub const restore_icon = "\u{25A0}";
 
 pub fn build(frame: *Frame, ui: *State, panel: *const Panel, r: leaf.Rects) core.Error!void {
     const vh = r.tab_height;
@@ -45,7 +45,7 @@ pub fn build(frame: *Frame, ui: *State, panel: *const Panel, r: leaf.Rects) core
     _ = try ui.pushTag("weak");
     const zoomed = if (frame.tree.zoom_root) |z| z == panel else false;
     const box = try ui.buildBoxFromPrint(flag.draw_text | flag.draw_border | flag.draw_background | flag.draw_hot_effects |
-        flag.draw_active_effects | flag.clickable | flag.disable_text_trunc, "{s}##zoom_panel_button_{d}", .{ if (zoomed) unzoom_icon else zoom_icon, panel.id });
+        flag.draw_active_effects | flag.clickable | flag.disable_text_trunc, "{s}##zoom_panel_button_{d}", .{ if (zoomed) restore_icon else zoom_icon, panel.id });
     _ = ui.popTag();
     _ = ui.popTag();
     _ = ui.pop(.visual_margin_y);
