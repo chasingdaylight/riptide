@@ -39,6 +39,8 @@ pub const Breakpoint = struct {
     address: []const u8 = "",
     condition: []const u8 = "",
     enabled: bool = true,
+    /// The stops at it since the launch; not kept in the file.
+    hit_count: u64 = 0,
 };
 
 pub const Debugging = struct {
@@ -169,7 +171,39 @@ pub const Debugging = struct {
     pub fn removeWatch(self: *Debugging, i: usize) void {
         if (i < self.watches.items.len) _ = self.watches.orderedRemove(i);
     }
+
+    /// `enable_cfg` and `disable_cfg` on breakpoint or target `i`.
+    pub fn setEnabled(self: *Debugging, entry: Entry, i: usize, on: bool) void {
+        switch (entry) {
+            .breakpoint => if (i < self.breakpoints.items.len) {
+                self.breakpoints.items[i].enabled = on;
+            },
+            .target => if (i < self.targets.items.len) {
+                self.targets.items[i].enabled = on;
+            },
+        }
+    }
+
+    /// `remove_cfg` on breakpoint or target `i`.
+    pub fn remove(self: *Debugging, entry: Entry, i: usize) void {
+        switch (entry) {
+            .breakpoint => if (i < self.breakpoints.items.len) {
+                _ = self.breakpoints.orderedRemove(i);
+            },
+            .target => if (i < self.targets.items.len) {
+                _ = self.targets.orderedRemove(i);
+            },
+        }
+    }
+
+    /// Every breakpoint's hits back to none, as a new launch has them.
+    pub fn resetHits(self: *Debugging) void {
+        for (self.breakpoints.items) |*b| b.hit_count = 0;
+    }
 };
+
+/// The kinds of entries the debugger's views change.
+pub const Entry = enum { breakpoint, target };
 
 /// A `source_location`: `PATH:LINE:COLUMN`, or `PATH:LINE`; no line where
 /// it ends in neither.
