@@ -388,3 +388,19 @@ pub fn ipFromThread(c: *Ctrl, thread: Handle) u64 {
     const got = c.dmn.readRegs(thread, &block) catch return 0;
     return if (got) block.rip else 0;
 }
+
+/// `d_process_write`: `src` written at `vaddr`, from any thread; the
+/// memory's generation moves on where it was.
+pub fn processWrite(c: *Ctrl, process: Handle, vaddr: u64, src: []const u8) bool {
+    const ok = c.dmn.write(process, vaddr, src);
+    if (ok) _ = c.mem_gen.fetchAdd(1, .acq_rel);
+    return ok;
+}
+
+/// `d_thread_write_reg_block`: the registers' generation moves on where
+/// they were written.
+pub fn threadWriteRegs(c: *Ctrl, thread: Handle, block: *const RegBlock) Allocator.Error!bool {
+    const ok = try c.dmn.writeRegs(thread, block);
+    if (ok) _ = c.reg_gen.fetchAdd(1, .acq_rel);
+    return ok;
+}
