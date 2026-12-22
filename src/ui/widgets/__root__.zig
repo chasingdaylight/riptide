@@ -1,7 +1,8 @@
 //! The basic widgets, built of the core's boxes: labels, buttons, dividers,
 //! the line edit, images, expanders and sort headers, floating panes,
-//! scroll bars, scroll lists, tables and color pickers. A port of the RAD
-//! Debugger's `src/ui/ui_basic_widgets.h` and `ui_basic_widgets.c`, commit
+//! scroll bars, scroll lists, tables and color pickers, and the toggle
+//! switch. A port of the RAD Debugger's `src/ui/ui_basic_widgets.h` and
+//! `ui_basic_widgets.c` (the toggle switch is from `rd_cell`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 //! Each widget is a function of the core's `State`; the rows and columns
 //! are the core's (`State.rowBegin` and the like). What the reference
@@ -18,6 +19,7 @@ const scroll_bar = @import("scroll_bar.zig");
 const scroll_list = @import("scroll_list.zig");
 const special = @import("special.zig");
 const table = @import("table.zig");
+const toggle_switch = @import("toggle_switch.zig");
 
 pub const divider = basic.divider;
 pub const label = basic.label;
@@ -50,6 +52,8 @@ pub const scrollListItemFromRow = scroll_list.itemFromRow;
 pub const Table = table.Table;
 pub const tableBegin = table.tableBegin;
 
+pub const toggleSwitch = toggle_switch.toggleSwitch;
+
 pub const colorTooltip = color_tooltip.colorTooltip;
 pub const satValPicker = color_picker.satValPicker;
 pub const huePicker = color_picker.huePicker;
@@ -62,4 +66,5 @@ test {
     _ = @import("_test/table.zig");
     _ = @import("_test/color.zig");
     _ = @import("_test/draw.zig");
+    _ = @import("_test/toggle_switch.zig");
 }
