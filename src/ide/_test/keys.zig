@@ -13,13 +13,6 @@ const testing = std.testing;
 const Fixture = frame_test.Fixture;
 const m = core.wm.modifier;
 
-fn key(f: *Fixture, k: core.wm.Key, modifiers: core.wm.Modifiers) !void {
-    try f.h.push(.{ .kind = .press, .key = k, .modifiers = modifiers });
-    try f.h.push(.{ .kind = .release, .key = k, .modifiers = modifiers });
-    try f.step();
-    try f.step();
-}
-
 test "ide keys: every default binding is of a command in the table" {
     for (default_bindings.entries) |e| {
         if (Spec.fromName(&commands.table, e.name) == null) {
@@ -36,7 +29,7 @@ test "ide keys: Escape closes an open menu" {
     for (0..3) |_| try f.step();
     try f.click(.left, "Panel");
     try testing.expect(f.h.state.ctxMenuIsOpen(.fromString(.zero, "Panel")));
-    try key(&f, .esc, 0);
+    try f.key(.esc, 0);
     try testing.expect(!f.h.state.anyCtxMenuIsOpen());
 }
 
@@ -49,8 +42,8 @@ test "ide keys: arrows move through a menu and Return runs the item" {
     try f.click(.left, "Panel");
     for (0..6) |_| try f.step();
     // the first press focuses Split Panel Up, two more Split Panel Right
-    for (0..3) |_| try key(&f, .down, 0);
-    try key(&f, .@"return", 0);
+    for (0..3) |_| try f.key(.down, 0);
+    try f.key(.@"return", 0);
     try testing.expect(!f.h.state.anyCtxMenuIsOpen());
     try testing.expectEqual(before.next, f.frame.tree.focused);
 }
@@ -62,13 +55,13 @@ test "ide keys: panel and tab bindings" {
     for (0..3) |_| try f.step();
     const code = f.frame.tree.focused;
     try testing.expectEqual(@as(usize, 2), code.tabs.items.len);
-    try key(&f, .page_down, m.ctrl);
+    try f.key(.page_down, m.ctrl);
     try testing.expect(code.selected_tab == code.tabs.items[1]);
-    try key(&f, .w, m.ctrl);
+    try f.key(.w, m.ctrl);
     try testing.expectEqual(@as(usize, 1), code.tabs.items.len);
-    try key(&f, .p, m.ctrl);
+    try f.key(.p, m.ctrl);
     try testing.expectEqual(code.next, f.frame.tree.focused);
-    try key(&f, .equal, m.alt);
+    try f.key(.equal, m.alt);
     try testing.expectEqual(@as(f32, 12), f.frame.font_size);
 }
 
@@ -88,7 +81,7 @@ test "ide keys: Escape cancels a tab drag" {
     try f.h.moveMouse(p.x + 200, p.y + 150);
     for (0..3) |_| try f.step();
     try testing.expect(f.frame.panel_frame.drag.isTab(tab.id));
-    try key(&f, .esc, 0);
+    try f.key(.esc, 0);
     try testing.expect(!f.frame.panel_frame.drag.isActive());
     try f.h.release(.left);
     for (0..2) |_| try f.step();
