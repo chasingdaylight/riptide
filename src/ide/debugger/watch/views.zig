@@ -36,7 +36,7 @@ pub const modules_name = "modules";
 pub const breakpoints_name = "breakpoints";
 pub const targets_name = "targets";
 
-fn frameOf(ctx: Context) ?*Frame {
+pub fn frameOf(ctx: Context) ?*Frame {
     const p = ctx.user orelse return null;
     return @ptrCast(@alignCast(p));
 }
@@ -155,7 +155,7 @@ fn changeEntry(fr: *Frame, ref: snapshot.CfgRef, on: ?bool) core.Error!void {
 
 /// The message where nothing is stopped, or its frames are still looked
 /// for; whether there was one.
-fn notStopped(ctx: Context, fr: *Frame) core.Error!bool {
+pub fn notStopped(ctx: Context, fr: *Frame) core.Error!bool {
     if (fr.debugger.stack.selectedRow() != null) return false;
     if (fr.debugger.stopped != null and !fr.debugger.stack.done) ctx.ui.is_animating = true;
     try text_view.message(ctx, if (fr.debugger.stopped == null) "Nothing is stopped." else "Finding the call stack.");

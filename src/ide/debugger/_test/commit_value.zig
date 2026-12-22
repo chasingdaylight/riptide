@@ -1,56 +1,25 @@
 //! Tests: a value cell's text written where its evaluation is, in a
 //! made-up process's memory (#351).
-// cspell:ignore vaddr irtree
+// cspell:ignore irtree
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const commit_value = @import("../commit_value.zig");
+const made_up = @import("made_up_memory.zig");
 
 const testing = std.testing;
 const core = eval.core;
 
-const base: u64 = 0x1000;
-
-/// A process's memory: 64 bytes at `base`.
-const Memory = struct {
-    bytes: [64]u8 = @splat(0),
-    writes: u32 = 0,
-
-    fn read(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceRangeInfo, range: core.Range) bool {
-        _ = space;
-        _ = info;
-        const m: *Memory = @ptrCast(@alignCast(user orelse return false));
-        if (range.min < base or range.max > base + m.bytes.len) return false;
-        @memcpy(out[0..@intCast(range.len())], m.bytes[@intCast(range.min - base)..@intCast(range.max - base)]);
-        return true;
-    }
-
-    fn write(user: ?*anyopaque, space: core.Space, in: []const u8, range: core.Range) bool {
-        _ = space;
-        const m: *Memory = @ptrCast(@alignCast(user orelse return false));
-        if (range.min < base or range.max > base + m.bytes.len) return false;
-        @memcpy(m.bytes[@intCast(range.min - base)..@intCast(range.max - base)], in[0..@intCast(range.len())]);
-        m.writes += 1;
-        return true;
-    }
-};
+const base = made_up.base;
 
 test "ide debugger: a value's text is written as its type's, as text, and as an address" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var mem: Memory = .{};
+    var mem: made_up.Memory = .{};
     var c: eval.Ctx = .init(testing.allocator);
     defer c.deinit();
-    const space: core.Space = .{ .kind = core.SpaceKind.first_user_defined };
-    _ = try eval.scope.begin(&c, a, .{
-        .arch = .x64,
-        .ip_vaddr = base,
-        .reg_space = .{ .kind = core.SpaceKind.first_user_defined + 1 },
-        .process_space = space,
-        .modules = &.{.{ .vaddr_range = .{ .min = 0, .max = 0x10000 }, .space = space }},
-        .spaces = .{ .user = &mem, .read = Memory.read, .write = Memory.write },
-    }, .{});
+    try mem.scope(&c, a);
 
     // a number, as an expression of its type
     const n = try eval.bundles.evalFromString(&c, "*((int32 *)0x1000)");
