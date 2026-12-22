@@ -181,6 +181,14 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         },
         win32.WM_LBUTTONDOWN, win32.WM_MBUTTONDOWN, win32.WM_RBUTTONDOWN => _ = win32.SetCapture(hwnd),
         win32.WM_LBUTTONUP, win32.WM_MBUTTONUP, win32.WM_RBUTTONUP, win32.WM_KILLFOCUS => _ = win32.ReleaseCapture(),
+        // files written meanwhile by other programs show in the Files view
+        win32.WM_ACTIVATE => if (wparam & 0xffff != win32.WA_INACTIVE) {
+            window.ide_frame.browser.refresh() catch |err| {
+                window.failure = err;
+                _ = win32.DestroyWindow(hwnd);
+            };
+            redraw(hwnd);
+        },
         win32.WM_MOUSEMOVE => trackLeave(hwnd),
         win32.WM_MOUSELEAVE => {
             push(.{ .kind = .mouse_move, .pos = ui.Input.nowhere });

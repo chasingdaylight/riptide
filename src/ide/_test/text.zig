@@ -111,3 +111,41 @@ test "ide text: the Files view scrolls a long folder, and Return opens the row t
     const opened = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
     try testing.expect(std.mem.endsWith(u8, opened.expr, "f38.txt"));
 }
+
+test "ide text: the Files view shows a file saved after the folder was listed, and one written by another program once refreshed" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.txt", .data = "one\n" });
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    try f.frame.browser.enter(".zig-cache");
+    try f.frame.browser.enter("tmp");
+    try f.frame.browser.enter(tmp.sub_path[0..]);
+    for (0..2) |_| try f.step();
+    try testing.expectEqual(@as(usize, 2), f.frame.browser.entries.len);
+
+    // a form made by new_form is listed once saved
+    const path = try a.print(".zig-cache/tmp/{s}/n.form.zig", .{tmp.sub_path});
+    try f.frame.queue.push("new_form", .{ .string = path });
+    for (0..3) |_| try f.step();
+    const tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
+    try f.frame.queue.push("save", .{ .tab = tab.id });
+    for (0..2) |_| try f.step();
+    try testing.expectEqual(@as(usize, 3), f.frame.browser.entries.len);
+    try testing.expectEqualStrings("n.form.zig", f.frame.browser.entries[2].name);
+
+    // another program's file shows when the window is activated again
+    try tmp.dir.writeFile(io, .{ .sub_path = "b.txt", .data = "" });
+    try f.step();
+    try testing.expectEqual(@as(usize, 3), f.frame.browser.entries.len);
+    try f.frame.browser.refresh();
+    try f.step();
+    try testing.expectEqual(@as(usize, 4), f.frame.browser.entries.len);
+}
