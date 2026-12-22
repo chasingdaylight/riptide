@@ -102,9 +102,9 @@ last_design_tab: panels.Panel.Id = 0,
 clipboard_has_text: bool = true,
 /// Set by `exit`; the window closes.
 exit_requested: bool = false,
-/// A tab whose close waits for the window to ask whether to save what it
-/// shows (`unsaved.closeQuestion`), by ID; 0 for none.
-close_asked: panels.Panel.Id = 0,
+/// A close of tabs that waits for the window to ask whether to save what
+/// only they show (`unsaved.closeQuestion`).
+close_asked: ?unsaved.Closing = null,
 /// The answer to that question, for the close to go on.
 close_answer: ?unsaved.CloseAnswer = null,
 /// The command last run that is listed, or what it said, for the status bar.
@@ -218,7 +218,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             self.status = spec.display_name;
         };
         if (self.lister.run(c)) continue;
-        if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.close_tab)) and try unsaved.holdClose(self, c.regs.tab, arena)) continue;
+        if (unsaved.closingOf(c)) |closing| if (try unsaved.holdClose(self, closing, arena)) continue;
         if (try self.panel_frame.run(c)) continue;
         if (std.mem.eql(u8, c.name, @tagName(panels.commands.Kind.reset_to_default_panels))) {
             self.panel_frame.resetTree(try default_layout.build(self.panel_frame.gpa));

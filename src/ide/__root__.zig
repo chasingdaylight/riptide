@@ -22,6 +22,7 @@ test {
     _ = @import("_test/query.zig");
     _ = @import("_test/text.zig");
     _ = @import("_test/close_tab.zig");
+    _ = @import("_test/close_panel.zig");
     _ = @import("_test/folds.zig");
     _ = @import("_test/availability.zig");
 }

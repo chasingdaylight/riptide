@@ -26,8 +26,8 @@ const Allocator = std.mem.Allocator;
 const L = win32.L;
 
 const class = L("RiptideUi");
-/// Asks whether to save what a tab shows before it closes; `wParam` is the
-/// tab's ID. Posted, since a message box is not shown while painting.
+/// Asks whether to save what tabs show before they close (`Window.closing`).
+/// Posted, since a message box is not shown while painting.
 const ask_close = win32.WM_APP + 1;
 
 /// Without blur in the software renderer, floating backgrounds are made
@@ -49,6 +49,8 @@ const Window = struct {
     qpc_per_s: u64,
     /// The forms' design surfaces, once the window is made
     surfaces: ?Surfaces = null,
+    /// The close `ask_close` asks about.
+    closing: ?ide.unsaved.Closing = null,
     failure: ?anyerror = null,
 };
 
@@ -142,7 +144,7 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         },
         win32.WM_ERASEBKGND => return 1,
         ask_close => {
-            askClose(hwnd, wparam) catch |err| {
+            askClose(hwnd) catch |err| {
                 window.failure = err;
                 _ = win32.DestroyWindow(hwnd);
             };
@@ -235,9 +237,10 @@ fn frame(hwnd: win32.HWND) !void {
         w.ide_frame.exit_requested = false;
         _ = win32.PostMessageW(hwnd, win32.WM_CLOSE, 0, 0);
     }
-    if (w.ide_frame.close_asked != 0) {
-        _ = win32.PostMessageW(hwnd, ask_close, w.ide_frame.close_asked, 0);
-        w.ide_frame.close_asked = 0;
+    if (w.ide_frame.close_asked) |closing| {
+        w.closing = closing;
+        _ = win32.PostMessageW(hwnd, ask_close, 0, 0);
+        w.ide_frame.close_asked = null;
     }
     const hz = win32.GetDeviceCaps(hdc, win32.VREFRESH);
     const dt: f32 = 1 / @as(f32, @floatFromInt(if (hz > 1) hz else 60));
@@ -295,13 +298,16 @@ fn settled(hwnd: win32.HWND) !bool {
     }
 }
 
-/// Asks whether to save what the tab `id` shows before it closes.
-fn askClose(hwnd: win32.HWND, id: u64) !void {
+/// Asks whether to save what only the tabs of `window.closing` show before
+/// they close.
+fn askClose(hwnd: win32.HWND) !void {
+    const closing = window.closing orelse return;
+    window.closing = null;
     var arena_state: std.heap.ArenaAllocator = .init(window.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const question = try ide.unsaved.closeQuestion(window.ide_frame, id, arena) orelse return;
-    try ide.unsaved.answerClose(window.ide_frame, id, try ask(hwnd, arena, question));
+    const question = try ide.unsaved.closeQuestion(window.ide_frame, closing, arena) orelse return;
+    try ide.unsaved.answerClose(window.ide_frame, closing, try ask(hwnd, arena, question));
     redraw(hwnd);
 }
 
