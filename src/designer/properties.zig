@@ -1,0 +1,205 @@
+//! The properties a properties view shows and sets: the name, text, place,
+//! handlers and settings of the primary selected control, or the title,
+//! size and handlers of the form when no control is selected. Each field
+//! set is one step of the history; what keeps a value from being taken is
+//! said in words.
+
+const std = @import("std");
+
+const Session = @import("Session.zig");
+const kinds = @import("../form/kinds.zig");
+
+const Allocator = std.mem.Allocator;
+
+pub const Field = enum { name, text, x, y, width, height, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, load, resize };
+
+/// In `Field`'s order
+pub const labels = [_][]const u8{ "Name", "Text", "X", "Y", "Width", "Height", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Load", "Resize" };
+/// In `kinds.Flag`'s order
+pub const flag_labels = [_][]const u8{ "Disabled", "Hidden", "Read only", "Password", "Multiline", "Default button", "Sorted" };
+/// In `kinds.Alignment`'s order
+pub const alignment_labels = [_][]const u8{ "Left", "Center", "Right" };
+
+comptime {
+    std.debug.assert(labels.len == @typeInfo(Field).@"enum".field_names.len);
+    std.debug.assert(flag_labels.len == @typeInfo(kinds.Flag).@"enum".field_names.len);
+    std.debug.assert(alignment_labels.len == @typeInfo(kinds.Alignment).@"enum".field_names.len);
+}
+
+const bad_name = "a name is letters, digits and underscores, does not begin with a digit, and is no keyword of C or Zig";
+
+/// The event a field names the handler of, if it does.
+fn eventOf(field: Field) ?kinds.Event {
+    return switch (field) {
+        .click => .click,
+        .change => .change,
+        .select => .select,
+        .double_click => .double_click,
+        .got_focus => .got_focus,
+        .lost_focus => .lost_focus,
+        else => null,
+    };
+}
+
+fn formEventOf(field: Field) ?kinds.FormEvent {
+    return switch (field) {
+        .load => .load,
+        .resize => .resize,
+        else => null,
+    };
+}
+
+/// The heading over the fields: the control's name and kind, or "Form".
+pub fn heading(arena: Allocator, session: *const Session) Allocator.Error![]const u8 {
+    const index = session.primary() orelse return "Form";
+    const control = &session.controls.items[index];
+    return arena.print("{s} ({s})", .{ control.name, control.kind.info().label });
+}
+
+/// Whether `field` is shown for the primary control, or for the form.
+pub fn shown(session: *const Session, field: Field) bool {
+    const index = session.primary() orelse return switch (field) {
+        .text, .width, .height, .min_width, .min_height, .load, .resize => true,
+        else => false,
+    };
+    if (eventOf(field)) |event| return session.controls.items[index].kind.info().has(event);
+    return switch (field) {
+        .min_width, .min_height, .load, .resize => false,
+        else => true,
+    };
+}
+
+/// The field's value as text, in `arena`.
+pub fn value(arena: Allocator, session: *const Session, field: Field) Allocator.Error![]const u8 {
+    const form = &session.form;
+    const index = session.primary() orelse return switch (field) {
+        .text => form.title,
+        .width => arena.print("{d}", .{form.width}),
+        .height => arena.print("{d}", .{form.height}),
+        .min_width => arena.print("{d}", .{form.min_width}),
+        .min_height => arena.print("{d}", .{form.min_height}),
+        .load => session.formHandler(.load),
+        .resize => session.formHandler(.resize),
+        else => "",
+    };
+    const control = &session.controls.items[index];
+    if (eventOf(field)) |event| return session.handler(index, event);
+    return switch (field) {
+        .name => control.name,
+        .text => control.text,
+        .x => arena.print("{d}", .{control.x}),
+        .y => arena.print("{d}", .{control.y}),
+        .width => arena.print("{d}", .{control.width}),
+        .height => arena.print("{d}", .{control.height}),
+        else => "",
+    };
+}
+
+/// Sets `field` to what `text` says, as one step. Returns null, or why it
+/// was not taken, in `arena`.
+pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) Allocator.Error!?[]const u8 {
+    const trimmed = std.mem.trim(u8, text, " \t");
+    switch (field) {
+        .x, .y, .width, .height, .min_width, .min_height => {
+            const n = std.fmt.parseInt(i32, trimmed, 10) catch return try arena.print("\"{s}\" is no whole number.", .{trimmed});
+            try setNumber(session, field, n);
+            return null;
+        },
+        else => {},
+    }
+    const index = session.primary() orelse {
+        if (field == .text) return setText(arena, session, null, text);
+        const event = formEventOf(field) orelse return null;
+        session.setFormHandler(event, trimmed) catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.BadName => try arena.print("\"{s}\" cannot name a function: " ++ bad_name ++ ".", .{trimmed}),
+        };
+        return null;
+    };
+    if (eventOf(field)) |event| {
+        session.setHandler(index, event, trimmed) catch |err| return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.BadName => try arena.print("\"{s}\" cannot name a function: " ++ bad_name ++ ".", .{trimmed}),
+            error.NoSuchEvent => try arena.print("A {s} has no such event.", .{session.controls.items[index].kind.info().label}),
+        };
+        return null;
+    }
+    return switch (field) {
+        .name => {
+            session.rename(index, trimmed) catch |err| return switch (err) {
+                error.OutOfMemory => error.OutOfMemory,
+                error.BadName => try arena.print("\"{s}\" cannot be a name: " ++ bad_name ++ ".", .{trimmed}),
+                error.DuplicateName => try arena.print("Another control is named \"{s}\".", .{trimmed}),
+            };
+            return null;
+        },
+        .text => setText(arena, session, index, text),
+        else => null,
+    };
+}
+
+fn setText(arena: Allocator, session: *Session, index: ?usize, text: []const u8) Allocator.Error!?[]const u8 {
+    session.setText(index, text) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.InvalidUtf8 => try arena.dupe(u8, "The text is not valid UTF-8."),
+    };
+    return null;
+}
+
+fn setNumber(session: *Session, field: Field, n: i32) Allocator.Error!void {
+    const form = &session.form;
+    const index = session.primary() orelse return switch (field) {
+        .width => session.resizeForm(n, form.height),
+        .height => session.resizeForm(form.width, n),
+        .min_width => session.setMinSize(n, form.min_height),
+        .min_height => session.setMinSize(form.min_width, n),
+        else => {},
+    };
+    var r = Session.rect(&session.controls.items[index]);
+    switch (field) {
+        .x => r.x = n,
+        .y => r.y = n,
+        .width => r.width = n,
+        .height => r.height = n,
+        else => return,
+    }
+    try session.place(index, r);
+}
+
+/// Whether the primary control has `flag`'s setting; the form has none.
+pub fn hasFlag(session: *const Session, flag: kinds.Flag) bool {
+    const index = session.primary() orelse return false;
+    return session.controls.items[index].kind.info().hasFlag(flag);
+}
+
+pub fn flagOn(session: *const Session, flag: kinds.Flag) bool {
+    const index = session.primary() orelse return false;
+    return session.controls.items[index].flags.contains(flag);
+}
+
+/// Turns the primary control's `flag` on or off, as one step.
+pub fn setFlag(session: *Session, flag: kinds.Flag, on: bool) Allocator.Error!void {
+    const index = session.primary() orelse return;
+    session.setFlag(index, flag, on) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // not shown then
+        error.NoSuchFlag => {},
+    };
+}
+
+/// The primary control's alignment, if it lines up its text.
+pub fn alignment(session: *const Session) ?kinds.Alignment {
+    const index = session.primary() orelse return null;
+    const control = &session.controls.items[index];
+    return if (control.kind.info().aligns) control.alignment else null;
+}
+
+/// Sets the primary control's alignment, as one step.
+pub fn setAlignment(session: *Session, to: kinds.Alignment) Allocator.Error!void {
+    const index = session.primary() orelse return;
+    session.setAlignment(index, to) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // not shown then
+        error.NoAlignment => {},
+    };
+}
