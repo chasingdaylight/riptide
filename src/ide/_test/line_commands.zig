@@ -49,4 +49,9 @@ test "ide lines: move, comment, case and sort in a text tab" {
     // each a step of its own
     for (0..4) |_| try f.key(.z, m.ctrl);
     try testing.expectEqualStrings("b\na\nc", try doc.buf.slice(a, .{ .max = doc.buf.len() }));
+    // cursors after "b" and before "a" aligned
+    try doc.buf.setSelections(&.{ .at(1), .at(2) }, 0);
+    try f.frame.queue.push("align_cursors", .{ .tab = tab });
+    try f.step();
+    try testing.expectEqualStrings("b\n a\nc", try doc.buf.slice(a, .{ .max = doc.buf.len() }));
 }

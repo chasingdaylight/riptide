@@ -27,8 +27,8 @@ focus_press_started: bool = false,
 /// Takes the events of `events` that work the menu bar, before the others
 /// become commands: Alt's press and release, and Escape while the bar is
 /// focused and no menu is open. A bound key pressed with Alt, a function
-/// key that is not bound or text typed with Alt keeps Alt's release from
-/// focusing the bar.
+/// key that is not bound, text typed with Alt or a mouse button keeps Alt's
+/// release from focusing the bar.
 pub fn consume(self: *MenuBar, events: *EventList, key_map: *const KeyMap, window_focused: bool, any_menu_open: bool) void {
     if (!window_focused) {
         self.key_held = false;
@@ -70,6 +70,8 @@ pub fn consume(self: *MenuBar, events: *EventList, key_map: *const KeyMap, windo
             if ((bound and e.modifiers & wm.modifier.alt != 0) or (!bound and function)) self.focus_press_started = false;
         };
         if (e.kind == .text and e.modifiers & wm.modifier.alt != 0) self.focus_press_started = false;
+        // nor a mouse button pressed meanwhile
+        if (e.kind == .press and core.MouseButton.fromKey(e.key) != null) self.focus_press_started = false;
     }
 }
 
