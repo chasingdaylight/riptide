@@ -17,6 +17,7 @@ const download = @import("download.zig");
 const go_to_memory = @import("memory/go_to.zig");
 const memory_view = @import("memory/view.zig");
 const Debugger = @import("Debugger.zig");
+const dap_link = @import("dap_link.zig");
 const Engine = @import("Engine.zig");
 const place_mod = @import("place.zig");
 const stepping = @import("stepping.zig");
@@ -97,18 +98,20 @@ comptime {
 /// Statement in a text tab while stopped.
 pub fn status(fr: *Frame, kind: Kind) Status {
     const d = &fr.debugger;
+    // what a debug adapter is not asked for
+    const adapter = dap_link.inUse(fr);
     return .{ .enabled = switch (kind) {
         .run, .restart => true,
         .kill_all => d.active(),
         .halt => d.running,
         .step_into, .step_over => !d.running,
         .step_out, .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_to_exit => d.processes != 0 and !d.running,
-        .set_next_statement => d.stopped != null and !d.running and inTextTab(fr),
-        .toggle_breakpoint, .run_to_line, .toggle_watch_expr_at_cursor => inTextTab(fr),
+        .set_next_statement => !adapter and d.stopped != null and !d.running and inTextTab(fr),
+        .run_to_line => !adapter and inTextTab(fr),
+        .toggle_breakpoint, .toggle_watch_expr_at_cursor => inTextTab(fr),
         .toggle_watch_expr_at_mouse => true,
-        .goto_address => addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
-        .go_to_memory => d.stopped != null and !d.running,
-        .download_debug_info => d.stopped != null and !d.running,
+        .goto_address => !adapter and addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
+        .go_to_memory, .download_debug_info => !adapter and d.stopped != null and !d.running,
     } };
 }
 
@@ -283,7 +286,9 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             .download_failed => arena.print("The debug info {s} could not be downloaded", .{name}),
         });
     };
-    for (try d.poll(arena)) |ev| {
+    const adapter = dap_link.inUse(fr);
+    const evs = if (adapter) try dap_link.poll(fr, arena) else try d.poll(arena);
+    for (evs) |ev| {
         if (try said(d, arena, ev)) |text| fr.setStatus(text);
         // what the program writes, to the debugger or on its console (#329)
         if (ev.kind == .debug_string or ev.kind == .output) {
@@ -292,7 +297,9 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         }
         if (ev.kind == .stopped and ev.cause == .user_breakpoint) countHit(fr, ev.u64_code);
     }
-    d.tick(try inputs(fr, arena)) catch |err| switch (err) {
+    if (adapter) {
+        try dap_link.tick(fr, arena);
+    } else d.tick(try inputs(fr, arena)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NoTarget => fr.setStatus("No target to run: add one (Add Target), or enable one in Targets"),
     };
@@ -380,6 +387,8 @@ pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
             .memory_execute => arena.print("Stopped by an exception: Access violation executing at address 0x{x}", .{e.vaddr_rng.min}),
             .cpp_throw => arena.print("Stopped by a C++ exception: 0x{x}", .{e.exception_code}),
             .null => blk: {
+                // a debug adapter's words for it
+                if (e.exception_code == 0 and e.string.len != 0) break :blk arena.print("Stopped by an exception: {s}", .{e.string});
                 const name = engine.exception_codes.display(e.exception_code);
                 if (name.len == 0) break :blk arena.print("Stopped by an exception: 0x{x}", .{e.exception_code});
                 break :blk arena.print("Stopped by an exception: 0x{x} ({s})", .{ e.exception_code, name });

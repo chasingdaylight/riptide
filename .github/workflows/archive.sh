@@ -19,7 +19,7 @@ mkdir -p "$stage/index"
 
 # the pins, as a package index the job reads
 "$exe" package check .github/servers
-cp -r .github/servers "$stage/index/packages"
+cp -R .github/servers "$stage/index/packages"
 cp "$exe" "$stage/"
 for server in .github/servers/*/; do
   "$exe" package install "$(basename "$server")" --local "$stage"

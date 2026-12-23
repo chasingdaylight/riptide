@@ -1,0 +1,314 @@
+//! What a session does with each message of the adapter's: the start's
+//! answers lead to the launch and the configuration, a stop asks for the
+//! threads, the stopped thread's call stack, the selected frame's scopes
+//! and their variables and the watches there, and the program's output and
+//! end are said as the engine's events.
+
+const std = @import("std");
+const dap = @import("rstd").dap;
+const engine = @import("../engine/__root__.zig");
+const Process = @import("../../project/Process.zig");
+const Session = @import("Session.zig");
+const Values = @import("Values.zig");
+const scopes = @import("scopes.zig");
+
+const Allocator = std.mem.Allocator;
+const Client = dap.Client;
+
+pub fn handle(s: *Session, arena: Allocator, ev: Client.Event) Allocator.Error!void {
+    switch (ev) {
+        .none, .reply => {},
+        .answered => |r| {
+            const p = s.purposeOf(r.seq) orelse return;
+            try answered(s, p, r.result);
+        },
+        .failed => |f| {
+            const p = s.purposeOf(f.seq) orelse return;
+            try failed(s, arena, p, f.message);
+        },
+        .event => |e| try event(s, e),
+    }
+}
+
+fn answered(s: *Session, p: Session.Purpose, result: Client.Result) Allocator.Error!void {
+    switch (p) {
+        .initialize => {
+            if (result == .capabilities) s.caps = result.capabilities;
+            const l = s.launch;
+            try s.ask(.launch, try s.adapter.client.launch(s.gpa, .{ .program = l.program, .args = l.args, .cwd = l.cwd, .stopOnEntry = l.stop_on_entry }));
+        },
+        .launch => {
+            s.launched = true;
+            try begin(s);
+        },
+        .configuration_done => {
+            s.configuration_done = true;
+            try begin(s);
+        },
+        .set_breakpoints => |numbers| if (result == .breakpoints) try s.bps.answered(numbers, result.breakpoints),
+        .run, .pause, .end => {},
+        .threads => if (result == .threads) try gotThreads(s, result.threads),
+        .stack => |thread| if (result == .stack) try gotStack(s, thread, result.stack.frames),
+        .scopes => |r| if (result == .scopes and r.gen == s.values.gen) try scopes.got(s, result.scopes),
+        .children => |r| if (result == .variables) try scopes.gotChildren(s, r, result.variables),
+        .evaluate => |r| if (result == .evaluated) try scopes.gotWatch(s, r, result.evaluated),
+    }
+}
+
+fn failed(s: *Session, arena: Allocator, p: Session.Purpose, message: []const u8) Allocator.Error!void {
+    switch (p) {
+        // a launch that fails says why, as the engine's does
+        .initialize, .launch => {
+            try s.say(.{ .kind = .@"error", .msg_id = 1, .string = try arena.print("There was an error starting {s}: {s}", .{ std.Io.Dir.path.basename(s.launch.program), message }) });
+            try s.say(.{ .kind = .stopped, .cause = .@"error" });
+            try s.disconnect();
+        },
+        .configuration_done => {
+            s.configuration_done = true;
+            try begin(s);
+        },
+        // a run that did not start leaves it stopped
+        .run => {
+            try s.say(.{ .kind = .@"error", .string = message });
+            if (s.state == .running) {
+                s.state = .stopped;
+                try s.say(stoppedEvent(s));
+            }
+        },
+        .pause, .set_breakpoints => try s.say(.{ .kind = .@"error", .string = message }),
+        .end => {},
+        .threads => try gotThreads(s, &.{}),
+        .stack => |thread| try gotStack(s, thread, &.{}),
+        .scopes => |r| if (r.gen == s.values.gen) try scopes.got(s, &.{}),
+        .children => |r| try scopes.gotChildren(s, r, &.{}),
+        .evaluate => |r| try scopes.failedWatch(s, r, message),
+    }
+}
+
+fn event(s: *Session, e: dap.events.Event) Allocator.Error!void {
+    switch (e) {
+        .initialized => try configure(s),
+        .stopped => |st| try stopped(s, st),
+        .continued => if (s.state == .stopped) {
+            s.state = .running;
+            try s.say(.{ .kind = .started });
+        },
+        .thread, .breakpoint => {},
+        .module => |m| try module(s, m.reason, m.module),
+        .output => |o| switch (o.category) {
+            .telemetry => {},
+            else => try s.say(.{ .kind = .output, .string = o.output }),
+        },
+        .exited => |code| s.exit_code = code,
+        .terminated => {
+            try programEnded(s);
+            // the adapter ends once disconnected
+            try s.disconnect();
+        },
+    }
+}
+
+/// The breakpoints, then `configurationDone`, once the adapter can take them.
+fn configure(s: *Session) Allocator.Error!void {
+    if (s.configured) return;
+    s.configured = true;
+    try s.bps.resend(s);
+    if (s.caps.configuration_done) {
+        try s.ask(.configuration_done, try s.adapter.client.configurationDone(s.gpa));
+    } else s.configuration_done = true;
+    try begin(s);
+}
+
+/// The debuggee is there once launched and configured: said once, and
+/// running unless it stopped meanwhile.
+fn begin(s: *Session) Allocator.Error!void {
+    if (s.begun or !s.launched or !s.configuration_done) return;
+    try sayBegun(s);
+    if (s.state == .starting) {
+        s.state = .running;
+        try s.say(.{ .kind = .started });
+    }
+}
+
+fn sayBegun(s: *Session) Allocator.Error!void {
+    if (s.begun) return;
+    s.begun = true;
+    try s.say(.{ .kind = .new_proc, .entity = Session.process_handle });
+}
+
+/// The engine's stop event of the session's stop.
+pub fn stoppedEvent(s: *const Session) engine.Event {
+    const st = s.stop orelse return .{ .kind = .stopped };
+    var ev: engine.Event = .{ .kind = .stopped, .entity = if (s.thread) |t| Session.threadHandle(t) else .zero, .parent = Session.process_handle };
+    ev.cause = switch (st.reason) {
+        .breakpoint, .@"function breakpoint", .@"data breakpoint", .@"instruction breakpoint" => .user_breakpoint,
+        .entry => .entry_point,
+        .pause => .interrupted_by_halt,
+        .exception => .interrupted_by_exception,
+        .step, .goto, .other => .null,
+    };
+    if (ev.cause == .user_breakpoint) {
+        for (st.hit_breakpoints) |id| if (s.bps.numberOf(id)) |n| {
+            ev.u64_code = n;
+            break;
+        };
+    }
+    // the adapter's words for what the engine would say by its code
+    if (ev.cause == .interrupted_by_exception) ev.string = st.text orelse st.description orelse st.reason_text;
+    return ev;
+}
+
+fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
+    if (s.state == .ending or s.state == .ended) return;
+    try sayBegun(s);
+    s.state = .stopped;
+    _ = s.stop_arena.reset(.retain_capacity);
+    const a = s.stop_arena.allocator();
+    var copy = st;
+    copy.reason_text = try a.dupe(u8, st.reason_text);
+    copy.description = if (st.description) |d| try a.dupe(u8, d) else null;
+    copy.text = if (st.text) |t| try a.dupe(u8, t) else null;
+    copy.hit_breakpoints = try a.dupe(i64, st.hit_breakpoints);
+    s.stop = copy;
+    s.threads = &.{};
+    s.frames = &.{};
+    s.frames_thread = null;
+    s.frames_done = false;
+    s.selected = 0;
+    s.values.reset();
+    s.thread = st.thread;
+    try s.ask(.threads, try s.adapter.client.threads(s.gpa));
+    if (st.thread) |t| {
+        try s.say(stoppedEvent(s));
+        try askStack(s, t);
+    } else s.stop_waits = true;
+}
+
+fn gotThreads(s: *Session, list: []const dap.types.Thread) Allocator.Error!void {
+    const a = s.stop_arena.allocator();
+    const copy = try a.alloc(dap.types.Thread, list.len);
+    for (copy, list) |*d, t| d.* = .{ .id = t.id, .name = try a.dupe(u8, t.name) };
+    s.threads = copy;
+    if (s.stop_waits and s.state == .stopped) {
+        s.stop_waits = false;
+        if (copy.len != 0) {
+            s.thread = copy[0].id;
+            try askStack(s, copy[0].id);
+        }
+        try s.say(stoppedEvent(s));
+    }
+    if (s.pause_waits and s.state == .running) {
+        s.pause_waits = false;
+        if (copy.len != 0) try s.ask(.pause, try s.adapter.client.pause(s.gpa, copy[0].id));
+    }
+}
+
+/// Asks for the call stack of `thread`.
+pub fn askStack(s: *Session, thread: i64) Allocator.Error!void {
+    s.frames = &.{};
+    s.frames_thread = thread;
+    s.frames_done = false;
+    s.selected = 0;
+    s.values.reset();
+    try s.ask(.{ .stack = thread }, try s.adapter.client.stackTrace(s.gpa, thread, 0, max_frames));
+}
+
+/// The most frames asked for.
+const max_frames = 256;
+
+fn gotStack(s: *Session, thread: i64, frames: []const dap.types.StackFrame) Allocator.Error!void {
+    if (s.frames_thread != thread or s.state != .stopped) return;
+    const a = s.stop_arena.allocator();
+    const copy = try a.alloc(dap.types.StackFrame, frames.len);
+    for (copy, frames) |*d, f| {
+        d.* = f;
+        d.name = try a.dupe(u8, f.name);
+        d.source = if (f.source) |src| .{ .name = try a.dupe(u8, src.name), .path = try a.dupe(u8, src.path), .reference = src.reference } else null;
+        d.instruction_pointer = if (f.instruction_pointer) |ip| try a.dupe(u8, ip) else null;
+        d.module = if (f.module) |m| switch (m) {
+            .number => m,
+            .string => |t| .{ .string = try a.dupe(u8, t) },
+        } else null;
+    }
+    s.frames = copy;
+    s.frames_done = true;
+    try askFrame(s);
+}
+
+/// The selected frame's scopes, and the watches there.
+pub fn askFrame(s: *Session) Allocator.Error!void {
+    s.values.reset();
+    if (s.selected < s.frames.len) {
+        try s.ask(.{ .scopes = s.values.ref(0) }, try s.adapter.client.scopes(s.gpa, s.frames[s.selected].id));
+    } else s.values.locals = &.{};
+    try askWatches(s);
+}
+
+/// Each watch evaluated in the selected frame, where it is not yet.
+pub fn askWatches(s: *Session) Allocator.Error!void {
+    if (s.state != .stopped or !s.frames_done) return;
+    const frame: ?i64 = if (s.selected < s.frames.len) s.frames[s.selected].id else null;
+    for (s.watch_texts.items) |text| {
+        if (text.len == 0 or s.values.watch(text) != null) continue;
+        const id = try s.values.addWatch(text);
+        try s.ask(.{ .evaluate = s.values.ref(id) }, try s.adapter.client.evaluate(s.gpa, text, frame, .watch));
+    }
+}
+
+fn module(s: *Session, reason: dap.events.ModuleReason, m: dap.types.Module) Allocator.Error!void {
+    for (s.modules.items, 0..) |old, i| if (old.id.eql(m.id)) {
+        if (reason == .removed) {
+            _ = s.modules.orderedRemove(i);
+            return;
+        }
+        s.modules.items[i] = try copyModule(s, m);
+        return;
+    };
+    if (reason != .removed) try s.modules.append(s.gpa, try copyModule(s, m));
+}
+
+fn copyModule(s: *Session, m: dap.types.Module) Allocator.Error!dap.types.Module {
+    const a = s.module_arena.allocator();
+    return .{
+        .id = switch (m.id) {
+            .number => m.id,
+            .string => |t| .{ .string = try a.dupe(u8, t) },
+        },
+        .name = try a.dupe(u8, m.name),
+        .path = if (m.path) |p| try a.dupe(u8, p) else null,
+        .symbol_status = if (m.symbol_status) |p| try a.dupe(u8, p) else null,
+        .symbol_file = if (m.symbol_file) |p| try a.dupe(u8, p) else null,
+        .address_range = if (m.address_range) |p| try a.dupe(u8, p) else null,
+    };
+}
+
+/// The debuggee ended: said once, as the engine says a process's end and
+/// the run's.
+fn programEnded(s: *Session) Allocator.Error!void {
+    if (s.finished) return;
+    s.finished = true;
+    if (s.begun) try s.say(.{ .kind = .end_proc, .entity = Session.process_handle, .u64_code = @bitCast(s.exit_code) });
+    try s.say(.{ .kind = .stopped, .cause = .finished });
+    s.thread = null;
+    s.frames = &.{};
+    s.values.reset();
+}
+
+/// The adapter's process ended: the session with it; before the program
+/// did, it says so.
+pub fn adapterEnded(s: *Session, end: Process.End) Allocator.Error!void {
+    const early = !s.finished and s.state != .ending;
+    try programEnded(s);
+    s.state = .ended;
+    if (!early) return;
+    var buf: [96]u8 = undefined;
+    const how: []const u8 = switch (end) {
+        .exited => |code| std.mem.print(&buf, "exited with code {d}", .{code}) catch "exited",
+        .killed, .stopped => "was ended",
+        .failed => |err| std.mem.print(&buf, "could not be started ({t})", .{err}) catch "could not be started",
+    };
+    var text_buf: [160]u8 = undefined;
+    const text = std.mem.print(&text_buf, "The debug adapter {s} before the program ended", .{how}) catch "The debug adapter ended before the program did";
+    // after the end, so that the status bar says it last
+    try s.say(.{ .kind = .@"error", .msg_id = if (s.begun) 0 else 1, .string = text });
+}
