@@ -26,6 +26,7 @@ const frames = @import("frames.zig");
 const info_tables = @import("info_tables.zig");
 const snapshot = @import("snapshot.zig");
 const spaces = @import("spaces.zig");
+const viz_views = @import("viz_views/__root__.zig");
 
 const Allocator = std.mem.Allocator;
 const artifact = rstd.artifact;
@@ -92,7 +93,7 @@ cfgs: []const snapshot.Cfg = &.{},
 stamp: ?u64 = null,
 /// A module's debug info was not there yet.
 pending: bool = false,
-/// The visualizer's rules: none of the interface's views yet.
+/// The visualizer's rules: those of the views a row can be.
 rules: eval.viz.core.ExpandRuleTable = .empty,
 
 pub fn init(gpa: Allocator) Evaluator {
@@ -153,6 +154,8 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     self.pending = false;
     const a = self.arena.allocator();
     self.input = in;
+    self.rules = .empty;
+    try viz_views.pushRules(a, &self.rules);
     // the project's may change before the next scope
     const watches = try a.alloc([]const u8, in.watches.len);
     for (watches, in.watches) |*d, w| d.* = try a.dupe(u8, w);

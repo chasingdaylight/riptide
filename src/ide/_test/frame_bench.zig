@@ -1,0 +1,181 @@
+//! A bench, run by `zig build bench` (with `-Doptimize=fast` for numbers
+//! that mean something) and skipped otherwise: the window frame's real
+//! frames at 1280 by 800 (a text tab, the palette, a menu, a form's
+//! designer, the Watch view) built, painted into a draw list and drawn on
+//! rgl's software surface, many times each. The median of each stage, the
+//! best, median and worst draw (the best is the least disturbed by other
+//! work on the machine), and a hash of each scene's pixels, are written to
+//! `.zig-cache/tmp/frame-bench.txt`, each scene's last frame as a PNG
+//! beside it.
+
+const std = @import("std");
+const sysinfo = @import("builtin");
+const rgl = @import("rstd").rgl;
+const frame_test = @import("frame.zig");
+const png = @import("../../ui/paint/_test/png.zig");
+const paint = @import("../../ui/paint/__root__.zig");
+const icons = @import("../../ui/icons/__root__.zig");
+const core = @import("../../ui/core/__root__.zig");
+const views = @import("../debugger/watch/views.zig");
+const examples_dir = @import("build_options").examples_dir;
+
+const testing = std.testing;
+const Fixture = frame_test.Fixture;
+const m = core.wm.modifier;
+
+const size: core.PointF32 = .{ .x = 1280, .y = 800 };
+const warm_frames = 30;
+const default_frames = 100;
+const out_dir = ".zig-cache/tmp";
+
+const Scene = enum { text, palette, menu, designer, watch };
+
+/// The stages of a frame, in nanoseconds.
+const Stage = enum { build, paint, draw, draw_no_blur };
+
+test "frame bench: the window's frames on the software surface" {
+    const gpa = testing.allocator;
+    if (!try testing.environ.containsUnempty(gpa, "RIPTIDE_BENCH")) return error.SkipZigTest;
+    const frames = if (testing.environ.getAlloc(gpa, "RIPTIDE_BENCH_FRAMES")) |s| blk: {
+        defer gpa.free(s);
+        break :blk std.fmt.parseInt(usize, s, 10) catch default_frames;
+    } else |_| default_frames;
+    var report: std.Io.Writer.Allocating = .init(gpa);
+    defer report.deinit();
+    const w = &report.writer;
+    try w.print("frame bench: {t}, {d} frames a scene at {d} by {d}, in ms\n", .{ sysinfo.mode, frames, size.x, size.y });
+    try w.print("{s:<10} {s:>7} {s:>7} {s:>23} {s:>23} {s:>9} {s:>6} {s:>16}\n", .{ "", "build", "paint", "draw: best median worst", "no blur: best med worst", "instances", "blurs", "pixels" });
+    for (std.enums.values(Scene)) |scene| try run(w, scene, frames);
+    const dir = std.Io.Dir.cwd();
+    try dir.createDirPath(testing.io, out_dir);
+    try dir.writeFile(testing.io, .{ .sub_path = out_dir ++ "/frame-bench.txt", .data = report.written() });
+}
+
+fn run(w: *std.Io.Writer, scene: Scene, frames: usize) !void {
+    const gpa = testing.allocator;
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.h.size = size;
+    f.frame.io = testing.io;
+    const icon_font = try icons.open(&f.cache);
+    f.frame.fonts.icons = icon_font;
+    f.h.icon_info = icons.info(icon_font);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try setUp(&f, scene, &tmp.sub_path);
+    for (0..warm_frames) |_| try f.step();
+
+    var surface: rgl.Surface = try .init(gpa, @intFromFloat(size.x), @intFromFloat(size.y), .{ .sw = .{} });
+    defer surface.deinit(gpa);
+    var arena_state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena_state.deinit();
+    var times: std.EnumArray(Stage, []u64) = .initUndefined();
+    for (&times.values) |*t| t.* = try gpa.alloc(u64, frames);
+    defer for (times.values) |t| gpa.free(t);
+    var instances: usize = 0;
+    var blurs: usize = 0;
+
+    for (0..frames) |i| {
+        var t0 = now();
+        try f.step();
+        times.getPtr(.build).*[i] = now() - t0;
+        for ([_]bool{ false, true }) |no_blur| {
+            _ = arena_state.reset(.retain_capacity);
+            const arena = arena_state.allocator();
+            var bucket: rgl.drawlist.Bucket = .empty;
+            t0 = now();
+            try paint.drawUi(&f.h.state, arena, &bucket, .{ .background_blur = !no_blur });
+            const painted = now();
+            try rgl.drawlist.submit(arena, &surface, &bucket);
+            const drawn = now();
+            if (no_blur) {
+                times.getPtr(.draw_no_blur).*[i] = drawn - painted;
+            } else {
+                times.getPtr(.paint).*[i] = painted - t0;
+                times.getPtr(.draw).*[i] = drawn - painted;
+                instances, blurs = count(&bucket);
+            }
+        }
+    }
+    // the last frame with blur, to look at
+    _ = arena_state.reset(.retain_capacity);
+    var bucket: rgl.drawlist.Bucket = .empty;
+    try paint.drawUi(&f.h.state, arena_state.allocator(), &bucket, .{});
+    try rgl.drawlist.submit(arena_state.allocator(), &surface, &bucket);
+    var name_buf: [64]u8 = undefined;
+    try png.write(arena_state.allocator(), &surface, try std.fmt.bufPrint(&name_buf, out_dir ++ "/bench-{t}.png", .{scene}));
+
+    try w.print("{t:<10}", .{scene});
+    for (&times.values) |t| std.mem.sort(u64, t, {}, std.sort.asc(u64));
+    try w.print(" {d:>7.2} {d:>7.2}", .{ ms(median(times.get(.build))), ms(median(times.get(.paint))) });
+    for ([_]Stage{ .draw, .draw_no_blur }) |stage| {
+        const t = times.get(stage);
+        try w.print("  {d:>7.2} {d:>7.2} {d:>7.2}", .{ ms(t[0]), ms(median(t)), ms(t[t.len - 1]) });
+    }
+    const pixels = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(surface.impl.sw.target.data));
+    try w.print(" {d:>9} {d:>6} {x:0>16}\n", .{ instances, blurs, pixels });
+}
+
+/// Opens what `scene` shows; `dir` is a folder for a project.
+fn setUp(f: *Fixture, scene: Scene, dir: []const u8) !void {
+    const gpa = testing.allocator;
+    for (0..3) |_| try f.step();
+    switch (scene) {
+        .text => {
+            // a source file of some length, as a text tab
+            const name = "Frame.zig";
+            const body = try std.Io.Dir.cwd().readFileAlloc(testing.io, "src/ide/Frame.zig", gpa, .limited(1 << 20));
+            _ = try f.frame.documents.adopt(name, body);
+            try f.frame.openFile(name);
+        },
+        .palette => try f.key(.p, m.ctrl | m.shift),
+        .menu => try f.click(.left, "File"),
+        .designer => {
+            var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+            const path = try std.fmt.bufPrint(&buf, "{s}/hello/hello.form.zig", .{examples_dir});
+            try f.frame.queue.push("open", .{ .string = path });
+        },
+        .watch => {
+            var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+            try f.frame.queue.push("open_project", .{ .string = try std.fmt.bufPrint(&buf, out_dir ++ "/{s}", .{dir}) });
+            try f.step();
+            try f.frame.queue.push(views.watch_name, .{ .panel = f.frame.tree.focused.id });
+            try f.step();
+            try f.step();
+            for ([_][]const u8{ "1 + 2", "6 * 7", "0x40 << 2", "nothing_here" }) |expr| {
+                try f.key(.down, 0);
+                try f.h.push(.{ .kind = .text, .string = expr });
+                try f.step();
+                try f.key(.@"return", 0);
+            }
+        },
+    }
+}
+
+/// The instances and the blur passes of `bucket`.
+fn count(bucket: *const rgl.drawlist.Bucket) struct { usize, usize } {
+    var instances: usize = 0;
+    var blurs: usize = 0;
+    for (bucket.passes.items.items) |pass| switch (pass) {
+        .ui => |ui| for (ui.rects.items) |g| {
+            instances += g.batches.count;
+        },
+        .blur => blurs += 1,
+        .geo3d => {},
+    };
+    return .{ instances, blurs };
+}
+
+fn now() u64 {
+    return @intCast(std.Io.Clock.awake.now(testing.io).nanoseconds);
+}
+
+/// The middle of `sorted`.
+fn median(sorted: []const u64) u64 {
+    return sorted[sorted.len / 2];
+}
+
+fn ms(ns: u64) f64 {
+    return @as(f64, @floatFromInt(ns)) / 1e6;
+}

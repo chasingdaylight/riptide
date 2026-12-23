@@ -135,6 +135,8 @@ pub const Harness = struct {
                 try h.seen.append(h.arena(), e);
                 if (e.kind == .stopped and e.msg_id == id) {
                     if (h.timed_out.load(.acquire)) std.debug.print("engine test: the watchdog ended the programs after {d} ms\n", .{deadline_ms});
+                    // the event comes before the batch ends; registers read sooner may be refused
+                    if (!h.ctrl.waitIdle(deadline_ms * std.time.ns_per_ms)) return error.Timeout;
                     return e;
                 }
             }
