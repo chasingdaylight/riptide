@@ -229,7 +229,7 @@ pub fn build(ctx: Context) core.Error!void {
         defer _ = s.pop(.parent);
         _ = try s.spacer(.px(pad, 1));
         // each piece in its cells (`RowDraw.pieces`)
-        for (try d.pieces(arena, params)) |*piece| {
+        for (try d.pieces(arena, cache, params)) |*piece| {
             _ = try s.setNext(.pref_width, .px(@as(f32, @floatFromInt(piece.cells)) * char_w, 1));
             _ = try s.setNext(.pref_height, .px(line_h, 1));
             _ = try s.setNext(.text_padding, 0);
