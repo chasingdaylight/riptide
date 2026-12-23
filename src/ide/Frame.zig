@@ -52,6 +52,7 @@ const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
 const popup = @import("popup.zig");
+const PopupKeys = @import("PopupKeys.zig");
 const problems = @import("problems.zig");
 const project_commands = @import("project_commands.zig");
 const projects_mod = @import("projects.zig");
@@ -178,6 +179,8 @@ link_asked: ?linked_undo.Asked = null,
 /// A text tab's document whose file changed on disk while it has changes
 /// not saved, waiting for which to keep (`disk_changes.zig`).
 disk_asked: ?*documents_mod.Document = null,
+/// Whether keys may answer the question asked over the window (#515).
+popup_keys: PopupKeys = .{},
 /// The project's stale count when the documents' files were last looked at.
 disk_checked: u64 = 0,
 /// What the shell does with files (`file_actions.zig`), given by the window.
@@ -445,6 +448,8 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try self.terminals.poll(self.tree);
     try self.mcp.poll(arena);
     try self.claude_ide.poll(self, arena);
+    // before the terminal or the bindings take the keys
+    self.popup_keys.watch(&raw, popup.open(self));
     try self.terminals.takeKeys(&raw, arena);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);

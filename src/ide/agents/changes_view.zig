@@ -167,7 +167,7 @@ pub fn buildQuestion(fr: *Frame, s: *core.State, window: core.Bounds) core.Error
     const arena = s.buildArena();
     const base = Io.Dir.path.basename(q.path);
     const title = if (q.hunk != null) try arena.print("Put back the hunk of {s}?", .{base}) else try arena.print("Put back {s}?", .{base});
-    const answer = try popup.ask(s, title, detail, window) orelse return;
+    const answer = try popup.ask(fr, s, title, detail, window) orelse return;
     if (answer == .yes) try write(fr, arena, q);
     fr.agent_changes.answered();
 }

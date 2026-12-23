@@ -41,7 +41,7 @@ test "ide linked undo: a text tab's undo of a linked step asks about the other f
     // redo asks too, and Escape redoes this file alone
     try o.run("redo");
     try o.f.step();
-    try o.f.key(.esc, 0);
+    try o.f.popupKey(.esc);
     try testing.expectEqual(null, o.f.frame.link_asked);
     try testing.expectEqual(made[0], source.history.currentId());
     try testing.expectEqual(opened[1], header.history.currentId());
