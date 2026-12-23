@@ -69,7 +69,7 @@ pub fn build(b: *std.Build) !void {
     run_bench.has_side_effects = true;
     run_bench.setEnvironmentVariable("RIPTIDE_BENCH", "1");
     if (b.option(u32, "bench-frames", "Frames a scene of the bench draws")) |n| run_bench.setEnvironmentVariable("RIPTIDE_BENCH_FRAMES", b.fmt("{d}", .{n}));
-    b.step("bench", "Time the window's frames on the software surface into .zig-cache/tmp/frame-bench.txt (with -Doptimize=fast)").dependOn(&run_bench.step);
+    b.step("bench", "Time the window's frames on the software surface and the GPU into .zig-cache/tmp/frame-bench*.txt (with -Doptimize=fast)").dependOn(&run_bench.step);
 
     try examples.add(b, optimize);
 }
