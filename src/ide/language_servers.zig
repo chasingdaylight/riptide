@@ -14,6 +14,7 @@ const project_mod = @import("../project/__root__.zig");
 const server_log = @import("server_log.zig");
 const syntax = @import("../syntax/__root__.zig");
 const Frame = @import("Frame.zig");
+const Launch = @import("packages.zig").Packages.Launch;
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -69,13 +70,16 @@ pub const Servers = struct {
         self.version += 1;
     }
 
-    /// Starts `exe` for `lang`, as the setting `command` names it.
-    fn start(self: *Servers, io: Io, lang: Language, command: []const u8, exe: []const u8, root: []const u8, options: project_mod.Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
+    /// Starts `exe` with `arguments` for `lang`, as the setting `command`
+    /// names it.
+    fn start(self: *Servers, io: Io, lang: Language, command: []const u8, exe: []const u8, arguments: []const []const u8, root: []const u8, options: project_mod.Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
         const own_command = try self.gpa.dupe(u8, command);
         errdefer self.gpa.free(own_command);
         const own_root = try self.gpa.dupe(u8, root);
         errdefer self.gpa.free(own_root);
-        const server = try Server.start(self.gpa, io, &.{exe}, root, @tagName(lang), options);
+        const argv = try std.mem.concat(self.gpa, []const u8, &.{ &.{exe}, arguments });
+        defer self.gpa.free(argv);
+        const server = try Server.start(self.gpa, io, argv, root, @tagName(lang), options);
         self.starts += 1;
         self.running.set(lang, .{ .server = server, .command = own_command, .root = own_root, .start = self.starts });
     }
@@ -134,7 +138,8 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     for (std.enums.values(Language)) |lang| {
         // the project's, else the installed package's
         const setting = p.settings.server(lang);
-        const command = if (setting.len != 0) setting else (try fr.packages.serverFor(arena, lang)) orelse "";
+        const launch: ?Launch = if (setting.len != 0) .{ .program = setting } else try fr.packages.serverFor(arena, lang);
+        const command = if (launch) |l| l.program else "";
         if (s.running.get(lang)) |r| {
             if (!std.mem.eql(u8, r.command, command) or !std.mem.eql(u8, r.root, root)) s.stop(lang);
         }
@@ -144,7 +149,8 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         }
         if (s.running.get(lang) == null) {
             if (!anyOpen(fr, lang)) continue;
-            s.start(io, lang, command, try exePath(arena, command, root), root, fr.projects.process_options) catch |err| switch (err) {
+            const arguments = if (launch) |l| l.arguments else &.{};
+            s.start(io, lang, command, try exePath(arena, command, root), arguments, root, fr.projects.process_options) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
                     fr.setStatus("Language server not started: no thread could be started for it");
