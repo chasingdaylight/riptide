@@ -18,7 +18,7 @@ const GpuFrame = @This();
 presenter: *gpu.Presenter,
 /// What a frame draws, recorded for the presenter.
 surface: rgl.Surface,
-/// Where `writeShown` writes the image `capture` asked for.
+/// Where `writeShown` writes the frame `capture` asked for.
 shown: ?struct { io: std.Io, prefix: []const u8, n: usize } = null,
 
 /// The presenter for the window `hwnd` of `instance`; fails where Vulkan,
@@ -68,25 +68,29 @@ pub fn frame(self: *GpuFrame, gpa: Allocator, arena: Allocator, damage: *rgl.dra
     return drawn == .presented;
 }
 
-/// Writes the last frame drawn to `prefix` with `n` and `.png` after it,
-/// and asks for the next frame's image of the swap chain as presented,
-/// which `writeShown` writes with `-shown.png` after it, where the swap
-/// chain's images can be read: for checks, as `PrintWindow` leaves a swap
-/// chain out.
+/// Asks for the next frame, which `writeShown` writes to `prefix` with `n`
+/// after it: the canvas with `.png`, and the swap chain's image as presented
+/// with `-shown.png`; for checks, as `PrintWindow` leaves a swap chain out.
+/// Where the swap chain's images cannot be read, the last frame's canvas
+/// alone, at once.
 pub fn capture(self: *GpuFrame, gpa: Allocator, io: std.Io, prefix: []const u8, n: usize) !void {
-    var image = try self.presenter.readback(gpa);
-    defer image.deinit(gpa);
-    try writePng(gpa, io, &image, prefix, n, "");
-    self.presenter.captureShown() catch return;
+    self.presenter.captureShown() catch {
+        var image = try self.presenter.readback(gpa);
+        defer image.deinit(gpa);
+        return writePng(gpa, io, &image, prefix, n, "");
+    };
     self.shown = .{ .io = io, .prefix = prefix, .n = n };
 }
 
-/// After a frame: the image `capture` asked for, once presented.
+/// After a frame: what `capture` asked for, once presented.
 pub fn writeShown(self: *GpuFrame, gpa: Allocator) !void {
     const s = self.shown orelse return;
     var image = try self.presenter.takeShown(gpa) orelse return;
     defer image.deinit(gpa);
     self.shown = null;
+    var canvas = try self.presenter.readback(gpa);
+    defer canvas.deinit(gpa);
+    try writePng(gpa, s.io, &canvas, s.prefix, s.n, "");
     try writePng(gpa, s.io, &image, s.prefix, s.n, "-shown");
 }
 

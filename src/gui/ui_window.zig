@@ -42,10 +42,9 @@ const ask_close = win32.WM_APP + 1;
 /// Sent by the threads that run processes for the project when they have
 /// something for the interface.
 const wake_message = win32.WM_APP + 2;
-/// Writes the last frame drawn on the GPU to `RIPTIDE_CAPTURE` with the
-/// number `wParam` and `.png` after it, and the next frame's image as
-/// presented with `-shown.png`, for checks: `PrintWindow` leaves a swap
-/// chain out.
+/// Writes the next frame drawn on the GPU to `RIPTIDE_CAPTURE` with the
+/// number `wParam` and `.png` after it, and with `-shown.png` as presented,
+/// for checks: `PrintWindow` leaves a swap chain out.
 const capture_message = win32.WM_APP + 3;
 /// The timer of a frame a view asked for later (`Frame.redraw_in_us`).
 const redraw_timer: usize = 1;
