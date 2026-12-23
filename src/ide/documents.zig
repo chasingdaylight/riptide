@@ -33,6 +33,8 @@ pub const Document = struct {
     /// mark the lines changed since (#281).
     opened: text.Snapshot,
     saved: ?text.Snapshot = null,
+    /// Counts the times it was saved.
+    saves: u64 = 0,
 };
 
 /// What keeps a file from being read.
@@ -224,5 +226,6 @@ pub const Documents = struct {
         const saved: text.Snapshot = try .take(self.gpa, &d.buf);
         if (d.saved) |*s| s.deinit(self.gpa);
         d.saved = saved;
+        d.saves += 1;
     }
 };

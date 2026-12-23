@@ -8,7 +8,8 @@
 //! `theme_color` collection with its commands; commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
 //! Tools), with the symbol settings (#387) and the project's `win32_*`
-//! exception settings, each by its kind's name. The theme's row lists the presets and the theme files; a font
+//! exception settings, each by its kind's name, and its analysis's checks
+//! (#37). The theme's row lists the presets and the theme files; a font
 //! is a file's path or a font's name, opened again when it is set; a
 //! color is its tags and its value, a hexadecimal number with red in the
 //! high byte (`0xff8000ff`). A line edit is edited after a double click
@@ -18,6 +19,7 @@ const std = @import("std");
 const packages = @import("../packages/__root__.zig");
 const theme_commands = @import("theme_commands.zig");
 const exception_codes = @import("../debug/__root__.zig").engine.exception_codes;
+const Check = @import("../project/__root__.zig").analysis.Check;
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -55,6 +57,7 @@ const Row = union(enum) {
     auto_download,
     symbol_path,
     exception: usize,
+    analysis: Check,
     terminal_default,
     terminal_scrollback,
     terminal_profile: usize,
@@ -102,8 +105,10 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
     try rows.append(arena, .{ .heading = "Theme colors" });
     for (0..theme.colors.items.len) |i| try rows.append(arena, .{ .color = i });
     try rows.appendSlice(arena, &.{ .color_buttons, .save_name, .save_buttons });
-    // the project's exception filters after its theme
+    // the project's checks and exception filters after its theme
     if (target == .project and fr.projects.current != null) {
+        try rows.append(arena, .{ .heading = "Analysis" });
+        for (std.enums.values(Check)) |c| try rows.append(arena, .{ .analysis = c });
         try rows.append(arena, .{ .heading = "Break on Win32 exceptions" });
         for (0..exception_codes.kinds.len) |i| try rows.append(arena, .{ .exception = i });
     }
@@ -235,6 +240,7 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
         },
         .exception => |i| return exceptionRow(fr, s, i),
+        .analysis => |c| return analysisRow(fr, s, c),
         .terminal_default => {
             try nameCell(s, "Default Terminal Profile");
             _ = try s.setNext(.pref_width, .pct(1, 0));
@@ -335,6 +341,28 @@ fn exceptionRow(fr: *Frame, s: *core.State, i: usize) core.Error!Outcome {
     const sig = try widgets.toggleSwitch(s, on, try s.buildArena().print("###{s}{s}", .{ exception_codes.setting_prefix, k.name }));
     if (sig.pressed()) {
         filters.setValue(i, !on);
+        if (fr.io) |io| p.saveSettings(io) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),
+        };
+    }
+    return .{ .pressed = sig.pressed() };
+}
+
+/// Whether the check `c` of the analysis runs (#37); a change is written
+/// to the project's settings.
+fn analysisRow(fr: *Frame, s: *core.State, c: Check) core.Error!Outcome {
+    const p = if (fr.projects.current) |*p| p else return .{};
+    try nameCell(s, switch (c) {
+        .ast_check => "Zig: ast-check",
+        .check_build => "Zig: Check Build",
+        .clang_tidy => "C: clang-tidy",
+        .clang_analyzer => "C: Clang Static Analyzer",
+    });
+    const on = p.settings.analysis.contains(c);
+    const sig = try widgets.toggleSwitch(s, on, try s.buildArena().print("###{t}", .{c}));
+    if (sig.pressed()) {
+        p.settings.analysis.setPresent(c, !on);
         if (fr.io) |io| p.saveSettings(io) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),

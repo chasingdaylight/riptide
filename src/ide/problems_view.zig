@@ -90,7 +90,7 @@ fn row(s: *core.State, fr: *Frame, p: problems.Problem, selected: bool, tab_id: 
     _ = try ui.widgets.label(s, @tagName(p.severity));
     _ = try s.setNextTag("weak");
     _ = try ui.widgets.label(s, try arena.print("{s}:{d}:{d}", .{ shortPath(fr, p.path), p.line, p.column }));
-    _ = try ui.widgets.label(s, p.message);
+    _ = try ui.widgets.label(s, if (p.source.len == 0) p.message else try arena.print("{s} [{s}]", .{ p.message, p.source }));
     return s.signalFromBox(box);
 }
 
