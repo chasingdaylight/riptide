@@ -88,6 +88,25 @@ test "core: a hovered box's hot animation rises and falls" {
     }
 }
 
+test "core: a hot animation that falls settles at 0 and stays there" {
+    var h: Harness = .init(null);
+    defer h.deinit();
+    var box: *core.Box = undefined;
+    try h.moveMouse(50, 15);
+    for (0..40) |i| {
+        if (i == 20) try h.moveMouse(300, 200);
+        const ui = try h.begin();
+        _ = try ui.setNext(.pref_width, .px(100, 1));
+        _ = try ui.setNext(.pref_height, .px(30, 1));
+        box = try ui.buildBoxFromString(flag.clickable, "button");
+        _ = ui.signalFromBox(box);
+        try h.end();
+        if (i == 19) try testing.expectEqual(@as(f32, 1), box.hot_t);
+    }
+    try testing.expectEqual(@as(f32, 0), box.hot_t);
+    try testing.expect(!h.state.animating());
+}
+
 test "core: scrolling moves the view's target, and the view after it" {
     var h: Harness = .init(null);
     defer h.deinit();
