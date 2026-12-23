@@ -1,7 +1,8 @@
-//! `riptide ui`: a window whose whole client area the interface draws,
-//! each frame, on rgl's software surface; it shows the IDE's window frame
-//! (`src/ide`). Frames run in `WM_PAINT`, for input, a resize or an animation;
-//! between them the loop sleeps in `GetMessageW`.
+//! `riptide ui`: a window whose whole client area the interface draws on
+//! rgl's software surface; it shows the IDE's window frame (`src/ide`).
+//! Frames run in `WM_PAINT`, for input, a resize or an animation, and draw
+//! and present only what changed; between them the loop sleeps in
+//! `GetMessageW`.
 //!
 //! The message handling follows `w32_wm_wnd_proc`
 //! (`src/win32/window_manager/win32_window_manager.c`), commit d33d0a49 of
@@ -64,6 +65,8 @@ const Window = struct {
     surface: rgl.Surface,
     /// The surface's pixels blue first, for GDI.
     bgra: []u8 = &.{},
+    /// What of the surface the last frame drew, so that the next draws only what changed.
+    damage: rgl.drawlist.Damage = .empty,
     cursor: core.wm.Cursor = .pointer,
     qpc_per_s: u64,
     /// The forms' design surfaces, once the window is made
@@ -159,6 +162,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     };
     defer {
         window.surface.deinit(gpa);
+        window.damage.deinit(gpa);
         gpa.free(window.bgra);
         window.frame_arena.deinit();
         window.input.deinit();
@@ -296,11 +300,14 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
 /// Builds, draws and presents a frame; asks for another while something moves.
 fn frame(hwnd: win32.HWND) !void {
     var ps: win32.PAINTSTRUCT = undefined;
-    const hdc = win32.BeginPaint(hwnd, &ps) orelse return;
+    _ = win32.BeginPaint(hwnd, &ps) orelse return;
     defer {
         _ = win32.EndPaint(hwnd, &ps);
         _ = win32.DwmFlush();
     }
+    // not the painting one, which draws only where Windows marked
+    const hdc = win32.GetDC(hwnd) orelse return;
+    defer _ = win32.ReleaseDC(hwnd, hdc);
     var client: win32.RECT = undefined;
     _ = win32.GetClientRect(hwnd, &client);
     const width: u32 = @intCast(@max(client.right, 0));
@@ -357,8 +364,17 @@ fn frame(hwnd: win32.HWND) !void {
     const arena = w.frame_arena.allocator();
     var bucket: rgl.drawlist.Bucket = .empty;
     try ui.paint.drawUi(&w.state, arena, &bucket, paint_settings);
-    try rgl.drawlist.submit(arena, surface, &bucket);
-    try present.drawImage(hdc, 0, 0, &surface.impl.sw.target, w.bgra);
+    const drawn = try w.damage.submit(w.gpa, arena, surface, &bucket, .blank);
+    // what changed, and what Windows asks to have painted again
+    const asked: rgl.rect.PixelBox = .{
+        .x0 = @intCast(std.math.clamp(ps.rcPaint.left, 0, client.right)),
+        .y0 = @intCast(std.math.clamp(ps.rcPaint.top, 0, client.bottom)),
+        .x1 = @intCast(std.math.clamp(ps.rcPaint.right, 0, client.right)),
+        .y1 = @intCast(std.math.clamp(ps.rcPaint.bottom, 0, client.bottom)),
+    };
+    var part = drawn orelse asked;
+    if (asked.x0 < asked.x1 and asked.y0 < asked.y1) part = part.unite(asked);
+    try present.drawPart(hdc, 0, 0, &surface.impl.sw.target, w.bgra, part);
 
     if (w.state.output.cursor) |c| if (c != w.cursor) {
         w.cursor = c;
@@ -446,8 +462,10 @@ fn push(ev: core.Event) void {
     };
 }
 
+/// Asks for a frame: a `WM_PAINT` with nothing marked to paint again, as
+/// the frame presents what it changed and whatever Windows marks.
 fn redraw(hwnd: win32.HWND) void {
-    _ = win32.InvalidateRect(hwnd, null, 0);
+    _ = win32.RedrawWindow(hwnd, null, null, win32.RDW_INTERNALPAINT);
 }
 
 /// Asks for `WM_MOUSELEAVE` while the real cursor is over the window; a

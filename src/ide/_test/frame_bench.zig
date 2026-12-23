@@ -6,7 +6,10 @@
 //! best, median and worst draw (the best is the least disturbed by other
 //! work on the machine), and a hash of each scene's pixels, are written to
 //! `.zig-cache/tmp/frame-bench.txt`, each scene's last frame as a PNG
-//! beside it.
+//! beside it. Then the frames as the window draws them, through
+//! `rgl.drawlist.Damage`: while one small thing changes each frame (see
+//! `change`), and idle, with the box around what each frame drew; the
+//! last such frame must have the pixels of a full draw.
 
 const std = @import("std");
 const sysinfo = @import("builtin");
@@ -29,6 +32,25 @@ const default_frames = 100;
 const out_dir = ".zig-cache/tmp";
 
 const Scene = enum { text, palette, menu, designer, watch };
+
+/// One small change for frame `i` of a scene's changing frames, back and
+/// forth: the caret in the text tab, the selection in the palette, the
+/// hovered item of the menu, else the hovered menu of the menu bar.
+fn change(f: *Fixture, scene: Scene, i: usize) !void {
+    const there = i % 2 == 0;
+    switch (scene) {
+        .text, .palette => {
+            const k: core.wm.Key = switch (scene) {
+                .text => if (there) .right else .left,
+                else => if (there) .down else .up,
+            };
+            try f.h.push(.{ .kind = .press, .key = k });
+            try f.h.push(.{ .kind = .release, .key = k });
+        },
+        .menu => try f.h.moveMouse(100, if (there) 94 else 127),
+        .designer, .watch => try f.h.moveMouse(if (there) 69 else 265, 16),
+    }
+}
 
 /// The stages of a frame, in nanoseconds.
 const Stage = enum { build, paint, draw, draw_no_blur };
@@ -115,6 +137,46 @@ fn run(w: *std.Io.Writer, scene: Scene, frames: usize) !void {
     }
     const pixels = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(surface.impl.sw.target.data));
     try w.print(" {d:>9} {d:>6} {x:0>16}\n", .{ instances, blurs, pixels });
+    try runDamaged(w, &f, scene, frames, times.getPtr(.draw).*);
+}
+
+/// The frames of `f` drawn as the window draws them, each frame's whole
+/// time (build, paint, draw) in `t`: while something changes, then idle.
+fn runDamaged(w: *std.Io.Writer, f: *Fixture, scene: Scene, frames: usize, t: []u64) !void {
+    const gpa = testing.allocator;
+    var surface: rgl.Surface = try .init(gpa, @intFromFloat(size.x), @intFromFloat(size.y), .{ .sw = .{} });
+    defer surface.deinit(gpa);
+    var damage: rgl.drawlist.Damage = .empty;
+    defer damage.deinit(gpa);
+    var arena_state: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena_state.deinit();
+    for ([_]bool{ true, false }) |changing| {
+        var area: u64 = 0;
+        for (0..frames + warm_frames) |i| {
+            if (changing) try change(f, scene, i);
+            _ = arena_state.reset(.retain_capacity);
+            const arena = arena_state.allocator();
+            const t0 = now();
+            try f.step();
+            var bucket: rgl.drawlist.Bucket = .empty;
+            try paint.drawUi(&f.h.state, arena, &bucket, .{});
+            const drawn = try damage.submit(gpa, arena, &surface, &bucket, .blank);
+            // the first frames draw all, and idle ones settle first
+            if (i < warm_frames) continue;
+            t[i - warm_frames] = now() - t0;
+            if (drawn) |d| area += @as(u64, d.x1 - d.x0) * (d.y1 - d.y0);
+        }
+        std.mem.sort(u64, t, {}, std.sort.asc(u64));
+        try w.print("    {s:<9} frame: best {d:.2} median {d:.2} worst {d:.2} ms, a box of {d} pixels drawn a frame\n", .{ if (changing) "changing" else "idle", ms(t[0]), ms(median(t)), ms(t[t.len - 1]), area / frames });
+    }
+    // the pixels a full draw gives
+    _ = arena_state.reset(.retain_capacity);
+    var bucket: rgl.drawlist.Bucket = .empty;
+    try paint.drawUi(&f.h.state, arena_state.allocator(), &bucket, .{});
+    var full: rgl.Surface = try .init(gpa, @intFromFloat(size.x), @intFromFloat(size.y), .{ .sw = .{ .fill = .blank } });
+    defer full.deinit(gpa);
+    try rgl.drawlist.submit(arena_state.allocator(), &full, &bucket);
+    try testing.expectEqualSlices(rgl.color.RGBA, full.impl.sw.target.data, surface.impl.sw.target.data);
 }
 
 /// Opens what `scene` shows; `dir` is a folder for a project.
