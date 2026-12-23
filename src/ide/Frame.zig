@@ -37,6 +37,7 @@ const language_servers = @import("language_servers.zig");
 const new_project_mod = @import("new_project.zig");
 const tests_view = @import("tests_view.zig");
 const line_commands = @import("line_commands.zig");
+const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
@@ -430,6 +431,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try line_commands.run(self, kind, c.regs.tab);
             continue;
         }
+        if (std.meta.stringToEnum(cursor_commands.Kind, c.name)) |kind| {
+            try cursor_commands.run(self, kind, c.regs.tab);
+            continue;
+        }
         if (std.mem.eql(u8, c.name, "toggle_blame")) {
             try git_blame.toggle(self, c.regs.tab);
             continue;
@@ -546,6 +551,8 @@ fn runDesignCommand(self: *Frame, kind: design_commands.Kind, id: panels.Panel.I
         .view_designer => try file_tabs.switchView(self, id, .designer, arena),
         .new_form => try file_tabs.newForm(self, path, arena),
         .save_as => if (self.commandDesignTab(id)) |t| try file_tabs.saveAs(self, t, path, arena),
+        // in a text tab, the lines are copied as Duplicate Lines copies them (#300)
+        .duplicate => if (self.textTab(id) != null) try line_commands.run(self, .duplicate_lines, id) else if (self.commandDesign(id)) |d| try design_commands.run(d, kind),
         else => if (self.commandDesign(id)) |d| try design_commands.run(d, kind),
     }
 }

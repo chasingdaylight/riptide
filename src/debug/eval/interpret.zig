@@ -75,6 +75,30 @@ fn shift(comptime T: type, left: bool, x: T, by: T) T {
     return if (left) x << s else x >> s;
 }
 
+/// `a / b`, or `a % b` where `rem`, of the signed integers of `size`
+/// bytes in the low bytes of `a` and `b`, truncated toward zero as in C
+/// and sign-extended (emanspeaks, #326; the reference divides them as
+/// unsigned). `b` is not zero.
+fn divSigned(size: u64, a: u64, b: u64, rem: bool) u64 {
+    return switch (size) {
+        1 => divSignedAs(i8, a, b, rem),
+        2 => divSignedAs(i16, a, b, rem),
+        4 => divSignedAs(i32, a, b, rem),
+        else => divSignedAs(i64, a, b, rem),
+    };
+}
+
+fn divSignedAs(comptime T: type, a: u64, b: u64, rem: bool) u64 {
+    const U = @Int(.unsigned, @bitSizeOf(T));
+    const x: T = @bitCast(@as(U, @truncate(a)));
+    const y: T = @bitCast(@as(U, @truncate(b)));
+    // the minimum over -1 wraps, where the processor would fault
+    const q: T = if (y == -1) 0 -% x else @divTrunc(x, y);
+    const r: T = if (y == -1) 0 else @rem(x, y);
+    const out: i64 = if (rem) r else q;
+    return @bitCast(out);
+}
+
 /// `e_select_interpret_ctx`: `ctx` selected, its frame base that of the
 /// procedure at `ip_voff` of `primary_rdi`, or null where that does not
 /// evaluate.
@@ -242,13 +266,12 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
                     }
                     nval.float64 = f64v(svals[0]) / f64v(svals[1]);
                 },
-                // the reference divides signed values as unsigned ones
                 .u, .s => {
                     if (svals[1].int == 0) {
                         result.code = .divide_by_zero;
                         break :run;
                     }
-                    nval.int = svals[0].int / svals[1].int;
+                    nval.int = if (type_group == .s) divSigned(op_size, svals[0].int, svals[1].int, false) else svals[0].int / svals[1].int;
                 },
                 else => {
                     result.code = .bad_op_types;
@@ -261,7 +284,7 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
                     break :run;
                 }
                 // a zero divisor leaves zero, as in the reference
-                if (svals[1].int != 0) nval.int = svals[0].int % svals[1].int;
+                if (svals[1].int != 0) nval.int = if (type_group == .s) divSigned(op_size, svals[0].int, svals[1].int, true) else svals[0].int % svals[1].int;
             },
             .lshift, .rshift => {
                 const left = op == .lshift;
@@ -376,13 +399,10 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
                 break :run;
             },
             .swap => {
-                // as in the reference: the pair was already popped, so this
-                // swaps the two values below it and pushes nothing back
-                if (stack_count < 2) {
-                    result.code = .insufficient_stack_space;
-                    break :run;
-                }
-                std.mem.swap(Value, &stack[stack_count - 2], &stack[stack_count - 1]);
+                // the popped pair pushed back exchanged (emanspeaks, #326;
+                // the reference swaps the two values below it)
+                std.mem.swap(Value, &svals[0], &svals[1]);
+                stack_count += 2;
             },
             .push_cfa => nval.int = c.interp.cfa,
             else => {},

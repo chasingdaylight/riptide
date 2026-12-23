@@ -31,8 +31,6 @@ pub const entries = [_]Entry{
     e("prev_panel", .comma, ctrl | shift),
     e("focus_panel_right", .right, ctrl | alt),
     e("focus_panel_left", .left, ctrl | alt),
-    e("focus_panel_up", .up, ctrl | alt),
-    e("focus_panel_down", .down, ctrl | alt),
     // panel removal
     e("close_panel", .p, ctrl | shift | alt),
     // panel tab
@@ -43,8 +41,6 @@ pub const entries = [_]Entry{
     e("move_tab_right", .page_down, ctrl | shift),
     e("move_tab_left", .page_up, ctrl | shift),
     e("close_tab", .w, ctrl),
-    e("tab_bar_top", .up, ctrl | shift | alt),
-    e("tab_bar_bottom", .down, ctrl | shift | alt),
     e("tab_settings", .t, ctrl | alt),
     // meta controls
     e("accept", .@"return", 0),
@@ -132,7 +128,6 @@ pub const entries = [_]Entry{
     e("search", .f, ctrl),
     e("search", .slash, 0),
     e("search_backwards", .r, ctrl),
-    e("search_backwards", .slash, ctrl),
     e("find_next", .f3, 0),
     e("find_prev", .f3, shift),
     e("replace", .h, ctrl),
@@ -155,4 +150,14 @@ pub const entries = [_]Entry{
     e("move_lines_down", .down, alt),
     e("upper_case", .u, ctrl | shift),
     e("lower_case", .u, ctrl),
+    // emanspeaks's (#300, #308): VS Code's, in place of the reference's focus_panel_up
+    // and focus_panel_down (Ctrl+Alt+Up, Down), tab_bar_top and tab_bar_bottom
+    // (Ctrl+Shift+Alt+Up, Down) and search_backwards's Ctrl+/
+    e("toggle_comment", .slash, ctrl),
+    e("add_cursor_above", .up, ctrl | alt),
+    e("add_cursor_below", .down, ctrl | alt),
+    e("column_select_up", .up, ctrl | shift | alt),
+    e("column_select_down", .down, ctrl | shift | alt),
+    e("column_select_left", .left, ctrl | shift | alt),
+    e("column_select_right", .right, ctrl | shift | alt),
 };
