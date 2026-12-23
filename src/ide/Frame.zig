@@ -88,7 +88,8 @@ pub const main_font_path = "C:\\Windows\\Fonts\\segoeui.ttf";
 pub const code_font_path = "C:\\Windows\\Fonts\\consola.ttf";
 
 /// `icons` is the icon font of `ui.icons`, null where none was opened (tests).
-pub const Fonts = struct { main: font.Tag, code: font.Tag, icons: ?font.Tag = null };
+/// The faces beside the main font are for Markdown (#524).
+pub const Fonts = struct { main: font.Tag, code: font.Tag, icons: ?font.Tag = null, strong: ?font.Tag = null, emphasis: ?font.Tag = null, strong_emphasis: ?font.Tag = null };
 
 /// Shows the file `path` in a tab (`file_tabs.openFile`).
 pub const openFile = file_tabs.openFile;
@@ -750,6 +751,10 @@ fn openFonts(self: *Frame, s: *State) Allocator.Error!void {
     };
     self.fonts.main = opened.main;
     self.fonts.code = opened.code;
+    const faces = try font_settings_mod.faces(s.buildArena(), cache, io, opened.main);
+    self.fonts.strong = faces.strong;
+    self.fonts.emphasis = faces.emphasis;
+    self.fonts.strong_emphasis = faces.strong_emphasis;
     if (opened.failed) |p| self.setStatus(try s.buildArena().print("The font {s} could not be read; the default is used", .{p}));
 }
 

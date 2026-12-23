@@ -41,6 +41,18 @@ test "ide code colors: names, and a C file's spans" {
     try testing.expect(code_colors.highlighter(try docs.adopt("a.txt", try testing.allocator.dupe(u8, "x"))) == null);
 }
 
+test "ide code colors: a Markdown fence's code" {
+    var queries: @import("../../syntax/__root__.zig").Queries = .init(testing.allocator);
+    defer queries.deinit();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const spans = try code_colors.ofText(arena.allocator(), &queries, "zig", "const x = 1;");
+    try testing.expectEqual(editor.CodeColor.keyword, colorAt(spans, 0) orelse return error.NoColor);
+    try testing.expectEqual(editor.CodeColor.numeric, colorAt(spans, 10) orelse return error.NoColor);
+    try testing.expectEqual(0, (try code_colors.ofText(arena.allocator(), &queries, "python", "x = 1")).len);
+    try testing.expectEqual(0, (try code_colors.ofText(arena.allocator(), &queries, "", "x")).len);
+}
+
 test "ide code colors: Return indents a Zig block by its grammar" {
     var docs: documents.Documents = .init(testing.allocator);
     defer docs.deinit();

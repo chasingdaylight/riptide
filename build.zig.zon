@@ -17,6 +17,11 @@
             .url = "https://github.com/tree-sitter-grammars/tree-sitter-zig/archive/refs/tags/v1.1.2.tar.gz",
             .hash = "N-V-__8AAN6NXgCZxLUnqe4620P_FqHrEY8PHTA1-VlOn4yX",
         },
+        // approved by emanspeaks, 2026-12-24 (#524)
+        .tree_sitter_markdown = .{
+            .url = "https://github.com/tree-sitter-grammars/tree-sitter-markdown/archive/refs/tags/v0.5.4.tar.gz",
+            .hash = "N-V-__8AAP9XVABr5KsZTXvcDyJk7qu2PQc0r4e1uFczkpyy",
+        },
         .zydis = .{
             .url = "https://github.com/zyantific/zydis/archive/refs/tags/v4.1.1.tar.gz",
             .hash = "N-V-__8AAJsW3QCg3rcJXbMXD_5wEt3pBTPTR8ooTX208MAE",

@@ -10,6 +10,7 @@ pub const again = @import("again.zig");
 pub const attach = @import("attach.zig");
 pub const attachments = @import("attachments.zig");
 pub const logins = @import("logins.zig");
+pub const markdown = @import("markdown.zig");
 pub const options = @import("options.zig");
 pub const files = @import("files.zig");
 pub const rows = @import("rows.zig");
@@ -27,6 +28,7 @@ test {
     _ = attachments;
     _ = files;
     _ = logins;
+    _ = markdown;
     _ = options;
     _ = rows;
     _ = shell;

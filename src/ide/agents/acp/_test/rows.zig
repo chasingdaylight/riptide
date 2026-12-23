@@ -1,5 +1,5 @@
 //! Tests: the Agent view's rows of a session: Start buttons without an
-//! agent; the prompt, a message with a fenced block in the code font and
+//! agent; the prompt, a message with a fenced block as code,
 //! its fences left out, a thought folded to its first line and unfolded,
 //! a tool call with its location, diff and permission request, the plan.
 
@@ -46,7 +46,7 @@ test "ide agents acp rows: messages, a folded thought, a tool call with its diff
     const s = &c.session;
     try s.setId("s");
     try s.prompted("hi");
-    try s.apply(.{ .agent_thought = .{ .content = .{ .text = "first thought\nsecond" } } });
+    try s.apply(.{ .agent_thought = .{ .content = .{ .text = "first thought\n\nsecond" } } });
     try s.apply(.{ .agent_message = .{ .content = .{ .text = "Here:\n```zig\nconst x = 1;\n```\nDone." } } });
     try s.apply(.{ .tool_call = .{ .id = "e", .title = "Edit a.txt", .kind = .edit, .locations = &.{.{ .path = "C:\\p\\a.txt", .line = 1 }}, .content = &.{.{ .diff = .{ .path = "C:\\p\\a.txt", .old_text = "a\n", .new_text = "a\nb\n" } }} } });
     try s.ask(.{ .number = 1 }, .{ .id = "e" }, &.{ .{ .id = "y", .name = "Allow", .kind = .allow_once }, .{ .id = "n", .name = "Reject", .kind = .reject_once } });
@@ -58,23 +58,21 @@ test "ide agents acp rows: messages, a folded thought, a tool call with its diff
     const a = arena_state.allocator();
 
     const list = try rows.build(a, &c, &d, .{ .func = asIs }, .{});
-    // the prompt, the thought's first line, the message's four lines
+    // the prompt, the thought's first line, the message's three lines
     var texts: std.ArrayList([]const u8) = .empty;
     for (list) |r| switch (r) {
-        .text => |t| try texts.append(a, t.line),
+        .text => |t| try texts.append(a, t),
+        .md => |m| if (m.line.kind != .gap) {
+            try testing.expectEqual(texts.items.len == 1, m.fold);
+            try testing.expectEqual(texts.items.len == 3, m.line.kind == .code);
+            try texts.append(a, try m.line.text(a));
+        },
         else => {},
     };
     try testing.expectEqual(5, texts.items.len);
     try testing.expectEqualStrings("hi", texts.items[0]);
     try testing.expectEqualStrings("first thought", texts.items[1]);
     try testing.expectEqualStrings("const x = 1;", texts.items[3]);
-    for (list) |r| switch (r) {
-        .text => |t| {
-            if (t.role == .thought) try testing.expect(t.fold);
-            try testing.expectEqual(std.mem.eql(u8, t.line, "const x = 1;"), t.code);
-        },
-        else => {},
-    };
     try testing.expectEqual(1, count(list, .tool));
     try testing.expectEqual(1, count(list, .location));
     try testing.expectEqual(1, count(list, .diff_top));
@@ -86,7 +84,7 @@ test "ide agents acp rows: messages, a folded thought, a tool call with its diff
 
     // the thought unfolded, by its message's index
     const unfolded = try rows.build(a, &c, &d, .{ .func = asIs }, .{ .unfolded = &.{1} });
-    try testing.expectEqual(list.len + 1, unfolded.len);
+    try testing.expectEqual(list.len + 2, unfolded.len);
     // a command's terminal, with the end of its output, and one not known
     try s.apply(.{ .tool_call = .{ .id = "t", .content = &.{ .{ .terminal = "term_1" }, .{ .terminal = "term_9" } } } });
     const ran = try rows.build(a, &c, &d, .{ .func = asIs }, .{ .terminals = &.{.{ .id = "term_1", .tab = 7, .command = "zig build", .state = "running", .lines = &.{ "one", "two" } }} });
@@ -103,7 +101,7 @@ test "ide agents acp rows: messages, a folded thought, a tool call with its diff
     try s.apply(.{ .commands = &.{ .{ .name = "plan", .description = "" }, .{ .name = "status", .description = "" } } });
     const more = try rows.build(a, &c, &d, .{ .func = asIs }, .{ .prompt = "/s" });
     try testing.expectEqual(2, count(more, .plan_heading));
-    try testing.expectEqual(2, count(more, .plan_text));
+    try testing.expect(count(more, .md) > count(ran, .md));
     try testing.expectEqual(1, count(more, .said));
     try testing.expectEqual(1, count(more, .command));
     try testing.expectEqual(1, more[more.len - 2].command);

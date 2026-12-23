@@ -13,7 +13,7 @@
 //! as the command, and `kill COMMAND ARGS...` kills it first; `servers`
 //! says the MCP servers it was given; `/status` gives the session a title, its usage, a notice
 //! and a plan in Markdown, and `/forget` removes that plan (both are its
-//! slash commands); `mode` changes its mode by itself; a
+//! slash commands); `mode` changes its mode by itself; `markdown` says one of everything Markdown has; a
 //! prompt with blocks other than text is answered with a line for each of
 //! those (its type, name and URI, and the text of an embedded file or the
 //! type of an image); anything else with a message in
@@ -31,6 +31,43 @@ const jsonrpc = rstd.lsp.jsonrpc;
 const types = rstd.acp.types;
 
 const added = "a line the fake agent added\n";
+
+/// What `markdown` says, with all the Agent view draws.
+const markdown =
+    \\# A heading
+    \\
+    \\A paragraph long enough to be broken at its words, with **strong**, *emphasis*,
+    \\***both***, ~~struck out~~, `inline code` and [a link](https://ziglang.org), which goes on
+    \\until it is wider than the view that shows it.
+    \\
+    \\## Lists
+    \\
+    \\1. first
+    \\2. second, with a list:
+    \\   - inner *one*
+    \\   - [x] done
+    \\
+    \\> A quote, `quoted`.
+    \\
+    \\```zig
+    \\pub fn main() void {
+    \\    return; // the end
+    \\}
+    \\```
+    \\
+    \\```python
+    \\print("no grammar")
+    \\```
+    \\
+    \\| Name | Value |
+    \\| --- | --- |
+    \\| one | 1 |
+    \\| second | 22 |
+    \\
+    \\---
+    \\
+    \\The end, 1 &lt; 2.
+;
 
 /// A select's choice and an option, as the protocol writes them.
 const Choice = struct { value: []const u8, name: []const u8, description: ?[]const u8 = null };
@@ -288,6 +325,10 @@ const Agent = struct {
         if (std.mem.eql(u8, first, "/forget")) {
             try self.update(.{ .sessionUpdate = "plan_removed", .planId = "notes" });
             try self.update(.{ .sessionUpdate = "session_info_update", .title = null });
+            return self.end("end_turn");
+        }
+        if (std.mem.eql(u8, first, "markdown")) {
+            try self.say(markdown);
             return self.end("end_turn");
         }
         if (std.mem.eql(u8, first, "servers")) {

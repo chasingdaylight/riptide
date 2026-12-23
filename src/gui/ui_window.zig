@@ -122,7 +122,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     defer if (debug_job) |j| j.close();
     var frame_ui: ide.Frame = undefined;
     const icon_font = try ui.icons.open(&cache);
-    try frame_ui.init(gpa, .{ .main = opened.main, .code = opened.code, .icons = icon_font }, user);
+    const faces = try ide.font_settings.faces(user_arena.allocator(), &cache, io, opened.main);
+    try frame_ui.init(gpa, .{ .main = opened.main, .code = opened.code, .icons = icon_font, .strong = faces.strong, .emphasis = faces.emphasis, .strong_emphasis = faces.strong_emphasis }, user);
     defer frame_ui.deinit();
     frame_ui.io = io;
     frame_ui.user_path = user_path;

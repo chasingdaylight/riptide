@@ -190,6 +190,18 @@ test "ide themes: the user file keeps the theme, the user's colors and the fonts
     try testing.expectEqualStrings("C:\\Fonts\\a.ttf", back.font_settings.main_font);
 }
 
+test "ide themes: the files of a font's other faces" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // cspell:ignore segoeuib
+    try testing.expectEqualStrings("C:\\F\\segoeuib.ttf", try font_settings.faceFile(a, "C:\\F\\segoeui.ttf", "b") orelse return error.NoFile);
+    try testing.expectEqualStrings("C:\\F\\Plex-Bold.ttf", try font_settings.faceFile(a, "C:\\F\\Plex-Regular.ttf", "-Bold") orelse return error.NoFile);
+    try testing.expect(try font_settings.faceFile(a, "C:\\F\\segoeui.ttf", "-Bold") == null);
+    try testing.expect(try font_settings.faceFile(a, "C:\\F\\Plex-Regular.ttf", "b") == null);
+    try testing.expect(try font_settings.faceFile(a, "", "b") == null);
+}
+
 test "ide themes: main_font and code_font name the two fonts; none, the defaults" {
     var s = try font_settings.read(testing.allocator, "code_font: \"D:\\\\c.ttf\"\n");
     defer s.deinit();

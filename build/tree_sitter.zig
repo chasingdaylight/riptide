@@ -1,4 +1,4 @@
-//! tree-sitter and its C and Zig grammars (build.zig.zon pins them), built
+//! tree-sitter and its C, Zig and Markdown grammars (build.zig.zon pins them), built
 //! from their C sources; their own build scripts are not used
 
 const std = @import("std");
@@ -22,6 +22,11 @@ pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
         const grammar = b.dependency(name, .{});
         // neither grammar has an external scanner (src/scanner.c)
         lib_mod.addCSourceFile(.{ .file = grammar.path("src/parser.c"), .flags = c_flags });
+    }
+    // Markdown is two grammars, its blocks and what a paragraph has
+    const markdown = b.dependency("tree_sitter_markdown", .{});
+    for ([_][]const u8{ "tree-sitter-markdown", "tree-sitter-markdown-inline" }) |dir| {
+        for ([_][]const u8{ "parser.c", "scanner.c" }) |file| lib_mod.addCSourceFile(.{ .file = markdown.path(b.fmt("{s}/src/{s}", .{ dir, file })), .flags = c_flags });
     }
     commands.addModule(lib_mod);
     const lib = b.addLibrary(.{ .name = "tree-sitter", .root_module = lib_mod });
