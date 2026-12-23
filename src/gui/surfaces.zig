@@ -46,7 +46,7 @@ pub fn deinit(self: *Surfaces) void {
 /// Places the surfaces where the frame's last build showed their forms,
 /// shows what the forms' designs changed, and hides the others.
 pub fn place(self: *Surfaces, frame: *const ide.Frame, s: *const ui.core.State) Allocator.Error!void {
-    const covered = frame.lister.open or frame.panel_frame.drag.isActive() or ide.popup.asking(frame) != null;
+    const covered = frame.lister.open or frame.panel_frame.drag.isActive() or ide.popup.open(frame);
     var cuts: [2]win32.RECT = undefined;
     var n: usize = 0;
     const floating = [_]struct { open: bool, box: ?*ui.core.Box }{

@@ -25,7 +25,12 @@ pub fn validName(name: []const u8) bool {
 /// The text of the theme file `name`, none when it cannot be read.
 pub fn load(arena: Allocator, io: Io, dir: []const u8, name: []const u8) Allocator.Error!?[]const u8 {
     if (!validName(name)) return null;
-    const p = try path.join(arena, &.{ dir, name });
+    return read(arena, io, try path.join(arena, &.{ dir, name }));
+}
+
+/// The text of the theme file at `p`, a theme package's; none when it
+/// cannot be read.
+pub fn read(arena: Allocator, io: Io, p: []const u8) Allocator.Error!?[]const u8 {
     return Io.Dir.cwd().readFileAlloc(io, p, arena, .limited(1 << 20)) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         else => null,

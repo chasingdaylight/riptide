@@ -57,6 +57,7 @@ pub fn build(ctx: Context) core.Error!void {
         focused = s.isFocusActive();
         if (focused) {
             fr.last_design_tab = ctx.tab.id;
+            fr.undo_tree_design = true;
             fr.last_text_panel = ctx.tab.panel.id;
             if (query_focused) fr.text_edit_mode = true;
         }

@@ -1,40 +1,26 @@
-//! The icon font: one composite font of the sets of `table.zig`, built
-//! into the program, which draws each icon's letter with its glyph, as the
-//! RAD Debugger's `icons.ttf` draws its letters (`RD_FontSlot_Icons`).
+//! The icon font: RIPTIDE's own, which the build makes from `icons.zon`
+//! and the program embeds; it draws each icon's letter with its glyph, as
+//! the RAD Debugger's `icons.ttf` draws its letters (`RD_FontSlot_Icons`).
 
-const std = @import("std");
 const fnt = @import("rstd").rgl.font.cache;
-const files = @import("icon_fonts");
+const made = @import("icon_font");
 const core = @import("../core/__root__.zig");
 const table = @import("table.zig");
 const widgets = @import("widgets.zig");
 
-pub const Set = table.Set;
 pub const Kind = table.Kind;
 pub const Icon = table.Icon;
 pub const icons = table.icons;
 
-pub const Error = fnt.CompositeError;
+pub const Error = fnt.Face.Error;
 
-/// The bytes of `set`'s font.
-pub fn fontData(set: Set) []const u8 {
-    return switch (set) {
-        .codicons => files.codicons,
-        .font_awesome_4 => files.font_awesome_4,
-        .elusive_icons => files.elusive_icons,
-        .phosphor => files.phosphor,
-        .material_design_icons_7 => files.material_design_icons_7,
-    };
-}
+/// The icon font's bytes, and its license list (`licenses/icons.txt`).
+pub const font_data = made.font;
+pub const license = made.license;
 
-/// The icon font in `cache`: Codicons, with each icon's letter drawn by
-/// its glyph in its set's font.
+/// The icon font in `cache`.
 pub fn open(cache: *fnt.Cache) Error!fnt.Tag {
-    var tags: std.EnumArray(Set, fnt.Tag) = undefined;
-    for (std.enums.values(Set)) |set| tags.set(set, try cache.tagFromData(fontData(set)));
-    var mappings: [icons.values.len]fnt.Mapping = undefined;
-    for (&mappings, icons.values) |*m, icon| m.* = .{ .codepoint = icon.letter[0], .font = tags.get(icon.set), .source = icon.codepoint };
-    return cache.tagFromComposite(tags.get(.codicons), &mappings);
+    return cache.tagFromData(font_data);
 }
 
 pub const text = widgets.text;

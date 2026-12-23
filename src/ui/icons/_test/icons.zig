@@ -1,9 +1,12 @@
-//! Tests: the icon table names glyphs its fonts have, one letter each, and
-//! the icon font draws them all at one size, centered on one line.
+//! Tests: one letter for each icon, the list names a glyph for each, the
+//! icon font made from it draws them all inside the em box, and its
+//! license list is the one in `licenses/`.
 
 const std = @import("std");
 const rstd = @import("rstd");
 const icons = @import("../__root__.zig");
+const made = @import("icon_font");
+const list: rstd.rgl.font.iconfont.List = @import("../icons.zon");
 
 const fnt = rstd.rgl.font.cache;
 const Sfnt = rstd.rgl.font.sfnt.Sfnt;
@@ -20,20 +23,34 @@ test "icons: each letter is one ASCII character, used once" {
     }
 }
 
-test "icons: each glyph is in its set's font" {
-    for (std.enums.values(icons.Set)) |set| {
-        const sfnt = try Sfnt.init(testing.allocator, icons.fontData(set), .{});
-        for (icons.icons.values) |icon| {
-            if (icon.set != set) continue;
-            if (sfnt.getGlyphIndex(icon.codepoint) == null) {
-                std.debug.print("{t} {s}: no glyph U+{X}\n", .{ set, icon.name, icon.codepoint });
-                return error.TestExpectedGlyph;
-            }
-        }
+test "icons: the list has each kind at its letter, and the font its glyph" {
+    const sfnt = try Sfnt.init(testing.allocator, icons.font_data, .{});
+    try testing.expectEqual(icons.icons.values.len, list.icons.len);
+    for (std.enums.values(icons.Kind)) |kind| {
+        const letter = icons.text(kind)[0];
+        const entry = for (list.icons) |e| {
+            if (std.mem.eql(u8, e.name, @tagName(kind))) break e;
+        } else {
+            std.debug.print("{t}: not in icons.zon\n", .{kind});
+            return error.TestExpectedIcon;
+        };
+        try testing.expectEqual(@as(u21, letter), entry.code);
+        if (sfnt.getGlyphIndex(letter) == null) return error.TestExpectedGlyph;
     }
 }
 
-test "icons: the icon font draws every icon, centered on the em box" {
+test "icons: the license list in licenses/ is the one the build writes" {
+    // line ends as LF, whatever the checkout made them
+    var committed: std.ArrayList(u8) = .empty;
+    defer committed.deinit(testing.allocator);
+    for (made.committed_license) |c| if (c != '\r') try committed.append(testing.allocator, c);
+    testing.expectEqualStrings(icons.license, committed.items) catch |err| {
+        std.debug.print("licenses/icons.txt is not the generated one: run zig build icons-license\n", .{});
+        return err;
+    };
+}
+
+test "icons: the icon font draws every icon inside its em box" {
     var cache: fnt.Cache = .init(testing.allocator);
     defer cache.deinit();
     const tag = try icons.open(&cache);
@@ -57,12 +74,13 @@ test "icons: the icon font draws every icon, centered on the em box" {
             }
         };
         const ink_top: f32 = @floatFromInt(top orelse return error.TestExpectedInk);
-        const ink_h: f32 = @floatFromInt(bottom + 1);
-        // the middle of the ink, above the baseline, near the em box's
-        const middle = -(p.offset.y + (ink_top + ink_h) / 2);
-        if (@abs(middle - em / 2) > 0.15 * em) {
-            std.debug.print("{t}: middle {d} of {d}\n", .{ kind, middle, em });
-            return error.TestExpectedCentered;
+        const ink_end: f32 = @floatFromInt(bottom + 1);
+        // the ink inside the em box, Fontello's: 0.85 em above the baseline to 0.15 below
+        const high = -(p.offset.y + ink_top);
+        const low = -(p.offset.y + ink_end);
+        if (high > 0.85 * em + 2 or low < -0.15 * em - 2) {
+            std.debug.print("{t}: ink from {d} to {d} of {d}\n", .{ kind, low, high, em });
+            return error.TestExpectedInEm;
         }
     }
 }
