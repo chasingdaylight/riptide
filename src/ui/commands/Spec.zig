@@ -8,6 +8,7 @@
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
+const icons = @import("../icons/__root__.zig");
 
 const Spec = @This();
 
@@ -15,6 +16,8 @@ const Spec = @This();
 name: []const u8,
 /// `display_name`
 display_name: []const u8,
+/// `canonical_icon`, drawn before the name in menus and listers.
+icon: ?icons.Kind = null,
 description: []const u8 = "",
 /// More words to find it by, separated by commas.
 search_tags: []const u8 = "",

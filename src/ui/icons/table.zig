@@ -1,8 +1,9 @@
 //! The interface's icons: each kind of the RAD Debugger's `RD_IconTable`
 //! (`src/raddbg/raddbg.mdesk`, commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools) with its letter there, which the
-//! icon font draws. Each letter's glyph, its set and how it is placed are
-//! in `icons.zon`, from which the build makes the font.
+//! icon font draws, then RIPTIDE's own for what the reference has no icon
+//! of. Each letter's glyph, its set and how it is placed are in
+//! `icons.zon`, from which the build makes the font.
 
 const std = @import("std");
 
@@ -82,6 +83,16 @@ pub const Kind = enum {
     window_restore,
     window_minimize,
     duplicate,
+    // RIPTIDE's own, after the reference's
+    tools,
+    property,
+    symbol,
+    history,
+    beaker,
+    source_control,
+    diff,
+    package,
+    terminal,
 };
 
 pub const Icon = struct {
@@ -164,4 +175,13 @@ pub const icons: std.EnumArray(Kind, Icon) = .init(.{
     .window_restore = .{ .letter = "(" },
     .window_minimize = .{ .letter = ")" },
     .duplicate = .{ .letter = "#" },
+    .tools = .{ .letter = "t" },
+    .property = .{ .letter = "Q" },
+    .symbol = .{ .letter = "@" },
+    .history = .{ .letter = "~" },
+    .beaker = .{ .letter = "2" },
+    .source_control = .{ .letter = "[" },
+    .diff = .{ .letter = "]" },
+    .package = .{ .letter = "=" },
+    .terminal = .{ .letter = "$" },
 });

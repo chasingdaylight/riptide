@@ -271,18 +271,29 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     return out;
 }
 
-/// What a cell shows: its text, or a call stack's mark.
+/// What a cell shows: its icons and text, or a call stack's mark.
 fn cellContents(c: *eval.Ctx, s: *core.State, a: Allocator, row: *const viz.Row, cell: *const cells.Cell, params: *const viz.StringParams, selected_frame: ?u64) core.Error!void {
     if (cell.kind == .call_stack_frame) {
         const num = row.block.numFromId(row.key.child_id);
         if (selected_frame) |f| if (num == f + 1) {
             _ = try s.setNext(.text_alignment, .center);
             _ = try s.setNext(.pref_width, .pct(1, 0));
-            _ = try widgets.label(s, "\u{25BA}");
+            _ = try ui.icons.label(s, .right_arrow);
         };
         return;
     }
     const text = try cells.cellText(c, a, row, cell, params);
+    if (text.icons.len != 0) _ = try s.spacer(s.em(0.5, 1));
+    for (text.icons) |icon| {
+        switch (icon.style) {
+            .weak => _ = try s.setNextTag("weak"),
+            .bad => _ = try s.setNextTag("bad"),
+            .plain => {},
+        }
+        _ = try s.setNext(.text_alignment, .center);
+        _ = try s.setNext(.pref_width, s.em(1.5, 1));
+        _ = try ui.icons.label(s, icon.kind);
+    }
     _ = try s.push(.text_padding, s.top(.font_size) * 0.5);
     defer _ = s.pop(.text_padding);
     if (text.expr.len != 0) {

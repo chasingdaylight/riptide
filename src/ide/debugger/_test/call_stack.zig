@@ -9,6 +9,7 @@ const harness = @import("../../../ui/core/_test/harness.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
 const Evaluator = @import("../Evaluator.zig");
 const frames = @import("../frames.zig");
+const icons = @import("../../../ui/icons/__root__.zig");
 const views = @import("../watch/views.zig");
 const watch_rows = @import("watch_rows.zig");
 
@@ -103,7 +104,7 @@ test "ide debugger: a frame taken in the Call Stack is selected and marked, Regi
     try f.step();
     try testing.expect(has(&f, "main.exe") and has(&f, "kernel32.dll"));
     // the first frame is the one selected, marked
-    try testing.expect(has(&f, "\u{25BA}"));
+    try testing.expect(has(&f, icons.text(.right_arrow)));
 
     // the second frame taken with Down and Return: selected, its line gone to
     try f.key(.down, 0);

@@ -7,6 +7,7 @@ const core = @import("../../ui/core/__root__.zig");
 const design_commands_test = @import("design_commands.zig");
 const harness = @import("../../ui/core/_test/harness.zig");
 const Availability = @import("../../ui/commands/Availability.zig");
+const icons = @import("../../ui/icons/__root__.zig");
 
 const testing = std.testing;
 const flag = core.box_flag;
@@ -20,14 +21,14 @@ fn disabled(o: *Opened, name: []const u8) !bool {
     return b.has(flag.disabled);
 }
 
-/// Whether some box under the item of `name` shows the check mark.
+/// Whether some box under the item of `name` shows the check icon.
 fn checked(o: *Opened, name: []const u8) !bool {
     var buf: [64]u8 = undefined;
     const root = o.f.h.state.rootBox() orelse return error.TestUnexpectedResult;
     const item = harness.findKey(root, try std.mem.print(&buf, "###cmd_{s}", .{name})) orelse return error.TestUnexpectedResult;
     var it: ?*core.Box = item;
     while (it) |b| : (it = b.recDfPre(item).next) {
-        if (std.mem.eql(u8, core.displayPart(b.string), Availability.check_mark)) return true;
+        if (std.mem.eql(u8, core.displayPart(b.string), icons.text(Availability.check_icon))) return true;
     }
     return false;
 }

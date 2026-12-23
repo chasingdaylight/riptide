@@ -41,7 +41,7 @@ pub const specs = [_]Spec{
     .{ .name = "next_problem", .display_name = "Next Problem", .description = "Goes to the build's next error or warning.", .search_tags = "error,warning,diagnostic" },
     .{ .name = "prev_problem", .display_name = "Previous Problem", .description = "Goes to the build's previous error or warning.", .search_tags = "error,warning,diagnostic" },
     .{ .name = "clear_output", .display_name = "Clear Output", .description = "Clears all output." },
-    .{ .name = "find_code_location", .display_name = "Find Code Location", .description = "Finds a specific source code location given file, line, and column coordinates. Opens the file if necessary.", .list_in_ui = false },
+    .{ .name = "find_code_location", .display_name = "Find Code Location", .icon = .file_outline, .description = "Finds a specific source code location given file, line, and column coordinates. Opens the file if necessary.", .list_in_ui = false },
 };
 
 comptime {
