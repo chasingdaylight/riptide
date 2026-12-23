@@ -1,5 +1,6 @@
 //! The language servers of the project open: one for each language whose
-//! server the project's settings name (`zig_server`, `c_server`), started
+//! server the project's settings name (`zig_server`, `c_server`) or, where
+//! they name none, an installed package gives (`packages.zig`), started
 //! in the project's folder when a file of that language is open, given the
 //! open files of its language as they change, and shut down when the
 //! project or the setting changes. A server that ends is not started again
@@ -131,11 +132,16 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     };
     const root = try fr.projects.absolute(arena, io, p.root);
     for (std.enums.values(Language)) |lang| {
-        const command = p.settings.server(lang);
+        // the project's, else the installed package's
+        const setting = p.settings.server(lang);
+        const command = if (setting.len != 0) setting else (try fr.packages.serverFor(arena, lang)) orelse "";
         if (s.running.get(lang)) |r| {
             if (!std.mem.eql(u8, r.command, command) or !std.mem.eql(u8, r.root, root)) s.stop(lang);
         }
-        if (command.len == 0) continue;
+        if (command.len == 0) {
+            if (anyOpen(fr, lang)) offer(fr, lang);
+            continue;
+        }
         if (s.running.get(lang) == null) {
             if (!anyOpen(fr, lang)) continue;
             s.start(io, lang, command, try exePath(arena, command, root), root, fr.projects.process_options) catch |err| switch (err) {
@@ -171,6 +177,18 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
 fn exePath(arena: Allocator, command: []const u8, root: []const u8) Allocator.Error![]const u8 {
     if (Io.Dir.path.isAbsolute(command) or std.mem.findAny(u8, command, "/\\") == null) return command;
     return Io.Dir.path.resolveAlloc(arena, &.{ root, command });
+}
+
+/// Says once in the status bar that the index has a server for `lang`,
+/// which has none.
+fn offer(fr: *Frame, lang: Language) void {
+    const pk = &fr.packages;
+    if (pk.offered.contains(lang)) return;
+    const m = pk.offerFor(lang) orelse return;
+    pk.offered.insert(lang);
+    pk.suggested = lang;
+    var buf: [256]u8 = undefined;
+    fr.setStatus(std.fmt.bufPrint(&buf, "No {s} language server: the package {s} has one; install it from the Packages view", .{ @tagName(lang), m.title }) catch "A language server is in the Packages view");
 }
 
 /// Whether a file of `lang` is open.

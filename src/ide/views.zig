@@ -4,7 +4,7 @@
 //! the project's git status and a file's diff, the debugger's watch,
 //! locals, call stack, registers, memory and disassembly, the debug
 //! info's globals, thread locals, types and procedures, a terminal, the
-//! user's settings and the project's theme.
+//! user's settings, the project's theme and the packages.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
@@ -26,6 +26,7 @@ const undo_tree_view = @import("undo_tree_view.zig");
 const user_settings_view = @import("user_settings_view.zig");
 const watch_views = @import("debugger/watch/views.zig");
 const memory_view = @import("debugger/memory/view.zig");
+const packages_view = @import("packages_view.zig");
 const disasm_view = @import("debugger/disasm/view.zig");
 const disasm_settings = @import("debugger/disasm/settings.zig");
 
@@ -65,4 +66,5 @@ pub const rules = [_]Rule{
     .{ .name = user_settings_view.name, .title = "User Settings", .build = user_settings_view.build },
     .{ .name = user_settings_view.project_name, .title = "Project Theme", .build = user_settings_view.buildProject },
     .{ .name = terminal_view.name, .title = "Terminal", .build = terminal_view.build },
+    .{ .name = packages_view.name, .title = "Packages", .build = packages_view.build },
 };
