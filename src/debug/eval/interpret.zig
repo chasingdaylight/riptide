@@ -6,7 +6,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("core.zig");
-const build = @import("ir/build.zig");
+const build = @import("ir/builder.zig");
 const location = @import("ir/location.zig");
 const lower = @import("ir/lower.zig");
 
