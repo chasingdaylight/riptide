@@ -71,6 +71,7 @@ pub const rename = properties.rename;
 pub const setText = properties.setText;
 pub const resizeForm = properties.resizeForm;
 pub const setMinSize = properties.setMinSize;
+pub const setIcon = properties.setIcon;
 pub const handler = properties.handler;
 pub const setHandler = properties.setHandler;
 pub const formHandler = properties.formHandler;
@@ -94,6 +95,7 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
     errdefer session.deinit();
     const arena = session.arena.allocator();
     session.form.title = try arena.dupe(u8, form.title);
+    session.form.icon = try arena.dupe(u8, form.icon);
     session.form.prefix = try arena.dupe(u8, form.prefix);
     for (&session.form.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
     session.form.controls = &.{};

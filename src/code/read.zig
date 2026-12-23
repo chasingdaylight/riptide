@@ -312,7 +312,7 @@ pub const Reader = struct {
             },
             .value => c.value = try self.number(i32, value),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |f| c.handlers.set(@field(kinds.Event, @tagName(f)), try self.handler(value)),
-            .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
+            .left, .top, .right, .bottom, .none, .title, .icon, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => return self.fail(value, "a row has no field \"{t}\"", .{entry.field}),
         };
         if (!has_kind) return self.fail(node, "the row of {s} has no kind", .{name});
         if (has_size != 2) return self.fail(node, "the row of {s} needs its width and height", .{name});
@@ -395,6 +395,10 @@ pub const Reader = struct {
         var menu_count: ?Node = null;
         for (description.entries, values) |entry, value| switch (entry.field) {
             .title => form.title = try self.string(value),
+            .icon => {
+                form.icon = try self.string(value);
+                if (form.icon.len != 0 and !Form.resource_paths.isPath(form.icon, .icon)) return self.fail(value, "{f}", .{Form.Problem{ .bad_icon = {} }});
+            },
             .width => form.width = try self.number(u16, value),
             .height => form.height = try self.number(u16, value),
             .min_width => form.min_width = try self.number(u16, value),

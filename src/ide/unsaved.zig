@@ -5,6 +5,7 @@
 const std = @import("std");
 const designer_view = @import("designer_view.zig");
 const designs = @import("designs.zig");
+const form_resources = @import("form_resources.zig");
 const documents = @import("documents.zig");
 const Frame = @import("Frame.zig");
 const ui = @import("../ui/__root__.zig");
@@ -83,7 +84,7 @@ fn save(fr: *Frame, c: Changed, arena: Allocator) Allocator.Error!bool {
                 },
             };
         },
-        .design => |e| if (e.design()) |d| if (try d.save(io, arena)) |why| {
+        .design => |e| if (e.design()) |d| if (try form_resources.save(fr, d, io, arena)) |why| {
             fr.setStatus(why);
             return false;
         },

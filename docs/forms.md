@@ -16,6 +16,7 @@ pub const Control = enum { prompt, name, close };
 
 pub const form: riptide_form.Form = .{
     .title = "Hello from RIPTIDE",
+    .icon = "hello.ico",
     .width = 340,
     .height = 150,
     .controls = &.{
@@ -65,6 +66,7 @@ static const RiptideControl hello_controls[HELLO_COUNT] = {
 
 const RiptideFormDesc hello_form = {
     .title = L"Hello from RIPTIDE",
+    .icon = L"hello.ico",
     .width = 340,
     .height = 150,
     .controls = hello_controls,
@@ -83,6 +85,7 @@ The description's fields:
 | Field | Meaning | When left out |
 | --- | --- | --- |
 | `title` | The window's title | empty |
+| `icon` | The window's icon, by the path of its `.ico` file relative to the form's file, with `/` or `\` between folders: `"hello.ico"` (`L"hello.ico"`); see "Icons and the resource script" | none |
 | `width`, `height` | The size of the window's client area | 480 by 320 |
 | `min_width`, `min_height` | The smallest the user may make the client area | no limit (0) |
 | `load` | The function called once the form's controls are made, before the window is first shown | none |
@@ -244,6 +247,7 @@ They give, the same in both languages:
 - the drawing order (emanspeaks, 2026-12-22; #214): Windows puts each control it makes under those made before it, so `create` stacks them again once they are made, each over those before it, the last row on top, as the designer shows them; every control has `WS_CLIPSIBLINGS`, so that where controls overlap each is drawn in that order;
 - the tab controls' pages (see "Tab controls"): each tab control goes under every control on its pages, and on the pages of the tab controls on them, so that they are drawn over it;
 - `run` and `showModal` hand each message to the form it is for: the menu's shortcuts to `TranslateAccelerator` first; Tab and Shift+Tab move the focus by the form's tab order, or the rows' order without one, to the next control that is a tab stop, visible and enabled, selecting an edit control's text as a dialog does; an arrow key in a control that does not take the arrows (a button, a check box, a radio button) moves the focus to the next control, or the one before for Left and Up, that is visible and enabled, by the rows' order within its group, going round its ends, and checks an automatic radio button it comes to, as a dialog does: a group is the rows from one whose control has `WS_GROUP` to the next, which no form's control has unless the program gives it one, so a form is one group; `IsDialogMessage` takes the other keys of a dialog. They take Tab and the arrows themselves because the dialog manager walks the controls in the order the window stacks them, which is the rows' order backward. `nextTabStop` and `nextGroupItem` (C's `riptide_next_tab_stop` and `riptide_next_group_item`) say which control Tab or Shift+Tab and an arrow take the focus to from a control;
+- the form's icon (see "Icons and the resource script"): the window takes it from the program's resources when it is made, at the sizes of its DPI, again when its DPI changes, and lets go of it when it goes; `resourceName` (C's `riptide_resource_name`) gives the name of a path's resource;
 - the window procedure, which calls the function a control's row names for the event that happened, and the description's `resize`, calls a menu item's `click` when it is clicked or its shortcut pressed, places the status bars along the bottom and the anchored and docked controls (see "Anchors and docking") when the window is sized, keeps the window no smaller than the form's minimum size, and makes Enter press the default button.
 
 The instance must stay where it is once `create` was called: the window keeps a pointer to it. A program may show several forms, each its own instance; closing the last one that is open ends the message loop.
@@ -324,6 +328,18 @@ rstd_mod.addImportToModule(exe.root_module);
 ```
 
 RIPTIDE's own examples take it the same way from its copy of rstd (`vendor/rstd`).
+
+## Icons and the resource script
+
+A form names its icon by its file, a path relative to the form's file (emanspeaks, 2026-12-22; #196): `.icon = "hello.ico"`. The path is at most 200 characters, ends in `.ico`, starts with no folder separator, and holds no quote and no colon. RIPTIDE writes one resource script per project, `resources.rc` in the project's folder, which lists every form's icon, by its path from that folder, under a name it makes of the path the form gives: `RIPTIDE_`, then each character of the path, an ASCII letter in capitals, a digit as it is, any other an underscore, one underscore a character however many bytes or UTF-16 units it takes (`hello.ico` is `RIPTIDE_HELLO_ICO`, `img/App 1.ico` `RIPTIDE_IMG_APP_1_ICO`):
+
+```rc
+// The icons the forms name, written by RIPTIDE (`riptide resources`)
+// whenever a form is saved: it is written again, not edited.
+RIPTIDE_HELLO_ICO ICON "hello.ico"
+```
+
+The designer writes the script again each time it saves a form of the open project, and `riptide resources [DIR]` writes it for the project in `DIR` (or the current folder): it reads every form under the folder, except in folders whose names begin with a dot and in `zig-out` and `zig-pkg`, and writes the script only when it would change, or not at all when no form has an icon and there is none. Two forms whose paths make one name but name different files are an error, and the script is left as it was; two that name one file share its resource. The script is the program's to build: Zig's build takes it as a module's `addWin32ResourceFile(.{ .file = b.path("resources.rc") })`, which `zig build examples` does for the examples, and a C program built otherwise compiles it with its resource compiler. The standard files load the icon by the name they make of the form's path, the same name; a form whose icon has no resource in the program has none, as a form without an icon.
 
 ## Visual styles and DPI
 

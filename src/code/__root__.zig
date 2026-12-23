@@ -6,6 +6,8 @@ pub const Source = @import("Source.zig");
 pub const clip = @import("clip.zig");
 pub const files = @import("files.zig");
 pub const read = @import("read.zig");
+pub const resource_script = @import("resource_script.zig");
+pub const resources = @import("resources.zig");
 pub const standard = @import("standard.zig");
 pub const syntax = @import("syntax.zig");
 pub const template = @import("template.zig");
@@ -22,6 +24,7 @@ test {
     _ = @import("_test/menu.zig");
     _ = @import("_test/menu_in_place.zig");
     _ = @import("_test/pages.zig");
+    _ = @import("_test/resources.zig");
     _ = @import("_test/ranges.zig");
     _ = @import("_test/standard.zig");
     _ = @import("_test/syntax.zig");

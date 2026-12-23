@@ -31,6 +31,7 @@ const find_in_files = @import("find_in_files.zig");
 const git_blame = @import("git_blame.zig");
 const git_diffs_mod = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
+const form_resources = @import("form_resources.zig");
 const font_settings_mod = @import("font_settings.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
@@ -519,7 +520,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 const io = self.io orelse continue;
                 if (d.busy) continue;
-                if (try d.save(io, arena)) |why| self.setStatus(why);
+                if (try form_resources.save(self, d, io, arena)) |why| self.setStatus(why);
             },
             // a field being edited has no history of its own; the form is left alone
             .undo, .redo => if (properties_view.fieldEdited(self, c.regs.tab)) {} else if (self.textTab(c.regs.tab)) |t| {
