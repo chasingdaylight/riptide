@@ -1,5 +1,5 @@
-//! A shell running in a pseudo console, which the window starts
-//! (`Starter`, `src/gui/terminal_pty.zig`): the Terminal view reads its
+//! A shell running in a pseudo terminal, which the window starts
+//! (`Starter`, `shell_pty.zig`): the Terminal view reads its
 //! output and writes its keys through this, and tests give one of their own.
 const std = @import("std");
 const Process = @import("../../project/Process.zig");
@@ -12,7 +12,7 @@ pub const Size = struct { columns: u16, rows: u16 };
 pub const StartError = Allocator.Error || error{CannotStart};
 
 /// A variable of a shell's environment.
-pub const Var = @import("rstd").windows.environment.Var;
+pub const Var = @import("rstd").pty.Var;
 
 /// Starts `command_line` in the folder `cwd` (the working folder if empty),
 /// with `env` added to the window's environment or replacing its variables,

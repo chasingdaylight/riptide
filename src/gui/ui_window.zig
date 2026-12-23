@@ -21,7 +21,6 @@ const debug_engine = @import("debug_engine.zig");
 const package_fetch = @import("package_fetch.zig");
 const agent_pipe = @import("agent_pipe.zig");
 const agent_socket = @import("agent_socket.zig");
-const terminal_pty = @import("terminal_pty.zig");
 const preview = @import("preview.zig");
 const process_group = @import("process_group.zig");
 const ui_events = @import("ui_events.zig");
@@ -129,8 +128,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     try frame_ui.applyTheme();
     frame_ui.projects.process_options.wake = .{ .func = wake };
     frame_ui.projects.process_options.group = process_group.group;
-    const pty_base: terminal_pty.Base = .{ .io = io, .environ = environ };
-    frame_ui.terminals.starter = terminal_pty.starter(&pty_base);
+    const pty_base: ide.terminal.shell_pty.Base = .{ .io = io, .environ = environ };
+    frame_ui.terminals.starter = ide.terminal.shell_pty.starter(&pty_base);
     frame_ui.terminals.wake = .{ .func = wake };
     frame_ui.terminals.profiles.found = profiles;
     // RIPTIDE's MCP server, its endpoint made with the first agent's tab
