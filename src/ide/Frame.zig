@@ -247,6 +247,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.panel_frame.bindings = self.listerContext().bindings;
     if (user) |text| try self.projects.readRecent(text);
     if (user) |text| try self.packages.read(text);
+    if (user) |text| try self.terminals.profiles.read(text);
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -465,6 +466,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try terminal_view.restart(self, c.regs.tab);
             continue;
         }
+        if (std.mem.eql(u8, c.name, "new_terminal")) {
+            try terminal_view.newTerminal(self, c.regs.string, c.regs.ui_key);
+            continue;
+        }
         if (std.mem.eql(u8, c.name, undo_tree_view.spec.name)) {
             try undo_tree_view.goTo(self, c.regs.tab, c.regs.string);
             continue;
@@ -658,7 +663,8 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
 }
 
 /// The user file's config text: the layout, the key bindings, the theme,
-/// the fonts, the symbol settings, the recent projects and the package index.
+/// the fonts, the symbol settings, the recent projects, the package index
+/// and the terminal's settings.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -674,7 +680,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(recent);
     const package_index = try self.packages.write(gpa);
     defer gpa.free(package_index);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index });
+    const terminal_settings = try self.terminals.profiles.write(gpa);
+    defer gpa.free(terminal_settings);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings });
 }
 
 /// What the lister and binding buttons read and change.
