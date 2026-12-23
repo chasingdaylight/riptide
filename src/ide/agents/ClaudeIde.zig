@@ -18,6 +18,7 @@ const ide_selection = @import("ide_selection.zig");
 const ide_diffs = @import("ide_diffs.zig");
 const ide_tools = @import("ide_tools.zig");
 const Proposals = @import("Proposals.zig");
+const stale_locks = @import("stale_locks.zig");
 const Var = @import("../terminal/Pty.zig").Var;
 const version = @import("build_options").version;
 
@@ -41,6 +42,10 @@ config_dir: ?[]const u8 = null,
 /// The lock file written, and the folder it names; in `core.gpa`.
 lock_path: ?[]u8 = null,
 lock_root: []u8 = "",
+/// Whether a process runs, set by the window: with it, the lock files that
+/// RIPTIDEs no longer running left are deleted as this one's is first
+/// written (`stale_locks.zig`).
+running: ?stale_locks.Running = null,
 /// The selection last sent, as `selection_changed`'s parameters (JSON), in
 /// `core.gpa`.
 latest: ?[]u8 = null,
@@ -175,7 +180,9 @@ fn writeLock(self: *ClaudeIde, fr: *Frame) Allocator.Error!void {
     const file = try std.Io.Dir.path.join(arena, &.{ ide_dir, try arena.print("{d}.lock", .{self.port()}) });
     std.Io.Dir.cwd().createDirPath(io, ide_dir) catch return;
     std.Io.Dir.cwd().writeFile(io, .{ .sub_path = file, .data = body }) catch return;
-    if (self.lock_path == null) self.lock_path = try gpa.dupe(u8, file);
+    if (self.lock_path != null) return;
+    self.lock_path = try gpa.dupe(u8, file);
+    if (self.running) |r| try stale_locks.remove(gpa, io, ide_dir, std.Io.Dir.path.basename(file), ide_name, r);
 }
 
 fn removeLock(self: *ClaudeIde, io: ?Io) void {
@@ -187,4 +194,5 @@ fn removeLock(self: *ClaudeIde, io: ?Io) void {
 
 test {
     _ = @import("_test/ClaudeIde.zig");
+    _ = stale_locks;
 }

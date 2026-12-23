@@ -74,7 +74,7 @@ test "gui agent socket: a client with the token heard and answered, others refus
     const st = agent_socket.starter(&base);
     const e = try st.start(st.ctx, testing.allocator, "", token, null);
     defer e.close();
-    try testing.expect(e.port >= agent_socket.first_port);
+    try testing.expect(e.port >= agent_socket.first_port and e.port < agent_socket.end_port);
 
     // no token, a wrong one, a web page's
     var stranger: Client = undefined;

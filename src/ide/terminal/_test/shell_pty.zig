@@ -1,9 +1,10 @@
-//! Tests: shells in pseudo consoles as the window starts them, each a
+//! Tests: shells on pseudo terminals as the window starts them, each a
 //! `cmd.exe` that prints and ends, or waits for a line until it is ended.
 
 const std = @import("std");
-const terminal_pty = @import("../terminal_pty.zig");
-const Pty = @import("../../ide/terminal/Pty.zig");
+const sysinfo = @import("builtin");
+const shell_pty = @import("../shell_pty.zig");
+const Pty = @import("../Pty.zig");
 
 const testing = std.testing;
 const gpa = testing.allocator;
@@ -18,9 +19,10 @@ fn waitFor(p: Pty, out: *std.ArrayList(u8), want: []const u8) !bool {
     return false;
 }
 
-test "terminal pty: a shell's output, then its exit code once it ended" {
-    const base: terminal_pty.Base = .{ .io = testing.io };
-    const st = terminal_pty.starter(&base);
+test "shell pty: a shell's output, then its exit code once it ended" {
+    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
+    const base: shell_pty.Base = .{ .io = testing.io };
+    const st = shell_pty.starter(&base);
     const p = try st.start(st.ctx, gpa, "cmd.exe /d /c echo riptide-term & exit 3", "", &.{}, .{ .columns = 40, .rows = 5 }, null);
     defer p.close();
     var out: std.ArrayList(u8) = .empty;
@@ -34,9 +36,10 @@ test "terminal pty: a shell's output, then its exit code once it ended" {
     try testing.expectEqual(@as(u32, 3), code);
 }
 
-test "terminal pty: a line written reaches the shell; closing ends one that still runs" {
-    const base: terminal_pty.Base = .{ .io = testing.io };
-    const st = terminal_pty.starter(&base);
+test "shell pty: a line written reaches the shell; closing ends one that still runs" {
+    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
+    const base: shell_pty.Base = .{ .io = testing.io };
+    const st = shell_pty.starter(&base);
     const p = try st.start(st.ctx, gpa, "cmd.exe /d /v:on /c set /p x=? & echo got-!x! & set /p y=?", "", &.{}, .{ .columns = 40, .rows = 5 }, null);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -48,9 +51,10 @@ test "terminal pty: a line written reaches the shell; closing ends one that stil
     p.close();
 }
 
-test "terminal pty: a large write to a shell that does not read holds up neither the writer nor closing" {
-    const base: terminal_pty.Base = .{ .io = testing.io };
-    const st = terminal_pty.starter(&base);
+test "shell pty: a large write to a shell that does not read holds up neither the writer nor closing" {
+    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
+    const base: shell_pty.Base = .{ .io = testing.io };
+    const st = shell_pty.starter(&base);
     // ends by itself after half a minute should the test fail to end it
     const p = try st.start(st.ctx, gpa, "cmd.exe /d /c ping -n 30 127.0.0.1", "", &.{}, .{ .columns = 40, .rows = 5 }, null);
     var out: std.ArrayList(u8) = .empty;
@@ -67,11 +71,12 @@ test "terminal pty: a large write to a shell that does not read holds up neither
     try testing.expect(ms < 10_000);
 }
 
-test "terminal pty: a shell sees the variables added to the environment" {
+test "shell pty: a shell sees the variables added to the environment" {
+    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
     var environ = try testing.environ.createMap(gpa);
     defer environ.deinit();
-    const base: terminal_pty.Base = .{ .io = testing.io, .environ = &environ };
-    const st = terminal_pty.starter(&base);
+    const base: shell_pty.Base = .{ .io = testing.io, .environ = &environ };
+    const st = shell_pty.starter(&base);
     const p = try st.start(st.ctx, gpa, "cmd.exe /d /c echo got-%RIPTIDE_TERM_TEST%", "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "added" }}, .{ .columns = 40, .rows = 5 }, null);
     defer p.close();
     var out: std.ArrayList(u8) = .empty;
