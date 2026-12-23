@@ -1,6 +1,7 @@
 //! A question asked over the whole window, answered Yes or No, inside the
 //! window rather than in a message box: the designer's question of a tab
-//! control put over controls (emanspeaks, 2026-12-22; #392).
+//! control put over controls (emanspeaks, 2026-12-22; #392), and a text
+//! tab's of a linked step (#146).
 //!
 //! After the popup of `rd_window_frame` and its accept and cancel commands
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -26,6 +27,12 @@ const detail = "On a page, a control is drawn over the tab control and moves wit
 pub fn asking(fr: *const Frame) ?*Design {
     for (fr.designs.list.items) |e| if (e.design()) |d| if (d.pages_asked != null) return d;
     return null;
+}
+
+/// Whether a question is asked over the window: the designer's, or a text
+/// tab's of a linked step (`linked_undo.zig`).
+pub fn open(fr: *const Frame) bool {
+    return asking(fr) != null or fr.link_asked != null;
 }
 
 /// Asks the question of the form `asking` gives, if any, over `window`,
