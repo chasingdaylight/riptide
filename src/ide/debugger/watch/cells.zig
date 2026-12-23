@@ -1,6 +1,7 @@
 //! A watch table's rows and cells, without a window: which cells a row has
 //! and how wide (an expression and its value, a query's name alone, the
-//! row that adds a watch, a call stack's frame), and what each says (the
+//! row that adds a watch, a call stack's frame, a procedure and its
+//! address), and what each says (the
 //! expression, its value, or its messages) and whether it can be edited.
 //! Ported from the RAD Debugger's `src/raddbg/raddbg_views.c`
 //! (`rd_watch_row_info_from_row`, `rd_info_from_watch_row_cell`), commit
@@ -134,6 +135,11 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         try cells.append(a, .{ .kind = .call_stack_frame, .eval = row.eval, .pct = 0.05 });
         try cells.append(a, .{ .eval = try eval.bundles.evalWrap(c, row.eval, "$.address"), .pct = 0.75 });
         try cells.append(a, .{ .eval = try eval.bundles.evalWrap(c, row.eval, "$.module"), .pct = 0.20 });
+    } else if (is_set and std.mem.eql(u8, block_type.name, "procedures")) {
+        // a procedure's name, and its address
+        info.style = "procedure_expr_eval";
+        try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.75 });
+        try cells.append(a, .{ .eval = try eval.bundles.evalWrap(c, row.eval, "lens:hex((uint64)$)"), .pct = 0.25 });
     } else if (isMeta(space.kind) and value_type.kind == .bool) {
         // a boolean member: its name, and a switch
         info.style = "normal";

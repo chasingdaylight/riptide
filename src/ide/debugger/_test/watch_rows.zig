@@ -22,7 +22,12 @@ pub const Row = struct {
 
 /// The rows of `query` with `view`'s expansions, in `a`.
 pub fn of(c: *eval.Ctx, a: Allocator, view: *eval.viz.View, rules: *const eval.viz.core.ExpandRuleTable, query: []const u8) ![]Row {
-    const t = try table.treeOf(c, a, view, .{ .query = query, .rules = rules });
+    return filtered(c, a, view, rules, query, "");
+}
+
+/// The rows of `query` that `filter` keeps.
+pub fn filtered(c: *eval.Ctx, a: Allocator, view: *eval.viz.View, rules: *const eval.viz.core.ExpandRuleTable, query: []const u8, filter: []const u8) ![]Row {
+    const t = try table.treeOf(c, a, view, .{ .query = query, .rules = rules, .filter = filter });
     const list = try eval.viz.rows.windowedFromBlockRanges(c, a, view, &t.ranges, .{ .min = 1, .max = t.count + 1 });
     const out = try a.alloc(Row, list.rows.len);
     for (list.rows, out) |*wr, *o| {
