@@ -121,7 +121,11 @@ pub fn build(ctx: Context) core.Error!void {
         .columns = @intFromFloat(std.math.clamp(@floor((dim.x - pad * 2) / char_w), 1, 1000)),
         .rows = @intFromFloat(std.math.clamp(@floor((dim.y - pad * 2) / line_h), 1, 1000)),
     };
-    const session = fr.terminals.of(ctx.tab.id) orelse try fr.terminals.open(ctx.tab.id, grid, try agents_mod.launch.start(fr, s.buildArena(), ctx.tab.expr));
+    const session = fr.terminals.of(ctx.tab.id) orelse blk: {
+        const opened = try fr.terminals.open(ctx.tab.id, grid, try agents_mod.launch.start(fr, s.buildArena(), ctx.tab.expr));
+        if (opened.agent != null) fr.last_agent_tab = ctx.tab.id;
+        break :blk opened;
+    };
     if (session.failed) return text_view.message(ctx, "The shell could not be started.");
     try Terminals.resize(session, grid);
     const screen = &session.screen;
@@ -164,7 +168,10 @@ pub fn build(ctx: Context) core.Error!void {
     }
     if (focused) {
         if (fr.window_focused and !fr.menu_open and !fr.lister.open) fr.terminals.keys_tab = ctx.tab.id;
-        if (session.agent != null) fr.terminals.agent_tab = ctx.tab.id;
+        if (session.agent != null) {
+            fr.terminals.agent_tab = ctx.tab.id;
+            fr.last_agent_tab = ctx.tab.id;
+        }
         try editEvents(s, session);
     }
 

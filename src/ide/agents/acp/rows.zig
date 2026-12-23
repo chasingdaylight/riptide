@@ -40,6 +40,8 @@ pub const Row = union(enum) {
     plan: usize,
     /// The turn's state at the end: working, canceling, or how it ended.
     turn,
+    /// An attachment of the prompt (#539), by index.
+    attachment: usize,
     prompt,
 };
 
@@ -62,6 +64,8 @@ pub const Shown = struct {
     show_log: bool = false,
     /// The thoughts unfolded, by their message's index.
     unfolded: []const usize = &.{},
+    /// How many attachments the prompt carries.
+    attachments: usize = 0,
 };
 
 /// The most lines of the log shown.
@@ -91,6 +95,7 @@ pub fn build(arena: Allocator, c: ?*Connection, diffs: *Diffs, wrap: Wrap, shown
     }
     if (s.running or s.last_stop != null) try out.append(arena, .turn);
     try out.append(arena, .gap);
+    for (0..shown.attachments) |i| try out.append(arena, .{ .attachment = i });
     try out.append(arena, .prompt);
     return out.items;
 }
