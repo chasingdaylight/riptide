@@ -105,6 +105,11 @@ pub const Projects = struct {
         if (self.current) |*p| p.markStale();
     }
 
+    /// How many times the project was marked stale.
+    pub fn stales(self: *const Projects) u64 {
+        return if (self.current) |*p| p.stales else 0;
+    }
+
     /// Takes what the processes run for the project gave.
     pub fn poll(self: *Projects) Allocator.Error!void {
         if (self.current) |*p| _ = try p.poll();

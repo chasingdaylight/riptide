@@ -40,7 +40,7 @@ test "ide documents: a large file is read on a thread, then is a document" {
     try testing.expect(try docs.request(testing.io, path) == null);
     try testing.expectEqual(@as(usize, 1), docs.loads.items.len);
     waitLoads(&docs);
-    try docs.poll();
+    try docs.poll(null);
     try testing.expect(!docs.isLoading(path));
     const d = docs.find(path) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(u64, 5001), d.buf.lineCount());
@@ -91,7 +91,7 @@ test "ide documents: a failed read on a thread is kept until forgotten" {
     docs.async_min_bytes = 0;
     try testing.expect(try docs.request(testing.io, path) == null);
     waitLoads(&docs);
-    try docs.poll();
+    try docs.poll(null);
     try testing.expectError(error.CannotRead, docs.request(testing.io, path));
     try testing.expectEqual(@as(usize, 0), docs.loads.items.len);
     docs.forgetSaved(path);

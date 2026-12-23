@@ -2,7 +2,8 @@
 //! tabs that show it, read when first asked for and written back by save.
 //! A large file asked for by `request` is read on a thread of its own, and
 //! becomes a document at the first `poll` after its read ends; until then
-//! `find` does not see it.
+//! `find` does not see it. Each document keeps its file's size and time as
+//! read or saved, for `changedOnDisk` to tell when another program wrote it.
 
 const std = @import("std");
 const text = @import("rstd").text;
@@ -35,6 +36,20 @@ pub const Document = struct {
     saved: ?text.Snapshot = null,
     /// Counts the times it was saved.
     saves: u64 = 0,
+    /// The file as it was read or saved; null where it was not looked at.
+    stamp: ?Stamp = null,
+};
+
+/// A file's size and time of its last write.
+pub const Stamp = struct {
+    size: u64,
+    mtime: i96,
+
+    /// The stamp of the file `path` now; null where it cannot be looked at.
+    pub fn of(io: Io, path: []const u8) ?Stamp {
+        const st = Io.Dir.cwd().statFile(io, path, .{}) catch return null;
+        return .{ .size = st.size, .mtime = st.mtime.nanoseconds };
+    }
 };
 
 /// What keeps a file from being read.
@@ -60,6 +75,9 @@ pub const Documents = struct {
     /// Files at least this large are read by `request` on a thread of
     /// their own.
     async_min_bytes: u64 = 1 << 20,
+    /// Set when files may have been written by another program (the window
+    /// activated), for `disk_changes.zig` to look at them.
+    stale: bool = false,
 
     /// `gpa` must be one that two threads may use at once.
     pub fn init(gpa: Allocator) Documents {
@@ -131,8 +149,10 @@ pub const Documents = struct {
     /// being read on a thread is waited for.
     pub fn open(self: *Documents, io: Io, path: []const u8) OpenError!*Document {
         if (self.find(path)) |d| return d;
-        if (self.loadIndex(path)) |i| return self.take(self.loads.orderedRemove(i));
-        return self.adoptBuffer(path, try Load.read(self.gpa, io, path));
+        if (self.loadIndex(path)) |i| return self.take(io, self.loads.orderedRemove(i));
+        const d = try self.adoptBuffer(path, try Load.read(self.gpa, io, path));
+        d.stamp = .of(io, path);
+        return d;
     }
 
     /// The document of `path` if it is open or the file is small enough to
@@ -158,7 +178,7 @@ pub const Documents = struct {
 
     /// Makes documents of the reads on threads that have ended, and keeps
     /// the failures of those that failed.
-    pub fn poll(self: *Documents) Allocator.Error!void {
+    pub fn poll(self: *Documents, io: ?Io) Allocator.Error!void {
         var i: usize = 0;
         while (i < self.loads.items.len) {
             const l = self.loads.items[i];
@@ -167,7 +187,7 @@ pub const Documents = struct {
                 continue;
             }
             _ = self.loads.orderedRemove(i);
-            _ = self.take(l) catch |err| switch (err) {
+            _ = self.take(io, l) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {},
             };
@@ -175,7 +195,7 @@ pub const Documents = struct {
     }
 
     /// The document `l` read, which it waits for; a failure is kept.
-    fn take(self: *Documents, l: *Load) OpenError!*Document {
+    fn take(self: *Documents, io: ?Io, l: *Load) OpenError!*Document {
         const done = l.finish();
         defer self.gpa.free(done.path);
         const buf = done.result catch |err| {
@@ -183,7 +203,9 @@ pub const Documents = struct {
             self.failed.appendAssumeCapacity(.{ .path = try self.gpa.dupe(u8, done.path), .err = err });
             return err;
         };
-        return self.adoptBuffer(done.path, buf);
+        const d = try self.adoptBuffer(done.path, buf);
+        if (io) |v| d.stamp = .of(v, d.path);
+        return d;
     }
 
     /// A document of `bytes`, which it takes, as the file `path`. `self`
@@ -222,10 +244,61 @@ pub const Documents = struct {
             error.InvalidUtf8 => error.InvalidUtf8,
         };
         Io.Dir.cwd().writeFile(io, .{ .sub_path = d.path, .data = out.written() }) catch return error.CannotWrite;
+        d.stamp = .of(io, d.path);
+        try self.markSaved(d);
+    }
+
+    /// `d`'s text is its file's.
+    fn markSaved(self: *Documents, d: *Document) Allocator.Error!void {
         d.buf.markSaved();
         const saved: text.Snapshot = try .take(self.gpa, &d.buf);
         if (d.saved) |*s| s.deinit(self.gpa);
         d.saved = saved;
         d.saves += 1;
+    }
+
+    /// Whether `d`'s file was written since it was read or saved; one gone
+    /// or that cannot be looked at is not.
+    pub fn changedOnDisk(self: *const Documents, io: Io, d: *Document) bool {
+        _ = self;
+        const now = Stamp.of(io, d.path) orelse return false;
+        const was = d.stamp orelse {
+            d.stamp = now;
+            return false;
+        };
+        return now.size != was.size or now.mtime != was.mtime;
+    }
+
+    /// Keeps `d`'s text over its file's as it is now, until the file changes
+    /// again.
+    pub fn keep(self: *const Documents, io: Io, d: *Document) void {
+        _ = self;
+        d.stamp = .of(io, d.path);
+    }
+
+    /// Reads `d`'s file again into its buffer, its changes not saved given
+    /// up: only the part that differs is replaced, as one step that undo
+    /// takes back, so that the cursors before it stay.
+    pub fn reload(self: *Documents, io: Io, d: *Document) OpenError!void {
+        var fresh = try Load.read(self.gpa, io, d.path);
+        defer fresh.deinit();
+        const now = try fresh.slice(self.gpa, .{ .max = fresh.len() });
+        defer self.gpa.free(now);
+        const old = try d.buf.slice(self.gpa, .{ .max = d.buf.len() });
+        defer self.gpa.free(old);
+        d.stamp = .of(io, d.path);
+        d.buf.format = fresh.format;
+        const head = std.mem.findDiff(u8, old, now) orelse old.len;
+        if (head != old.len or old.len != now.len) {
+            var tail: usize = 0;
+            while (tail < old.len - head and tail < now.len - head and old[old.len - 1 - tail] == now[now.len - 1 - tail]) tail += 1;
+            d.buf.replace(.{ .min = head, .max = old.len - tail }, now[head .. now.len - tail]) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                // the range is inside the text
+                else => unreachable,
+            };
+            d.buf.closeStep();
+        }
+        try self.markSaved(d);
     }
 };

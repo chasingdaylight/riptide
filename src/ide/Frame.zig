@@ -45,6 +45,7 @@ const packages_mod = @import("packages.zig");
 const tests_view = @import("tests_view.zig");
 const line_commands = @import("line_commands.zig");
 const linked_undo = @import("linked_undo.zig");
+const disk_changes = @import("disk_changes.zig");
 const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
@@ -166,6 +167,11 @@ undo_tree_design: bool = false,
 /// A text tab's undo or redo waiting for whether the other file's half of
 /// its designer step goes too (`linked_undo.zig`).
 link_asked: ?linked_undo.Asked = null,
+/// A text tab's document whose file changed on disk while it has changes
+/// not saved, waiting for which to keep (`disk_changes.zig`).
+disk_asked: ?*documents_mod.Document = null,
+/// The project's stale count when the documents' files were last looked at.
+disk_checked: u64 = 0,
 /// What the shell does with files (`file_actions.zig`), given by the window.
 shell: ?file_actions.Shell = null,
 /// Text a command put on the clipboard, in the frame's arena, for the build.
@@ -334,10 +340,12 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         s.output.clipboard_text = try s.buildArena().dupe(u8, t);
         self.copy_text = null;
     }
+    // the files read on threads that are done become documents
+    try self.documents.poll(self.io);
+    // the files written meanwhile by other programs are read again
+    try disk_changes.check(self);
     // the forms whose files changed are read again
     if (try self.designs.sync()) |why| self.setStatus(why);
-    // the files read on threads that are done become documents
-    try self.documents.poll();
     const fs = self.font_size;
     self.placements.clearRetainingCapacity();
     _ = try s.push(.font, self.fonts.main);
