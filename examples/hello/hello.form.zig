@@ -8,6 +8,7 @@ pub const Control = enum { prompt, name, loud, greeting, close };
 
 pub const form: riptide_form.Form = .{
     .title = "Hello from RIPTIDE",
+    .icon = "hello.ico",
     .width = 340,
     .height = 150,
     .min_width = 340,

@@ -12,6 +12,7 @@ const package_command = @import("commands/package.zig");
 const package_fetch = @import("gui/package_fetch.zig");
 const packages = @import("packages/__root__.zig");
 const rdi_command = @import("debug/rdi_command.zig");
+const resources_command = @import("commands/resources.zig");
 const DebugInfo = @import("debug/info/DebugInfo.zig");
 const ui_window = @import("gui/ui_window.zig");
 
@@ -29,6 +30,7 @@ const usage =
     \\Usage: riptide [--user FILE] [FOLDER] [NAME.form.zig | NAME.form.c]
     \\       riptide check FORM...
     \\       riptide init --lang c|zig [DIR]
+    \\       riptide resources [DIR]
     \\       riptide rdi --out:FILE [--threads:N] PDB | --dump FILE
     \\       riptide package check FOLDER | FILE.riptide_package...
     \\       riptide package fetch [--index ADDRESS] [--local FOLDER]
@@ -41,15 +43,16 @@ const usage =
     \\default %APPDATA%\riptide\default.riptide_user. "ui" before the options is
     \\the same as no command. "check" reads forms as the designer does and says
     \\what keeps one from being read. "init" writes the standard files that forms
-    \\use into DIR (or here); a file that exists is left as it is. "rdi" converts
-    \\a PDB to the debugger's RDI file, on N threads (by default one per
-    \\processor), or writes an RDI file's text dump. "package check" reads
-    \\packages' manifests, a folder of them laid out as the index's or files, and
-    \\says what keeps any from being read. "package fetch" clones the package index
-    \\(ADDRESS, by default RIPTIDE's) into FOLDER, by default %LOCALAPPDATA%\riptide,
-    \\or fetches it again; "install" downloads the newest version of a package the
-    \\index has, checks it and unpacks it there; "list" and "remove" are the
-    \\installed ones.
+    \\use into DIR (or here); a file that exists is left as it is. "resources"
+    \\writes the resource script resources.rc of the project in DIR (or here)
+    \\from the icons its forms name. "rdi" converts a PDB to the debugger's RDI
+    \\file, on N threads (by default one per processor), or writes an RDI
+    \\file's text dump. "package check" reads packages' manifests, a folder of
+    \\them laid out as the index's or files, and says what keeps any from being
+    \\read. "package fetch" clones the package index (ADDRESS, by default
+    \\RIPTIDE's) into FOLDER, by default %LOCALAPPDATA%\riptide, or fetches it
+    \\again; "install" downloads the newest version of a package the index has,
+    \\checks it and unpacks it there; "list" and "remove" are the installed ones.
     \\
 ;
 
@@ -94,6 +97,7 @@ pub fn main(init: std.process.Init) !u8 {
     const command = args[0];
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "init")) return init_command.run(arena, io, args[1..], out);
+    if (std.mem.eql(u8, command, "resources")) return resources_command.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "rdi")) return rdi_command.run(init.gpa, io, args[1..], out);
     if (std.mem.eql(u8, command, "package")) return package_command.run(arena, io, .{
         .gpa = init.gpa,

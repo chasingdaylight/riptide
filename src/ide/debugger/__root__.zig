@@ -39,4 +39,5 @@ test {
     _ = @import("_test/info_tables.zig");
     _ = @import("_test/hover.zig");
     _ = @import("_test/value_hover.zig");
+    _ = @import("_test/disasm.zig");
 }
