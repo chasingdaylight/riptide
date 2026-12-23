@@ -31,8 +31,8 @@ const Tab = Panel.Tab;
 const flag = core.box_flag;
 
 /// A tab to build, with its title and its view's icon, and its width this
-/// frame (`TabTask`).
-const TabTask = struct { tab: *Tab, title: []const u8, icon: ?icons.Kind, width: f32 };
+/// frame and the width it grows to (`TabTask`).
+const TabTask = struct { tab: *Tab, title: []const u8, icon: ?icons.Kind, width: f32, target: f32 };
 
 /// Builds `panel`'s tab bar in `r.tab_bar`.
 pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, catchall: Key, changing: bool) core.Error!void {
@@ -86,6 +86,8 @@ pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, catchall: 
     try addButton(frame, ui, panel, r, changing);
     _ = try ui.spacer(ui.em(0.5, 1));
     _ = ui.signalFromBox(bar);
+    // the room left of the focused panel's zoom button
+    if (!frame.drag.isActive()) scrollToSelected(panel, bar, tasks, r.tab_bar.size().x - r.tab_height, fs);
     if (drop_active and frame.drag.drop()) {
         try frame.push(.move_view, .{ .view = frame.drag.tab, .dst_panel = panel.id, .panel = frame.drag.panel, .prev_tab = if (drop_prev) |p| p.id else 0 });
     }
@@ -110,7 +112,7 @@ fn tabTasks(frame: *Frame, ui: *State, panel: *Panel, changing: bool, close_widt
         const target = @min(fs * 20, try textWidth(ui, title, icon) + close_width * buttons + fs);
         const key = try core.Key.fromPrint(arena, .zero, "tab_width_{d}", .{t.id});
         const w = try ui.animate(key, target, .{ .initial = if (reset) target else 0, .rate = ui.animation_info.menu_animation_rate });
-        task.* = .{ .tab = t, .title = title, .icon = icon, .width = @floor(w) };
+        task.* = .{ .tab = t, .title = title, .icon = icon, .width = @floor(w), .target = @floor(target) };
     }
     return tasks;
 }
@@ -188,6 +190,34 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
         }
     }
     _ = try ui.spacer(.px(@floor(fs * 0.4), 1));
+}
+
+/// Scrolls the bar so that a tab newly selected is in view while it grows,
+/// and leaves it where the user scrolled it otherwise (#518; the
+/// reference's bar does not); `view` is the bar's width.
+fn scrollToSelected(panel: *Panel, bar: *core.Box, tasks: []const TabTask, view: f32, fs: f32) void {
+    const sel = panel.selected_tab orelse return;
+    if (panel.bar_tab != sel.id) {
+        panel.bar_tab = sel.id;
+        panel.bar_follow = true;
+    }
+    if (!panel.bar_follow) return;
+    // the spacers of `build` and `tab`
+    var x = fs * 0.5;
+    for (tasks) |t| {
+        if (t.tab != sel) {
+            x += t.width + @floor(fs * 0.4);
+            continue;
+        }
+        const pad = fs * 0.5;
+        var off = bar.view_off_target.x;
+        if (x + t.target + pad - off > view) off = x + t.target + pad - view;
+        if (x - pad < off) off = x - pad;
+        bar.view_off_target.x = @max(0, off);
+        panel.bar_follow = t.width < t.target;
+        return;
+    }
+    panel.bar_follow = false;
 }
 
 /// The tab after which a tab dropped on the bar goes, none for the first

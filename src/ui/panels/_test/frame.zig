@@ -280,3 +280,33 @@ test "frame: the focused panel's zoom button zooms it over the others, which fad
     for (0..60) |_| try f.step();
     _ = try f.box("tab_{d}", .{c.id});
 }
+
+test "frame: a tab selected past the bar's end is scrolled into view (#518)" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    for (0..6) |_| _ = try f.tree.openTab(f.left, "c");
+    f.tree.focusTab(f.left, f.left.tabs.items[0]);
+    for (0..3) |_| try f.step();
+    const bar = try f.box("tab_bar_{d}", .{f.left.id});
+    try testing.expectEqual(0, bar.view_off.x);
+
+    // the last tab, out of view to the right, comes into view
+    const last = f.left.tabs.items[f.left.tabs.items.len - 1];
+    f.tree.focusTab(f.left, last);
+    for (0..40) |_| try f.step();
+    const r = (try f.box("tab_{d}", .{last.id})).rect;
+    try testing.expect(bar.view_off.x > 0);
+    try testing.expect(r.min.x >= bar.rect.min.x and r.max.x <= bar.rect.max.x);
+
+    // the bar stays where it is scrolled while the selection stays
+    bar.view_off_target.x = 10;
+    for (0..40) |_| try f.step();
+    try testing.expectEqual(10, bar.view_off_target.x);
+
+    // the first tab, out of view to the left, comes back into view
+    const first = f.left.tabs.items[0];
+    f.tree.focusTab(f.left, first);
+    for (0..40) |_| try f.step();
+    try testing.expect((try f.box("tab_{d}", .{first.id})).rect.min.x >= bar.rect.min.x);
+}
