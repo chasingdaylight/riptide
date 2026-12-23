@@ -154,6 +154,12 @@ fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, out:
     try candidates.append(arena, try arena.print("{s}.pdb", .{exe}));
     try candidates.append(arena, try arena.print("{s}.rdi", .{exe_no_ext}));
     try candidates.append(arena, try arena.print("{s}.rdi", .{exe}));
+    // the symbol path's folders, then the symbol cache (#387)
+    const places = if (c.di.symbols) |*s| try s.places(arena, paths.fileName(mi.debug_info_path), mi.debug_info_guid, mi.debug_info_age) else null;
+    if (places) |p| {
+        try candidates.appendSlice(arena, p.folders);
+        if (p.cache.len != 0) try candidates.append(arena, p.cache);
+    }
     var initial: []const u8 = "";
     for (candidates.items) |p| {
         const pr = paths.props(c.io, p);
@@ -162,6 +168,10 @@ fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, out:
             break;
         }
     }
+    // none found: the cache's, which the debug-info cache fetches as it loads
+    if (initial.len == 0) if (places) |p| if (p.download) {
+        initial = try paths.normalized(arena, p.cache);
+    };
 
     try c.modules.store(ev.module, .{
         .entry_point_voff = mi.entry_point_voff,
