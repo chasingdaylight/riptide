@@ -1,5 +1,5 @@
 //! The Agent view's rows (#467), made from an agent's session: the
-//! heading, what the agent said of itself, its log, the login, the
+//! heading, the agent's options, what the agent said of itself, its log, the login, the
 //! transcript (the user's prompts, the agent's messages and thoughts as
 //! wrapped lines, each tool call with its content, locations, diff and
 //! permission request), the plan, the turn's state and the prompt. Until
@@ -11,6 +11,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
+const options_mod = @import("options.zig");
 
 const Allocator = std.mem.Allocator;
 const Session = rstd.acp.Session;
@@ -18,6 +19,8 @@ const types = rstd.acp.types;
 
 pub const Row = union(enum) {
     heading,
+    /// The agent's options (#537) from this one, `options.per_row` of them.
+    settings: usize,
     notice: []const u8,
     log: []const u8,
     /// A login method of the agent's, by index.
@@ -93,6 +96,10 @@ pub fn build(arena: Allocator, c: ?*Connection, diffs: *Diffs, wrap: Wrap, shown
         for (shown.agents) |a| try out.append(arena, .{ .start = a });
         return out.items;
     };
+    if (conn.state == .ready) {
+        var i: usize = 0;
+        while (i < conn.session.options.len) : (i += options_mod.per_row) try out.append(arena, .{ .settings = i });
+    }
     if (conn.notice.len != 0) try out.append(arena, .{ .notice = conn.notice });
     if (shown.show_log) try logRows(arena, &out, conn.log.items);
     if (conn.state == .logging_in) for (conn.agent.auth_methods, 0..) |_, i| try out.append(arena, .{ .login = i });

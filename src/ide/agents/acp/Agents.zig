@@ -44,6 +44,9 @@ question: Question = .{},
 next_base: u64 = 1,
 /// The Agent tab that last had the focus, by ID, which the commands act on.
 last_tab: u64 = 0,
+/// The option whose choices the lister shows, by its ID (`options.zig`);
+/// in `gpa`.
+choosing: []u8 = "",
 
 pub fn init(gpa: Allocator) Agents {
     return .{ .gpa = gpa, .profiles = .init(gpa) };
@@ -58,6 +61,14 @@ pub fn deinit(self: *Agents) void {
     self.tabs.deinit(self.gpa);
     self.profiles.deinit();
     self.question.deinit(self.gpa);
+    self.gpa.free(self.choosing);
+}
+
+/// The lister is to show the choices of the option `id`.
+pub fn choose(self: *Agents, id: []const u8) Allocator.Error!void {
+    const copy = try self.gpa.dupe(u8, id);
+    self.gpa.free(self.choosing);
+    self.choosing = copy;
 }
 
 /// Ends the agent of `t` and, in `fr`, its commands; without one, they
