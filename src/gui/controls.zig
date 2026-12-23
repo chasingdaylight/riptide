@@ -125,7 +125,7 @@ fn hashPages(titles: []const []const u8) u64 {
 pub fn release(h: *Host) void {
     for (h.children.items) |child| {
         const window = child.window orelse continue;
-        if (child.kind == .picture) images.set(window, null);
+        if (child.kind.info().shows_image) images.set(window, child.kind, child.image, child.image, null);
     }
 }
 
@@ -191,13 +191,14 @@ fn make(h: *Host, control: *const Form.Control) error{OutOfMemory}!Child {
     return child;
 }
 
-// gives a picture's window the image of its control, loaded from its file
+// gives a picture's or a button's window the image of its control, loaded
+// from its file
 fn showImage(h: *Host, child: *Child, control: *const Form.Control) error{OutOfMemory}!void {
-    if (control.kind != .picture) return;
+    if (!control.kind.info().shows_image) return;
     const window = child.window orelse return;
     const copy = try h.gpa.dupe(u8, control.image);
     errdefer h.gpa.free(copy);
-    images.set(window, try images.load(h.gpa, h.design.sourcePath(), control.image, h.scale(control.width), h.scale(control.height)));
+    images.set(window, control.kind, child.image, control.image, try images.load(h.gpa, h.design.sourcePath(), control.image, control.kind, h.scale(control.width), h.scale(control.height), h.dpi));
     h.gpa.free(child.image);
     child.image = copy;
 }
@@ -237,7 +238,7 @@ fn stack(h: *Host, made: bool) error{OutOfMemory}!void {
 fn destroy(h: *Host, list: []const Child) void {
     for (list) |child| {
         if (child.window) |w| {
-            if (child.kind == .picture) images.set(w, null);
+            if (child.kind.info().shows_image) images.set(w, child.kind, child.image, child.image, null);
             _ = win32.DestroyWindow(w);
         }
         h.gpa.free(child.text);

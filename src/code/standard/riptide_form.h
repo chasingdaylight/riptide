@@ -77,9 +77,9 @@ typedef bool (*RiptideCharacterHandler)(RiptideForm *form, WCHAR character);
 typedef struct RiptideControl {
     RiptideKind kind;
     const WCHAR *text;
-    // a picture's image, by the path of its .ico or .bmp file relative to the
-    // form's file, which names its resource in the project's resources.rc
-    // (see riptide_resource_name); NULL or empty for none
+    // a picture's or a button's image, by the path of its .ico or .bmp file
+    // relative to the form's file, which names its resource in the project's
+    // resources.rc (see riptide_resource_name); NULL or empty for none
     const WCHAR *image;
     int x;
     int y;

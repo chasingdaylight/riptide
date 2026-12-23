@@ -113,7 +113,9 @@ test "resources: a picture's image reads, is written in both languages, and goes
         try testing.expectEqualStrings("", without.form.controls[0].image);
         try testing.expect(std.mem.find(u8, without.texts[0], ".image") == null);
     }
-    // only a picture shows an image, and only an .ico or a .bmp file
+    // only a picture or a button shows an image, and only an .ico or a .bmp file
+    const button: Form.Control = .{ .kind = .button, .name = "b", .image = "a.ico", .width = 1, .height = 1 };
+    try testing.expect(Form.controlProblem(&button) == null);
     const label: Form.Control = .{ .kind = .label, .name = "l", .image = "a.ico", .width = 1, .height = 1 };
     try testing.expectEqualStrings("l", (Form.controlProblem(&label) orelse return error.TestUnexpectedResult).no_image);
     const png: Form.Control = .{ .kind = .picture, .name = "p", .image = "a.png", .width = 1, .height = 1 };

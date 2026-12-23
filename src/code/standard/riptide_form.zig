@@ -49,9 +49,9 @@ pub const CharacterHandler = *const fn (form: *Instance, character: u16) bool;
 pub const Control = struct {
     kind: Kind,
     text: []const u8 = "",
-    /// A picture's image, by the path of its .ico or .bmp file relative to
-    /// the form's file, which names its resource in the project's
-    /// resources.rc (see `resourceName`); empty for none
+    /// A picture's or a button's image, by the path of its .ico or .bmp file
+    /// relative to the form's file, which names its resource in the
+    /// project's resources.rc (see `resourceName`); empty for none
     image: []const u8 = "",
     x: i32 = 0,
     y: i32 = 0,
@@ -471,7 +471,7 @@ fn info(kind: Kind) Info {
         .tabs => .{ .class = win32.WC_TABCONTROLW, .style = tabstop },
         // it places itself along the bottom (see `layOut`)
         .statusbar => .{ .class = win32.STATUSCLASSNAME, .style = 0 },
-        // its image fills it (see `setPictures`)
+        // its image fills it (see `setImages`)
         .picture => .{ .class = "STATIC", .style = bits(win32.SS_REALSIZECONTROL) },
     };
 }
@@ -658,28 +658,44 @@ fn isIcon(path: []const u8) bool {
     return std.ascii.endsWithIgnoreCase(path, ".ico");
 }
 
-/// Gives each picture its image at its size, from the program's resources,
-/// and lets go of the one it had; none when its row names none or its
-/// resource is missing, nor with `dpi` 0, as the window goes
-fn setPictures(form: *const Instance, dpi: u32) void {
+/// Gives each picture and button the image its row names, from the
+/// program's resources, and lets go of the one it had; none when its row
+/// names none or its resource is missing, nor with `dpi` 0, as the window
+/// goes. A picture's fills it; a button's icon is a small icon, its bitmap
+/// its own size scaled to `dpi`, beside its text.
+fn setImages(form: *const Instance, dpi: u32) void {
     const hwnd = form.hwnd orelse return;
     const instance: ?win32.HINSTANCE = @ptrFromInt(@as(usize, @bitCast(win32.GetWindowLongPtrW(hwnd, win32.GWLP_HINSTANCE))));
     for (form.desc.controls, form.controls[0..form.desc.controls.len]) |*row, window| {
-        if (row.kind != .picture or row.image.len == 0) continue;
+        if (row.image.len == 0 or (row.kind != .picture and row.kind != .button)) continue;
         const w = window orelse continue;
         const icon = isIcon(row.image);
         const kind = if (icon) win32.IMAGE_ICON else win32.IMAGE_BITMAP;
         var buf: [max_text:0]u16 = undefined;
-        var rect: win32.RECT = undefined;
-        _ = win32.GetClientRect(w, &rect);
-        const image = if (dpi == 0) null else if (resourceName(&buf, row.image)) |name| win32.LoadImageW(instance, name.ptr, kind, rect.right, rect.bottom, .{}) else |_| null;
-        const old = win32.SendMessageW(w, win32.STM_SETIMAGE, @backingInt(kind), @bitCast(@intFromPtr(image)));
+        const image = if (dpi == 0) null else if (resourceName(&buf, row.image)) |name| loadImage(instance, name, row.kind, w, icon, dpi) else |_| null;
+        const set: u32, const get: u32 = if (row.kind == .picture) .{ win32.STM_SETIMAGE, win32.STM_GETIMAGE } else .{ win32.BM_SETIMAGE, win32.BM_GETIMAGE };
+        const old = win32.SendMessageW(w, set, @backingInt(kind), @bitCast(@intFromPtr(image)));
         freeImage(icon, @ptrFromInt(@as(usize, @bitCast(old))));
         // a static control shows a copy of a bitmap with alpha, given back
         // by the next STM_SETIMAGE; the original is ours to let go of
-        const shown = win32.SendMessageW(w, win32.STM_GETIMAGE, @backingInt(kind), 0);
+        const shown = win32.SendMessageW(w, get, @backingInt(kind), 0);
         if (image != null and @as(usize, @bitCast(shown)) != @intFromPtr(image)) freeImage(icon, image);
     }
+}
+
+/// The image of the resource `name` for the control `window` of `kind`
+fn loadImage(instance: ?win32.HINSTANCE, name: [:0]const u16, kind: Kind, window: win32.HWND, icon: bool, dpi: u32) ?win32.HANDLE {
+    const image_type = if (icon) win32.IMAGE_ICON else win32.IMAGE_BITMAP;
+    if (kind == .picture) {
+        var rect: win32.RECT = undefined;
+        _ = win32.GetClientRect(window, &rect);
+        return win32.LoadImageW(instance, name.ptr, image_type, rect.right, rect.bottom, .{});
+    }
+    if (icon) return win32.LoadImageW(instance, name.ptr, image_type, win32.GetSystemMetricsForDpi(win32.SM_CXSMICON, dpi), win32.GetSystemMetricsForDpi(win32.SM_CYSMICON, dpi), .{});
+    const image = win32.LoadImageW(instance, name.ptr, image_type, 0, 0, .{}) orelse return null;
+    var bitmap: win32.BITMAP = undefined;
+    if (dpi == 96 or win32.GetObjectW(@ptrCast(image), @sizeOf(win32.BITMAP), &bitmap) == 0) return image;
+    return win32.CopyImage(image, image_type, scale(bitmap.bmWidth, dpi), scale(bitmap.bmHeight, dpi), win32.LR_COPYDELETEORG);
 }
 
 fn freeImage(icon: bool, image: ?win32.HANDLE) void {
@@ -1018,7 +1034,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             setIcons(form, win32.GetDpiForWindow(hwnd));
             // a window made hidden has no WM_SIZE until it is shown
             layOut(form);
-            setPictures(form, win32.GetDpiForWindow(hwnd));
+            setImages(form, win32.GetDpiForWindow(hwnd));
             return 0;
         },
         win32.WM_COMMAND => {
@@ -1050,7 +1066,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_DPICHANGED => {
             rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
             setIcons(form, @as(u16, @truncate(wparam)));
-            setPictures(form, @as(u16, @truncate(wparam)));
+            setImages(form, @as(u16, @truncate(wparam)));
             return 0;
         },
         win32.WM_NOTIFY => if (notified(form, lparam)) |handle| {
@@ -1073,7 +1089,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         win32.WM_DESTROY => {
             setIcons(form, 0);
-            setPictures(form, 0);
+            setImages(form, 0);
             if (form.font) |font| _ = win32.DeleteObject(font);
             form.font = null;
             if (form.accel) |accel| _ = win32.DestroyAcceleratorTable(accel);

@@ -106,7 +106,7 @@ A row's fields:
 | --- | --- | --- |
 | `kind` | What control it is, from the table below | required |
 | `text` | Its text or caption | empty |
-| `image` | A picture's image, by the path of its `.ico` or `.bmp` file relative to the form's file, as the form names its icon: `"logo.bmp"` (`L"logo.bmp"`); see "Icons and the resource script" | none |
+| `image` | A picture's or a button's image, by the path of its `.ico` or `.bmp` file relative to the form's file, as the form names its icon: `"logo.bmp"` (`L"logo.bmp"`); see "Icons and the resource script" | none |
 | `x`, `y` | Its top left corner in the form's client area | 0 |
 | `width`, `height` | Its size | required |
 | `disabled`, `hidden` | Grayed and taking no input; not shown until the project shows it | `false` |
@@ -132,7 +132,7 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 | Zig `kind` | C `kind` | Control | Window class | Events | Settings besides `disabled` and `hidden` |
 | --- | --- | --- | --- | --- | --- |
 | `.label` | `RIPTIDE_LABEL` | Text | `STATIC` | `double_click` | `alignment` |
-| `.button` | `RIPTIDE_BUTTON` | Push button | `BUTTON` | `click`, `got_focus`, `lost_focus` | `default_button` |
+| `.button` | `RIPTIDE_BUTTON` | Push button | `BUTTON` | `click`, `got_focus`, `lost_focus` | `default_button`, `image` |
 | `.checkbox` | `RIPTIDE_CHECKBOX` | Check box | `BUTTON` | `click`, `got_focus`, `lost_focus` | |
 | `.radio` | `RIPTIDE_RADIO` | Radio button | `BUTTON` | `click`, `got_focus`, `lost_focus` | |
 | `.groupbox` | `RIPTIDE_GROUPBOX` | Group box | `BUTTON` | | |
@@ -153,6 +153,8 @@ A label sends `double_click`, and a button, check box or radio button its focus 
 The standard files give a progress bar and a slider the range and value of their rows (`PBM_SETRANGE32` and `PBM_SETPOS`, `TBM_SETRANGEMIN`, `TBM_SETRANGEMAX` and `TBM_SETPOS`) when they make them; a list view's columns and items, and a tree view's items, are the program's to set (`LVM_INSERTCOLUMNW`, `TVM_INSERTITEMW` and the like), in the form's `load` for one. The common controls tell of their events through `WM_NOTIFY`, the slider through `WM_HSCROLL`.
 
 A picture shows the image its row names, from the program's resources (see "Icons and the resource script"): the standard files give it `SS_ICON` or `SS_BITMAP` by the image's ending, with `SS_REALSIZECONTROL`, load the image at the picture's size when they make the window and again when its DPI changes (`LoadImageW`, `STM_SETIMAGE`), and let go of it when the window goes. A picture whose image has no resource shows nothing; the designer gives it no text. The designer and the preview load the image from its file, and the designer shows a picture without one as a frame.
+
+A button shows its image beside its text, or alone when it has no text (`BM_SETIMAGE`): an icon at the size of a small icon at the window's DPI, a bitmap at its own size scaled to that DPI, loaded as a picture's is. A button shows an image only with version 6 of the common controls, which the program's manifest asks for (see "Visual styles and DPI"); without it the button shows its text alone.
 
 A status bar keeps along the form's bottom edge, the form's width and its own height: the designer places it there whenever the form changes, so its row's `x` is 0, its `y` the form's height less its own, its `width` the form's; the window procedure sends it `WM_SIZE` when the form is sized, and it places itself. Its text is that of its first part; more parts are the program's to set (`SB_SETPARTS`, `SB_SETTEXTW`).
 
@@ -335,7 +337,7 @@ RIPTIDE's own examples take it the same way from its copy of rstd (`vendor/rstd`
 
 ## Icons and the resource script
 
-A form names its icon by its file, a path relative to the form's file (emanspeaks, 2026-12-22; #196): `.icon = "hello.ico"`, and a picture its image the same way, `.image = "logo.bmp"`. The path is at most 200 characters, ends in `.ico` (an image's in `.ico` or `.bmp`), starts with no folder separator, and holds no quote and no colon. RIPTIDE writes one resource script per project, `resources.rc` in the project's folder, which lists every form's icon and every picture's image, an `ICON` or a `BITMAP`, by its path from that folder, under a name it makes of the path the form gives: `RIPTIDE_`, then each character of the path, an ASCII letter in capitals, a digit as it is, any other an underscore, one underscore a character however many bytes or UTF-16 units it takes (`hello.ico` is `RIPTIDE_HELLO_ICO`, `img/App 1.ico` `RIPTIDE_IMG_APP_1_ICO`):
+A form names its icon by its file, a path relative to the form's file (emanspeaks, 2026-12-22; #196): `.icon = "hello.ico"`, and a picture or a button its image the same way, `.image = "logo.bmp"`. The path is at most 200 characters, ends in `.ico` (an image's in `.ico` or `.bmp`), starts with no folder separator, and holds no quote and no colon. RIPTIDE writes one resource script per project, `resources.rc` in the project's folder, which lists every form's icon and every picture's and button's image, an `ICON` or a `BITMAP`, by its path from that folder, under a name it makes of the path the form gives: `RIPTIDE_`, then each character of the path, an ASCII letter in capitals, a digit as it is, any other an underscore, one underscore a character however many bytes or UTF-16 units it takes (`hello.ico` is `RIPTIDE_HELLO_ICO`, `img/App 1.ico` `RIPTIDE_IMG_APP_1_ICO`):
 
 ```rc
 // The icons and images the forms name, written by RIPTIDE (`riptide resources`)
