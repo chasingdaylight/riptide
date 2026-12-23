@@ -58,7 +58,7 @@ fn json(arena: Allocator, value: anytype) Allocator.Error!Answer {
     return .{ .text = try std.json.Stringify.valueAlloc(arena, value, .{}) };
 }
 
-const OpenFile = struct {
+pub const OpenFile = struct {
     path: []const u8,
     language: ?[]const u8,
     view: []const u8,
@@ -66,7 +66,7 @@ const OpenFile = struct {
     focused: bool,
 };
 
-fn openFiles(fr: *Frame, arena: Allocator) Allocator.Error!struct { files: []const OpenFile } {
+pub fn openFiles(fr: *Frame, arena: Allocator) Allocator.Error!struct { files: []const OpenFile } {
     var out: std.ArrayList(OpenFile) = .empty;
     var it: ?*panels.Panel = fr.tree.root;
     while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
@@ -138,7 +138,7 @@ fn place(buf: *const Buffer, offset: u64) Place {
 
 /// Whether `file` is in the project's folder and its `.gitignore` files or
 /// Find in Files' exclusions name it.
-fn isExcluded(fr: *Frame, arena: Allocator, file: []const u8) Allocator.Error!bool {
+pub fn isExcluded(fr: *Frame, arena: Allocator, file: []const u8) Allocator.Error!bool {
     const p = if (fr.projects.current) |*p| p else return false;
     const rel = try reference.relative(arena, p.root, file);
     if (std.Io.Dir.path.isAbsolute(rel)) return false;

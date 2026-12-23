@@ -65,6 +65,13 @@ pub const Args = struct {
         return null;
     }
 
+    pub fn boolean(self: *Args, name: []const u8) ?bool {
+        const got = Server.field(self.v, name) orelse return null;
+        if (got == .bool) return got.bool;
+        if (self.bad == null) self.bad = .{ .name = name, .want = "true or false" };
+        return null;
+    }
+
     /// The answer to arguments of the wrong type, if any.
     pub fn failure(self: *const Args, arena: Allocator) Allocator.Error!?Reply {
         const b = self.bad orelse return null;

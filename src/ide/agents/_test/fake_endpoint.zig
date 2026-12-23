@@ -12,6 +12,8 @@ gpa: Allocator,
 name: []u8 = "",
 token: []u8 = "",
 starts: usize = 0,
+/// The port the endpoint says it listens on.
+port: u16 = 0,
 closed: bool = false,
 events: std.ArrayList(Endpoint.Event) = .empty,
 bodies: std.ArrayList([]u8) = .empty,
@@ -53,7 +55,7 @@ pub fn start(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const 
     self.starts += 1;
     self.name = try gpa.dupe(u8, name);
     self.token = try gpa.dupe(u8, token);
-    return .{ .ctx = self, .vtable = &vtable };
+    return .{ .ctx = self, .vtable = &vtable, .port = self.port };
 }
 
 const vtable: Endpoint.VTable = .{ .take = take, .send = send, .close = close };

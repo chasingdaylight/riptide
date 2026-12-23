@@ -1,11 +1,13 @@
 //! How an agent's terminal tab starts (#460): with the variables that lead
 //! the relay to RIPTIDE's MCP server, and, for Claude Code, the server
-//! given on its command line (`--mcp-config`, inline JSON). opencode takes
+//! given on its command line (`--mcp-config`, inline JSON) and the port of
+//! its own `ide` server (#464). opencode takes
 //! no configuration at start: its entry is shown for the user to add once
 //! (`opencodeEntry`), never written by RIPTIDE.
 const std = @import("std");
 const Frame = @import("../Frame.zig");
 const Terminals = @import("../terminal/Terminals.zig");
+const Var = @import("../terminal/Pty.zig").Var;
 
 const Allocator = std.mem.Allocator;
 
@@ -17,12 +19,15 @@ pub fn start(fr: *Frame, arena: Allocator, expr: []const u8) Allocator.Error!Ter
     // the files as they are before the first agent's tab of this folder
     const ch = &fr.agent_changes;
     if (fr.io) |io| if (cwd.len != 0 and (!ch.started or !std.mem.eql(u8, ch.root, cwd))) try ch.begin(io, cwd);
-    if (!try fr.mcp.ensure(fr.io) or fr.mcp.exe.len == 0) return .{ .command = command, .cwd = cwd, .agent = agent };
-    const full = switch (agent) {
-        .claude => try std.mem.concat(arena, u8, &.{ command, " --mcp-config ", try quoteArg(arena, try claudeConfig(arena, fr.mcp.exe)) }),
-        .opencode => command,
-    };
-    return .{ .command = full, .cwd = cwd, .env = try fr.mcp.env(arena), .agent = agent };
+    var env: std.ArrayList(Var) = .empty;
+    var full = command;
+    if (try fr.mcp.ensure(fr.io) and fr.mcp.exe.len != 0) {
+        if (agent == .claude) full = try std.mem.concat(arena, u8, &.{ command, " --mcp-config ", try quoteArg(arena, try claudeConfig(arena, fr.mcp.exe)) });
+        try env.appendSlice(arena, try fr.mcp.env(arena));
+    }
+    // Claude Code's own server, which it finds by the port (#464)
+    if (agent == .claude and try fr.claude_ide.ensure(fr)) try env.appendSlice(arena, try fr.claude_ide.env(arena));
+    return .{ .command = full, .cwd = cwd, .env = env.items, .agent = agent };
 }
 
 /// The server as `--mcp-config` takes it: the relay `EXE mcp` over stdio.

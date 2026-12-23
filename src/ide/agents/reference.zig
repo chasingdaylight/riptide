@@ -6,7 +6,8 @@
 //! the form its JetBrains documentation shows, `@PATH#LSTART-END`; one
 //! line is `#N` (`#LN`), no selection names the file alone. The path is
 //! from the project's folder, with forward slashes; 1-based lines, a
-//! selection ending at a line's start not counting that line.
+//! selection ending at a line's start not counting that line. A Claude
+//! Code connected to its `ide` server is sent `at_mentioned` instead (#464).
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -78,10 +79,15 @@ pub fn send(fr: *Frame, tab: ui.panels.Panel.Id, arena: Allocator) Allocator.Err
     const t = fr.textTab(tab) orelse return fr.setStatus("Send Reference to Agent needs a file's tab");
     const doc = fr.documents.find(t.expr) orelse return;
     const root = if (fr.projects.current) |*p| p.root else "";
-    const ref = try text(arena, agent, try relative(arena, root, t.expr), linesOf(&doc.buf, doc.buf.primarySelection()));
-    var bytes: std.ArrayList(u8) = .empty;
-    try input.paste(arena, try std.mem.concat(arena, u8, &.{ ref, " " }), session.screen.modes, &bytes);
-    try session.send(bytes.items);
+    const lines = linesOf(&doc.buf, doc.buf.primarySelection());
+    const ref = try text(arena, agent, try relative(arena, root, t.expr), lines);
+    // a Claude Code connected to its server takes it as an at-mention (#464)
+    const mentioned = agent == .claude and try fr.claude_ide.mention(arena, t.expr, lines);
+    if (!mentioned) {
+        var bytes: std.ArrayList(u8) = .empty;
+        try input.paste(arena, try std.mem.concat(arena, u8, &.{ ref, " " }), session.screen.modes, &bytes);
+        try session.send(bytes.items);
+    }
     if (fr.tree.tabFromId(session.tab)) |at| {
         fr.tree.focusTab(at.panel, at);
         fr.tree.focusPanel(at.panel);
