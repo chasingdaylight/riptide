@@ -1,7 +1,8 @@
 //! The Agent view (#467; "The Agent Client Protocol, as the other path"
 //! in the design): an agent's session in rows (`rows.zig`), as the Git
 //! view's, the newest at the bottom and followed while the view is at the
-//! bottom: its heading with Cancel, Restart and Show Log; the transcript,
+//! bottom: its heading with Cancel, Restart and Show Log; the agent's
+//! options (`options.zig`); the transcript,
 //! each tool call with its diff in the Git Diff tab's rows and its
 //! permission request as buttons, Accept and Reject on a diff's first row
 //! (#456); the plan; and the prompt, a line edit that Return sends. What a
@@ -20,6 +21,7 @@ const Diffs = @import("Diffs.zig");
 const files = @import("files.zig");
 const rows_mod = @import("rows.zig");
 const attachments = @import("attachments.zig");
+const options = @import("options.zig");
 const heading_mod = @import("heading.zig");
 const parts = @import("view_parts.zig");
 const prompt_mod = @import("prompt.zig");
@@ -171,6 +173,10 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
             st.unfolded_len += 1;
         },
         .detach => |k| if (fr.acp.of(tab.id)) |x| x.attachments.remove(k),
+        .set_option => |id| {
+            fr.acp.last_tab = tab.id;
+            try fr.queue.push("set_agent_option", .{ .tab = tab.id, .string = id });
+        },
         .show_tab => |id| if (fr.tree.tabFromId(id)) |t| {
             fr.tree.focusTab(t.panel, t);
             fr.tree.focusPanel(t.panel);
@@ -234,6 +240,9 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
     var out: Outcome = .{};
     switch (r) {
         .heading => out = try heading_mod.heading(s, conn, st, tab),
+        .settings => |first| if (conn) |c| {
+            if (try options.buttons(s, c, first, tab)) |id| out.action = .{ .set_option = id };
+        },
         .notice => |text| {
             _ = try s.setNextTag("bad");
             try fill(s, text);

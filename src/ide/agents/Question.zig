@@ -7,11 +7,16 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Question = @This();
 
+/// An answer; `more` where the question offers a third.
+pub const Choice = enum { no, yes, more };
+
 pub const Asked = struct {
     serial: u64,
     title: []u8,
     detail: []u8,
-    answer: ?bool = null,
+    /// The third answer's button; null for none.
+    more: ?[]const u8 = null,
+    answer: ?Choice = null,
 };
 
 asked: ?Asked = null,
@@ -24,6 +29,12 @@ pub fn deinit(self: *Question, gpa: Allocator) void {
 /// where nothing is asked; null until it is given, and while another
 /// call's question is asked.
 pub fn confirm(self: *Question, gpa: Allocator, serial: u64, title: []const u8, detail: []const u8) Allocator.Error!?bool {
+    const got = try self.choose(gpa, serial, title, detail, null) orelse return null;
+    return got != .no;
+}
+
+/// As `confirm`, with a third answer whose button says `more`, a constant.
+pub fn choose(self: *Question, gpa: Allocator, serial: u64, title: []const u8, detail: []const u8, more: ?[]const u8) Allocator.Error!?Choice {
     if (self.asked) |q| {
         if (q.serial != serial) return null;
         const got = q.answer orelse return null;
@@ -32,7 +43,7 @@ pub fn confirm(self: *Question, gpa: Allocator, serial: u64, title: []const u8, 
     }
     const t = try gpa.dupe(u8, title);
     errdefer gpa.free(t);
-    self.asked = .{ .serial = serial, .title = t, .detail = try gpa.dupe(u8, detail) };
+    self.asked = .{ .serial = serial, .title = t, .detail = try gpa.dupe(u8, detail), .more = more };
     return null;
 }
 
@@ -44,7 +55,12 @@ pub fn shown(self: *const Question) ?*const Asked {
 
 /// The user's Yes or No.
 pub fn answer(self: *Question, yes: bool) void {
-    if (self.asked) |*q| q.answer = yes;
+    self.pick(if (yes) .yes else .no);
+}
+
+/// The user's answer.
+pub fn pick(self: *Question, choice: Choice) void {
+    if (self.asked) |*q| q.answer = choice;
 }
 
 /// The call the question is about, if one is asked.

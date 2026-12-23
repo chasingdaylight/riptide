@@ -6,8 +6,8 @@
 //! RIPTIDE's MCP server, the turns, the permission requests and the
 //! cancel. The files the agent asks to read or write wait in `files`, and
 //! its `terminal/*` requests in `term_asks`, for the window to answer
-//! (`files.zig`, `terminals.zig`), which keeps its commands in `terminals`. What the agent writes to its
-//! standard error is kept in `log`.
+//! (`files.zig`, `terminals.zig`), which keeps its commands in `terminals`.
+//! What the agent writes to its standard error is kept in `log`.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -88,6 +88,8 @@ next_serial: u64 = 1,
 term_asks: std.ArrayList(TermAsk) = .empty,
 terminals: std.ArrayList(Term) = .empty,
 next_terminal: u64 = 1,
+/// Whether the user allowed its commands for the rest of the session (#554).
+commands_allowed: bool = false,
 
 /// Starts `argv` in the folder `cwd`, which is absolute, for a session
 /// there with `servers`.
@@ -113,7 +115,7 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     self.servers = try copyServers(self.servers_arena.allocator(), servers);
     self.process = try Process.start(gpa, io, argv, o);
     errdefer self.process.finish();
-    try self.send(try self.client.initialize(gpa, .{ .name = "riptide", .title = "RIPTIDE", .version = version }, .{ .read_files = true, .write_files = true, .terminal = true }));
+    try self.send(try self.client.initialize(gpa, .{ .name = "riptide", .title = "RIPTIDE", .version = version }, .{ .read_files = true, .write_files = true, .terminal = true, .boolean_options = true }));
     return self;
 }
 
@@ -238,10 +240,13 @@ fn handle(self: *Connection, arena: Allocator, line: []const u8) Allocator.Error
             try self.newSession();
         },
         .authenticated => try self.newSession(),
-        .session => |id| {
-            try self.session.setId(id);
+        .session => |x| {
+            try self.session.setId(x.id);
+            try self.session.setState(x.state);
             self.state = .ready;
         },
+        .options => |o| if (std.mem.eql(u8, o.session, self.session.id)) try self.session.setOptions(o.options),
+        .mode => |m| if (std.mem.eql(u8, m.session, self.session.id)) try self.session.setMode(m.mode),
         .turn_ended => |t| if (std.mem.eql(u8, t.session, self.session.id)) self.session.ended(t.reason),
         .failed => |f| switch (f.asked) {
             .new_session => if (f.code == acp.Client.auth_required and self.agent.auth_methods.len != 0) {
@@ -264,6 +269,10 @@ fn handle(self: *Connection, arena: Allocator, line: []const u8) Allocator.Error
             .prompt => {
                 try self.setNotice(try arena.print("The prompt failed: {s}", .{f.message}));
                 self.session.ended(.other);
+            },
+            .set_option, .set_mode => {
+                try self.setNotice(try arena.print("The agent did not take the option: {s}", .{f.message}));
+                self.session.version += 1;
             },
         },
         .update => |u| if (std.mem.eql(u8, u.session, self.session.id)) try self.session.apply(u.update),
@@ -381,6 +390,28 @@ pub fn retry(self: *Connection) Allocator.Error!void {
     try self.newSession();
 }
 
+/// The session's option of the ID `id`.
+pub fn option(self: *const Connection, id: []const u8) ?acp.options.Option {
+    for (self.session.options) |o| if (std.mem.eql(u8, o.id, id)) return o;
+    return null;
+}
+
+/// Asks the agent to set `o` to `value`: one of its choices, or `on` or
+/// `off`. Nothing for a value it does not have.
+pub fn setOption(self: *Connection, o: acp.options.Option, value: []const u8) Allocator.Error!void {
+    if (self.state != .ready) return;
+    const id = self.session.id;
+    const body = switch (o.value) {
+        .boolean => try self.client.setOption(self.gpa, id, o.id, .{ .boolean = std.mem.eql(u8, value, "on") }),
+        .select => |s| for (s.choices) |x| {
+            if (!std.mem.eql(u8, x.value, value)) continue;
+            break if (self.session.modes) try self.client.setMode(self.gpa, id, value) else try self.client.setOption(self.gpa, id, o.id, .{ .select = value });
+        } else return,
+    };
+    try self.send(body);
+    try self.setNotice("");
+}
+
 /// Whether a prompt can be sent now.
 pub fn canPrompt(self: *const Connection) bool {
     return self.state == .ready and !self.session.running;
@@ -398,6 +429,7 @@ pub fn promptBlocks(self: *Connection, blocks: []const types.PromptBlock, shown:
     if (!self.canPrompt()) return false;
     try self.send(try self.client.prompt(self.gpa, self.session.id, blocks));
     try self.session.prompted(shown);
+    try self.setNotice("");
     return true;
 }
 

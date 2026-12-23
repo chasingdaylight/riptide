@@ -5,13 +5,16 @@
 //! `edit PATH` reads the file through the client, asks to add a line to it
 //! with the change as a diff, and writes it through the client if
 //! allowed; `read PATH` says the file's first line; `wait` asks about a
-//! command and waits until canceled; `run COMMAND ARGS...` runs the command in a terminal of the client's,
-//! waits for it, says how it ended and its output, and releases it, and
-//! `kill COMMAND ARGS...` kills it first; `servers` says the MCP servers
-//! it was given; a prompt with blocks other than text is answered with a
-//! line for each of those (its type, name and URI); anything else with a
-//! message in Markdown, a thought and a plan. It logs to its standard
-//! error.
+//! command and waits until canceled; `run COMMAND ARGS...` runs the
+//! command in a terminal of the client's, waits for it, says how it ended
+//! and its output, and releases it, `shell LINE` does so with a whole line
+//! as the command, and `kill COMMAND ARGS...` kills it first; `servers`
+//! says the MCP servers it was given; `mode` changes its mode by itself; a
+//! prompt with blocks other than text is answered with a line for each of
+//! those (its type, name and URI); anything else with a message in
+//! Markdown, a thought and a plan. Its session has three options (a mode, a
+//! model, of which one is refused, and a boolean), or with `--modes` modes
+//! only. It logs to its standard error.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -23,6 +26,17 @@ const jsonrpc = rstd.lsp.jsonrpc;
 const types = rstd.acp.types;
 
 const added = "a line the fake agent added\n";
+
+/// A select's choice and an option, as the protocol writes them.
+const Choice = struct { value: []const u8, name: []const u8, description: ?[]const u8 = null };
+const ConfigOptions = struct {
+    struct { id: []const u8, name: []const u8, category: []const u8, type: []const u8, currentValue: []const u8, options: struct { Choice, Choice } },
+    struct { id: []const u8, name: []const u8, category: []const u8, type: []const u8, currentValue: []const u8, options: struct {
+        struct { group: []const u8, name: []const u8, options: struct { Choice, Choice } },
+        struct { group: []const u8, name: []const u8, options: struct { Choice } },
+    } },
+    struct { id: []const u8, name: []const u8, description: []const u8, type: []const u8, currentValue: bool },
+};
 
 const Agent = struct {
     gpa: Allocator,
@@ -43,6 +57,47 @@ const Agent = struct {
     term: []u8 = "",
     kill_first: bool = false,
     exit_text: []u8 = "",
+    /// Its options now, and whether it gives modes only.
+    modes_only: bool = false,
+    coding: bool = false,
+    large: bool = false,
+    web: bool = false,
+
+    fn modeName(self: *const Agent) []const u8 {
+        return if (self.coding) "code" else "ask";
+    }
+
+    /// The options as they are now.
+    fn configOptions(self: *const Agent) ConfigOptions {
+        return .{
+            .{ .id = "mode", .name = "Mode", .category = "mode", .type = "select", .currentValue = self.modeName(), .options = .{
+                .{ .value = "ask", .name = "Ask", .description = "Asks before each change." },
+                .{ .value = "code", .name = "Code", .description = "Makes changes." },
+            } },
+            .{ .id = "model", .name = "Model", .category = "model", .type = "select", .currentValue = if (self.large) "large" else "small", .options = .{
+                .{ .group = "now", .name = "Now", .options = .{ .{ .value = "small", .name = "Small" }, .{ .value = "large", .name = "Large" } } },
+                .{ .group = "old", .name = "Old", .options = .{.{ .value = "gone", .name = "Gone" }} },
+            } },
+            .{ .id = "web", .name = "Web Search", .description = "Lets the agent search.", .type = "boolean", .currentValue = self.web },
+        };
+    }
+
+    /// Sets an option by `params`; false for a value refused.
+    fn setOption(self: *Agent, params: ?Value) bool {
+        const id = types.optString(params, "configId") orelse return false;
+        if (std.mem.eql(u8, id, "web")) {
+            self.web = switch (types.get(params, "value") orelse return false) {
+                .bool => |b| b,
+                else => return false,
+            };
+            return true;
+        }
+        const value = types.optString(params, "value") orelse return false;
+        if (std.mem.eql(u8, value, "gone")) return false;
+        if (std.mem.eql(u8, id, "mode")) self.coding = std.mem.eql(u8, value, "code");
+        if (std.mem.eql(u8, id, "model")) self.large = std.mem.eql(u8, value, "large");
+        return true;
+    }
 
     fn send(self: *Agent, body: []u8) !void {
         defer self.gpa.free(body);
@@ -114,7 +169,16 @@ const Agent = struct {
             };
             self.gpa.free(self.servers);
             self.servers = try self.gpa.dupe(u8, list.items);
-            return self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session" }));
+            if (self.modes_only) return self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session", .modes = .{ .currentModeId = self.modeName(), .availableModes = .{ .{ .id = "ask", .name = "Ask" }, .{ .id = "code", .name = "Code" } } } }));
+            return self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session", .configOptions = self.configOptions() }));
+        }
+        if (std.mem.eql(u8, method, "session/set_config_option")) {
+            if (!self.setOption(params)) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32602, "That model is not offered any more."));
+            return self.send(try jsonrpc.response(self.gpa, id, .{ .configOptions = self.configOptions() }));
+        }
+        if (std.mem.eql(u8, method, "session/set_mode")) {
+            self.coding = std.mem.eql(u8, types.optString(params, "modeId") orelse "", "code");
+            return self.send(try jsonrpc.response(self.gpa, id, jsonrpc.empty));
         }
         if (!std.mem.eql(u8, method, "session/prompt")) return self.send(try jsonrpc.errorResponse(self.gpa, id, jsonrpc.method_not_found, "Method not found"));
         // RIPTIDE numbers its requests
@@ -152,12 +216,21 @@ const Agent = struct {
                 .{ .optionId = "reject", .name = "Reject", .kind = "reject_once" },
             } });
         }
+        if (std.mem.eql(u8, first, "shell")) {
+            self.kill_first = false;
+            return self.ask(.term_create, "terminal/create", .{ .sessionId = "fake-session", .command = rest });
+        }
         if (std.mem.eql(u8, first, "run") or std.mem.eql(u8, first, "kill")) {
             self.kill_first = std.mem.eql(u8, first, "kill");
             const program = words.next() orelse return self.end("refusal");
             var args: std.ArrayList([]const u8) = .empty;
             while (words.next()) |w| try args.append(arena, w);
             return self.ask(.term_create, "terminal/create", .{ .sessionId = "fake-session", .command = program, .args = args.items, .env = .{.{ .name = "FAKE_AGENT", .value = "1" }}, .outputByteLimit = 4096 });
+        }
+        if (std.mem.eql(u8, first, "mode")) {
+            self.coding = !self.coding;
+            if (self.modes_only) try self.update(.{ .sessionUpdate = "current_mode_update", .currentModeId = self.modeName() }) else try self.update(.{ .sessionUpdate = "config_option_update", .configOptions = self.configOptions() });
+            return self.end("end_turn");
         }
         if (std.mem.eql(u8, first, "servers")) {
             try self.say(self.servers);
@@ -267,6 +340,7 @@ pub fn main(init: std.process.Init) !u8 {
     for (argv[1..]) |a| {
         if (std.mem.eql(u8, a, "--version-2")) agent.version = 2;
         if (std.mem.eql(u8, a, "--login")) agent.logged_in = false;
+        if (std.mem.eql(u8, a, "--modes")) agent.modes_only = true;
     }
     std.debug.print("fake agent: started\n", .{});
     var lines: rstd.acp.Lines = .{};

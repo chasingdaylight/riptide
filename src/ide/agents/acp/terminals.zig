@@ -1,7 +1,8 @@
 //! The commands an ACP agent runs in RIPTIDE's terminals (#534; the
 //! protocol's "Terminals"): `terminal/create` asked in RIPTIDE's popup each
-//! time, since the client checks the commands it runs itself, then run as
-//! a program with its arguments on a pseudo terminal, in a tab of its own
+//! time, since the client checks the commands it runs itself, unless the
+//! user allowed them for the session or always (#554), then handed as one
+//! line to a shell (`shell.zig`) on a pseudo terminal, in a tab of its own
 //! (view `agent_command`) beside the Output view, which keeps showing its
 //! output after the agent releases it and never starts it again;
 //! `terminal/output` the text of its screen and the lines kept above it,
@@ -13,8 +14,8 @@ const Frame = @import("../../Frame.zig");
 const Agents = @import("Agents.zig");
 const Connection = @import("Connection.zig");
 const files = @import("files.zig");
-const launch = @import("../launch.zig");
 const rows = @import("rows.zig");
+const shell = @import("shell.zig");
 const Pty = @import("../../terminal/Pty.zig");
 const Terminals = @import("../../terminal/Terminals.zig");
 const view_tabs = @import("../../view_tabs.zig");
@@ -68,23 +69,45 @@ fn create(fr: *Frame, agents: *Agents, c: *Connection, agent_tab: u64, ask: Conn
     if (c.state == .ended or c.session.canceling) return try Client.answerError(gpa, ask.id, Client.request_cancelled, "The turn was canceled.");
     const cwd = cr.cwd orelse c.cwd;
     if (!path.isAbsolute(cwd)) return try Client.answerError(gpa, ask.id, Client.invalid_params, "The folder is not absolute.");
-    const line = try commandLine(arena, cr.command, cr.args);
-    const about = try detail(arena, line, cwd, c.cwd, cr.env);
-    if (about.len > max_question) return try Client.answerError(gpa, ask.id, files.refused, "The command is too long for RIPTIDE to show the user: put it in a script.");
-    const program = try plain(arena, path.basename(cr.command));
-    const yes = try agents.question.confirm(gpa, ask.serial, try arena.print("Let the agent run {s}?", .{program}), about) orelse return null;
-    if (!yes) return try Client.answerError(gpa, ask.id, files.refused, "The user said No in RIPTIDE.");
-    const env = try arena.alloc(Pty.Var, cr.env.len);
-    for (cr.env, env) |v, *e| e.* = .{ .name = v.name, .value = v.value };
+    const sh = try shell.of(arena, &fr.terminals.profiles);
+    const line = try shell.line(arena, sh, cr.command, cr.args);
+    if (!allowed(fr, c)) {
+        const about = try detail(arena, line, sh.name, cwd, c.cwd, cr.env);
+        if (about.len > max_question) return try Client.answerError(gpa, ask.id, files.refused, "The command is too long for RIPTIDE to show the user: put it in a script.");
+        switch (try agents.question.choose(gpa, ask.serial, "Let the agent run this command?", about, "Allow for the Session") orelse return null) {
+            .no => return try Client.answerError(gpa, ask.id, files.refused, "The user said No in RIPTIDE."),
+            .yes => {},
+            .more => c.commands_allowed = true,
+        }
+    }
+    const run = try shell.run(arena, sh, line);
+    var env: std.ArrayList(Pty.Var) = .empty;
+    // the agent's own take the place of the shell's
+    for (run.env) |v| if (!has(cr.env, v.name)) try env.append(arena, v);
+    for (cr.env) |v| try env.append(arena, .{ .name = v.name, .value = v.value });
     const t = try openTab(fr, agent_tab);
-    const s = try fr.terminals.open(t.id, start_size, .{ .command = line, .cwd = cwd, .env = env, .rerun = false });
+    const s = try fr.terminals.open(t.id, start_size, .{ .command = run.command, .title = line, .cwd = cwd, .env = env.items, .rerun = false });
     if (s.failed) {
         fr.tree.closeTab(t);
         return try Client.answerError(gpa, ask.id, files.refused, "The command could not be started.");
     }
     const id = try c.addTerminal(t.id, cr.limit);
-    fr.setStatus(try arena.print("The agent runs {s}", .{program}));
+    fr.setStatus(try arena.print("The agent runs {s}", .{try plain(arena, line[0..@min(line.len, 60)])}));
     return try Client.answerTerminalCreated(gpa, ask.id, id);
+}
+
+fn has(env: []const types.EnvVariable, name: []const u8) bool {
+    for (env) |v| if (std.ascii.eqlIgnoreCase(v.name, name)) return true;
+    return false;
+}
+
+/// Whether the agent of `c` runs commands without being asked about: the
+/// user allowed them in its session, or the user's or the project's
+/// `agents_run_commands` does.
+pub fn allowed(fr: *const Frame, c: *const Connection) bool {
+    if (c.commands_allowed or fr.acp.profiles.allow_commands) return true;
+    const p = if (fr.projects.current) |*p| p else return false;
+    return p.settings.agents_run_commands;
 }
 
 fn request(fr: *Frame, gpa: Allocator, c: *Connection, id: rstd.lsp.jsonrpc.Id, term: []const u8, asked: Client.TerminalAsk, arena: Allocator) Allocator.Error!?[]u8 {
@@ -118,23 +141,6 @@ pub fn releaseAll(fr: *Frame, c: *Connection) void {
     }
 }
 
-/// `command` and `args` as a Windows command line, quoted where they must
-/// be, as `cmd.exe` and others do not read quotes that need not be there.
-pub fn commandLine(arena: Allocator, command: []const u8, args: []const []const u8) Allocator.Error![]const u8 {
-    var out: std.ArrayList(u8) = .empty;
-    try out.appendSlice(arena, try quoted(arena, command));
-    for (args) |a| {
-        try out.append(arena, ' ');
-        try out.appendSlice(arena, try quoted(arena, a));
-    }
-    return out.items;
-}
-
-fn quoted(arena: Allocator, arg: []const u8) Allocator.Error![]const u8 {
-    if (arg.len != 0 and std.mem.findAny(u8, arg, " \t\r\n\x0b\"") == null) return arg;
-    return launch.quoteArg(arena, arg);
-}
-
 /// `text` with what would not show or would show otherwise than it runs
 /// (control characters, and those that hide or turn text around) written
 /// as its code.
@@ -152,11 +158,12 @@ pub fn plain(arena: Allocator, text: []const u8) Allocator.Error![]const u8 {
     return out.items;
 }
 
-/// What the question says of a command: its line, its folder, whether
-/// that is outside the project's, and the variables it is given.
-pub fn detail(arena: Allocator, line: []const u8, cwd: []const u8, root: []const u8, env: []const types.EnvVariable) Allocator.Error![]const u8 {
+/// What the question says of a command: its line, the shell that reads it,
+/// its folder, whether that is outside the project's, and the variables it
+/// is given.
+pub fn detail(arena: Allocator, line: []const u8, by: []const u8, cwd: []const u8, root: []const u8, env: []const types.EnvVariable) Allocator.Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
-    try out.print(arena, "{s}\nin {s}", .{ try plain(arena, line), try plain(arena, cwd) });
+    try out.print(arena, "{s}\nby {s}\nin {s}", .{ try plain(arena, line), by, try plain(arena, cwd) });
     const trim = std.mem.trimEnd;
     const inside = std.ascii.eqlIgnoreCase(trim(u8, cwd, "\\/"), trim(u8, root, "\\/")) or files.within(root, cwd);
     if (!inside) try out.appendSlice(arena, ", outside the project's folder");
@@ -220,7 +227,7 @@ pub fn shown(arena: Allocator, fr: *const Frame, c: *const Connection) Allocator
             continue;
         };
         const state = if (s.exit) |code| try arena.print("ended with code {d}", .{code}) else "running";
-        o.* = .{ .id = t.id, .tab = t.tab, .command = try plain(arena, s.command), .state = state, .lines = try lastLines(arena, s) };
+        o.* = .{ .id = t.id, .tab = t.tab, .command = try plain(arena, s.title), .state = state, .lines = try lastLines(arena, s) };
     }
     return out;
 }

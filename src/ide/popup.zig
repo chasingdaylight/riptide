@@ -28,7 +28,7 @@ const core = ui.core;
 const flag = core.box_flag;
 const widgets = ui.widgets;
 
-pub const Answer = enum { yes, no };
+pub const Answer = enum { yes, no, more };
 
 const detail = "On a page, a control is drawn over the tab control and moves with it.";
 const git_detail = "What is given up cannot be got back from git.";
@@ -57,8 +57,12 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
             if (fr.disk_asked != null) return disk_changes.build(fr, s, window);
             if (fr.agent_changes.asking != null) return agent_changes_view.buildQuestion(fr, s, window);
             if (fr.acp.asked()) |q| {
-                const answer = try ask(fr, s, q.title, q.detail, window) orelse return;
-                return fr.acp.answerAsked(answer == .yes);
+                const answer = try askMore(fr, s, q.title, q.detail, q.more, window) orelse return;
+                return fr.acp.answerAsked(switch (answer) {
+                    .yes => .yes,
+                    .no => .no,
+                    .more => .more,
+                });
             }
             const mcp = if (fr.mcp.asked() != null) &fr.mcp else &fr.claude_ide.core;
             const q = mcp.asked() orelse return;
@@ -89,6 +93,12 @@ fn wrap(fr: *const Frame, s: *State, desc: []const u8, max: f32) core.Error![]co
 /// Return, No or Escape, the keys only once `fr.popup_keys` lets them; null
 /// while it is not answered.
 pub fn ask(fr: *Frame, s: *State, title: []const u8, desc: []const u8, window: Bounds) core.Error!?Answer {
+    return askMore(fr, s, title, desc, null, window);
+}
+
+/// As `ask`, with a third answer, `more`, on a button of its own, which no
+/// key gives.
+pub fn askMore(fr: *Frame, s: *State, title: []const u8, desc: []const u8, more: ?[]const u8, window: Bounds) core.Error!?Answer {
     const fs = s.top(.font_size);
     // a key meant for something else is eaten, not taken as the answer
     if (!fr.popup_keys.drawn(s.input.now_us)) {
@@ -160,6 +170,11 @@ pub fn ask(fr: *Frame, s: *State, title: []const u8, desc: []const u8, window: B
         _ = try s.setNextTag("pop");
         if ((try widgets.button(s, "Yes###popup_yes")).clicked()) answer = .yes;
         _ = try s.spacer(s.em(1, 1));
+        if (more) |label| {
+            _ = try s.setNext(.pref_width, s.em(16, 1));
+            if ((try widgets.button(s, try s.buildArena().print("{s}###popup_more", .{label}))).clicked()) answer = .more;
+            _ = try s.spacer(s.em(1, 1));
+        }
         if ((try widgets.button(s, "No###popup_no")).clicked()) answer = .no;
         _ = try s.spacer(.pct(1, 0));
     }
