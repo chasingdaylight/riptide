@@ -331,7 +331,6 @@ const Inline = struct {
 
 /// The character an entity stands for; one not known stays as it is.
 fn entity(arena: Allocator, text: []const u8) Allocator.Error![]const u8 {
-    // cspell:ignore apos nbsp mdash ndash
     const known = [_]struct { []const u8, []const u8 }{
         .{ "&amp;", "&" },          .{ "&lt;", "<" },   .{ "&gt;", ">" },            .{ "&quot;", "\"" },
         .{ "&apos;", "'" },         .{ "&nbsp;", " " }, .{ "&hellip;", "\u{2026}" }, .{ "&mdash;", "\u{2014}" },
