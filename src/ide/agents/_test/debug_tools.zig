@@ -14,6 +14,7 @@ const Debugger = @import("../../debugger/Debugger.zig");
 const calls = @import("call.zig");
 const debug_memory = @import("../debug_memory.zig");
 const tools = @import("../tools.zig");
+const control_tools = @import("../control_tools.zig");
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
@@ -93,11 +94,11 @@ fn failure(f: *Fixture, a: std.mem.Allocator, name: []const u8, args: ?[]const u
     return ans.text;
 }
 
-test "ide agent debug tools: listed read-only, after the editor's" {
+test "ide agent debug tools: listed after the editor's, read-only but those that control the debugger" {
     var names: std.ArrayList([]const u8) = .empty;
     defer names.deinit(testing.allocator);
-    for (tools.list) |t| {
-        try testing.expect(t.read_only);
+    for (tools.list, 0..) |t, i| {
+        try testing.expectEqual(i < tools.list.len - control_tools.list.len, t.read_only);
         try names.append(testing.allocator, t.name);
     }
     for ([_][]const u8{ "debug_status", "threads", "call_stack", "locals", "evaluate", "watches", "registers", "read_memory", "disassemble", "modules", "breakpoints", "debug_output" }) |want| {

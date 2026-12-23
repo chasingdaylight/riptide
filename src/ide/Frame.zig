@@ -275,6 +275,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     if (user) |text| try self.projects.readRecent(text);
     if (user) |text| try self.packages.read(text);
     if (user) |text| try self.terminals.profiles.read(text);
+    if (user) |text| try self.mcp.readUser(text);
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -725,8 +726,8 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
 }
 
 /// The user file's config text: the layout, the key bindings, the theme,
-/// the fonts, the symbol settings, the recent projects, the package index
-/// and the terminal's settings.
+/// the fonts, the symbol settings, the recent projects, the package index,
+/// the terminal's settings and the agents'.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -744,7 +745,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(package_index);
     const terminal_settings = try self.terminals.profiles.write(gpa);
     defer gpa.free(terminal_settings);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings });
+    const agent_settings = try self.mcp.writeUser(gpa);
+    defer gpa.free(agent_settings);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings });
 }
 
 /// What the lister and binding buttons read and change.

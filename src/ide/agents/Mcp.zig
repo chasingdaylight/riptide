@@ -6,12 +6,17 @@
 //! both, and this process's ID for the relay to check. Each connection is
 //! a client with a server of its own (its era of the protocol); its tool
 //! calls are answered on the interface's thread at the end of the next
-//! frame's build, from the state the views were built from, and a call
-//! that waits for the engine is asked again for a few frames.
+//! frame's build, from the state the views were built from; a call that
+//! waits for the engine is asked again for a few frames, and one that
+//! waits for the user's answer to RIPTIDE's question until it is given.
+//! The user's file may let the agents control the debugger without asking
+//! (`agents_control_debugger`, #463).
 const std = @import("std");
 const rstd = @import("rstd");
 const Endpoint = @import("Endpoint.zig");
 const Frame = @import("../Frame.zig");
+const Question = @import("Question.zig");
+const settings_text = @import("../settings_text.zig");
 const agent_tools = @import("tools.zig");
 const Var = @import("../terminal/Pty.zig").Var;
 const Wake = @import("../../project/Process.zig").Wake;
@@ -34,8 +39,12 @@ pub const info: Server.Info = .{
 
 const Session = struct { conn: u32, server: Server };
 
-/// A tool call not answered yet: its message, handled again each frame.
-const Waiting = struct { conn: u32, body: []u8, tries: u32 = 0 };
+/// A tool call not answered yet: its message, handled again each frame,
+/// and its number, which RIPTIDE's question about it keeps.
+const Waiting = struct { conn: u32, body: []u8, serial: u64, tries: u32 = 0 };
+
+/// The user's file's setting that lets the agents control the debugger.
+pub const allow_setting = "agents_control_debugger";
 
 /// How many frames a call waits for what the engine has not read yet:
 /// about a second.
@@ -61,12 +70,52 @@ name_len: usize = 0,
 token: [32]u8 = undefined,
 sessions: std.ArrayList(Session) = .empty,
 waiting: std.ArrayList(Waiting) = .empty,
+next_serial: u64 = 1,
+/// The question asked about a waiting call, if one is.
+question: Question = .{},
+/// The user's `agents_control_debugger`: the debugger's tools that change
+/// something run without asking.
+allow_control: bool = false,
 
 pub fn deinit(self: *Mcp) void {
     if (self.endpoint) |e| e.close();
     self.sessions.deinit(self.gpa);
     for (self.waiting.items) |w| self.gpa.free(w.body);
     self.waiting.deinit(self.gpa);
+    self.question.deinit(self.gpa);
+}
+
+/// The user's answer about call `serial`, asked in RIPTIDE's popup with
+/// `title` and `detail` once its turn comes; null until it is given.
+pub fn confirm(self: *Mcp, serial: u64, title: []const u8, detail: []const u8) Allocator.Error!?bool {
+    return self.question.confirm(self.gpa, serial, title, detail);
+}
+
+/// The question the popup shows, while it is not answered.
+pub fn asked(self: *const Mcp) ?*const Question.Asked {
+    return self.question.shown();
+}
+
+/// The user's Yes or No to the question shown.
+pub fn answerAsked(self: *Mcp, yes: bool) void {
+    self.question.answer(yes);
+}
+
+/// Reads the user's file's `text`.
+pub fn readUser(self: *Mcp, text: []const u8) Allocator.Error!void {
+    var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const parsed = try rstd.metadesk.parseText(arena, "", text);
+    if (try settings_text.value(arena, parsed.root, allow_setting)) |v| self.allow_control = !std.mem.eql(u8, v, "0");
+}
+
+/// The user's file's setting, in `gpa`; empty where it is not set.
+pub fn writeUser(self: *const Mcp, gpa: Allocator) Allocator.Error![]u8 {
+    if (!self.allow_control) return gpa.dupe(u8, "");
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    return gpa.dupe(u8, try settings_text.setting(arena_state.allocator(), allow_setting, "1"));
 }
 
 /// The endpoint's name, empty until it started.
@@ -129,7 +178,8 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
                 .call => {
                     const body = try self.gpa.dupe(u8, m.body);
                     errdefer self.gpa.free(body);
-                    try self.waiting.append(self.gpa, .{ .conn = m.conn, .body = body });
+                    try self.waiting.append(self.gpa, .{ .conn = m.conn, .body = body, .serial = self.next_serial });
+                    self.next_serial += 1;
                 },
             }
         },
@@ -147,10 +197,13 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
 }
 
 /// Answers the tool calls waiting, at the end of a frame's build; whether
-/// some still wait, for another frame.
+/// another frame is wanted: for a call that waits for the engine, or for
+/// what an answer queued.
 pub fn answerCalls(fr: *Frame, arena: Allocator) Allocator.Error!bool {
     const self = &fr.mcp;
     const e = self.endpoint orelse return false;
+    var more = false;
+    const asked_before = self.question.about();
     var i: usize = 0;
     while (i < self.waiting.items.len) {
         const w = &self.waiting.items[i];
@@ -159,18 +212,34 @@ pub fn answerCalls(fr: *Frame, arena: Allocator) Allocator.Error!bool {
             continue;
         };
         const last = w.tries + 1 >= max_tries;
-        if (try self.answer(fr, arena, .{ .call = c, .last = last })) |a| {
-            try e.send(w.conn, try Server.toolResult(arena, c.id, a.text, a.is_error));
-            self.remove(i);
-        } else if (last) {
-            try e.send(w.conn, try Server.toolResult(arena, c.id, "The debugger's engine did not answer in time.", true));
-            self.remove(i);
-        } else {
-            w.tries += 1;
-            i += 1;
+        switch (try self.answer(fr, arena, .{ .call = c, .last = last, .serial = w.serial })) {
+            .answer => |a| {
+                try e.send(w.conn, try Server.toolResult(arena, c.id, a.text, a.is_error));
+                self.remove(i);
+                more = true;
+            },
+            .asking => i += 1,
+            .later => if (last) {
+                try e.send(w.conn, try Server.toolResult(arena, c.id, "The debugger's engine did not answer in time.", true));
+                self.remove(i);
+            } else {
+                w.tries += 1;
+                i += 1;
+                more = true;
+            },
         }
     }
-    return self.waiting.items.len != 0;
+    // a question about a call no longer waiting is withdrawn
+    if (self.question.about()) |n| {
+        for (self.waiting.items) |w| {
+            if (w.serial == n) break;
+        } else self.question.clear(self.gpa);
+    }
+    // a new question is shown in the next frame
+    if (self.question.about()) |n| if (asked_before != n) {
+        more = true;
+    };
+    return more;
 }
 
 /// The call a waiting message makes, handled again; null where it makes

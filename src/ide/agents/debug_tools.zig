@@ -3,7 +3,7 @@
 //! never calls into the debuggee. Values come from a scope of the
 //! evaluator made for the call at the end of a frame's build; a call whose
 //! memory or debug info is not there yet is asked again at the next frame
-//! (`Outcome.later`) until the server's last try, which answers with what
+//! (`.later`) until the server's last try, which answers with what
 //! there is, marked `incomplete`.
 // cspell:ignore vaddr
 const std = @import("std");
@@ -25,7 +25,9 @@ const Answer = tools.Answer;
 const Request = tools.Request;
 const Evaluator = @import("../debugger/Evaluator.zig");
 
-pub const Outcome = union(enum) { answer: Answer, later };
+pub const Outcome = tools.Reply;
+pub const json = tools.json;
+pub const fail = tools.fail;
 
 const frame_arg =
     \\"frame":{"type":"integer","minimum":0,"description":"The frame of the stopped thread's call stack, from 0; the one selected in RIPTIDE when left out."}
@@ -93,7 +95,7 @@ pub const list = [_]Tool{
 pub fn answer(fr: *Frame, arena: Allocator, req: Request) Allocator.Error!?Outcome {
     defer fr.debugger.tables.agent.release();
     const name = req.call.name;
-    var args: Args = .{ .v = req.call.arguments };
+    var args: tools.Args = .{ .v = req.call.arguments };
     const out: Outcome = if (std.mem.eql(u8, name, "debug_status"))
         try json(arena, try status(fr, arena))
     else if (std.mem.eql(u8, name, "threads"))
@@ -122,34 +124,6 @@ pub fn answer(fr: *Frame, arena: Allocator, req: Request) Allocator.Error!?Outco
         return null;
     if (args.bad) |b| return fail(try arena.print("{s} is {s}", .{ b.name, b.want }));
     return out;
-}
-
-/// A call's arguments as read; the first of the wrong type kept.
-const Args = struct {
-    v: ?Value,
-    bad: ?struct { name: []const u8, want: []const u8 } = null,
-
-    fn uint(self: *Args, name: []const u8) ?u64 {
-        const got = Server.field(self.v, name) orelse return null;
-        if (got == .integer and got.integer >= 0) return @intCast(got.integer);
-        if (self.bad == null) self.bad = .{ .name = name, .want = "a whole number from 0" };
-        return null;
-    }
-
-    fn string(self: *Args, name: []const u8) ?[]const u8 {
-        const got = Server.field(self.v, name) orelse return null;
-        if (got == .string) return got.string;
-        if (self.bad == null) self.bad = .{ .name = name, .want = "a string" };
-        return null;
-    }
-};
-
-pub fn json(arena: Allocator, value: anytype) Allocator.Error!Outcome {
-    return .{ .answer = .{ .text = try std.json.Stringify.valueAlloc(arena, value, .{ .emit_null_optional_fields = false }) } };
-}
-
-pub fn fail(text: []const u8) Outcome {
-    return .{ .answer = .{ .text = text, .is_error = true } };
 }
 
 /// An address as the tools write it.

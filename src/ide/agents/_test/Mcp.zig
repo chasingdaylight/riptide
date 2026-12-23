@@ -7,6 +7,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const frame_test = @import("../../_test/frame.zig");
 const Endpoint = @import("../Endpoint.zig");
+const Fake = @import("fake_endpoint.zig");
 const Mcp = @import("../Mcp.zig");
 const Frame = @import("../../Frame.zig");
 const tools = @import("../tools.zig");
@@ -18,75 +19,15 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const Fixture = frame_test.Fixture;
 
-/// An endpoint whose clients are the test.
-const Fake = struct {
-    gpa: Allocator,
-    name: []u8 = "",
-    token: []u8 = "",
-    starts: usize = 0,
-    closed: bool = false,
-    events: std.ArrayList(Endpoint.Event) = .empty,
-    bodies: std.ArrayList([]u8) = .empty,
-    sent: std.ArrayList(struct { conn: u32, body: []u8 }) = .empty,
-
-    fn deinit(self: *Fake) void {
-        self.gpa.free(self.name);
-        self.gpa.free(self.token);
-        for (self.bodies.items) |b| self.gpa.free(b);
-        self.bodies.deinit(self.gpa);
-        self.events.deinit(self.gpa);
-        for (self.sent.items) |s| self.gpa.free(s.body);
-        self.sent.deinit(self.gpa);
-    }
-
-    fn message(self: *Fake, conn: u32, body: []const u8) !void {
-        const b = try self.gpa.dupe(u8, body);
-        try self.bodies.append(self.gpa, b);
-        try self.events.append(self.gpa, .{ .message = .{ .conn = conn, .body = b } });
-    }
-
-    fn start(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const u8, wake: ?Wake) Endpoint.StartError!Endpoint {
-        _ = wake;
-        const self: *Fake = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
-        self.starts += 1;
-        self.name = try gpa.dupe(u8, name);
-        self.token = try gpa.dupe(u8, token);
-        return .{ .ctx = self, .vtable = &vtable };
-    }
-
-    const vtable: Endpoint.VTable = .{ .take = take, .send = send, .close = close };
-
-    fn take(ctx: *anyopaque, arena: Allocator, out: *std.ArrayList(Endpoint.Event)) Allocator.Error!void {
-        const self: *Fake = @ptrCast(@alignCast(ctx));
-        try out.appendSlice(arena, self.events.items);
-        self.events.clearRetainingCapacity();
-    }
-
-    fn send(ctx: *anyopaque, conn: u32, body: []const u8) Allocator.Error!void {
-        const self: *Fake = @ptrCast(@alignCast(ctx));
-        try self.sent.append(self.gpa, .{ .conn = conn, .body = try self.gpa.dupe(u8, body) });
-    }
-
-    fn close(ctx: *anyopaque) void {
-        const self: *Fake = @ptrCast(@alignCast(ctx));
-        self.closed = true;
-    }
-};
-
 const echo_tool = [_]rstd.mcp.Server.Tool{.{ .name = "echo", .description = "Gives its arguments back." }};
 
 /// Gives its arguments back; with `"wait"` among them, only once it is
 /// the last try.
-fn echo(fr: *Frame, arena: Allocator, req: tools.Request) Allocator.Error!?tools.Answer {
+fn echo(fr: *Frame, arena: Allocator, req: tools.Request) Allocator.Error!tools.Reply {
     _ = fr;
-    const args = req.call.arguments orelse return .{ .text = "no arguments", .is_error = true };
-    if (rstd.mcp.Server.field(args, "wait") != null and !req.last) return null;
-    return .{ .text = try std.json.Stringify.valueAlloc(arena, args, .{}) };
-}
-
-fn lastSent(fake: *const Fake) ![]const u8 {
-    if (fake.sent.items.len == 0) return error.NothingSent;
-    return fake.sent.items[fake.sent.items.len - 1].body;
+    const args = req.call.arguments orelse return .{ .answer = .{ .text = "no arguments", .is_error = true } };
+    if (rstd.mcp.Server.field(args, "wait") != null and !req.last) return .later;
+    return .{ .answer = .{ .text = try std.json.Stringify.valueAlloc(arena, args, .{}) } };
 }
 
 test "ide agents mcp: started with an agent's tab, its variables given, Claude's server on its command line" {
@@ -164,8 +105,8 @@ test "ide agents mcp: each connection answered in its era, a tool called, a clie
         \\{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"echo","arguments":{"x":1}}}
     );
     try f.step();
-    try testing.expect(std.mem.find(u8, try lastSent(&fake), "\"text\":\"{\\\"x\\\":1}\"") != null);
-    try testing.expect(std.mem.find(u8, try lastSent(&fake), "\"isError\":false") != null);
+    try testing.expect(std.mem.find(u8, try fake.lastSent(), "\"text\":\"{\\\"x\\\":1}\"") != null);
+    try testing.expect(std.mem.find(u8, try fake.lastSent(), "\"isError\":false") != null);
 
     // a call that waits is asked again each frame, and answered at the last
     // try; one canceled meanwhile is not answered
@@ -184,7 +125,7 @@ test "ide agents mcp: each connection answered in its era, a tool called, a clie
     try testing.expectEqual(before, fake.sent.items.len);
     try f.step();
     try testing.expectEqual(before + 1, fake.sent.items.len);
-    try testing.expect(std.mem.find(u8, try lastSent(&fake), "\"id\":3") != null);
+    try testing.expect(std.mem.find(u8, try fake.lastSent(), "\"id\":3") != null);
     try testing.expectEqual(@as(usize, 0), f.frame.mcp.waiting.items.len);
 
     // the client of 2 gone, its server and its calls with it
