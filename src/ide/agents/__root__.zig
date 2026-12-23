@@ -7,6 +7,8 @@ pub const Endpoint = @import("Endpoint.zig");
 pub const Mcp = @import("Mcp.zig");
 pub const ClaudeIde = @import("ClaudeIde.zig");
 pub const ide_tools = @import("ide_tools.zig");
+pub const ide_diffs = @import("ide_diffs.zig");
+pub const proposal_view = @import("proposal_view.zig");
 pub const launch = @import("launch.zig");
 pub const tools = @import("tools.zig");
 pub const editor_tools = @import("editor_tools.zig");
@@ -20,6 +22,7 @@ test {
     _ = Mcp;
     _ = ClaudeIde;
     _ = ide_tools;
+    _ = ide_diffs;
     _ = launch;
     _ = editor_tools;
     _ = debug_tools;

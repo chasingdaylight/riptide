@@ -214,7 +214,8 @@ pub fn answerCalls(self: *Mcp, fr: *Frame, arena: Allocator) Allocator.Error!boo
         const last = w.tries + 1 >= max_tries;
         switch (try self.answer(fr, arena, .{ .call = c, .last = last, .serial = w.serial })) {
             .answer => |a| {
-                try e.send(w.conn, try Server.toolResult(arena, c.id, a.text, a.is_error));
+                const texts = try std.mem.concat(arena, []const u8, &.{ &.{a.text}, a.more });
+                try e.send(w.conn, try Server.toolResultTexts(arena, c.id, texts, a.is_error));
                 self.remove(i);
                 more = true;
             },
@@ -240,6 +241,13 @@ pub fn answerCalls(self: *Mcp, fr: *Frame, arena: Allocator) Allocator.Error!boo
         more = true;
     };
     return more;
+}
+
+/// Whether the call `serial` still waits for its answer: false once it
+/// was answered or canceled, or its client went.
+pub fn isWaiting(self: *const Mcp, serial: u64) bool {
+    for (self.waiting.items) |w| if (w.serial == serial) return true;
+    return false;
 }
 
 /// Sends `body` to every client that made the handshake.
