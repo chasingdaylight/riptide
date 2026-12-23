@@ -92,7 +92,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         const w = window.* orelse continue;
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
         controls.setRange(w, child.kind, child.range);
-        if (child.kind == .picture) images.set(w, try images.load(gpa, form_path, child.image, child.width, child.height));
+        if (child.kind.info().shows_image) images.set(w, child.kind, "", child.image, try images.load(gpa, form_path, child.image, child.kind, child.width, child.height, dpi));
     }
     // a tab control's tabs
     for (p.plan.children, p.children) |child, window| {
@@ -333,7 +333,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         // the pictures let go of their images before their windows go
         win32.WM_DESTROY => for (p.plan.children, p.children) |child, window| {
-            if (child.kind == .picture) if (window) |w| images.set(w, null);
+            if (child.kind.info().shows_image) if (window) |w| images.set(w, child.kind, child.image, child.image, null);
         },
         win32.WM_NCDESTROY => {
             open = null;

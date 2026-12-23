@@ -29,6 +29,8 @@ pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarge
     images_mod.addImport("riptide_form", form_mod);
     images_mod.addWin32ResourceFile(resources);
     const images_tests = b.addTest(.{ .name = "standard-zig-images-test", .root_module = images_mod });
+    // a button shows its image beside its text with the common controls 6
+    images_tests.win32_manifest = b.path(standard_dir ++ "/app.manifest");
     step.dependOn(&b.addRunArtifact(images_tests).step);
 
     const c_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
@@ -47,7 +49,7 @@ pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarge
     c_images_mod.addCSourceFiles(.{ .root = b.path(standard_dir), .files = &.{ "_test/images.c", "riptide_form.c" }, .flags = c_flags });
     c_images_mod.addWin32ResourceFile(resources);
     for (c_libraries) |library| c_images_mod.linkSystemLibrary(library, .{ .use_pkg_config = .no });
-    const run_c_images = b.addRunArtifact(b.addExecutable(.{ .name = "standard-c-images-test", .root_module = c_images_mod }));
+    const run_c_images = b.addRunArtifact(b.addExecutable(.{ .name = "standard-c-images-test", .root_module = c_images_mod, .win32_manifest = b.path(standard_dir ++ "/app.manifest") }));
     run_c_images.expectExitCode(0);
     step.dependOn(&run_c_images.step);
 }

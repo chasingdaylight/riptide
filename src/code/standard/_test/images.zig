@@ -27,7 +27,7 @@ fn icon(hwnd: win32.HWND, which: u32) usize {
 /// Makes a form of `desc`, hidden, and gives its window to `check`
 fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerror!void) !void {
     const foreground = win32.GetForegroundWindow();
-    var controls: [3]?win32.HWND = @splat(null);
+    var controls: [5]?win32.HWND = @splat(null);
     var form: Instance = .{ .desc = desc, .controls = &controls };
     try form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
     const hwnd = form.hwnd orelse return error.NoWindow;
@@ -81,6 +81,10 @@ fn image(window: ?win32.HWND, kind: win32.GDI_IMAGE_TYPE) usize {
     return @bitCast(win32.SendMessageW(window, win32.STM_GETIMAGE, @backingInt(kind), 0));
 }
 
+fn buttonImage(window: ?win32.HWND, kind: win32.GDI_IMAGE_TYPE) usize {
+    return @bitCast(win32.SendMessageW(window, win32.BM_GETIMAGE, @backingInt(kind), 0));
+}
+
 fn hasPictures(hwnd: win32.HWND) !void {
     const icon_picture = win32.GetDlgItem(hwnd, 1001);
     const bitmap_picture = win32.GetDlgItem(hwnd, 1002);
@@ -101,12 +105,27 @@ fn hasPictures(hwnd: win32.HWND) !void {
     const handle: ?win32.HGDIOBJ = @ptrFromInt(image(bitmap_picture, win32.IMAGE_BITMAP));
     try testing.expect(win32.GetObjectW(handle, @sizeOf(win32.BITMAP), &info) != 0);
     try testing.expectEqual(win32.MulDiv(40, @intCast(dpi), 96), info.bmWidth);
+    // a button's icon is a small icon, its bitmap its own size scaled
+    const icon_button = win32.GetDlgItem(hwnd, 1004);
+    const bitmap_button = win32.GetDlgItem(hwnd, 1005);
+    var icon_info: win32.ICONINFO = undefined;
+    const icon_handle: ?win32.HICON = @ptrFromInt(buttonImage(icon_button, win32.IMAGE_ICON));
+    try testing.expect(win32.GetIconInfo(icon_handle, &icon_info) != 0);
+    defer _ = win32.DeleteObject(icon_info.hbmColor);
+    defer _ = win32.DeleteObject(icon_info.hbmMask);
+    try testing.expect(win32.GetObjectW(icon_info.hbmMask, @sizeOf(win32.BITMAP), &info) != 0);
+    try testing.expectEqual(win32.GetSystemMetricsForDpi(win32.SM_CXSMICON, dpi), info.bmWidth);
+    const bitmap_handle: ?win32.HGDIOBJ = @ptrFromInt(buttonImage(bitmap_button, win32.IMAGE_BITMAP));
+    try testing.expect(win32.GetObjectW(bitmap_handle, @sizeOf(win32.BITMAP), &info) != 0);
+    try testing.expectEqual(win32.MulDiv(16, @intCast(dpi), 96), info.bmWidth);
 }
 
-test "a picture shows the image its path names, from the program's resources, at its size" {
+test "a picture and a button show the images their paths name, from the program's resources" {
     try withForm(&.{ .title = "pictures", .controls = &.{
         .{ .kind = .picture, .image = "test.ico", .width = 32, .height = 32 },
         .{ .kind = .picture, .image = "test.bmp", .x = 40, .width = 40, .height = 20 },
         .{ .kind = .picture, .image = "missing.bmp", .x = 90, .width = 16, .height = 16 },
+        .{ .kind = .button, .text = "Icon", .image = "test.ico", .y = 50, .width = 80, .height = 26 },
+        .{ .kind = .button, .text = "Bitmap", .image = "test.bmp", .x = 90, .y = 50, .width = 80, .height = 26 },
     } }, hasPictures);
 }

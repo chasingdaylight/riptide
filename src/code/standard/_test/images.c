@@ -93,14 +93,16 @@ static HANDLE image(HWND window, UINT type) {
 }
 
 static void pictures(void) {
-    static const RiptideControl rows[3] = {
+    static const RiptideControl rows[5] = {
         {.kind = RIPTIDE_PICTURE, .image = L"test.ico", .width = 32, .height = 32},
         {.kind = RIPTIDE_PICTURE, .image = L"test.bmp", .x = 40, .width = 40, .height = 20},
         {.kind = RIPTIDE_PICTURE, .image = L"missing.bmp", .x = 90, .width = 16, .height = 16},
+        {.kind = RIPTIDE_BUTTON, .text = L"Icon", .image = L"test.ico", .y = 50, .width = 80, .height = 26},
+        {.kind = RIPTIDE_BUTTON, .text = L"Bitmap", .image = L"test.bmp", .x = 90, .y = 50, .width = 80, .height = 26},
     };
-    static const RiptideFormDesc desc = {.title = L"pictures", .width = 200, .height = 100, .controls = rows, .count = 3};
+    static const RiptideFormDesc desc = {.title = L"pictures", .width = 200, .height = 100, .controls = rows, .count = 5};
     RiptideForm form;
-    HWND controls[3];
+    HWND controls[5];
     if (!make(&form, controls, &desc)) return;
     CHECK(image(controls[0], IMAGE_ICON) != NULL);
     CHECK(image(controls[1], IMAGE_BITMAP) != NULL);
@@ -117,6 +119,15 @@ static void pictures(void) {
     BITMAP info;
     CHECK(GetObjectW(image(controls[1], IMAGE_BITMAP), sizeof info, &info) != 0);
     CHECK(info.bmWidth == MulDiv(40, (int)dpi, 96));
+    // a button's icon is a small icon, its bitmap its own size scaled
+    ICONINFO icon_info;
+    CHECK(GetIconInfo((HICON)SendMessageW(controls[3], BM_GETIMAGE, IMAGE_ICON, 0), &icon_info));
+    CHECK(GetObjectW(icon_info.hbmMask, sizeof info, &info) != 0);
+    CHECK(info.bmWidth == GetSystemMetricsForDpi(SM_CXSMICON, dpi));
+    DeleteObject(icon_info.hbmColor);
+    DeleteObject(icon_info.hbmMask);
+    CHECK(GetObjectW((HANDLE)SendMessageW(controls[4], BM_GETIMAGE, IMAGE_BITMAP, 0), sizeof info, &info) != 0);
+    CHECK(info.bmWidth == MulDiv(16, (int)dpi, 96));
     done(&form);
 }
 

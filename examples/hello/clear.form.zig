@@ -12,7 +12,7 @@ pub const form: riptide_form.Form = .{
     .height = 90,
     .controls = &.{
         .{ .kind = .label, .text = "Clear the name you typed?", .x = 52, .y = 16, .width = 192, .height = 20 },
-        .{ .kind = .button, .text = "Clear", .x = 64, .y = 52, .width = 88, .height = 26, .default_button = true, .click = handlers.clearName },
+        .{ .kind = .button, .text = "Clear", .image = "clear.bmp", .x = 64, .y = 52, .width = 88, .height = 26, .default_button = true, .click = handlers.clearName },
         .{ .kind = .button, .text = "Keep", .x = 156, .y = 52, .width = 88, .height = 26, .click = handlers.keepName },
         .{ .kind = .picture, .image = "hello.ico", .x = 12, .y = 10, .width = 32, .height = 32 },
     },

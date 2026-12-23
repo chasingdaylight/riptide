@@ -239,7 +239,7 @@ pub fn style(kind: Kind, flags: Flags, alignment: Alignment, image: []const u8) 
 const table = [_]Info{
     .{ .label = "Label", .class = "STATIC", .style = 0, .events = &.{.double_click}, .aligns = true, .width = 100, .height = 20 },
     // BS_PUSHBUTTON
-    .{ .label = "Button", .class = "BUTTON", .style = ws_tabstop, .events = &.{ .click, .got_focus, .lost_focus }, .flags = &.{.default_button}, .width = 88, .height = 26 },
+    .{ .label = "Button", .class = "BUTTON", .style = ws_tabstop, .events = &.{ .click, .got_focus, .lost_focus }, .flags = &.{.default_button}, .shows_image = true, .width = 88, .height = 26 },
     // BS_AUTOCHECKBOX
     .{ .label = "Check box", .class = "BUTTON", .style = ws_tabstop | 0x0003, .events = &.{ .click, .got_focus, .lost_focus }, .width = 120, .height = 20 },
     // BS_AUTORADIOBUTTON
