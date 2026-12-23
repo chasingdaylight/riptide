@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
+const logins = @import("logins.zig");
 const Process = @import("../../../project/Process.zig");
 const version = @import("build_options").version;
 
@@ -48,6 +49,10 @@ pub const Create = struct {
 /// shows it.
 pub const Term = struct { id: []u8, tab: u64, limit: ?u64, released: bool = false };
 
+/// A login being made in a terminal (`logins.zig`): the serial of its
+/// question, the method's index, and the terminal's tab once it runs.
+pub const TermLogin = struct { serial: u64, method: usize, tab: u64 = 0 };
+
 /// The most of `log` kept; past it, its older half is dropped.
 pub const max_log = 1 << 20;
 
@@ -81,8 +86,14 @@ notice: []u8 = "",
 end: ?Process.End = null,
 /// The folder and the servers of `session/new`, kept for after a login.
 cwd: []u8,
+/// The session to take up again instead of a new one (#536), by its ID;
+/// empty for none.
+again: []u8 = "",
 servers_arena: std.heap.ArenaAllocator,
 servers: []const types.McpServer = &.{},
+/// The agent's program and arguments, for its logins in a terminal.
+argv: []const []const u8 = &.{},
+term_login: ?TermLogin = null,
 files: std.ArrayList(FileAsk) = .empty,
 next_serial: u64 = 1,
 term_asks: std.ArrayList(TermAsk) = .empty,
@@ -113,9 +124,10 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     errdefer self.freeParts();
     self.cwd = try gpa.dupe(u8, cwd);
     self.servers = try copyServers(self.servers_arena.allocator(), servers);
+    self.argv = try dupeAll(self.servers_arena.allocator(), argv);
     self.process = try Process.start(gpa, io, argv, o);
     errdefer self.process.finish();
-    try self.send(try self.client.initialize(gpa, .{ .name = "riptide", .title = "RIPTIDE", .version = version }, .{ .read_files = true, .write_files = true, .terminal = true, .boolean_options = true }));
+    try self.send(try self.client.initialize(gpa, .{ .name = "riptide", .title = "RIPTIDE", .version = version }, .{ .read_files = true, .write_files = true, .terminal = true, .terminal_login = logins.offered(argv[0]), .boolean_options = true, .plans = true, .notices = true }));
     return self;
 }
 
@@ -165,6 +177,7 @@ fn freeParts(self: *Connection) void {
     self.servers_arena.deinit();
     gpa.free(self.notice);
     gpa.free(self.cwd);
+    gpa.free(self.again);
     for (self.files.items) |*f| freeAsk(gpa, f);
     self.files.deinit(gpa);
     for (self.term_asks.items) |*t| t.arena.deinit();
@@ -192,7 +205,7 @@ fn write(self: *Connection, body: []const u8) Allocator.Error!void {
     try self.process.write(framed);
 }
 
-fn setNotice(self: *Connection, text: []const u8) Allocator.Error!void {
+pub fn setNotice(self: *Connection, text: []const u8) Allocator.Error!void {
     const copy = try self.gpa.dupe(u8, text);
     self.gpa.free(self.notice);
     self.notice = copy;
@@ -237,9 +250,9 @@ fn handle(self: *Connection, arena: Allocator, line: []const u8) Allocator.Error
                 return;
             }
             self.agent = try copyAgent(self.info_arena.allocator(), a);
-            try self.newSession();
+            try self.beginSession();
         },
-        .authenticated => try self.newSession(),
+        .authenticated => try self.beginSession(),
         .session => |x| {
             try self.session.setId(x.id);
             try self.session.setState(x.state);
@@ -249,6 +262,19 @@ fn handle(self: *Connection, arena: Allocator, line: []const u8) Allocator.Error
         .mode => |m| if (std.mem.eql(u8, m.session, self.session.id)) try self.session.setMode(m.mode),
         .turn_ended => |t| if (std.mem.eql(u8, t.session, self.session.id)) self.session.ended(t.reason),
         .failed => |f| switch (f.asked) {
+            .load_session, .resume_session => if (f.code == acp.Client.auth_required and self.agent.auth_methods.len != 0) {
+                self.state = .logging_in;
+                self.session.version += 1;
+            } else {
+                // what was replayed is not a conversation the agent has
+                const version_now = self.session.version;
+                self.session.deinit();
+                self.session = .init(self.gpa);
+                self.session.version = version_now + 1;
+                try self.setNotice(try arena.print("The last session could not be continued, so this is a new one: {s}", .{f.message}));
+                self.forgetAgain();
+                try self.newSession();
+            },
             .new_session => if (f.code == acp.Client.auth_required and self.agent.auth_methods.len != 0) {
                 self.state = .logging_in;
                 self.session.version += 1;
@@ -298,7 +324,7 @@ fn copyAgent(a: Allocator, agent: types.Agent) Allocator.Error!types.Agent {
     for (agent.auth_methods, methods) |m, *o| {
         const args = try a.alloc([]const u8, m.args.len);
         for (m.args, args) |x, *y| y.* = try a.dupe(u8, x);
-        o.* = .{ .id = try a.dupe(u8, m.id), .name = try a.dupe(u8, m.name), .description = try a.dupe(u8, m.description), .kind = m.kind, .args = args };
+        o.* = .{ .id = try a.dupe(u8, m.id), .name = try a.dupe(u8, m.name), .description = try a.dupe(u8, m.description), .kind = m.kind, .args = args, .env = try dupeEnv(a, m.env) };
     }
     out.auth_methods = methods;
     return out;
@@ -374,6 +400,28 @@ pub fn terminalOf(self: *Connection, id: []const u8) ?*Term {
     return null;
 }
 
+/// Takes up the session asked for, where the agent can (its conversation
+/// replayed, else without it), or makes a new one.
+fn beginSession(self: *Connection) Allocator.Error!void {
+    if (self.again.len == 0) return self.newSession();
+    if (!self.agent.load_session and !self.agent.resume_session) {
+        try self.setNotice("The agent cannot continue a session, so this is a new one.");
+        self.forgetAgain();
+        return self.newSession();
+    }
+    // the replay comes before the answer
+    try self.session.setId(self.again);
+    try self.send(if (self.agent.load_session)
+        try self.client.loadSession(self.gpa, self.again, self.cwd, self.servers)
+    else
+        try self.client.resumeSession(self.gpa, self.again, self.cwd, self.servers));
+}
+
+fn forgetAgain(self: *Connection) void {
+    self.gpa.free(self.again);
+    self.again = "";
+}
+
 fn newSession(self: *Connection) Allocator.Error!void {
     try self.send(try self.client.newSession(self.gpa, self.cwd, self.servers));
 }
@@ -387,7 +435,7 @@ pub fn login(self: *Connection, method_id: []const u8) Allocator.Error!void {
 /// Asks for the session again, after a login of the user's own.
 pub fn retry(self: *Connection) Allocator.Error!void {
     if (self.state != .logging_in) return;
-    try self.newSession();
+    try self.beginSession();
 }
 
 /// The session's option of the ID `id`.

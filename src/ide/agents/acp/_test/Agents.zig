@@ -99,7 +99,7 @@ test "ide agents acp: a session in an Agent tab, an edit asked about and saved, 
     c = try until(&f, ready);
     try typePrompt(&f, a, "servers");
     c = try until(&f, ready);
-    try testing.expectEqual(3, c.session.plan.len);
+    try testing.expectEqual(3, c.session.plans.items[0].value.content.items.len);
     try f.step();
 
     // the file open with a change not saved: read from its buffer, asked about before the write
@@ -131,7 +131,7 @@ test "ide agents acp: a session in an Agent tab, an edit asked about and saved, 
     try testing.expectEqualStrings("in the buffer\na line the fake agent added\n", saved);
     try testing.expect(!doc.buf.isModified());
 
-    // Send Reference to Agent attaches the lines to the Agent tab's prompt, sent as a link (#539)
+    // Send Reference to Agent attaches the lines to the Agent tab's prompt, sent with their text (#539, #535)
     try doc.buf.setSelections(&.{.{ .cursor = 0, .mark = doc.buf.len() }}, 0);
     try f.frame.queue.push("send_reference_to_agent", .{ .tab = text_tab.id });
     try f.step();
@@ -143,8 +143,8 @@ test "ide agents acp: a session in an Agent tab, an edit asked about and saved, 
     try typePrompt(&f, a, "look");
     c = try until(&f, ready);
     try testing.expectEqual(0, entry.attachments.items.items.len);
-    try testing.expect(std.mem.startsWith(u8, lastText(c), "resource_link a.txt (1:2) file:///"));
-    try testing.expect(std.mem.endsWith(u8, lastText(c), "/a.txt#L1:2\n"));
+    try testing.expect(std.mem.startsWith(u8, lastText(c), "resource file:///"));
+    try testing.expect(std.mem.endsWith(u8, lastText(c), "/a.txt#L1:2 in the buffer\na line the fake agent added\n\n"));
 
     // a read outside the folder, refused
     const outside = try Io.Dir.path.join(a, &.{ cwd, "build.zig" });

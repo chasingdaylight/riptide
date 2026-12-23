@@ -20,7 +20,11 @@ const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
 const files = @import("files.zig");
 const rows_mod = @import("rows.zig");
+const slash = @import("slash.zig");
+const again = @import("again.zig");
+const attach = @import("attach.zig");
 const attachments = @import("attachments.zig");
+const logins = @import("logins.zig");
 const options = @import("options.zig");
 const heading_mod = @import("heading.zig");
 const parts = @import("view_parts.zig");
@@ -45,13 +49,15 @@ pub const TabState = parts.TabState;
 
 pub const name = Agents.view_name;
 
-/// The agent's name, and a mark while it asks.
+/// The agent's name with the title it gave the session (#538), and a mark
+/// while it asks.
 pub fn title(arena: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Error![]const u8 {
     const base = if (tab.expr.len != 0) tab.expr else "Agent";
     const p = user orelse return base;
     const fr: *Frame = @ptrCast(@alignCast(p));
     const c = fr.acp.connection(tab.id) orelse return base;
     if (c.session.asked.items.len != 0) return arena.print("{s}: asks", .{base});
+    if (c.session.title.len != 0) return arena.print("{s}: {s}", .{ base, try terminals.plain(arena, c.session.title) });
     return base;
 }
 
@@ -92,11 +98,13 @@ pub fn build(ctx: Context) core.Error!void {
     const terms = if (conn) |c| try terminals.shown(arena, fr, c) else &.{};
     const rows = try rows_mod.build(arena, conn, diffs, .{ .ctx = &wrap_ctx, .func = wrapLine }, .{
         .agents = names.items,
+        .last = if (again.last(fr, ctx.tab)) |l| l.title else null,
         .failed = if (t) |x| x.failed else "",
         .show_log = st.show_log,
         .unfolded = st.unfolded[0..st.unfolded_len],
         .attachments = if (t) |x| x.attachments.items.items.len else 0,
         .terminals = terms,
+        .prompt = st.prompt_buf[0..st.prompt_len],
     });
 
     const n: i64 = @intCast(rows.len);
@@ -129,9 +137,12 @@ pub fn build(ctx: Context) core.Error!void {
     if (!focused) st.begin_edit = false;
     st.was_focused = focused;
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
+    var action: ?Action = null;
+    if (focused) if (conn) |c| if (try prompt_mod.completes(s, c, st)) |k| {
+        action = .{ .complete = k };
+    };
     const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
     _ = s.pop(.focus_active);
-    var action: ?Action = null;
     var pressed = false;
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
@@ -165,18 +176,21 @@ fn acceptOn(arena: Allocator, c: *Connection, r: Row) Allocator.Error!?Action {
 
 fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action, arena: Allocator) Allocator.Error!void {
     switch (a) {
-        .start => |n| try fr.acp.start(fr, tab.id, n),
-        .restart => try fr.acp.start(fr, tab.id, tab.expr),
+        .start => |n| try fr.acp.start(fr, tab.id, n, ""),
+        .restart => try fr.acp.start(fr, tab.id, tab.expr, ""),
+        .again => if (again.last(fr, tab)) |l| try fr.acp.start(fr, tab.id, tab.expr, l.id),
         .toggle_log => st.show_log = !st.show_log,
         .unfold => |m| if (st.unfolded_len < st.unfolded.len) {
             st.unfolded[st.unfolded_len] = m;
             st.unfolded_len += 1;
         },
+        .paste_image => try fr.queue.push("attach_clipboard_image_to_agent", .{ .tab = tab.id }),
         .detach => |k| if (fr.acp.of(tab.id)) |x| x.attachments.remove(k),
         .set_option => |id| {
             fr.acp.last_tab = tab.id;
             try fr.queue.push("set_agent_option", .{ .tab = tab.id, .string = id });
         },
+        .complete => |k| if (conn) |c| if (k < c.session.commands.len) parts.setPrompt(st, try slash.completed(arena, c.session.commands[k])),
         .show_tab => |id| if (fr.tree.tabFromId(id)) |t| {
             fr.tree.focusTab(t.panel, t);
             fr.tree.focusPanel(t.panel);
@@ -185,7 +199,10 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
         .login, .retry, .cancel, .choose, .prompt => {
             const c = conn orelse return;
             switch (a) {
-                .login => |m| if (m < c.agent.auth_methods.len) try c.login(c.agent.auth_methods[m].id),
+                .login => |m| if (m < c.agent.auth_methods.len) switch (c.agent.auth_methods[m].kind) {
+                    .terminal => logins.begin(fr, c, m),
+                    else => try c.login(c.agent.auth_methods[m].id),
+                },
                 .retry => try c.retry(),
                 .cancel => try c.cancel(),
                 .choose => |ch| try c.choose(ch.tool, ch.option),
@@ -196,11 +213,14 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
                     const list = if (fr.acp.of(tab.id)) |x| &x.attachments else return;
                     const items = list.items.items;
                     if (text.len == 0 and items.len == 0) return;
-                    if (try c.promptBlocks(try attachments.blocks(arena, text, items), try attachments.shown(arena, text, items))) {
+                    const takes: attachments.Takes = .{ .image = c.agent.image, .embedded = c.agent.embedded_context };
+                    if (!takes.image and list.hasImage()) return fr.setStatus("The agent takes no images: remove the image to send the prompt.");
+                    if (!c.canPrompt()) return fr.setStatus("The agent is busy: wait for its answer, or cancel the turn.");
+                    if (try c.promptBlocks(try attachments.blocks(arena, text, items, takes, attach.reader(fr)), try attachments.shown(arena, text, items))) {
                         st.prompt_len = 0;
                         st.at_end = true;
                         list.clear();
-                    } else fr.setStatus("The agent is busy: wait for its answer, or cancel the turn.");
+                    }
                 },
                 else => {},
             }
@@ -227,7 +247,7 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
     if (selected) _ = try s.setNextTag("pop");
     _ = try s.setNext(.child_layout_axis, .x);
     const clickable = switch (r) {
-        .location => true,
+        .location, .command => true,
         .text => |x| x.fold,
         else => false,
     };
@@ -254,7 +274,12 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
         },
         .login => |m| if (conn) |c| {
             const method = c.agent.auth_methods[m];
-            if (method.kind == .terminal) {
+            if (method.kind == .terminal and logins.offered(c.argv[0])) {
+                const text = if (method.description.len != 0) try arena.print("{s}: {s}", .{ method.name, method.description }) else method.name;
+                try fill(s, if (c.term_login != null) try arena.print("{s} (in a terminal)", .{text}) else text);
+                if (try button(s, if (c.term_login != null) "Show" else "Log In", "agent_login", tab, m)) out.action = .{ .login = m };
+                if (try button(s, "Try Again", "agent_retry", tab, m)) out.action = .retry;
+            } else if (method.kind == .terminal) {
                 const cmd = try std.mem.join(arena, " ", method.args);
                 try fill(s, try arena.print("{s}: run the agent with {s} in a terminal, then try again.", .{ method.name, cmd }));
                 if (try button(s, "Try Again", "agent_retry", tab, m)) out.action = .retry;
@@ -262,6 +287,10 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
                 try fill(s, if (method.description.len != 0) try arena.print("{s}: {s}", .{ method.name, method.description }) else method.name);
                 if (try button(s, "Log In", "agent_login", tab, m)) out.action = .{ .login = m };
             }
+        },
+        .again => |t| {
+            try fill(s, if (t.len != 0) try arena.print("The last session here: {s}", .{try terminals.plain(arena, t)}) else "This tab had a session before.");
+            if (try button(s, "Continue", "agent_again", tab, 0)) out.action = .again;
         },
         .start => |n| {
             try fill(s, try arena.print("{s} is not running.", .{n}));
@@ -344,12 +373,41 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
                 if (try button(s, o.name, "agent_option", tab, i * 64 + n)) out.action = .{ .choose = .{ .tool = try arena.dupe(u8, t.id), .option = try arena.dupe(u8, o.id) } };
             }
         },
-        .plan_heading => {
+        .plan_heading => |k| if (conn) |c| {
+            const file = switch (c.session.plans.items[k].value.content) {
+                .markdown => |m| m.path,
+                .items => null,
+            };
             _ = try s.setNextTag("weak");
-            try fill(s, "Plan");
+            try fill(s, if (file) |f| try arena.print("Plan ({s})", .{shortPath(fr, f)}) else "Plan");
+            if (file) |f| if (try button(s, "Open", "agent_plan", tab, k)) {
+                out.action = .{ .open = .{ .path = try arena.dupe(u8, f), .line = 1 } };
+            };
+        },
+        .plan_text => |x| {
+            if (x.code) _ = try s.setNext(.font, fr.fonts.code);
+            try fill(s, x.line);
+        },
+        .said => |k| if (conn) |c| {
+            const n = c.session.notices.items[k].value;
+            _ = try s.setNextTag(switch (n.severity) {
+                .@"error" => "bad",
+                .warning => "pop",
+                .info, .other => "weak",
+            });
+            try fill(s, if (n.description.len != 0) try arena.print("{s}: {s}", .{ n.title, n.description }) else n.title);
+        },
+        .command => |k| if (conn) |c| {
+            const x = c.session.commands[k];
+            _ = try s.spacer(s.em(6, 1));
+            _ = try s.setNext(.pref_width, .textDim(1, 1));
+            _ = try widgets.label(s, try slash.label(arena, x));
+            _ = try s.setNextTag("weak");
+            try fill(s, x.description);
+            if (s.signalFromBox(box).clicked()) out.action = .{ .complete = k };
         },
         .plan => |k| if (conn) |c| {
-            const e = c.session.plan[k];
+            const e = c.session.plans.items[k.plan].value.content.items[k.entry];
             const mark: []const u8 = switch (e.status) {
                 .pending => "[ ]",
                 .in_progress => "[>]",
@@ -375,7 +433,7 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
                 .other => "Ended.",
             } else "");
         },
-        .prompt => out = try prompt_mod.prompt(s, conn, st, tab),
+        .prompt => out = try prompt_mod.prompt(fr, s, conn, st, tab),
         .attachment => |k| out = try prompt_mod.attachment(fr, s, k, tab),
     }
     out.pressed = out.pressed or s.signalFromBox(box).pressed();

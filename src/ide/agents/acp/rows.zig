@@ -12,6 +12,7 @@ const rstd = @import("rstd");
 const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
 const options_mod = @import("options.zig");
+const slash = @import("slash.zig");
 
 const Allocator = std.mem.Allocator;
 const Session = rstd.acp.Session;
@@ -25,6 +26,8 @@ pub const Row = union(enum) {
     log: []const u8,
     /// A login method of the agent's, by index.
     login: usize,
+    /// The tab's last session (#536), to continue, by its title.
+    again: []const u8,
     /// A Start button for an agent, by its name.
     start: []const u8,
     gap,
@@ -41,8 +44,14 @@ pub const Row = union(enum) {
     terminal: usize,
     /// The permission request's buttons.
     options: usize,
-    plan_heading,
-    plan: usize,
+    /// A notice of the agent's (#538), by index.
+    said: usize,
+    /// A plan's heading, by its index, and its entries or its Markdown.
+    plan_heading: usize,
+    plan: struct { plan: usize, entry: usize },
+    plan_text: struct { line: []const u8, code: bool },
+    /// A slash command the prompt may mean (`slash.zig`), by index.
+    command: usize,
     /// The turn's state at the end: working, canceling, or how it ended.
     turn,
     /// An attachment of the prompt (#539), by index.
@@ -74,6 +83,8 @@ pub const Terminal = struct {
 pub const Shown = struct {
     /// The agents a tab without one may start.
     agents: []const []const u8 = &.{},
+    /// The title of the tab's last session, where it has one to continue.
+    last: ?[]const u8 = null,
     /// Why the agent could not start.
     failed: []const u8 = "",
     show_log: bool = false,
@@ -81,6 +92,8 @@ pub const Shown = struct {
     unfolded: []const usize = &.{},
     /// How many attachments the prompt carries.
     attachments: usize = 0,
+    /// The prompt's text, for the slash commands it may mean.
+    prompt: []const u8 = "",
     terminals: []const Terminal = &.{},
 };
 
@@ -93,6 +106,7 @@ pub fn build(arena: Allocator, c: ?*Connection, diffs: *Diffs, wrap: Wrap, shown
     try out.append(arena, .heading);
     if (shown.failed.len != 0) try out.append(arena, .{ .notice = shown.failed });
     const conn = c orelse {
+        if (shown.last) |t| try out.append(arena, .{ .again = t });
         for (shown.agents) |a| try out.append(arena, .{ .start = a });
         return out.items;
     };
@@ -107,15 +121,17 @@ pub fn build(arena: Allocator, c: ?*Connection, diffs: *Diffs, wrap: Wrap, shown
     for (s.entries.items) |e| switch (e) {
         .message => |i| try messageRows(arena, &out, s, i, wrap, contains(shown.unfolded, i)),
         .tool => |i| try toolRows(arena, &out, s, i, diffs, wrap, shown.terminals),
+        .notice => |i| {
+            try out.append(arena, .gap);
+            try out.append(arena, .{ .said = i });
+        },
     };
-    if (s.plan.len != 0) {
-        try out.append(arena, .gap);
-        try out.append(arena, .plan_heading);
-        for (0..s.plan.len) |i| try out.append(arena, .{ .plan = i });
-    }
+    for (s.plans.items, 0..) |*p, i| try planRows(arena, &out, p.value, i, wrap);
     if (s.running or s.last_stop != null) try out.append(arena, .turn);
+    if (conn.state == .ended) if (shown.last) |t| try out.append(arena, .{ .again = t });
     try out.append(arena, .gap);
     for (0..shown.attachments) |i| try out.append(arena, .{ .attachment = i });
+    if (conn.state == .ready) for (try slash.matches(arena, s.commands, shown.prompt)) |i| try out.append(arena, .{ .command = i });
     try out.append(arena, .prompt);
     return out.items;
 }
@@ -132,6 +148,31 @@ fn logRows(arena: Allocator, out: *std.ArrayList(Row), log: []const u8) Allocato
     if (log.len == 0) return out.append(arena, .{ .log = "The agent wrote nothing to its standard error." });
     const from = all.items.len -| log_lines;
     for (all.items[from..]) |l| try out.append(arena, .{ .log = l });
+}
+
+fn planRows(arena: Allocator, out: *std.ArrayList(Row), p: rstd.acp.updates.Plan, i: usize, wrap: Wrap) Allocator.Error!void {
+    switch (p.content) {
+        .items => |list| {
+            if (list.len == 0) return;
+            try out.append(arena, .gap);
+            try out.append(arena, .{ .plan_heading = i });
+            for (0..list.len) |k| try out.append(arena, .{ .plan = .{ .plan = i, .entry = k } });
+        },
+        .markdown => |m| {
+            try out.append(arena, .gap);
+            try out.append(arena, .{ .plan_heading = i });
+            var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, m.text, "\r\n"), '\n');
+            var code = false;
+            while (it.next()) |raw| {
+                const line = std.mem.trimEnd(u8, raw, "\r");
+                if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " "), "```")) {
+                    code = !code;
+                    continue;
+                }
+                for (try wrap.lines(arena, line, code)) |w| try out.append(arena, .{ .plan_text = .{ .line = w, .code = code } });
+            }
+        },
+    }
 }
 
 /// A message's lines, a fenced block's in the code font; a thought folded

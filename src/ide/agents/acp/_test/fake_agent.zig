@@ -1,6 +1,8 @@
 //! An agent of the Agent Client Protocol for the tests and the window's
 //! checks, built by `zig build test` as `fake-acp`: it starts (version 2
-//! with `--version-2`; wanting a login first with `--login`), makes a
+//! with `--version-2`; wanting a login first with `--login`, or with
+//! `--login-terminal` one in a terminal, which `--do-login` makes; offering `session/resume` in place
+//! of `session/load` with `--resume`, and neither with `--forgetful`), makes a
 //! session, and for each prompt does what its first word says:
 //! `edit PATH` reads the file through the client, asks to add a line to it
 //! with the change as a diff, and writes it through the client if
@@ -9,9 +11,12 @@
 //! command in a terminal of the client's, waits for it, says how it ended
 //! and its output, and releases it, `shell LINE` does so with a whole line
 //! as the command, and `kill COMMAND ARGS...` kills it first; `servers`
-//! says the MCP servers it was given; `mode` changes its mode by itself; a
+//! says the MCP servers it was given; `/status` gives the session a title, its usage, a notice
+//! and a plan in Markdown, and `/forget` removes that plan (both are its
+//! slash commands); `mode` changes its mode by itself; a
 //! prompt with blocks other than text is answered with a line for each of
-//! those (its type, name and URI); anything else with a message in
+//! those (its type, name and URI, and the text of an embedded file or the
+//! type of an image); anything else with a message in
 //! Markdown, a thought and a plan. Its session has three options (a mode, a
 //! model, of which one is refused, and a boolean), or with `--modes` modes
 //! only. It logs to its standard error.
@@ -38,12 +43,25 @@ const ConfigOptions = struct {
     struct { id: []const u8, name: []const u8, description: []const u8, type: []const u8, currentValue: bool },
 };
 
+const AuthMethod = struct {
+    id: []const u8,
+    name: []const u8,
+    description: []const u8,
+    type: ?[]const u8 = null,
+    args: ?[]const []const u8 = null,
+    env: ?struct { FAKE_LOGIN: []const u8 } = null,
+};
+
+/// What a login in a terminal leaves in the folder.
+const login_file = "fake-login.txt";
+
 const Agent = struct {
     gpa: Allocator,
     io: Io,
     out: Io.File,
     version: i64 = 1,
     logged_in: bool = true,
+    login_terminal: bool = false,
     /// The prompt being answered.
     turn: ?jsonrpc.Id = null,
     next: i64 = 0,
@@ -59,6 +77,9 @@ const Agent = struct {
     exit_text: []u8 = "",
     /// Its options now, and whether it gives modes only.
     modes_only: bool = false,
+    /// Whether it loads a session, replaying it, and whether it resumes one.
+    loads: bool = true,
+    resumes: bool = false,
     coding: bool = false,
     large: bool = false,
     web: bool = false,
@@ -148,11 +169,16 @@ const Agent = struct {
     fn request(self: *Agent, arena: Allocator, id: jsonrpc.Id, method: []const u8, params: ?Value) !void {
         if (std.mem.eql(u8, method, "initialize")) {
             std.debug.print("fake agent: initialize\n", .{});
+            const in_terminal = self.login_terminal and types.get(types.get(types.get(params, "clientCapabilities"), "auth"), "terminal") != null;
+            const methods: [1]AuthMethod = .{if (in_terminal)
+                .{ .id = "fake-terminal", .name = "Log In", .description = "Asks in a terminal.", .type = "terminal", .args = &.{"--do-login"}, .env = .{ .FAKE_LOGIN = "1" } }
+            else
+                .{ .id = "fake-login", .name = "Log In", .description = "Logs the fake agent in." }};
             return self.send(try jsonrpc.response(self.gpa, id, .{
                 .protocolVersion = self.version,
-                .agentCapabilities = .{ .loadSession = false, .promptCapabilities = .{ .embeddedContext = true } },
+                .agentCapabilities = .{ .loadSession = self.loads, .sessionCapabilities = .{ .@"resume" = if (self.resumes) @as(?@TypeOf(jsonrpc.empty), jsonrpc.empty) else null }, .promptCapabilities = .{ .embeddedContext = true, .image = true } },
                 .agentInfo = .{ .name = "fake-acp", .title = "Fake Agent", .version = "1.0.0" },
-                .authMethods = .{.{ .id = "fake-login", .name = "Log In", .description = "Logs the fake agent in." }},
+                .authMethods = methods,
             }));
         }
         if (std.mem.eql(u8, method, "authenticate")) {
@@ -170,7 +196,19 @@ const Agent = struct {
             self.gpa.free(self.servers);
             self.servers = try self.gpa.dupe(u8, list.items);
             if (self.modes_only) return self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session", .modes = .{ .currentModeId = self.modeName(), .availableModes = .{ .{ .id = "ask", .name = "Ask" }, .{ .id = "code", .name = "Code" } } } }));
-            return self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session", .configOptions = self.configOptions() }));
+            try self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session", .configOptions = self.configOptions() }));
+            return self.update(.{ .sessionUpdate = "available_commands_update", .availableCommands = .{
+                .{ .name = "status", .description = "Says how the session stands.", .input = null },
+                .{ .name = "forget", .description = "Forgets a plan.", .input = .{ .hint = "the plan's name" } },
+            } });
+        }
+        const load = std.mem.eql(u8, method, "session/load");
+        if (load or std.mem.eql(u8, method, "session/resume")) {
+            if (!self.logged_in) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32000, "Authentication required"));
+            if (load) try self.update(.{ .sessionUpdate = "user_message_chunk", .content = .{ .type = "text", .text = "What did we do?" } });
+            if (!std.mem.eql(u8, types.optString(params, "sessionId") orelse "", "fake-session")) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32002, "Unknown session"));
+            if (load) try self.say("We looked at `a.txt`.");
+            return self.send(try jsonrpc.response(self.gpa, id, .{ .configOptions = self.configOptions() }));
         }
         if (std.mem.eql(u8, method, "session/set_config_option")) {
             if (!self.setOption(params)) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32602, "That model is not offered any more."));
@@ -190,6 +228,14 @@ const Agent = struct {
         for (blocks.array.items) |b| {
             const kind = types.optString(b, "type") orelse "";
             if (std.mem.eql(u8, kind, "text")) continue;
+            if (types.get(b, "resource")) |r| {
+                try others.print(arena, "resource {s} {s}\n", .{ types.optString(r, "uri") orelse "", types.optString(r, "text") orelse "" });
+                continue;
+            }
+            if (types.optString(b, "data")) |data| {
+                try others.print(arena, "image {s} {s} {d}\n", .{ types.optString(b, "mimeType") orelse "", types.optString(b, "uri") orelse "-", data.len });
+                continue;
+            }
             try others.print(arena, "{s} {s} {s}\n", .{ kind, types.optString(b, "name") orelse "", types.optString(b, "uri") orelse "" });
         }
         if (others.items.len != 0) {
@@ -230,6 +276,18 @@ const Agent = struct {
         if (std.mem.eql(u8, first, "mode")) {
             self.coding = !self.coding;
             if (self.modes_only) try self.update(.{ .sessionUpdate = "current_mode_update", .currentModeId = self.modeName() }) else try self.update(.{ .sessionUpdate = "config_option_update", .configOptions = self.configOptions() });
+            return self.end("end_turn");
+        }
+        if (std.mem.eql(u8, first, "/status")) {
+            try self.update(.{ .sessionUpdate = "session_info_update", .title = "Status asked" });
+            try self.update(.{ .sessionUpdate = "usage_update", .used = 53000, .size = 200000, .cost = .{ .amount = 0.25, .currency = "USD" } });
+            try self.update(.{ .sessionUpdate = "notice", .severity = "warning", .title = "Nearly full", .description = "The context is a quarter used." });
+            try self.update(.{ .sessionUpdate = "plan_update", .plan = .{ .type = "markdown", .planId = "notes", .content = "Notes:\n\n- read `a.txt`\n- write it again", .path = "C:\\plans\\notes.md" } });
+            return self.end("end_turn");
+        }
+        if (std.mem.eql(u8, first, "/forget")) {
+            try self.update(.{ .sessionUpdate = "plan_removed", .planId = "notes" });
+            try self.update(.{ .sessionUpdate = "session_info_update", .title = null });
             return self.end("end_turn");
         }
         if (std.mem.eql(u8, first, "servers")) {
@@ -340,7 +398,18 @@ pub fn main(init: std.process.Init) !u8 {
     for (argv[1..]) |a| {
         if (std.mem.eql(u8, a, "--version-2")) agent.version = 2;
         if (std.mem.eql(u8, a, "--login")) agent.logged_in = false;
+        if (std.mem.eql(u8, a, "--login-terminal")) {
+            agent.login_terminal = true;
+            agent.logged_in = if (Io.Dir.cwd().access(io, login_file, .{})) true else |_| false;
+        }
+        if (std.mem.eql(u8, a, "--do-login")) {
+            try Io.Dir.cwd().writeFile(io, .{ .sub_path = login_file, .data = "" });
+            try agent.out.writeStreamingAll(io, "The fake agent is logged in.\r\n");
+            return 0;
+        }
         if (std.mem.eql(u8, a, "--modes")) agent.modes_only = true;
+        if (std.mem.eql(u8, a, "--resume") or std.mem.eql(u8, a, "--forgetful")) agent.loads = false;
+        if (std.mem.eql(u8, a, "--resume")) agent.resumes = true;
     }
     std.debug.print("fake agent: started\n", .{});
     var lines: rstd.acp.Lines = .{};

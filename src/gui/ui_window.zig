@@ -29,6 +29,7 @@ const GpuFrame = @import("gpu_frame.zig");
 const core = ui.core;
 const font = rstd.rgl.font.cache;
 const clipboard = rstd.windows.clipboard;
+const clipboard_image = rstd.windows.clipboard_image;
 const present = rstd.windows.present;
 const rgl = rstd.rgl;
 const win32 = rstd.win32.everything;
@@ -372,6 +373,8 @@ fn frame(hwnd: win32.HWND) !void {
         .clipboard_text = try pastedText(events_arena),
     }));
     w.ide_frame.clipboard_has_text = clipboard.hasText();
+    w.ide_frame.clipboard_has_image = clipboard_image.hasImage();
+    w.ide_frame.clipboard_image = clipboardImage;
     try w.ide_frame.build(&w.state, @floatFromInt(win32.GetDpiForWindow(hwnd)));
     try w.state.endBuild();
     if (w.surfaces) |*s| try s.place(w.ide_frame, &w.state);
@@ -529,6 +532,15 @@ fn pastedText(arena: Allocator) Allocator.Error!?[]const u8 {
         };
     };
     return null;
+}
+
+/// The clipboard's image as a PNG file, in `gpa`; none when it cannot be
+/// had.
+fn clipboardImage(gpa: Allocator) Allocator.Error!?[]u8 {
+    return clipboard_image.getPng(gpa, window.hwnd) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => null,
+    };
 }
 
 fn push(ev: core.Event) void {
