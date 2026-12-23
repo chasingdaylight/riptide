@@ -145,6 +145,14 @@ pub fn toggleBreakpoint(self: *Project, io: Io, file: []const u8, line: u32, col
     return put;
 }
 
+/// Puts a breakpoint at the address expression `expr`, or takes out the
+/// one there, and writes the settings; whether one was put.
+pub fn toggleAddressBreakpoint(self: *Project, io: Io, expr: []const u8) SaveError!bool {
+    const put = try self.settings.debugging.toggleAddress(expr);
+    try self.saveSettings(io);
+    return put;
+}
+
 /// Gives watch `i` the expression `text`, or puts a new one where `i` is
 /// past the others, and writes the settings.
 pub fn setWatch(self: *Project, io: Io, i: usize, text: []const u8) SaveError!void {
