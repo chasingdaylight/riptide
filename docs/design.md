@@ -418,7 +418,7 @@ On a thread of its own, the window drawing on, the view and the status bar showi
 3. A `zip` is unpacked into `NAME\VERSION.partial` (Zig's `std.zip`, which refuses names that leave the folder), a `file` copied there; what the manifest names in it (the server's program, the theme's file) must be there.
 4. The manifest is written into it, the folder renamed `NAME\VERSION`, and the package's other versions removed. Any failure removes the partial folder and the download: a package is installed whole or not at all.
 
-**Removing** deletes the package's folder. The language servers that run are stopped before an install or a removal, and start again once it has ended, as a running server holds its program open; none is started from a package while a job runs.
+**Removing** deletes the package's folder. The language servers that run are stopped before an installation or a removal, and start again once it has ended, as a running server holds its program open; none is started from a package while a job runs.
 
 The command line does the same, each operation a job run to its end (`src/packages/Job.zig`): `riptide package fetch [--index ADDRESS]` fetches the index, `install NAME` installs the newest version the index has for the machine, `remove NAME` and `list` are the installed packages; `--local FOLDER` names another folder than `%LOCALAPPDATA%\riptide`.
 
