@@ -1,7 +1,7 @@
 //! Tests: the Memory view's keyboard over a made-up process's memory (the
 //! cursor moved, bytes typed, deleted, pasted and copied), its rows' text
 //! and outline, the marks over the bytes and how the footer writes them,
-//! and the view with nothing stopped (#255).
+//! the view with nothing stopped (#255), its zoom and its settings (#377).
 // cspell:ignore vaddr
 
 const std = @import("std");
@@ -14,6 +14,7 @@ const annotations = @import("../memory/annotations.zig");
 const bars = @import("../memory/bars.zig");
 const keys = @import("../memory/keys.zig");
 const rows = @import("../memory/rows.zig");
+const settings = @import("../memory/settings.zig");
 const view = @import("../memory/view.zig");
 const frames = @import("../frames.zig");
 
@@ -159,4 +160,38 @@ test "ide debugger memory: the view's range and columns, and the view with nothi
     try f.step();
     const root = f.h.state.rootBox() orelse return error.TestUnexpectedResult;
     try testing.expect(harness.findString(root, "Nothing is stopped.") != null);
+}
+
+test "ide debugger memory: Ctrl with the wheel zooms by a tenth a notch, within its range" {
+    var h: harness.Harness = .init(null);
+    defer h.deinit();
+    const ctrl = core.wm.modifier.ctrl;
+    try h.push(.{ .kind = .scroll, .modifiers = ctrl, .delta_2f32 = .{ .x = 0, .y = -1 } });
+    try h.push(.{ .kind = .scroll, .modifiers = ctrl, .delta_2f32 = .{ .x = 0, .y = -1 } });
+    // a plain turn of the wheel scrolls, and is left for the list
+    try h.push(.{ .kind = .scroll, .delta_2f32 = .{ .x = 0, .y = 1 } });
+    var s = try h.begin();
+    try testing.expectApproxEqAbs(@as(f32, 1.2), view.zoomFromWheel(s, 1) orelse return error.TestUnexpectedResult, 0.001);
+    try testing.expectEqual(@as(?f32, null), view.zoomFromWheel(s, 1));
+    try h.end();
+    try h.push(.{ .kind = .scroll, .modifiers = ctrl, .delta_2f32 = .{ .x = 0, .y = 1 } });
+    s = try h.begin();
+    try testing.expectEqual(@as(?f32, 0.5), view.zoomFromWheel(s, 0.55));
+    try h.end();
+}
+
+test "ide debugger memory: the tab's settings have the schema's switches" {
+    var f: frame_test.Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.h.size = .{ .x = 1200, .y = 900 };
+    try f.frame.queue.push(view.name, .{ .panel = f.frame.tree.focused.id });
+    try f.step();
+    const tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
+    try f.frame.panel_frame.push(.tab_settings, .{ .panel = f.frame.tree.focused.id, .tab = tab.id });
+    for (0..3) |_| try f.step();
+    try testing.expect(f.frame.panel_frame.tab_settings.open);
+    try testing.expect(settings.of(tab).allow_mutation);
+    try f.click(.left, "###allow_mutation");
+    try testing.expect(!settings.of(tab).allow_mutation);
 }
