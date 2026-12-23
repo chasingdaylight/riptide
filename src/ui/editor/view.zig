@@ -111,6 +111,21 @@ pub const Hover = struct {
     off: u64,
     /// Under the mouse, at the bottom of its line.
     anchor: PointF32,
+    /// The mouse's row: where its text begins, its first offset, its text
+    /// and how it is drawn.
+    row_x: f32,
+    row_min: u64,
+    row_text: []const u8,
+    font: fnt.Tag,
+    font_size: f32,
+    tab_size: f32,
+
+    /// The x of `off` on the mouse's row, in the window: the row's start
+    /// for an offset before it, its end for one after.
+    pub fn xOf(self: *const Hover, ui: *const core.State, off: u64) fnt.Error!f32 {
+        const n = std.math.clamp(off, self.row_min, self.row_min + self.row_text.len) - self.row_min;
+        return self.row_x + try slice_mod.width(ui, self.font, self.font_size, self.tab_size, self.row_text[0..@intCast(n)]);
+    }
 };
 
 /// Builds the editor of `buf` in `dim`, the size of its place, keyed by
@@ -313,7 +328,16 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
         const held = !ui.activeKey(.left).isZero() or !ui.activeKey(.middle).isZero() or !ui.activeKey(.right).isZero();
         if (sig.base.hovering() and !held and count > 0) {
             const row_f = std.math.clamp(@floor((ui.mouse.y - sig.base.box.rect.min.y) / line_height), 0, @as(f32, @floatFromInt(count - 1)));
-            result.hover = .{ .off = sig.mouse_off, .anchor = .{ .x = ui.mouse.x, .y = sig.base.box.rect.min.y + (row_f + 1) * line_height } };
+            result.hover = .{
+                .off = sig.mouse_off,
+                .anchor = .{ .x = ui.mouse.x, .y = sig.base.box.rect.min.y + (row_f + 1) * line_height },
+                .row_x = sig.row_x,
+                .row_min = sig.row_min,
+                .row_text = sig.row_text,
+                .font = params.font,
+                .font_size = size,
+                .tab_size = tab_px,
+            };
         }
         if (sig.base.dragging()) {
             result.moved = true;
