@@ -7,7 +7,8 @@
 //! which Ctrl+Shift+C (or Ctrl+C) copies, a line that wrapped as one, and
 //! the wheel scrolls through the lines above the screen, which stay in
 //! view as more come; a program that asks for the mouse is told of it
-//! instead (`terminal/report.zig`). The cursor takes the shape the program
+//! instead (`terminal/report.zig`). Ctrl and a click follows a link the
+//! program wrote (`OSC 8`). The cursor takes the shape the program
 //! asks for, and blinks if it asks. Return starts a shell that ended
 //! again. New Terminal opens a tab of a profile, from their list; New
 //! Agent Terminal one of a profile that runs a coding agent (#457), which
@@ -157,7 +158,10 @@ pub fn build(ctx: Context) core.Error!void {
     if (reporting) {
         const here = grid_at.cell(s.mouse);
         try report.send(session, sig, here.column, @intCast(@min(here.line -| above, screen.rows - 1)), sig.event_flags);
-    } else select.mouse(session, sig, grid_at.cell(s.dragStartMouse()), grid_at.cell(s.mouse));
+    } else {
+        select.mouse(session, sig, grid_at.cell(s.dragStartMouse()), grid_at.cell(s.mouse));
+        if (sig.f & core.signal_flag.left_clicked != 0 and sig.event_flags & core.wm.modifier.ctrl != 0) try openLink(fr, session, grid_at.cell(s.mouse), s.buildArena());
+    }
     if (focused) {
         if (fr.window_focused and !fr.menu_open and !fr.lister.open) fr.terminals.keys_tab = ctx.tab.id;
         if (session.agent != null) fr.terminals.agent_tab = ctx.tab.id;
@@ -168,6 +172,13 @@ pub fn build(ctx: Context) core.Error!void {
     defer _ = s.pop(.parent);
     _ = try s.spacer(.px(pad, 1));
     const colors = try RowDraw.Colors.of(s);
+    // the theme's, for the program's questions about the colors
+    const host = colors.forScreen();
+    const same = if (session.colors) |old| std.meta.eql(old, host) else false;
+    if (!same) {
+        session.colors = host;
+        screen.setColors(host);
+    }
     const arena = s.buildArena();
     const params: rstd.rgl.drawlist.FStrParams = .{ .font = font, .raster_flags = s.top(.text_raster_flags), .color = colors.fg, .size = size };
     const show_cursor = session.scroll == 0 and screen.modes.cursor_visible and session.running() and cursorOn(fr, session, focused, s.input.now_us);
@@ -239,6 +250,22 @@ fn editEvents(s: *core.State, session: *Terminals.Session) core.Error!void {
         try session.send(bytes.items);
         s.eatEvent(n);
     }
+}
+
+/// Ctrl and a click on a link the program wrote (`OSC 8`) at `at`: a
+/// file's opens in its tab, as the Output view's places do, and a web
+/// page's in the browser; links of other kinds are not followed.
+fn openLink(fr: *Frame, session: *const Terminals.Session, at: vt.Selection.Point, arena: Allocator) Allocator.Error!void {
+    var buf: [2048]u8 = undefined;
+    const uri = session.screen.hyperlink(&buf, at.line, at.column) orelse return;
+    if (try rstd.lsp.types.pathFromUri(arena, uri)) |path| return fr.queue.push("find_code_location", .{ .string = path });
+    const web = std.ascii.startsWithIgnoreCase(uri, "https://") or std.ascii.startsWithIgnoreCase(uri, "http://");
+    if (!web) return fr.setStatus("Only links to files and web pages are followed");
+    const sh = fr.shell orelse return fr.setStatus("The shell cannot be reached here");
+    sh.open(arena, uri) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidUtf8, error.Failed => fr.setStatus("The link could not be opened"),
+    };
 }
 
 /// Whether the cursor shows now: always, unless it blinks while its tab

@@ -1,7 +1,9 @@
 //! The mouse as a terminal's program asked to be told of it (#382;
-//! `rstd.vt.mouse`): presses, releases, drags and moves over the view, and
-//! the wheel, written to the shell in place of selecting and scrolling.
-//! Shift held selects and scrolls as without them, as Windows Terminal.
+//! `rstd.vt.mouse`, libghostty-vt's encoder): presses, releases, drags
+//! and moves over the view, and the wheel, written to the shell in place
+//! of selecting and scrolling. Shift held selects and scrolls as without
+//! them, as Windows Terminal.
+// cspell:ignore libghostty
 const std = @import("std");
 const rstd = @import("rstd");
 const ui = @import("../../ui/__root__.zig");
@@ -67,9 +69,8 @@ fn with(e: vt.mouse.Event, kind: vt.mouse.Kind, button: vt.mouse.Button) vt.mous
 }
 
 fn write(session: *Terminals.Session, ev: vt.mouse.Event) Allocator.Error!void {
-    var buf: [32]u8 = undefined;
-    const m = session.screen.modes;
-    const bytes = vt.mouse.encode(&buf, ev, m.mouse, m.mouse_sgr);
+    var buf: [128]u8 = undefined;
+    const bytes = session.screen.encodeMouse(&buf, ev);
     const p = session.pty orelse return;
     try p.write(bytes);
 }

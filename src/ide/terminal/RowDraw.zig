@@ -4,7 +4,7 @@
 //! combining marks, is a piece of its own, in its cells, so that the cells
 //! after it stay in their columns whatever its glyphs' advances, and its
 //! marks are drawn over it (`Marks`); a code point the code font lacks
-//! draws as text elsewhere does.
+//! draws as text elsewhere does. A link the program wrote is underlined.
 const std = @import("std");
 const rstd = @import("rstd");
 const ui = @import("../../ui/__root__.zig");
@@ -46,6 +46,13 @@ pub const Colors = struct {
         };
     }
 
+    /// The colors the program's questions about them are answered with.
+    pub fn forScreen(self: *const Colors) vt.Screen.Colors {
+        var basic: [16][3]u8 = undefined;
+        for (&basic, self.basic) |*o, c| o.* = srgb8(c);
+        return .{ .fg = srgb8(self.fg), .bg = srgb8(self.bg), .cursor = srgb8(self.cursor), .basic = basic };
+    }
+
     fn rgb(self: *const Colors, c: vt.Color, default: RGBA, bright: bool) RGBA {
         return switch (c) {
             .default => default,
@@ -67,6 +74,14 @@ pub const Colors = struct {
 
 fn linear(v: [3]u8) RGBA {
     return ui.themes.patterns.linear(@as(u32, v[0]) << 24 | @as(u32, v[1]) << 16 | @as(u32, v[2]) << 8 | 0xff);
+}
+
+/// `c` in sRGB's eight bits a channel, as `linear` reads them.
+fn srgb8(c: RGBA) [3]u8 {
+    const law = rstd.rgl.color.SrgbStd.gamma_law;
+    var out: [3]u8 = undefined;
+    for (&out, [3]f32{ c.r, c.g, c.b }) |*o, v| o.* = @intFromFloat(@round(std.math.clamp(rstd.rgl.color.gammaEncodeChannel(law, v), 0, 1) * 255));
+    return out;
 }
 
 cells: []const vt.Cell,
@@ -202,6 +217,18 @@ pub fn draw(box: *core.Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyo
         if (!bg.equals(self.colors.bg)) {
             _ = try bucket.rect(arena, .{ .min = .{ .x = self.columnX(x0, i), .y = r.min.y }, .max = .{ .x = self.columnX(x0, j), .y = r.max.y } }, bg, 0, 0, 1);
         }
+        i = j;
+    }
+    // a link the program wrote, underlined
+    i = 0;
+    while (i < self.cells.len) {
+        if (!self.cells[i].link) {
+            i += 1;
+            continue;
+        }
+        var j = i + 1;
+        while (j < self.cells.len and self.cells[j].link) j += 1;
+        _ = try bucket.rect(arena, .{ .min = .{ .x = self.columnX(x0, i), .y = r.max.y - 1 }, .max = .{ .x = self.columnX(x0, j), .y = r.max.y } }, self.fgAt(i), 0, 0, 1);
         i = j;
     }
     if (self.selected) |sel| {
