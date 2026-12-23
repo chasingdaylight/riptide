@@ -167,6 +167,9 @@ pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, start_with: 
     errdefer freeEnv(self.gpa, s.env);
     s.agent = start_with.agent;
     try self.list.append(self.gpa, s);
+    // the newest agent's tab is the last one until another has the focus,
+    // though another tab took the focus before it was drawn focused (#485)
+    if (s.agent != null) self.agent_tab = tab;
     try self.start(s);
     return s;
 }
