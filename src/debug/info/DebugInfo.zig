@@ -276,6 +276,20 @@ pub fn rdiFromKey(di: *DebugInfo, access: *artifact.Access, key: Key, high_prior
     return try di.touch(access, n);
 }
 
+/// How far a key's RDI has come; `missing` where its load read nothing.
+pub const LoadState = enum { closed, loading, missing, loaded };
+
+/// `key`'s load state, without asking for its load: the cases of
+/// `di_rdi_from_key`'s nil, waiting and parsed answers.
+pub fn loadState(di: *DebugInfo, key: Key) LoadState {
+    di.mutex.lockUncancelable(di.io);
+    defer di.mutex.unlock(di.io);
+    const n = di.nodes.get(key) orelse return .closed;
+    if (n.refcount == 0) return .closed;
+    if (!n.loaded) return .loading;
+    return if (n.parsed.raw_data.len == 0) .missing else .loaded;
+}
+
 /// The events since the last call, in `arena`; `di_get_events`.
 pub fn takeEvents(di: *DebugInfo, arena: Allocator) Allocator.Error![]Event {
     di.mutex.lockUncancelable(di.io);
