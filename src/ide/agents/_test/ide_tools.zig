@@ -1,7 +1,7 @@
 //! Tests: the tools of Claude Code's `ide` server answered from a frame, in
 //! the shapes of VS Code's extension: the selection with its characters in
 //! UTF-16 units, the open editors, the folders, the diagnostics by file,
-//! and the diff tools' answers until proposed edits come.
+//! and the diff tools' answers with no diff open.
 
 const std = @import("std");
 const frame_test = @import("../../_test/frame.zig");
@@ -97,7 +97,6 @@ test "ide agent claude tools: diagnostics by file, for one file or all; the diff
     try testing.expectError(error.ToolFailed, call(&f, a, "getDiagnostics", "{\"uri\":\"https://x\"}"));
     try testing.expectError(error.ToolFailed, call(&f, a, "getDiagnostics", "{\"uri\":3}"));
 
-    try testing.expectEqualStrings("DIFF_REJECTED", try word(&f, a, "openDiff", "{\"old_file_path\":\"a\",\"new_file_path\":\"a\",\"new_file_contents\":\"\",\"tab_name\":\"t\"}"));
     try testing.expectEqualStrings("TAB_CLOSED", try word(&f, a, "close_tab", "{\"tab_name\":\"t\"}"));
     try testing.expectEqualStrings("CLOSED_0_DIFF_TABS", try word(&f, a, "closeAllDiffTabs", null));
     try testing.expectError(error.ToolFailed, call(&f, a, "executeCode", "{\"code\":\"1\"}"));

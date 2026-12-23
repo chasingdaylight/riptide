@@ -12,8 +12,9 @@ const Allocator = std.mem.Allocator;
 const Server = rstd.mcp.Server;
 const Value = std.json.Value;
 
-/// A tool's answer: JSON text, or an error the model reads.
-pub const Answer = struct { text: []const u8, is_error: bool = false };
+/// A tool's answer: JSON text, or an error the model reads; `more` texts
+/// after it, each a content of its own.
+pub const Answer = struct { text: []const u8, is_error: bool = false, more: []const []const u8 = &.{} };
 
 /// What a tool says to a call: its answer; or to be asked again at the
 /// next frame, as what the engine has not read yet may be there then; or

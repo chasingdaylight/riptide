@@ -8,13 +8,16 @@
 //! else the user's `.claude`) names the port's token and the project's
 //! folder, and the tab's environment the port. Its notifications give the
 //! selection as it changes and Send Reference to Agent's at-mention; its
-//! tools are `ide_tools.zig`'s.
+//! tools are `ide_tools.zig`'s, and its proposed edits `Proposals.zig`'s
+//! (#465).
 const std = @import("std");
 const rstd = @import("rstd");
 const Frame = @import("../Frame.zig");
 const Mcp = @import("Mcp.zig");
 const ide_selection = @import("ide_selection.zig");
+const ide_diffs = @import("ide_diffs.zig");
 const ide_tools = @import("ide_tools.zig");
+const Proposals = @import("Proposals.zig");
 const Var = @import("../terminal/Pty.zig").Var;
 const version = @import("build_options").version;
 
@@ -45,15 +48,21 @@ sent: ?ide_selection.Mark = null,
 /// How many clients had made the handshake at the last frame, for a new
 /// one to be sent the selection.
 clients: usize = 0,
+/// Claude Code's `openDiff` calls waiting for the user.
+proposals: Proposals,
 
 pub fn init(gpa: Allocator) ClaudeIde {
-    return .{ .core = .{ .gpa = gpa, .server_info = info, .tools = &ide_tools.list, .answer = ide_tools.answer } };
+    return .{
+        .core = .{ .gpa = gpa, .server_info = info, .tools = &ide_tools.list, .answer = ide_tools.answer },
+        .proposals = .init(gpa),
+    };
 }
 
 /// Ends the server and deletes its lock file.
 pub fn deinit(self: *ClaudeIde, io: ?Io) void {
     self.removeLock(io);
     self.core.deinit();
+    self.proposals.deinit();
     const gpa = self.core.gpa;
     gpa.free(self.lock_root);
     if (self.latest) |l| gpa.free(l);
@@ -103,6 +112,7 @@ pub fn poll(self: *ClaudeIde, fr: *Frame, arena: Allocator) Allocator.Error!void
 /// Answers the tool calls and sends the selection where it changed, at the
 /// end of a frame's build; whether another frame is wanted.
 pub fn endFrame(self: *ClaudeIde, fr: *Frame, arena: Allocator) Allocator.Error!bool {
+    ide_diffs.endFrame(fr);
     const more = try self.core.answerCalls(fr, arena);
     try self.sendSelection(fr, arena);
     return more;
