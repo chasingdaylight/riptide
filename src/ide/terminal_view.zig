@@ -183,7 +183,7 @@ pub fn build(ctx: Context) core.Error!void {
             .cursor = cursor,
             .shape = screen.modes.cursor_shape,
             .focused = focused,
-            .selected = if (session.selection) |sel| sel.columnsOf(first + r, cells.len) else null,
+            .selected = if (session.selection) |sel| sel.columnsOf(first + r, cells) else null,
         };
         _ = try s.setNext(.pref_width, .pct(1, 0));
         _ = try s.setNext(.pref_height, .px(line_h, 1));
@@ -193,12 +193,19 @@ pub fn build(ctx: Context) core.Error!void {
         _ = try s.push(.parent, row_box);
         defer _ = s.pop(.parent);
         _ = try s.spacer(.px(pad, 1));
-        _ = try s.setNext(.pref_width, .pct(1, 0));
-        _ = try s.setNext(.pref_height, .px(line_h, 1));
-        _ = try s.setNext(.text_padding, 0);
-        const text_box = try s.buildBoxFromKey(flag.draw_text | flag.disable_text_trunc | flag.disable_id_string, .zero);
-        const fs = try d.fstrs(arena, params);
-        try s.equipDisplayFstrs(text_box, &fs);
+        // each piece in its cells (`RowDraw.pieces`)
+        for (try d.pieces(arena, params)) |*piece| {
+            _ = try s.setNext(.pref_width, .px(@as(f32, @floatFromInt(piece.cells)) * char_w, 1));
+            _ = try s.setNext(.pref_height, .px(line_h, 1));
+            _ = try s.setNext(.text_padding, 0);
+            const text_box = try s.buildBoxFromKey(flag.draw_text | flag.disable_text_trunc | flag.disable_id_string, .zero);
+            try s.equipDisplayFstrs(text_box, &piece.fstrs);
+            if (piece.marks.len > 0) {
+                const marks = try arena.create(RowDraw.Marks);
+                marks.* = .{ .cache = cache, .params = params, .char_w = char_w, .piece = piece };
+                s.equipCustomDraw(text_box, RowDraw.Marks.draw, marks);
+            }
+        }
     }
     if (session.exit) |code| {
         _ = try s.setNextTag("weak");

@@ -15,8 +15,9 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    // rstd (vendor/rstd): rgl draws the interface; no Vulkan back end yet
-    const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none });
+    // rstd (vendor/rstd): rgl draws the interface; no Vulkan back end yet;
+    // Unicode's data for the terminal's character widths (rstd.vt)
+    const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none, .unicode_data = true });
 
     // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
     // and disassembles the debuggees' code (src/debug/disasm)

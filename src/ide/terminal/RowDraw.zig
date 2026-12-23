@@ -1,6 +1,10 @@
 //! A row of a terminal's cells as the Terminal view draws it: its text in
-//! runs of one color, and under it the cells' backgrounds, the selection
-//! and the cursor in its shape.
+//! pieces, each in runs of one color, and under it the cells' backgrounds,
+//! the selection and the cursor in its shape. A wide character, or one with
+//! combining marks, is a piece of its own, in its cells, so that the cells
+//! after it stay in their columns whatever its glyphs' advances, and its
+//! marks are drawn over it (`Marks`); a code point the code font lacks
+//! draws as text elsewhere does.
 const std = @import("std");
 const rstd = @import("rstd");
 const ui = @import("../../ui/__root__.zig");
@@ -12,6 +16,8 @@ const vt = rstd.vt;
 const RGBA = core.RGBAf32;
 const Bucket = rstd.rgl.drawlist.Bucket;
 const FStrList = rstd.rgl.drawlist.FStrList;
+const FStrParams = rstd.rgl.drawlist.FStrParams;
+const fnt = rstd.rgl.font.cache;
 const RowDraw = @This();
 
 /// The colors of the cells: the theme's text and background for the
@@ -75,27 +81,102 @@ focused: bool,
 /// The columns selected, a start and an end past the last.
 selected: ?[2]usize,
 
-/// The row's text, in runs of one color.
-pub fn fstrs(self: *const RowDraw, arena: Allocator, params: rstd.rgl.drawlist.FStrParams) Allocator.Error!FStrList {
-    var out: FStrList = .empty;
+/// Cells of the row drawn as one text box, in runs of one color.
+pub const Piece = struct {
+    /// Its cells: a run of characters of one cell and no marks, or one
+    /// character of one or two cells.
+    cells: usize,
+    fstrs: FStrList,
+    /// The marks that draw of a character drawn alone, in UTF-8, and their color.
+    marks: []const u8 = "",
+    mark_color: RGBA = .{ .r = 0, .g = 0, .b = 0, .a = 0 },
+};
+
+/// What draws a piece's marks over its character, as a custom draw of the
+/// piece's box: a mark with a cell's advance on the cell, one with none
+/// from the cell's end, as fonts draw each kind; over a wide character,
+/// half a cell further.
+pub const Marks = struct {
+    cache: *fnt.Cache,
+    params: FStrParams,
+    char_w: f32,
+    piece: *const Piece,
+
+    pub fn draw(box: *core.Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fnt.Error!void {
+        const self: *const Marks = @ptrCast(@alignCast(user_data orelse return));
+        const p = box.textPosition(self.cache);
+        const span: f32 = @floatFromInt(self.piece.cells);
+        var it = std.unicode.Utf8View.initUnchecked(self.piece.marks).iterator();
+        while (it.nextCodepointSlice()) |m| {
+            const run = try self.cache.runFromString(self.params.font, self.params.size, 0, 0, self.params.raster_flags, m);
+            const x = p.x + (span - 1) * self.char_w / 2 + self.char_w - run.dim.x;
+            try bucket.textRun(arena, .{ .x = @floor(x), .y = p.y }, self.piece.mark_color, run);
+        }
+    }
+};
+
+/// The row's text, in pieces from its first cell to its last.
+pub fn pieces(self: *const RowDraw, arena: Allocator, params: FStrParams) Allocator.Error![]Piece {
+    var out: std.ArrayList(Piece) = .empty;
     var i: usize = 0;
     while (i < self.cells.len) {
+        var end = i + 1;
+        if (alone(self.cells[i])) {
+            if (self.cells[i].part == .left and end < self.cells.len) end += 1;
+        } else {
+            while (end < self.cells.len and !alone(self.cells[end])) end += 1;
+        }
+        var piece: Piece = .{ .cells = end - i, .fstrs = try self.fstrsOf(arena, params, i, end) };
+        if (alone(self.cells[i])) {
+            var marks: std.ArrayList(u8) = .empty;
+            // marks of no width that draw; the rest would need the font to shape them
+            for (self.cells[i].joined()) |m| {
+                const p = vt.width.props(m);
+                if (p.width == 0 and !p.ignorable) try appendChar(arena, &marks, m);
+            }
+            piece.marks = marks.items;
+            piece.mark_color = self.fgAt(i);
+        }
+        try out.append(arena, piece);
+        i = end;
+    }
+    return out.items;
+}
+
+/// A wide character, or one with marks, is drawn alone.
+fn alone(c: vt.Cell) bool {
+    return c.part == .left or c.joined().len > 0;
+}
+
+/// The text of cells `from` to `to` in runs of one color, without marks;
+/// the right halves of wide characters hold nothing, and a control or
+/// default ignorable character is drawn as a blank.
+fn fstrsOf(self: *const RowDraw, arena: Allocator, params: FStrParams, from: usize, to: usize) Allocator.Error!FStrList {
+    var out: FStrList = .empty;
+    var i = from;
+    while (i < to) {
         const color = self.fgAt(i);
         var bytes: std.ArrayList(u8) = .empty;
         var j = i;
-        while (j < self.cells.len and self.fgAt(j).equals(color)) : (j += 1) {
-            var buf: [4]u8 = undefined;
-            const c = self.cells[j].char;
-            const n = std.unicode.utf8Encode(if (c < 0x20) ' ' else c, &buf) catch blk: {
-                buf[0] = '?';
-                break :blk 1;
-            };
-            try bytes.appendSlice(arena, buf[0..n]);
+        while (j < to and self.fgAt(j).equals(color)) : (j += 1) {
+            const c = self.cells[j];
+            if (c.part == .right) continue;
+            const base: u21 = if (c.char < 0x20 or (c.char >= 0x80 and vt.width.props(c.char).ignorable)) ' ' else c.char;
+            try appendChar(arena, &bytes, base);
         }
         try out.pushNew(arena, params, .{ .color = color }, bytes.items);
         i = j;
     }
     return out;
+}
+
+fn appendChar(arena: Allocator, bytes: *std.ArrayList(u8), c: u21) Allocator.Error!void {
+    var buf: [4]u8 = undefined;
+    const n = std.unicode.utf8Encode(c, &buf) catch blk: {
+        buf[0] = '?';
+        break :blk 1;
+    };
+    try bytes.appendSlice(arena, buf[0..n]);
 }
 
 fn fgAt(self: *const RowDraw, i: usize) RGBA {
@@ -109,7 +190,7 @@ fn columnX(self: *const RowDraw, x0: f32, column: usize) f32 {
     return @floor(x0 + @as(f32, @floatFromInt(column)) * self.char_w);
 }
 
-pub fn draw(box: *core.Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) rstd.rgl.font.cache.Error!void {
+pub fn draw(box: *core.Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fnt.Error!void {
     const self: *const RowDraw = @ptrCast(@alignCast(user_data orelse return));
     const r = box.rect;
     const x0 = r.min.x + self.pad;
@@ -128,7 +209,9 @@ pub fn draw(box: *core.Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyo
     }
     const c = self.cursor orelse return;
     const a = self.columnX(x0, c);
-    const b = @floor(a + self.char_w);
+    // on a wide character, two cells wide
+    const span: f32 = if (c < self.cells.len and self.cells[c].part == .left) 2 else 1;
+    const b = @floor(a + self.char_w * span);
     // a bar's and an underline's thickness, as a share of the cell
     const thin = @max(1, @round(self.char_w / 6));
     const rect: core.Bounds = switch (self.shape) {
