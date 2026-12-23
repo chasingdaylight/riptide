@@ -37,6 +37,7 @@ const git_status = @import("git_status.zig");
 const form_resources = @import("form_resources.zig");
 const font_settings_mod = @import("font_settings.zig");
 const symbol_settings = @import("symbol_settings.zig");
+pub const renderer_setting = @import("renderer_setting.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
 const analysis_mod = @import("analysis.zig");
@@ -199,6 +200,8 @@ theme_settings: ui.themes.Settings,
 font_settings: font_settings_mod.Settings,
 /// The symbol path and downloads, which the debugger's engine starts with.
 symbols: symbol_settings.Owned,
+/// How the window draws; read at its start.
+renderer: renderer_setting.Renderer = .auto,
 /// Built from `theme_settings` in one of `theme_arenas`; the other holds
 /// the one before, which the last build used.
 theme: core.Theme = .{},
@@ -231,6 +234,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     errdefer fonts_named.deinit();
     var symbols = if (user) |text| try symbol_settings.Owned.read(gpa, text) else symbol_settings.Owned.init(gpa);
     errdefer symbols.deinit();
+    const renderer: renderer_setting.Renderer = if (user) |text| try renderer_setting.read(gpa, text) else .auto;
     var theme_arenas: [2]std.heap.ArenaAllocator = .{ .init(gpa), .init(gpa) };
     errdefer for (&theme_arenas) |*a| a.deinit();
     const theme = try theme_settings.build(theme_arenas[0].allocator(), null);
@@ -242,6 +246,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .theme_settings = theme_settings,
         .font_settings = fonts_named,
         .symbols = symbols,
+        .renderer = renderer,
         .theme = theme,
         .theme_arenas = theme_arenas,
         .fonts = fonts,
@@ -744,7 +749,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(package_index);
     const terminal_settings = try self.terminals.profiles.write(gpa);
     defer gpa.free(terminal_settings);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings });
+    const renderer = try renderer_setting.write(gpa, self.renderer);
+    defer gpa.free(renderer);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, renderer });
 }
 
 /// What the lister and binding buttons read and change.
