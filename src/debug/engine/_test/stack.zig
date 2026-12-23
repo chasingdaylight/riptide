@@ -23,13 +23,11 @@ fn deadline(h: *Harness) u64 {
     return h.ctrl.cache.nowUs() + deadline_ms * 1000;
 }
 
-/// Launches `p`, stops it at the line marked `mark`, and waits until the
-/// control thread is done with that run.
+/// Launches `p` and stops it at the line marked `mark`.
 fn stopAt(h: *Harness, p: Program, mark: []const u8) !engine.Event {
     try h.launch(p);
     const stop = try h.run(&.{.{ .file_path = try h.absolute(p.src), .line = try markedLine(p.src, mark) }});
     try testing.expectEqual(engine.EventCause.user_breakpoint, stop.cause);
-    if (!h.ctrl.waitIdle(deadline_ms * std.time.ns_per_ms)) return error.Timeout;
     return stop;
 }
 

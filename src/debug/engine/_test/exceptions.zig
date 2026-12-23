@@ -77,7 +77,6 @@ test "engine: an exception the program handles stops it where its code's filter 
     try testing.expectEqual(engine.EventCause.interrupted_by_exception, stop.cause);
     try testing.expectEqual(@as(u32, 0xc0000094), stop.exception_code);
     // it stops in RaiseException; the program's own frame is the call's line
-    if (!h.ctrl.waitIdle(harness.deadline_ms * std.time.ns_per_ms)) return error.Timeout;
     var access: artifact.Access = .init(testing.allocator);
     defer access.close(testing.io);
     const cs = try engine.call_stack.fromThread(h.ctrl, &access, stop.entity, true, true, h.ctrl.cache.nowUs() + harness.deadline_ms * 1000);

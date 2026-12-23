@@ -1,13 +1,13 @@
 //! A watch table's rows and cells, without a window: which cells a row has
 //! and how wide (an expression and its value, a query's name alone, the
 //! row that adds a watch, a call stack's frame, a procedure and its
-//! address), and what each says (the
+//! address, a view such as a bitmap), and what each says (the
 //! expression, its value, or its messages) and whether it can be edited.
 //! Ported from the RAD Debugger's `src/raddbg/raddbg_views.c`
 //! (`rd_watch_row_info_from_row`, `rd_info_from_watch_row_cell`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools,
 //! for the rows RIPTIDE's collections make: the reference's command rows
-//! and buttons, table lenses and visualizer cells are not here.
+//! and buttons and table lenses are not here.
 // cspell:ignore irtree cfgs
 
 const std = @import("std");
@@ -18,6 +18,7 @@ const Evaluator = @import("../Evaluator.zig");
 const schemas = @import("../schemas.zig");
 const snapshot = @import("../snapshot.zig");
 const titles = @import("../titles.zig");
+const viz_views = @import("../viz_views/__root__.zig");
 
 const Allocator = std.mem.Allocator;
 const core = eval.core;
@@ -26,7 +27,7 @@ const Error = core.Error;
 const Handle = debug.engine.Handle;
 
 /// `RD_WatchCellKind`.
-pub const Kind = enum { eval, call_stack_frame };
+pub const Kind = enum { eval, call_stack_frame, view_ui };
 
 /// `RD_WatchCellFlags`, those RIPTIDE's rows use.
 pub const Flags = struct {
@@ -74,6 +75,8 @@ pub const RowInfo = struct {
     entity: ?Handle = null,
     /// The breakpoint or target whose own row it is.
     cfg: ?snapshot.CfgRef = null,
+    /// The view the row is drawn by (`view_ui_rule`).
+    view: ?viz_views.Kind = null,
 };
 
 /// Whether an evaluation is in a space of the debugger's own entries.
@@ -111,6 +114,7 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
     const own_row = row_type.kind == .set and schemas.fromName(row_type.name) != null;
     if (own_row and space.kind == Evaluator.space_kind.meta_ctrl_entity and space.u64s[2] == 0) info.entity = snapshot.handleOfSpace(space);
     if (own_row and space.kind == Evaluator.space_kind.meta_cfg and space.u64s[1] == 0) info.cfg = snapshot.cfgOfSpace(space);
+    info.view = viz_views.kindOf(block.viz_expand_rule.string);
 
     var cells: std.ArrayList(Cell) = .empty;
     const query_row = space.kind == Evaluator.space_kind.meta_query;
@@ -126,6 +130,10 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         if (kind == .process or kind == .thread) {
             try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = try eval.bundles.evalWrap(c, row.eval, "$.active"), .em = 5.5 });
         }
+    } else if (info.view != null) {
+        // the view's escape hatch: one cell, all its rows high
+        info.can_expand = false;
+        try cells.append(a, .{ .kind = .view_ui, .eval = row.eval, .pct = 1 });
     } else if (query_row or new_watch_row) {
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 1 });
     } else if (info.frame != null) {
