@@ -3,6 +3,7 @@ const std = @import("std");
 const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 const order = @import("../order.zig");
+const Tied = @import("tied.zig").Tied;
 
 const testing = std.testing;
 const gpa = testing.allocator;
@@ -59,26 +60,30 @@ fn expectNames(session: *const Session, want: []const []const u8) !void {
 }
 
 test "restacking moves the selected controls as one step, still selected" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(0, false);
     try session.restack(.front);
-    try expectNames(&session, &.{ "b", "c", "a" });
+    try expectNames(session, &.{ "b", "c", "a" });
     try testing.expectEqual(2, session.primary());
     try session.restack(.backward);
-    try expectNames(&session, &.{ "b", "a", "c" });
+    try expectNames(session, &.{ "b", "a", "c" });
     try testing.expectEqual(1, session.primary());
     try testing.expect(try session.undo());
-    try expectNames(&session, &.{ "b", "c", "a" });
+    try expectNames(session, &.{ "b", "c", "a" });
     try testing.expect(try session.undo());
-    try expectNames(&session, &.{ "a", "b", "c" });
+    try expectNames(session, &.{ "a", "b", "c" });
     try testing.expectEqual(0, session.primary());
     try testing.expect(!session.dirty());
 }
 
 test "an order that changes nothing is no step" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(2, false);
     try session.restack(.front);
     try testing.expect(!session.canUndo());
@@ -118,42 +123,46 @@ fn expectTabOrder(session: *const Session, want: []const u32) !void {
 }
 
 test "restacking keeps the tab order, which the form then holds" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(0, false);
     try session.restack(.front);
-    try expectNames(&session, &.{ "b", "c", "a" });
-    try expectTabOrder(&session, &.{ 0, 1, 2 });
+    try expectNames(session, &.{ "b", "c", "a" });
+    try expectTabOrder(session, &.{ 0, 1, 2 });
     try testing.expect(session.form.tab_order != null);
     try testing.expect(try session.undo());
     try testing.expectEqual(null, session.form.tab_order);
 }
 
 test "a tab order of its own, set as one step, follows controls added and removed" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     // the rows' order is no change
     try session.setTabOrder(&.{ 0, 1, 2 });
     try testing.expect(!session.canUndo());
     try testing.expectEqual(null, session.form.tab_order);
     try session.setTabOrder(&.{ 2, 0, 1 });
-    try expectTabOrder(&session, &.{ 2, 0, 1 });
+    try expectTabOrder(session, &.{ 2, 0, 1 });
     _ = try session.add(.button, 0, 90);
-    try expectTabOrder(&session, &.{ 2, 0, 1, 3 });
+    try expectTabOrder(session, &.{ 2, 0, 1, 3 });
     _ = try session.click(0, false);
     try session.removeSelected();
-    try expectTabOrder(&session, &.{ 2, 1, 3 });
+    try expectTabOrder(session, &.{ 2, 1, 3 });
     try session.duplicateSelected();
     try session.selectAll();
     try session.paste(&.{session.controls.items[0]});
-    try expectTabOrder(&session, &.{ 2, 1, 3, 4 });
+    try expectTabOrder(session, &.{ 2, 1, 3, 4 });
     try session.selectAll();
     try session.removeSelected();
     try testing.expectEqual(null, session.form.tab_order);
     try testing.expect(session.current().problem() == null);
     // each was a step
     for (0..4) |_| try testing.expect(try session.undo());
-    try expectTabOrder(&session, &.{ 2, 0, 1 });
+    try expectTabOrder(session, &.{ 2, 0, 1 });
     try testing.expect(try session.undo());
     try testing.expectEqual(null, session.form.tab_order);
 }

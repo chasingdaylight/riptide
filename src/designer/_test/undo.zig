@@ -2,6 +2,7 @@ const std = @import("std");
 
 const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
+const Tied = @import("tied.zig").Tied;
 
 const gpa = std.testing.allocator;
 
@@ -19,51 +20,53 @@ fn expectUndoRedo(session: *Session) !void {
 }
 
 test "every kind of change is undone and redone" {
-    var session: Session = try .init(gpa, &two_buttons);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &two_buttons);
+    defer tied.deinit();
+    const session = &tied.session;
     try std.testing.expect(!session.canUndo());
     try std.testing.expect(!try session.undo());
 
     _ = try session.add(.label, 0, 40);
-    try expectUndoRedo(&session);
+    try expectUndoRedo(session);
     try std.testing.expectEqual(3, session.controls.items.len);
     try std.testing.expect(try session.undo());
     try std.testing.expectEqual(2, session.controls.items.len);
 
     _ = try session.click(0, false);
     try session.removeSelected();
-    try expectUndoRedo(&session);
+    try expectUndoRedo(session);
     try std.testing.expectEqualStrings("cancel", session.controls.items[0].name);
     try std.testing.expect(try session.undo());
 
     try session.place(1, .{ .x = 100, .y = 100, .width = 50, .height = 20 });
-    try expectUndoRedo(&session);
+    try expectUndoRedo(session);
     try std.testing.expectEqual(100, session.controls.items[1].x);
     try std.testing.expect(try session.undo());
     try std.testing.expectEqual(96, session.controls.items[1].x);
 
     try session.rename(0, "accept");
-    try expectUndoRedo(&session);
+    try expectUndoRedo(session);
     try std.testing.expect(try session.undo());
     try std.testing.expectEqualStrings("ok", session.controls.items[0].name);
 
     try session.setText(1, "Stop");
-    try expectUndoRedo(&session);
+    try expectUndoRedo(session);
     try std.testing.expect(try session.undo());
     try std.testing.expectEqualStrings("Cancel", session.controls.items[1].text);
 
     try session.setText(null, "A title");
-    try expectUndoRedo(&session);
+    try expectUndoRedo(session);
     try std.testing.expect(try session.undo());
     try std.testing.expectEqualStrings("Main", session.form.title);
 
     try session.setHandler(0, .click, "accept");
-    try expectUndoRedo(&session);
+    try expectUndoRedo(session);
     try std.testing.expect(try session.undo());
     try std.testing.expectEqualStrings("", session.handler(0, .click));
 
     try session.resizeForm(200, 100);
-    try expectUndoRedo(&session);
+    try expectUndoRedo(session);
     try std.testing.expect(try session.undo());
     try std.testing.expectEqual(480, session.form.width);
 
@@ -71,8 +74,10 @@ test "every kind of change is undone and redone" {
 }
 
 test "a change that changes nothing is no step" {
-    var session: Session = try .init(gpa, &two_buttons);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &two_buttons);
+    defer tied.deinit();
+    const session = &tied.session;
     try session.rename(0, "ok");
     try session.setText(0, "OK");
     try session.place(0, .{ .x = 8, .y = 8, .width = 80, .height = 24 });
@@ -83,8 +88,10 @@ test "a change that changes nothing is no step" {
 }
 
 test "a step that is open makes its changes one" {
-    var session: Session = try .init(gpa, &two_buttons);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &two_buttons);
+    defer tied.deinit();
+    const session = &tied.session;
     // a drag: one change per move of the mouse
     _ = try session.click(1, false);
     try session.begin();
@@ -114,8 +121,10 @@ test "a step that is open makes its changes one" {
 }
 
 test "undo and redo select what the change was about" {
-    var session: Session = try .init(gpa, &two_buttons);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &two_buttons);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(0, false);
     try session.removeSelected();
     try std.testing.expectEqual(null, session.primary());
@@ -134,9 +143,11 @@ test "undo and redo select what the change was about" {
     try std.testing.expectEqual(added, session.primary());
 }
 
-test "a new change after an undo drops what was undone" {
-    var session: Session = try .init(gpa, &two_buttons);
-    defer session.deinit();
+test "a new change after an undo starts a branch, with nothing to redo" {
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &two_buttons);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.add(.label, 0, 40);
     _ = try session.add(.label, 0, 80);
     try std.testing.expect(try session.undo());
@@ -147,10 +158,12 @@ test "a new change after an undo drops what was undone" {
 }
 
 test "undoing back to the saved form leaves it clean" {
-    var session: Session = try .init(gpa, &two_buttons);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &two_buttons);
+    defer tied.deinit();
+    const session = &tied.session;
     try session.setText(0, "Yes");
-    session.markSaved();
+    tied.markSaved();
     try std.testing.expect(!session.dirty());
     try session.setText(0, "No");
     try std.testing.expect(session.dirty());

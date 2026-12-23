@@ -198,9 +198,6 @@ pub fn replace(fr: *Frame, arena: Allocator, which: Which) Allocator.Error!void 
         .file => |i| f.files[i .. i + 1],
         .hit => |w| f.files[w.file .. w.file + 1],
     };
-    const paths = try arena.alloc([]const u8, files.len);
-    for (files, paths) |file, *p| p.* = file.path;
-    if (try file_edits.formUnsaved(fr, arena, paths, "replacement")) return;
     const panel = fr.tree.focused;
     const tab = panel.selected_tab;
     var changed: usize = 0;

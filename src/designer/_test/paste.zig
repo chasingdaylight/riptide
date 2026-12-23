@@ -2,6 +2,7 @@ const std = @import("std");
 
 const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
+const Tied = @import("tied.zig").Tied;
 
 const testing = std.testing;
 const gpa = testing.allocator;
@@ -24,8 +25,10 @@ test "the selected controls are copied in their order on the form" {
 }
 
 test "pasted controls keep free names, get new ones else, and move clear of the others" {
-    var session: Session = try .init(gpa, &hello);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &hello);
+    defer tied.deinit();
+    const session = &tied.session;
     const from_elsewhere = [_]Form.Control{
         .{ .id = 9, .kind = .button, .name = "close", .text = "Quit", .x = 236, .y = 110, .width = 88, .height = 26 },
         .{ .id = 4, .kind = .checkbox, .name = "loud", .text = "Loud", .x = 40, .y = 60, .width = 120, .height = 20 },
@@ -71,8 +74,10 @@ test "a form with a prefix names pasted controls after it" {
 }
 
 test "duplicating copies the selection beside it, with its handlers, as one step" {
-    var session: Session = try .init(gpa, &hello);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &hello);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(1, false);
     try session.duplicateSelected();
     try testing.expectEqual(3, session.controls.items.len);
@@ -90,8 +95,10 @@ test "duplicating copies the selection beside it, with its handlers, as one step
 }
 
 test "pasting nothing changes nothing" {
-    var session: Session = try .init(gpa, &hello);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &hello);
+    defer tied.deinit();
+    const session = &tied.session;
     try session.paste(&.{});
     try session.duplicateSelected();
     try testing.expect(!session.dirty());

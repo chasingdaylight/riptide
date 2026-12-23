@@ -6,29 +6,32 @@ const std = @import("std");
 
 const Design = @import("../Design.zig");
 const Session = @import("../Session.zig");
+const TiedDesign = @import("tied.zig").TiedDesign;
 const page_question = @import("../page_question.zig");
 
 const testing = std.testing;
 
 // a form with a button and a label, and a tab control added over the
 // button, which asks once it has pages
-fn fixture() !Design {
-    var d: Design = try .initNew(testing.allocator);
-    errdefer d.deinit();
+fn fixture(t: *TiedDesign) !*Design {
+    try t.init(testing.allocator, &.{});
+    errdefer t.deinit();
+    const d = &t.design;
     _ = try d.session.add(.button, 20, 20);
     _ = try d.session.add(.label, 400, 250);
     _ = try d.session.add(.tabs, 10, 10);
     try d.askPages(&.{});
     try testing.expectEqual(null, d.pages_asked);
-    const before = d.session.history.current().form.controls;
+    const before = d.session.recorded().controls;
     try d.session.setPages(2, &.{ "General", "More" });
     try d.askPages(before);
     return d;
 }
 
 test "page question: an added tab control asks about the controls under it" {
-    var d = try fixture();
-    defer d.deinit();
+    var t: TiedDesign = undefined;
+    const d = try fixture(&t);
+    defer t.deinit();
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const q = d.pages_asked orelse return error.TestNoQuestion;
@@ -49,8 +52,9 @@ test "page question: an added tab control asks about the controls under it" {
 }
 
 test "page question: No leaves the controls under the tab control" {
-    var d = try fixture();
-    defer d.deinit();
+    var t: TiedDesign = undefined;
+    const d = try fixture(&t);
+    defer t.deinit();
     try d.answerPages(false);
     try testing.expectEqual(null, d.pages_asked);
     try testing.expectEqual(0, d.session.controls.items[0].page);
@@ -58,28 +62,30 @@ test "page question: No leaves the controls under the tab control" {
 }
 
 test "page question: a move asks only about the controls it came over" {
-    var d = try fixture();
-    defer d.deinit();
+    var t: TiedDesign = undefined;
+    const d = try fixture(&t);
+    defer t.deinit();
     try d.answerPages(false);
     const tabs: usize = 2;
     try d.session.selection.only(testing.allocator, tabs);
     // off the button and over the label: the label alone is asked about
-    const before = d.session.history.current().form.controls;
+    const before = d.session.recorded().controls;
     try d.session.moveSelected(260, 160);
     try d.askPages(before);
     const q = d.pages_asked orelse return error.TestNoQuestion;
     try testing.expectEqualSlices(u32, &.{d.session.controls.items[1].id}, q.controls);
     // a move that comes over nothing new asks nothing
     try d.answerPages(false);
-    const again = d.session.history.current().form.controls;
+    const again = d.session.recorded().controls;
     try d.session.moveSelected(4, 4);
     try d.askPages(again);
     try testing.expectEqual(null, d.pages_asked);
 }
 
 test "page question: the controls asked about must still be under the tab control" {
-    var d = try fixture();
-    defer d.deinit();
+    var t: TiedDesign = undefined;
+    const d = try fixture(&t);
+    defer t.deinit();
     // the button moved away before the answer
     try d.session.selection.only(testing.allocator, 0);
     try d.session.moveSelected(400, 0);
@@ -88,8 +94,9 @@ test "page question: the controls asked about must still be under the tab contro
 }
 
 test "page question: a tab control gone takes its question with it" {
-    var d = try fixture();
-    defer d.deinit();
+    var t: TiedDesign = undefined;
+    const d = try fixture(&t);
+    defer t.deinit();
     try testing.expect(d.pages_asked != null);
     try d.session.selection.only(testing.allocator, 2);
     try d.session.removeSelected();

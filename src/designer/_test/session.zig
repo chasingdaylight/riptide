@@ -2,10 +2,13 @@ const std = @import("std");
 
 const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
+const Tied = @import("tied.zig").Tied;
 
 test "adding, placing, naming and removing controls" {
-    var session: Session = try .init(std.testing.allocator, &.{});
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(std.testing.allocator, .zig, &.{});
+    defer tied.deinit();
+    const session = &tied.session;
     try std.testing.expect(!session.dirty());
 
     const first = try session.add(.button, 10, 9);
@@ -74,13 +77,21 @@ test "a new control is named after the form's prefix and never takes an ID again
     try std.testing.expectEqualStrings("HELLO_CHECKBOX1", session.controls.items[added].name);
     try std.testing.expectEqualStrings("checkbox1", session.controls.items[added].text);
     try std.testing.expectEqual(5, session.controls.items[added].id);
-    try std.testing.expect(try session.undo());
-    try std.testing.expectEqual(6, session.controls.items[try session.add(.label, 0, 0)].id);
+    // an addition undone does not give its ID again
+    var tied: Tied = undefined;
+    try tied.init(std.testing.allocator, .zig, &form);
+    defer tied.deinit();
+    const t = &tied.session;
+    const first = t.controls.items[try t.add(.label, 0, 0)].id;
+    try std.testing.expect(try t.undo());
+    try std.testing.expectEqual(first + 1, t.controls.items[try t.add(.label, 0, 0)].id);
 }
 
 test "the form's minimum size is one step" {
-    var session: Session = try .init(std.testing.allocator, &.{});
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(std.testing.allocator, .zig, &.{});
+    defer tied.deinit();
+    const session = &tied.session;
     try session.setMinSize(200, -5);
     try std.testing.expectEqual(200, session.form.min_width);
     try std.testing.expectEqual(0, session.form.min_height);
@@ -95,8 +106,10 @@ test "settings a kind has, each one step" {
         .{ .kind = .textbox, .name = "name", .width = 40, .height = 20 },
         .{ .kind = .label, .name = "hint", .width = 40, .height = 20 },
     } };
-    var session: Session = try .init(std.testing.allocator, &form);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(std.testing.allocator, .zig, &form);
+    defer tied.deinit();
+    const session = &tied.session;
     try session.setFlag(0, .password, true);
     try session.setFlag(0, .disabled, true);
     try std.testing.expectError(error.NoSuchFlag, session.setFlag(0, .sorted, true));
@@ -117,8 +130,10 @@ test "the form's handlers, each one step, and the new events of controls" {
         .{ .kind = .combobox, .name = "choice", .width = 40, .height = 20 },
     } };
     form.handlers.set(.load, "start");
-    var session: Session = try .init(std.testing.allocator, &form);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(std.testing.allocator, .zig, &form);
+    defer tied.deinit();
+    const session = &tied.session;
     try std.testing.expectEqualStrings("start", session.formHandler(.load));
     try session.setFormHandler(.resize, "relayout");
     try std.testing.expectError(error.BadName, session.setFormHandler(.load, "while"));

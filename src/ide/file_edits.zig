@@ -1,7 +1,7 @@
 //! Edits to several files at once, as renaming, a code action or replacing
-//! in files makes them: each file's edits one step of its history, a tab
-//! opened for a file not open, and a form's file shown as text first,
-//! since the designer reads its form from the files (#225).
+//! in files makes them: each file's edits one step of its history, and a
+//! tab opened for a file not open. A form's file takes them as any other;
+//! its designer reads the form from the text again (#225, #146).
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -12,23 +12,9 @@ const Frame = @import("Frame.zig");
 const Allocator = std.mem.Allocator;
 const Replacement = rstd.text.Replacement;
 
-/// Whether a form of `paths` has changes not saved, which keeps them all
-/// from being edited; the status bar then says so, naming `what` edits.
-pub fn formUnsaved(fr: *Frame, arena: Allocator, paths: []const []const u8, what: []const u8) Allocator.Error!bool {
-    for (paths) |p| {
-        const e = fr.designs.find(p) orelse continue;
-        if (file_tabs.unsavedForm(e)) |d| {
-            fr.setStatus(try arena.print("Save {s} first: the {s} changes its files.", .{ std.Io.Dir.path.basename(d.sourcePath()), what }));
-            return true;
-        }
-    }
-    return false;
-}
-
-/// The document of `path` to edit, opened in a tab if no tab shows it, a
-/// form's as text; null where the file cannot be read.
+/// The document of `path` to edit, opened in a tab if it is not open;
+/// null where the file cannot be read.
 pub fn document(fr: *Frame, arena: Allocator, io: std.Io, path: []const u8) Allocator.Error!?*Document {
-    if (fr.designs.find(path)) |e| try file_tabs.formAsText(fr, e, arena);
     if (try openDocument(fr, arena, io, path)) |d| return d;
     const d = fr.documents.open(io, path) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
