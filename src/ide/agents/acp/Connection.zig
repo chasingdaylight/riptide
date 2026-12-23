@@ -88,6 +88,8 @@ next_serial: u64 = 1,
 term_asks: std.ArrayList(TermAsk) = .empty,
 terminals: std.ArrayList(Term) = .empty,
 next_terminal: u64 = 1,
+/// Whether the user allowed its commands for the rest of the session (#554).
+commands_allowed: bool = false,
 
 /// Starts `argv` in the folder `cwd`, which is absolute, for a session
 /// there with `servers`.

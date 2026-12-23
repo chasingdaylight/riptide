@@ -177,7 +177,7 @@ test "ide agents acp: a session in an Agent tab, an edit asked about and saved, 
 test "ide agents acp: the user's agents read and written, found ones replaced by name" {
     var p: Profiles = .init(testing.allocator);
     defer p.deinit();
-    try p.read("agent_client: {name: \"opencode (ACP)\", command: \"opencode acp --log\"}\nagent_client: {name: Mine, command: \"mine --acp\"}\n");
+    try p.read("agents_run_commands: 1\nagent_client: {name: \"opencode (ACP)\", command: \"opencode acp --log\"}\nagent_client: {name: Mine, command: \"mine --acp\"}\n");
     try testing.expectEqual(2, p.own.items.len);
     const found = [_]Profiles.Profile{ .{ .name = "opencode (ACP)", .command = "C:\\bin\\opencode.exe acp" }, .{ .name = "Claude Code (ACP)", .command = "claude-agent-acp.cmd" } };
     p.found = &found;
@@ -193,5 +193,6 @@ test "ide agents acp: the user's agents read and written, found ones replaced by
     defer again.deinit();
     try again.read(text);
     try testing.expectEqual(2, again.own.items.len);
+    try testing.expect(again.allow_commands);
     try testing.expectEqualStrings("mine --acp", again.own.items[1].command);
 }

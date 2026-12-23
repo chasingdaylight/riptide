@@ -63,12 +63,12 @@ pub fn title(_: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Error![
     return fr.terminals.profiles.nameOf(tab.expr) orelse "Terminal";
 }
 
-/// The title of a command's tab: its program's.
+/// The title of a command's tab: the first word of its line.
 pub fn commandTitle(arena: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Error![]const u8 {
     const p = user orelse return "Agent Command";
     const fr: *Frame = @ptrCast(@alignCast(p));
     const s = fr.terminals.of(tab.id) orelse return "Agent Command";
-    const argv = try split(arena, s.command);
+    const argv = try split(arena, if (s.title.len != 0) s.title else s.command);
     if (argv.len == 0) return "Agent Command";
     return arena.print("Agent: {s}", .{std.Io.Dir.path.basename(argv[0])});
 }

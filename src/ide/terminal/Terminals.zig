@@ -41,6 +41,9 @@ pub const Session = struct {
     blink_from_us: u64 = 0,
     /// The command line started, and the folder it started in.
     command: []const u8 = "",
+    /// What its tab says it runs, for a command an ACP agent ran; empty for
+    /// the command line.
+    title: []const u8 = "",
     cwd: []const u8 = "",
     /// The variables added to its environment; theirs and the list are this session's.
     env: []const Pty.Var = &.{},
@@ -55,6 +58,7 @@ pub const Session = struct {
         if (self.pty) |p| p.close();
         self.screen.deinit();
         gpa.free(self.command);
+        gpa.free(self.title);
         gpa.free(self.cwd);
         freeEnv(gpa, self.env);
     }
@@ -155,6 +159,7 @@ pub fn of(self: *const Terminals, tab: panels.Panel.Id) ?*Session {
 /// variables added to its environment, running an agent or a shell.
 pub const Start = struct {
     command: []const u8,
+    title: []const u8 = "",
     cwd: []const u8 = "",
     env: []const Pty.Var = &.{},
     agent: ?Profiles.Agent = null,
@@ -171,6 +176,8 @@ pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, start_with: 
     errdefer s.screen.deinit();
     s.command = try self.gpa.dupe(u8, start_with.command);
     errdefer self.gpa.free(s.command);
+    s.title = try self.gpa.dupe(u8, start_with.title);
+    errdefer self.gpa.free(s.title);
     s.cwd = try self.gpa.dupe(u8, start_with.cwd);
     errdefer self.gpa.free(s.cwd);
     s.env = try dupeEnv(self.gpa, start_with.env);
