@@ -136,7 +136,7 @@ fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []cons
     return .{ .ctx = self, .vtable = &vtable };
 }
 
-const vtable: Pty.VTable = .{ .take = take, .write = write, .resize = resize, .exitCode = exitCode, .close = close };
+const vtable: Pty.VTable = .{ .take = take, .write = write, .resize = resize, .exitCode = exitCode, .kill = kill, .close = close };
 
 fn shellOf(ctx: *anyopaque) *Shell {
     return @ptrCast(@alignCast(ctx));
@@ -173,6 +173,10 @@ fn exitCode(ctx: *anyopaque) ?u32 {
     self.mutex.unlock(self.io);
     if (!done) return null;
     return self.pty.exitCode();
+}
+
+fn kill(ctx: *anyopaque) void {
+    shellOf(ctx).pty.kill();
 }
 
 fn close(ctx: *anyopaque) void {

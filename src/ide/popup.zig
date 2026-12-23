@@ -73,6 +73,18 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
     try d.answerPages(answer == .yes);
 }
 
+/// `desc` as lines that fit in `max` pixels, so that all of it is seen.
+fn wrap(fr: *const Frame, s: *State, desc: []const u8, max: f32) core.Error![]const []const u8 {
+    const arena = s.buildArena();
+    var out: std.ArrayList([]const u8) = .empty;
+    var it = std.mem.splitScalar(u8, desc, '\n');
+    while (it.next()) |line| {
+        const cache = s.font_cache orelse return arena.dupe([]const u8, &.{desc});
+        try out.appendSlice(arena, try cache.wrappedLines(arena, fr.fonts.main, s.top(.font_size), 0, s.top(.tab_size), line, max));
+    }
+    return out.items;
+}
+
 /// Builds the question `title`, with `desc` under it, over `window`: Yes or
 /// Return, No or Escape, the keys only once `fr.popup_keys` lets them; null
 /// while it is not answered.
@@ -107,7 +119,10 @@ pub fn ask(fr: *Frame, s: *State, title: []const u8, desc: []const u8, window: B
     _ = s.popRect();
 
     // the panel, centered
-    const size: core.PointF32 = .{ .x = @min(fs * 48, window.size().x), .y = @min(fs * 15, window.size().y) };
+    const width = @min(fs * 48, window.size().x);
+    const lines = try wrap(fr, s, desc, width - fs * 4);
+    const extra = if (lines.len > 1) fs * 1.5 * @as(f32, @floatFromInt(lines.len - 1)) else 0;
+    const size: core.PointF32 = .{ .x = width, .y = @min(fs * 15 + extra, window.size().y) };
     const c = window.center();
     var answer: ?Answer = null;
     {
@@ -127,9 +142,12 @@ pub fn ask(fr: *Frame, s: *State, title: []const u8, desc: []const u8, window: B
         _ = try s.setNext(.font_size, fs * 1.5);
         _ = try s.setNext(.pref_height, s.em(3, 1));
         _ = try widgets.label(s, title);
-        _ = try s.setNext(.pref_height, s.em(3, 1));
-        _ = try s.setNextTag("weak");
-        _ = try widgets.label(s, desc);
+        for (lines) |line| {
+            _ = try s.setNext(.pref_height, s.em(if (lines.len > 1) 1.5 else 3, 1));
+            _ = try s.setNextTag("weak");
+            _ = try widgets.label(s, line);
+        }
+        if (lines.len > 1) _ = try s.spacer(s.em(1.5, 1));
         _ = try s.spacer(s.em(1.5, 1));
         _ = try s.setNext(.pref_height, s.em(3.5, 1));
         _ = try s.rowBegin();

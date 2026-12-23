@@ -75,4 +75,5 @@ pub const rules = [_]Rule{
     .{ .name = agent_changes_view.name, .title = "Agent Changes", .icon = .diff, .build = agent_changes_view.build },
     .{ .name = proposal_view.name, .title = "Proposed Edit", .icon = .diff, .build = proposal_view.build, .tab_title = proposal_view.title },
     .{ .name = agent_view.name, .title = "Agent", .icon = .terminal, .build = agent_view.build, .tab_title = agent_view.title },
+    .{ .name = terminal_view.command_name, .title = "Agent Command", .icon = .terminal, .build = terminal_view.build, .tab_title = terminal_view.commandTitle },
 };

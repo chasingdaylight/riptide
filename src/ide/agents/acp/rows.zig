@@ -34,6 +34,8 @@ pub const Row = union(enum) {
     /// A diff's first row, with its file and Accept and Reject.
     diff_top: struct { tool: usize, content: usize },
     diff_line: struct { tool: usize, content: usize, line: usize },
+    /// A command's terminal, by its index in `Shown.terminals`.
+    terminal: usize,
     /// The permission request's buttons.
     options: usize,
     plan_heading,
@@ -55,6 +57,16 @@ pub const Wrap = struct {
     }
 };
 
+/// A command the agent ran, for the tool calls that name its terminal:
+/// its tab, how it stands, and the end of its output.
+pub const Terminal = struct {
+    id: []const u8,
+    tab: u64,
+    command: []const u8,
+    state: []const u8,
+    lines: []const []const u8,
+};
+
 /// What the rows show besides the session.
 pub const Shown = struct {
     /// The agents a tab without one may start.
@@ -66,6 +78,7 @@ pub const Shown = struct {
     unfolded: []const usize = &.{},
     /// How many attachments the prompt carries.
     attachments: usize = 0,
+    terminals: []const Terminal = &.{},
 };
 
 /// The most lines of the log shown.
@@ -86,7 +99,7 @@ pub fn build(arena: Allocator, c: ?*Connection, diffs: *Diffs, wrap: Wrap, shown
     const s = &conn.session;
     for (s.entries.items) |e| switch (e) {
         .message => |i| try messageRows(arena, &out, s, i, wrap, contains(shown.unfolded, i)),
-        .tool => |i| try toolRows(arena, &out, s, i, diffs, wrap),
+        .tool => |i| try toolRows(arena, &out, s, i, diffs, wrap, shown.terminals),
     };
     if (s.plan.len != 0) {
         try out.append(arena, .gap);
@@ -141,7 +154,7 @@ fn messageRows(arena: Allocator, out: *std.ArrayList(Row), s: *const Session, i:
     }
 }
 
-fn toolRows(arena: Allocator, out: *std.ArrayList(Row), s: *const Session, i: usize, diffs: *Diffs, wrap: Wrap) Allocator.Error!void {
+fn toolRows(arena: Allocator, out: *std.ArrayList(Row), s: *const Session, i: usize, diffs: *Diffs, wrap: Wrap, terminals: []const Terminal) Allocator.Error!void {
     const t = &s.tools.items[i];
     try out.append(arena, .gap);
     try out.append(arena, .{ .tool = i });
@@ -164,7 +177,12 @@ fn toolRows(arena: Allocator, out: *std.ArrayList(Row), s: *const Session, i: us
             const lines = try diffs.get(t.id, ci, d);
             for (0..lines.len) |l| try out.append(arena, .{ .diff_line = .{ .tool = i, .content = ci, .line = l } });
         },
-        .terminal => |id| try out.append(arena, .{ .tool_text = .{ .tool = i, .line = try arena.print("Terminal {s}", .{id}) } }),
+        .terminal => |id| for (terminals, 0..) |x, k| {
+            if (!std.mem.eql(u8, x.id, id)) continue;
+            try out.append(arena, .{ .terminal = k });
+            for (x.lines) |line| try out.append(arena, .{ .tool_text = .{ .tool = i, .line = line } });
+            break;
+        } else try out.append(arena, .{ .tool_text = .{ .tool = i, .line = try arena.print("Terminal {s}", .{id}) } }),
         .other => {},
     };
     if (s.askedAbout(t.id) != null) try out.append(arena, .{ .options = i });

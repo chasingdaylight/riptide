@@ -9,6 +9,7 @@ pub const commands = @import("commands.zig");
 pub const attachments = @import("attachments.zig");
 pub const files = @import("files.zig");
 pub const rows = @import("rows.zig");
+pub const terminals = @import("terminals.zig");
 pub const view = @import("view.zig");
 
 test {
@@ -18,5 +19,6 @@ test {
     _ = attachments;
     _ = files;
     _ = rows;
+    _ = terminals;
     _ = Profiles;
 }
