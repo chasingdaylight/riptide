@@ -110,19 +110,31 @@ const Shell = struct {
     }
 };
 
-/// The starter of shells whose threads lock with `io`, which outlives them.
-pub fn starter(io: *const Io) Pty.Starter {
-    return .{ .ctx = @constCast(io), .start = start };
+/// What shells start with: the `io` their threads lock with, and the
+/// environment variables are added to (none: no variables are added).
+pub const Base = struct { io: Io, environ: ?*const std.process.Environ.Map = null };
+
+/// The starter of shells on `base`, which outlives them.
+pub fn starter(base: *const Base) Pty.Starter {
+    return .{ .ctx = @constCast(base), .start = start };
 }
 
-fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, size: Pty.Size, wake: ?Wake) Pty.StartError!Pty {
-    const io_ptr: *const Io = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
+fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, size: Pty.Size, wake: ?Wake) Pty.StartError!Pty {
+    const base: *const Base = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
+    const block: ?[:0]u16 = if (env.len == 0) null else blk: {
+        const environ = base.environ orelse return error.CannotStart;
+        break :blk rstd.windows.environment.block(gpa, environ, env) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return error.CannotStart,
+        };
+    };
+    defer if (block) |b| gpa.free(b);
     const job = Job.create() catch return error.CannotStart;
     errdefer job.close();
     const console = pc.PseudoConsole.create(.{ .columns = size.columns, .rows = size.rows }) catch return error.CannotStart;
     var console_open = true;
     errdefer if (console_open) console.close();
-    const process = console.spawn(gpa, command_line, if (cwd.len == 0) null else cwd, job) catch |err| switch (err) {
+    const process = console.spawn(gpa, command_line, if (cwd.len == 0) null else cwd, job, block) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.CannotStart,
     };
@@ -132,7 +144,7 @@ fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []cons
     }
     const self = try gpa.create(Shell);
     errdefer gpa.destroy(self);
-    self.* = .{ .gpa = gpa, .io = io_ptr.*, .console = console, .process = process, .job = job, .wake = wake };
+    self.* = .{ .gpa = gpa, .io = base.io, .console = console, .process = process, .job = job, .wake = wake };
     self.writer = std.Thread.spawn(.{}, Shell.writeInput, .{self}) catch return error.CannotStart;
     errdefer self.endWriter();
     self.reader = std.Thread.spawn(.{}, Shell.read, .{self}) catch return error.CannotStart;

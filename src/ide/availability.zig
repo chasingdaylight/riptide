@@ -60,6 +60,9 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
         const t = frame.textTab(id) orelse return .{ .enabled = false };
         return .{ .checked = git_blame.shown(t) };
     }
+    if (std.mem.eql(u8, name, "new_agent_terminal")) {
+        return .{ .enabled = frame.terminals.profiles.hasAgent() };
+    }
     if (std.mem.eql(u8, name, "restart_terminal")) {
         const t = frame.terminals.of(id) orelse return .{ .enabled = false };
         return .{ .enabled = !t.running() };

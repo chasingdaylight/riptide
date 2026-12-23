@@ -82,9 +82,10 @@ var window: Window = undefined;
 /// the file `open` is shown in a tab. The debugger keeps its RDIs in
 /// `rdis_dir`, and has none without it; the packages are in `local_dir`
 /// (RIPTIDE's local folder), none without it. The terminal's profiles
-/// found installed are `profiles`. `_NT_SYMBOL_PATH`'s value gives the
+/// found installed are `profiles`; they start with the variables of
+/// `environ`, to which a tab adds its own. `_NT_SYMBOL_PATH`'s value gives the
 /// symbol path where the user file has none.
-pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8, profiles: []const ide.terminal.Profiles.Profile, nt_symbol_path: ?[]const u8) !u8 {
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8, profiles: []const ide.terminal.Profiles.Profile, environ: *const std.process.Environ.Map, nt_symbol_path: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     var user_arena: std.heap.ArenaAllocator = .init(gpa);
@@ -114,7 +115,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     try frame_ui.applyTheme();
     frame_ui.projects.process_options.wake = .{ .func = wake };
     frame_ui.projects.process_options.group = process_group.group;
-    frame_ui.terminals.starter = terminal_pty.starter(&io);
+    const pty_base: terminal_pty.Base = .{ .io = io, .environ = environ };
+    frame_ui.terminals.starter = terminal_pty.starter(&pty_base);
     frame_ui.terminals.wake = .{ .func = wake };
     frame_ui.terminals.profiles.found = profiles;
     // INFINITE: the caret does not blink
@@ -122,6 +124,13 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     frame_ui.terminals.blink_ms = if (blink == std.math.maxInt(u32)) 0 else blink;
     frame_ui.shell = .{ .recycle = rstd.windows.shell.recycle, .open = rstd.windows.shell.openWithDefault, .reveal = rstd.windows.shell.showInExplorer };
     frame_ui.packages.local = local_dir;
+    // the servers the release archive carries beside the program (#402)
+    if (std.process.executableDirPathAlloc(io, user_arena.allocator())) |dir| {
+        frame_ui.packages.carried = try std.Io.Dir.path.join(user_arena.allocator(), &.{ dir, "packages" });
+    } else |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {},
+    }
     frame_ui.packages.fetcher = package_fetch.fetcher;
     frame_ui.packages.wake = .{ .func = wake };
     if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);

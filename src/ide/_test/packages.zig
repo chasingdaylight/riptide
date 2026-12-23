@@ -1,7 +1,8 @@
 //! Tests: the Packages view on an index cached in a temporary folder, with
 //! downloads from files of the test's own: install, update and remove from
 //! its buttons; the `package_index` setting; an installed package's server
-//! for a project that names none, and the status bar's offer of one.
+//! for a project that names none, else the one carried, and the status
+//! bar's offer of one.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -161,4 +162,55 @@ test "ide packages: a project with no Zig server uses the installed package's, a
     try testing.expectEqualStrings("--enable-debug-log", process.argv[1]);
     // stopped before the frame ends, as its program is to be deleted
     try f.frame.servers.restart();
+}
+
+test "ide packages: a project with no Zig server uses the one carried, and an installed one before it" {
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const base = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const abs = try Io.Dir.cwd().realPathFileAlloc(io, base, a);
+    try tmp.dir.createDirPath(io, "project");
+    try tmp.dir.writeFile(io, .{ .sub_path = "project/a.zig", .data = "const a = 1;\n" });
+    // the fake server of the tests, as the program of both stores
+    const cwd = try std.process.currentPathAlloc(io, a);
+    const fake = try Io.Dir.cwd().readFileAlloc(io, try Io.Dir.path.resolveAlloc(a, &.{ cwd, build_options.fake_lsp_exe }), a, .unlimited);
+    for ([_][]const u8{ "carried", "local/packages" }) |store| {
+        try tmp.dir.createDirPath(io, try a.print("{s}/zls/0.17.1", .{store}));
+        try tmp.dir.writeFile(io, .{ .sub_path = try a.print("{s}/zls/0.17.1/package.riptide_package", .{store}), .data = fake_files.zls });
+        try tmp.dir.writeFile(io, .{ .sub_path = try a.print("{s}/zls/0.17.1/zls.exe", .{store}), .data = fake });
+    }
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    f.frame.packages.carried = try Io.Dir.path.join(a, &.{ abs, "carried" });
+    f.frame.packages.stale = true;
+    try f.frame.queue.push("open_project", .{ .string = try a.print("{s}/project", .{base}) });
+    try f.step();
+    try f.frame.openFile(try a.print("{s}/project/a.zig", .{base}));
+    // none installed (no local folder): the carried one
+    try waitServer(&f, "carried");
+    // an installed one comes before it
+    f.frame.packages.local = try Io.Dir.path.join(a, &.{ abs, "local" });
+    f.frame.packages.stale = true;
+    try waitServer(&f, "local\\packages");
+    // stopped before the frame ends, as its program is to be deleted
+    try f.frame.servers.restart();
+}
+
+/// Steps until the Zig server runs from the store whose folder is `store`.
+fn waitServer(f: *Fixture, store: []const u8) !void {
+    var buf: [64]u8 = undefined;
+    const part = try std.fmt.bufPrint(&buf, "{s}\\zls\\0.17.1\\zls.exe", .{store});
+    for (0..500) |_| {
+        try f.step();
+        if (f.frame.servers.get(.zig)) |s| if (std.mem.endsWith(u8, s.process.argv[0], part)) return;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.TestTimedOut;
 }

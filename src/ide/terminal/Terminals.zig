@@ -42,12 +42,17 @@ pub const Session = struct {
     /// The command line started, and the folder it started in.
     command: []const u8 = "",
     cwd: []const u8 = "",
+    /// The variables added to its environment; theirs and the list are this session's.
+    env: []const Pty.Var = &.{},
+    /// The coding agent it runs (#457); null for a shell.
+    agent: ?Profiles.Agent = null,
 
     fn deinit(self: *Session, gpa: Allocator) void {
         if (self.pty) |p| p.close();
         self.screen.deinit();
         gpa.free(self.command);
         gpa.free(self.cwd);
+        freeEnv(gpa, self.env);
     }
 
     /// Writes `bytes` to the shell, and shows the bottom of the screen
@@ -108,6 +113,8 @@ starter: ?Pty.Starter = null,
 wake: ?Process.Wake = null,
 /// The terminal tab that had the keyboard at the last build; 0 for none.
 keys_tab: panels.Panel.Id = 0,
+/// The agent's tab that last had the keyboard; 0 for none.
+agent_tab: panels.Panel.Id = 0,
 /// Read output, between polls.
 scratch: std.ArrayList(u8) = .empty,
 /// The time of the frame, as the window gives it, for the cursor's blinking.
@@ -135,18 +142,30 @@ pub fn of(self: *const Terminals, tab: panels.Panel.Id) ?*Session {
     return null;
 }
 
-/// The session of `tab`, with `command` (a whole command line) started in
-/// `cwd` on a screen of `size`, keeping the lines the settings say;
-/// `failed` is set if it could not be started.
-pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, command: []const u8, cwd: []const u8) Allocator.Error!*Session {
+/// What a session starts: a whole command line, in a folder, with
+/// variables added to its environment, running an agent or a shell.
+pub const Start = struct {
+    command: []const u8,
+    cwd: []const u8 = "",
+    env: []const Pty.Var = &.{},
+    agent: ?Profiles.Agent = null,
+};
+
+/// The session of `tab`, with `start` started on a screen of `size`,
+/// keeping the lines the settings say; `failed` is set if it could not be
+/// started.
+pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, start_with: Start) Allocator.Error!*Session {
     const s = try self.gpa.create(Session);
     errdefer self.gpa.destroy(s);
     s.* = .{ .tab = tab, .screen = try .init(self.gpa, size.columns, size.rows, self.profiles.lines()) };
     errdefer s.screen.deinit();
-    s.command = try self.gpa.dupe(u8, command);
+    s.command = try self.gpa.dupe(u8, start_with.command);
     errdefer self.gpa.free(s.command);
-    s.cwd = try self.gpa.dupe(u8, cwd);
+    s.cwd = try self.gpa.dupe(u8, start_with.cwd);
     errdefer self.gpa.free(s.cwd);
+    s.env = try dupeEnv(self.gpa, start_with.env);
+    errdefer freeEnv(self.gpa, s.env);
+    s.agent = start_with.agent;
     try self.list.append(self.gpa, s);
     try self.start(s);
     return s;
@@ -174,13 +193,40 @@ fn start(self: *Terminals, s: *Session) Allocator.Error!void {
         return;
     };
     const size: Pty.Size = .{ .columns = s.screen.columns, .rows = s.screen.rows };
-    s.pty = st.start(st.ctx, self.gpa, s.command, s.cwd, size, self.wake) catch |err| switch (err) {
+    s.pty = st.start(st.ctx, self.gpa, s.command, s.cwd, s.env, size, self.wake) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotStart => blk: {
             s.failed = true;
             break :blk null;
         },
     };
+}
+
+fn dupeEnv(gpa: Allocator, env: []const Pty.Var) Allocator.Error![]const Pty.Var {
+    const out = try gpa.alloc(Pty.Var, env.len);
+    var n: usize = 0;
+    errdefer freeEnv(gpa, out[0..n]);
+    for (env, out) |v, *o| {
+        const name = try gpa.dupe(u8, v.name);
+        errdefer gpa.free(name);
+        o.* = .{ .name = name, .value = try gpa.dupe(u8, v.value) };
+        n += 1;
+    }
+    return out;
+}
+
+fn freeEnv(gpa: Allocator, env: []const Pty.Var) void {
+    for (env) |v| {
+        gpa.free(v.name);
+        gpa.free(v.value);
+    }
+    gpa.free(env);
+}
+
+/// The agent's tab that last had the keyboard, if it is still open.
+pub fn lastAgent(self: *const Terminals) ?*Session {
+    if (self.agent_tab == 0) return null;
+    return self.of(self.agent_tab);
 }
 
 /// Gives the screen of `s`, and its shell, a new size.
