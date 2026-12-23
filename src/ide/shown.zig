@@ -29,31 +29,33 @@ pub fn textTabSetting(fr: *const Frame, d: *const documents.Document, name: []co
     return null;
 }
 
-/// How many designer tabs show the form of `e`.
-pub fn designerTabs(fr: *const Frame, e: *const designs.Entry) usize {
+/// How many tabs show the form of `e`: designer tabs, and text tabs of
+/// its files, whose undo asks about the form's other file.
+pub fn formTabs(fr: *const Frame, e: *const designs.Entry) usize {
     var n: usize = 0;
     var it: ?*panels.Panel = fr.tree.root;
     while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
-        if (t.expr.len != 0 and std.mem.eql(u8, t.view, designer_view.name) and e.hasFile(t.expr)) n += 1;
+        const view = std.mem.eql(u8, t.view, designer_view.name) or std.mem.eql(u8, t.view, text_view.name);
+        if (t.expr.len != 0 and view and e.hasFile(t.expr)) n += 1;
     };
     return n;
 }
 
-/// Lets go of the files and forms no tab shows, but those with changes not
-/// saved, which the window asks about before it closes, and forms in the
-/// middle of a drag.
+/// Lets go of the forms and files no tab shows, but those with changes not
+/// saved, which the window asks about before it closes, forms in the
+/// middle of a drag, and the files of the forms kept.
 pub fn release(fr: *Frame) void {
-    var i = fr.documents.list.items.len;
-    while (i > 0) {
-        i -= 1;
-        const d = fr.documents.list.items[i];
-        if (!d.buf.isModified() and textTabs(fr, d) == 0) fr.documents.close(d);
-    }
-    i = fr.designs.list.items.len;
+    var i = fr.designs.list.items.len;
     while (i > 0) {
         i -= 1;
         const e = fr.designs.list.items[i];
-        if (e.design()) |d| if (d.busy or d.session.dirty()) continue;
-        if (designerTabs(fr, e) == 0) fr.designs.release(e);
+        if (e.design()) |d| if (d.busy or d.dirty()) continue;
+        if (formTabs(fr, e) == 0) fr.designs.release(e);
+    }
+    i = fr.documents.list.items.len;
+    while (i > 0) {
+        i -= 1;
+        const d = fr.documents.list.items[i];
+        if (!d.buf.isModified() and textTabs(fr, d) == 0 and !fr.designs.uses(&d.buf)) fr.documents.close(d);
     }
 }

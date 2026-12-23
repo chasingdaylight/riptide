@@ -31,7 +31,7 @@ pub fn title(arena: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Err
     const fr = frameOf(user) orelse return base;
     const entry = fr.designs.find(tab.expr) orelse return base;
     const changed = switch (entry.opened) {
-        .design => |*d| d.session.dirty(),
+        .design => |*d| d.dirty(),
         .failed => false,
     };
     return if (changed) std.mem.concat(arena, u8, &.{ base, " *" }) else base;
@@ -72,6 +72,8 @@ pub fn build(ctx: Context) core.Error!void {
         .design => |*d| d,
         .failed => |why| return text_view.message(ctx, why),
     };
+    // text that gives no form shows why, with the surface hidden, until it gives one again
+    if (try d.broken(s.buildArena())) |why| return text_view.message(ctx, why);
     // a window cannot be drawn into the tooltip of a tab dragged
     if (ctx.preview) return text_view.message(ctx, d.session.current().title);
     if (focused and !query_focused) try takeEvents(s, fr, d);

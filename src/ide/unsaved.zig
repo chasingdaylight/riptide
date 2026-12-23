@@ -40,17 +40,23 @@ const Changed = union(enum) {
 pub fn question(fr: *const Frame, arena: Allocator) Allocator.Error!?[]const u8 {
     var n: usize = 0;
     var name: []const u8 = "";
-    for (fr.documents.list.items) |d| if (d.buf.isModified()) {
+    for (fr.documents.list.items) |d| if (own(fr, d)) {
         n += 1;
         name = d.path;
     };
-    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.session.dirty()) {
+    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.dirty()) {
         n += 1;
         name = e.path;
     };
     if (n == 0) return null;
     if (n == 1) return try ask(arena, name);
     return try arena.print("Save the changes to {d} files?", .{n});
+}
+
+/// Whether `d` has changes not saved that are its own, not a form's, whose
+/// files are asked about as one.
+fn own(fr: *const Frame, d: *const documents.Document) bool {
+    return d.buf.isModified() and !fr.designs.uses(&d.buf);
 }
 
 fn ask(arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
@@ -61,10 +67,10 @@ fn ask(arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
 /// the status bar says why one was not.
 pub fn saveAll(fr: *Frame, arena: Allocator) Allocator.Error!bool {
     var all = true;
-    for (fr.documents.list.items) |d| if (d.buf.isModified()) {
+    for (fr.documents.list.items) |d| if (own(fr, d)) {
         all = try save(fr, .{ .document = d }, arena) and all;
     };
-    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.session.dirty()) {
+    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.dirty()) {
         all = try save(fr, .{ .design = e }, arena) and all;
     };
     return all;
@@ -125,7 +131,7 @@ pub const Closing = union(enum) {
 fn shows(t: *const panels.Tab, c: Changed) bool {
     return switch (c) {
         .document => |d| std.mem.eql(u8, t.view, text_view.name) and std.mem.eql(u8, t.expr, d.path),
-        .design => |e| t.expr.len != 0 and std.mem.eql(u8, t.view, designer_view.name) and e.hasFile(t.expr),
+        .design => |e| t.expr.len != 0 and (std.mem.eql(u8, t.view, designer_view.name) or std.mem.eql(u8, t.view, text_view.name)) and e.hasFile(t.expr),
     };
 }
 
@@ -133,11 +139,11 @@ fn shows(t: *const panels.Tab, c: Changed) bool {
 /// in `arena`.
 fn changedIn(fr: *Frame, closing: Closing, arena: Allocator) Allocator.Error![]Changed {
     var out: std.ArrayList(Changed) = .empty;
-    for (fr.documents.list.items) |d| if (d.buf.isModified()) {
+    for (fr.documents.list.items) |d| if (own(fr, d)) {
         const c: Changed = .{ .document = d };
         if (takenAll(fr, closing, c)) try out.append(arena, c);
     };
-    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.session.dirty()) {
+    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.dirty()) {
         const c: Changed = .{ .design = e };
         if (takenAll(fr, closing, c)) try out.append(arena, c);
     };
@@ -177,7 +183,15 @@ pub fn holdClose(fr: *Frame, closing: Closing, arena: Allocator) Allocator.Error
         },
         .discard => for (changed) |c| switch (c) {
             .document => |d| fr.documents.close(d),
-            .design => |e| fr.designs.release(e),
+            .design => |e| {
+                // the form's files go with it
+                var paths: [2][]const u8 = .{ "", "" };
+                if (e.design()) |d| if (d.where) |w| for (w.paths, &paths) |p, *keep| {
+                    keep.* = try arena.dupe(u8, p);
+                };
+                fr.designs.release(e);
+                for (paths) |p| if (p.len != 0) if (fr.documents.find(p)) |d| fr.documents.close(d);
+            },
         },
     }
     return false;
