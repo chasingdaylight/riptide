@@ -367,8 +367,17 @@ fn cellContents(c: *eval.Ctx, s: *core.State, a: Allocator, row: *const viz.Row,
         _ = try widgets.label(s, text.expr);
     }
     if (text.is_error or text.weak) _ = try s.setNextTag("weak");
-    _ = try s.setNext(.pref_width, .pct(1, 0));
+    _ = try s.setNext(.pref_width, if (text.after != null) .textDim(1, 0) else .pct(1, 0));
     _ = try widgets.label(s, text.value);
+    if (text.after) |after| {
+        // drawn in its tag's background color, as the reference's extras
+        _ = try s.pushTag(after.tag);
+        const color = try s.colorFromName("background");
+        _ = s.popTag();
+        _ = try s.setNext(.text_color, color);
+        _ = try s.setNext(.pref_width, .textDim(1, 1));
+        _ = try ui.icons.label(s, after.kind);
+    }
 }
 
 /// The thread whose own row `info` is.

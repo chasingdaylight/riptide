@@ -7,7 +7,8 @@
 //! (`rd_title_fstrs_from_ctrl_entity`, `rd_title_fstrs_from_cfg`) and
 //! `rd_name_from_ctrl_entity` (`src/raddbg/raddbg_core.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools, as text
-//! and, apart, the icons before it, without their colors.
+//! and, apart, the icons before it, without their colors, and the one
+//! after a module's.
 
 const std = @import("std");
 const Evaluator = @import("Evaluator.zig");
@@ -70,6 +71,20 @@ pub fn entityIcons(a: Allocator, ev: ?*const Evaluator, e: *const Entity) Alloca
         try out.append(a, .{ .kind = .right_arrow, .style = .plain });
     };
     return out.items;
+}
+
+/// The icon after a title, in the background color of its tag.
+pub const After = struct { kind: ui.icons.Kind, tag: []const u8 };
+
+/// The icon after a module's title: a circle while its debug info loads,
+/// a cross where there is none, a check where it is loaded.
+pub fn entityAfter(e: *const Entity) ?After {
+    if (e.schema != .module) return null;
+    return switch (e.dbg_state) {
+        .loading => .{ .kind = .circle_filled, .tag = "pop" },
+        .closed, .missing => .{ .kind = .x, .tag = "bad_pop" },
+        .loaded => .{ .kind = .check, .tag = "good_pop" },
+    };
 }
 
 /// `rd_title_fstrs_from_ctrl_entity` with its extras, as text.
