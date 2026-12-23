@@ -36,6 +36,8 @@ pub const TabState = struct {
 /// What a row's button asks, done after the rows are built.
 pub const Action = union(enum) {
     start: []const u8,
+    /// The tab's last session continued (#536).
+    again,
     login: usize,
     retry,
     cancel,

@@ -49,10 +49,10 @@ pub fn run(fr: *Frame, kind: Kind, tab: u64, string: []const u8, opener: ui.core
             const t = try fr.tree.openTab(panel, Agents.view_name);
             try fr.tree.setTabExpr(t, name);
             fr.tree.focusPanel(panel);
-            try fr.acp.start(fr, t.id, name);
+            try fr.acp.start(fr, t.id, name, "");
         },
         .cancel_agent_turn => if (agentTab(fr, tab)) |t| if (fr.acp.connection(t.id)) |c| try c.cancel(),
-        .restart_agent => if (agentTab(fr, tab)) |t| try fr.acp.start(fr, t.id, t.expr),
+        .restart_agent => if (agentTab(fr, tab)) |t| try fr.acp.start(fr, t.id, t.expr, ""),
         .set_agent_option => try options.run(fr, tab, string, opener),
         .attach_file_to_agent => try attach.file(fr, tab, string, opener),
         .attach_clipboard_image_to_agent => try attach.clipboardImage(fr, tab),

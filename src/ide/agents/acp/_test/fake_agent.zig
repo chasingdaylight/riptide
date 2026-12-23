@@ -1,6 +1,7 @@
 //! An agent of the Agent Client Protocol for the tests and the window's
 //! checks, built by `zig build test` as `fake-acp`: it starts (version 2
-//! with `--version-2`; wanting a login first with `--login`), makes a
+//! with `--version-2`; wanting a login first with `--login`; offering `session/resume` in place
+//! of `session/load` with `--resume`, and neither with `--forgetful`), makes a
 //! session, and for each prompt does what its first word says:
 //! `edit PATH` reads the file through the client, asks to add a line to it
 //! with the change as a diff, and writes it through the client if
@@ -62,6 +63,9 @@ const Agent = struct {
     exit_text: []u8 = "",
     /// Its options now, and whether it gives modes only.
     modes_only: bool = false,
+    /// Whether it loads a session, replaying it, and whether it resumes one.
+    loads: bool = true,
+    resumes: bool = false,
     coding: bool = false,
     large: bool = false,
     web: bool = false,
@@ -153,7 +157,7 @@ const Agent = struct {
             std.debug.print("fake agent: initialize\n", .{});
             return self.send(try jsonrpc.response(self.gpa, id, .{
                 .protocolVersion = self.version,
-                .agentCapabilities = .{ .loadSession = false, .promptCapabilities = .{ .embeddedContext = true, .image = true } },
+                .agentCapabilities = .{ .loadSession = self.loads, .sessionCapabilities = .{ .@"resume" = if (self.resumes) @as(?@TypeOf(jsonrpc.empty), jsonrpc.empty) else null }, .promptCapabilities = .{ .embeddedContext = true, .image = true } },
                 .agentInfo = .{ .name = "fake-acp", .title = "Fake Agent", .version = "1.0.0" },
                 .authMethods = .{.{ .id = "fake-login", .name = "Log In", .description = "Logs the fake agent in." }},
             }));
@@ -178,6 +182,14 @@ const Agent = struct {
                 .{ .name = "status", .description = "Says how the session stands.", .input = null },
                 .{ .name = "forget", .description = "Forgets a plan.", .input = .{ .hint = "the plan's name" } },
             } });
+        }
+        const load = std.mem.eql(u8, method, "session/load");
+        if (load or std.mem.eql(u8, method, "session/resume")) {
+            if (!self.logged_in) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32000, "Authentication required"));
+            if (load) try self.update(.{ .sessionUpdate = "user_message_chunk", .content = .{ .type = "text", .text = "What did we do?" } });
+            if (!std.mem.eql(u8, types.optString(params, "sessionId") orelse "", "fake-session")) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32002, "Unknown session"));
+            if (load) try self.say("We looked at `a.txt`.");
+            return self.send(try jsonrpc.response(self.gpa, id, .{ .configOptions = self.configOptions() }));
         }
         if (std.mem.eql(u8, method, "session/set_config_option")) {
             if (!self.setOption(params)) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32602, "That model is not offered any more."));
@@ -368,6 +380,8 @@ pub fn main(init: std.process.Init) !u8 {
         if (std.mem.eql(u8, a, "--version-2")) agent.version = 2;
         if (std.mem.eql(u8, a, "--login")) agent.logged_in = false;
         if (std.mem.eql(u8, a, "--modes")) agent.modes_only = true;
+        if (std.mem.eql(u8, a, "--resume") or std.mem.eql(u8, a, "--forgetful")) agent.loads = false;
+        if (std.mem.eql(u8, a, "--resume")) agent.resumes = true;
     }
     std.debug.print("fake agent: started\n", .{});
     var lines: rstd.acp.Lines = .{};

@@ -13,6 +13,7 @@ const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
 const Profiles = @import("Profiles.zig");
 const files = @import("files.zig");
+const again = @import("again.zig");
 const attachments = @import("attachments.zig");
 const terminals = @import("terminals.zig");
 const split = @import("../../../project/CompileCommands.zig").split;
@@ -104,14 +105,20 @@ pub fn connection(self: *const Agents, tab: u64) ?*Connection {
     return t.conn;
 }
 
-/// Starts the agent `name` in the Agent tab `tab`, ending the one there.
-pub fn start(self: *Agents, fr: *Frame, tab: u64, name: []const u8) Allocator.Error!void {
+/// Starts the agent `name` in the Agent tab `tab`, ending the one there,
+/// with the session `session` taken up, or a new one for none.
+pub fn start(self: *Agents, fr: *Frame, tab: u64, name: []const u8, session: []const u8) Allocator.Error!void {
     var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
+    // the caller's may be the ending agent's
+    const id = try arena.dupe(u8, session);
     const t = try self.entry(tab);
     self.freeTab(fr, t);
-    const why = try self.startIn(fr, arena, t, name) orelse return;
+    const why = try self.startIn(fr, arena, t, name) orelse {
+        if (t.conn) |c| c.again = try self.gpa.dupe(u8, id);
+        return;
+    };
     t.failed = try self.gpa.dupe(u8, why);
 }
 
@@ -161,6 +168,7 @@ pub fn poll(self: *Agents, fr: *Frame, arena: Allocator) Allocator.Error!bool {
         const c = t.conn orelse continue;
         const before = c.session.asked.items.len;
         if (try c.poll()) changed = true;
+        if (fr.tree.tabFromId(t.tab)) |at| try again.remember(fr, at, c);
         // a permission asked is said where the tab may not be seen
         if (c.session.asked.items.len > before) fr.setStatus("An agent asks for permission in its Agent tab");
         if (try files.answer(fr, self, c, arena)) changed = true;
