@@ -79,22 +79,42 @@ test "prefix operators, the ternary, and chains" {
     try testing.expectEqualStrings("sizeof x", try f.roundTrip("sizeof x"));
     // equal precedence takes no parentheses, as in the reference
     try testing.expectEqualStrings("--x", try f.roundTrip("-(-x)"));
-    // as in the reference, an atom takes one prefix operator; `**pp` is
-    // missing its expression
+    // prefix operators stack, the last innermost (#315)
     const stacked = try f.parse("**pp");
-    try testing.expect(stacked.expr.isNil());
-    const m = stacked.msgs.first orelse return error.NoMessage;
+    try testing.expectEqual(core.ExprKind.deref, stacked.expr.kind);
+    try testing.expectEqual(core.ExprKind.deref, stacked.expr.first.kind);
+    try testing.expectEqualStrings("pp", stacked.expr.first.first.string);
+    const neg_deref = try f.parse("-*p");
+    try testing.expectEqual(core.ExprKind.neg, neg_deref.expr.kind);
+    try testing.expectEqual(core.ExprKind.deref, neg_deref.expr.first.kind);
+    // a C cast is the innermost of the prefixes before it
+    const cast = try f.parse("*(int *)0x10");
+    try testing.expectEqual(core.ExprKind.deref, cast.expr.kind);
+    try testing.expectEqual(core.ExprKind.cast, cast.expr.first.kind);
+    const lone = try f.parse("**");
+    try testing.expect(lone.expr.isNil());
+    const m = lone.msgs.first orelse return error.NoMessage;
     try testing.expectEqualStrings("Missing expression.", m.text);
-    try testing.expectEqual(@as(u64, 0), m.range.min);
+    try testing.expectEqual(@as(u64, 1), m.range.min);
     const t = try f.parse("a ? 1 : c + 1");
     try testing.expectEqual(core.ExprKind.ternary, t.expr.kind);
     try testing.expectEqual(core.ExprKind.add, t.expr.last.kind);
     // operands of lower precedence than their parent are parenthesized
     try testing.expectEqualStrings("a ? 1 : (c + 1)", try f.roundTrip("a ? 1 : c + 1"));
-    // as in the reference, an identifier before `:` is a qualifier
-    // (`module:name`), so `a ? b : c` wants its `:`
+    // no qualifier in a ternary's middle part (#315), but one in brackets
+    // there, and after the `:`
     const q = try f.parse("a ? b : c");
-    try testing.expectEqualStrings("Expected `:` after `?`.", (q.msgs.first orelse return error.NoMessage).text);
+    try testing.expect(q.msgs.first == null);
+    try testing.expectEqual(core.ExprKind.ternary, q.expr.kind);
+    try testing.expectEqualStrings("b", q.expr.first.next.string);
+    try testing.expectEqualStrings("a ? b : c", try f.roundTrip("a ? b : c"));
+    try testing.expectEqualStrings("a ? (b + c) : d", try f.roundTrip("a ? b + c : d"));
+    const nested = try f.parse("a ? b ? c : d : e");
+    try testing.expectEqual(core.ExprKind.ternary, nested.expr.first.next.kind);
+    try testing.expectEqualStrings("e", nested.expr.last.string);
+    const qm = try f.parse("a ? (mod:x) : mod:y");
+    try testing.expectEqualStrings("mod", qm.expr.first.next.qualifier);
+    try testing.expectEqualStrings("mod", qm.expr.last.qualifier);
     const qual = try f.parse("mod:x");
     try testing.expectEqualStrings("mod", qual.expr.qualifier);
     try testing.expectEqualStrings("x", qual.expr.string);

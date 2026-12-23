@@ -6,6 +6,7 @@ const std = @import("std");
 const availability = @import("../availability.zig");
 const core = @import("../../ui/core/__root__.zig");
 const frame_test = @import("frame.zig");
+const text_view = @import("../text_view.zig");
 const Availability = @import("../../ui/commands/Availability.zig");
 
 const testing = std.testing;
@@ -54,4 +55,32 @@ test "ide lines: move, comment, case and sort in a text tab" {
     try f.frame.queue.push("align_cursors", .{ .tab = tab });
     try f.step();
     try testing.expectEqualStrings("b\n a\nc", try doc.buf.slice(a, .{ .max = doc.buf.len() }));
+}
+
+test "ide lines: Ctrl+/ comments the lines and Ctrl+D copies them in a text tab" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.zig", .data = "a\nb" });
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const path = try a.print(".zig-cache/tmp/{s}/a.zig", .{tmp.sub_path});
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    try f.frame.queue.push("open", .{ .string = path });
+    for (0..3) |_| try f.step();
+    const doc = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;
+    const avail: ?Availability = availability.of(&f.frame);
+    try testing.expect(Availability.of(avail, "duplicate").enabled);
+    try f.key(.slash, m.ctrl);
+    try testing.expectEqualStrings("// a\nb", try doc.buf.slice(a, .{ .max = doc.buf.len() }));
+    // the search row stays closed: Ctrl+/ no longer searches backwards
+    const st = f.frame.panel_frame.states.find(text_view.TabState, (f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult).id) orelse return error.TestUnexpectedResult;
+    try testing.expect(!st.query.open);
+    try f.key(.d, m.ctrl);
+    try testing.expectEqualStrings("// a\n// a\nb", try doc.buf.slice(a, .{ .max = doc.buf.len() }));
 }
