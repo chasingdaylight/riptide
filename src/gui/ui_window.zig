@@ -122,6 +122,13 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     frame_ui.terminals.blink_ms = if (blink == std.math.maxInt(u32)) 0 else blink;
     frame_ui.shell = .{ .recycle = rstd.windows.shell.recycle, .open = rstd.windows.shell.openWithDefault, .reveal = rstd.windows.shell.showInExplorer };
     frame_ui.packages.local = local_dir;
+    // the servers the release archive carries beside the program (#402)
+    if (std.process.executableDirPathAlloc(io, user_arena.allocator())) |dir| {
+        frame_ui.packages.carried = try std.Io.Dir.path.join(user_arena.allocator(), &.{ dir, "packages" });
+    } else |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {},
+    }
     frame_ui.packages.fetcher = package_fetch.fetcher;
     frame_ui.packages.wake = .{ .func = wake };
     if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);
