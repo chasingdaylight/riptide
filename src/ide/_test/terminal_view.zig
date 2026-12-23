@@ -12,6 +12,7 @@ const terminal_view = @import("../terminal_view.zig");
 const view_tabs = @import("../view_tabs.zig");
 const Process = @import("../../project/Process.zig");
 const Pty = @import("../terminal/Pty.zig");
+const Profiles = @import("../terminal/Profiles.zig");
 const Terminals = @import("../terminal/Terminals.zig");
 
 const testing = std.testing;
@@ -190,7 +191,7 @@ test "ide terminal view: a drag selects, Ctrl+Shift+C and Ctrl+C copy, a key let
     try f.step();
     const sel = session.selection orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 0), sel.anchor.line);
-    for (0..Terminals.history_lines) |_| try fake.fake.output.appendSlice(testing.allocator, "y\r\n");
+    for (0..Profiles.default_scrollback) |_| try fake.fake.output.appendSlice(testing.allocator, "y\r\n");
     try f.step();
     try testing.expect(session.selection == null);
     // a key lets go of it
@@ -280,3 +281,33 @@ const Fakes = struct {
         try f.step();
     }
 };
+
+test "ide terminal view: New Terminal opens a tab of a profile, with its name and the lines kept" {
+    var fake: Fake = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.terminals.starter = .{ .ctx = &fake, .start = Fake.start };
+    const found = [_]Profiles.Profile{ .{ .name = "First", .command = "first.exe" }, .{ .name = "Second", .command = "second.exe -i" } };
+    f.frame.terminals.profiles.found = &found;
+    f.frame.terminals.profiles.setScrollback("50");
+    // without a profile, the list of them
+    try f.frame.queue.push("new_terminal", .{});
+    try f.step();
+    try testing.expect(f.frame.lister.open);
+    try testing.expectEqualStrings(terminal_view.profiles_tag, f.frame.lister.filter_tag);
+    f.frame.lister.open = false;
+    try f.frame.queue.push("new_terminal", .{ .string = "Second" });
+    try f.step();
+    try f.step();
+    try testing.expectEqualStrings("second.exe -i", fake.command);
+    const s = f.frame.terminals.list.items[0];
+    try testing.expectEqual(@as(usize, 50), s.screen.history.limit);
+    const tab = f.frame.tree.tabFromId(s.tab) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("Second", try terminal_view.title(testing.allocator, tab, &f.frame));
+    // the settings go to the user's file
+    const text = try f.frame.userText(testing.allocator);
+    defer testing.allocator.free(text);
+    try testing.expect(std.mem.find(u8, text, "terminal_scrollback: 50") != null);
+}

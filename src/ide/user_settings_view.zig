@@ -1,5 +1,6 @@
 //! The User Settings view: the user's theme and fonts, the package index's
-//! address (`package_index`), the window's
+//! address (`package_index`), the terminal's default profile, scrollback
+//! and the user's own profiles (#382), the window's
 //! `use_project_theme`, and the theme's colors of the user's own, a row
 //! each as the RAD Debugger's settings rows; and the Project Theme view,
 //! the project's theme and colors (the user's, project's and window's
@@ -49,6 +50,10 @@ const Row = union(enum) {
     alternative_font,
     font: FontField,
     package_index,
+    terminal_default,
+    terminal_scrollback,
+    terminal_profile: usize,
+    terminal_add,
     color: usize,
     color_buttons,
     save_name,
@@ -83,7 +88,9 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
             if (fonts.use_alternative_font_for_ui orelse true) {
                 try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
             } else try rows.append(arena, .{ .font = .font });
-            try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback });
+            for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
+            try rows.append(arena, .terminal_add);
         },
         .project => try rows.appendSlice(arena, &.{ .{ .heading = "Theme" }, .theme }),
     }
@@ -197,6 +204,30 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             }
             return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
         },
+        .terminal_default => {
+            try nameCell(s, "Default Terminal Profile");
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            const p = &fr.terminals.profiles;
+            const sig = try widgets.lineEdit(s, &st.edit, p.default().name, "###terminal_default");
+            if (sig.committed()) try p.setDefault(st.edit.text());
+            return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
+        },
+        .terminal_scrollback => {
+            try nameCell(s, "Terminal Scrollback");
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            const p = &fr.terminals.profiles;
+            const sig = try widgets.lineEdit(s, &st.edit, try arena.print("{d}", .{p.lines()}), "###terminal_scrollback");
+            if (sig.committed()) p.setScrollback(st.edit.text());
+            return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
+        },
+        // a profile taken out by an earlier row of this frame
+        .terminal_profile => |i| if (i < fr.terminals.profiles.own.items.len) return profileRow(fr, s, st, i),
+        .terminal_add => {
+            _ = try s.setNext(.pref_width, s.em(14, 1));
+            const sig = try widgets.button(s, "Add Terminal Profile###terminal_add");
+            if (sig.clicked()) try fr.terminals.profiles.addProfile("New Profile", "cmd.exe");
+            return .{ .pressed = sig.pressed() };
+        },
         .color => |i| return colorRow(fr, s, st, target, i),
         .color_buttons => return buttons(fr, s, tab, &.{ themes.commands.add_theme_color, themes.commands.fork_theme }, ""),
         .save_name => {
@@ -249,6 +280,31 @@ fn colorRow(fr: *Frame, s: *core.State, st: *TabState, target: Target, i: usize)
         settings.removeColor(i);
         try theme_commands.changed(fr, target);
     }
+    out.pressed = out.pressed or remove.pressed();
+    return out;
+}
+
+/// A profile of the user's own: its name, its command line and a button
+/// that takes it out.
+fn profileRow(fr: *Frame, s: *core.State, st: *TabState, i: usize) core.Error!Outcome {
+    const arena = s.buildArena();
+    const p = &fr.terminals.profiles;
+    var out: Outcome = .{};
+    inline for (.{ "name", "command" }, .{ 0.3, 0.7 }) |field, share| {
+        _ = try s.setNext(.pref_width, .pct(share, 0));
+        const now = p.own.items[i];
+        const sig = try widgets.lineEdit(s, &st.edit, @field(now, field), try arena.print("###terminal_profile_{s}_{d}", .{ field, i }));
+        if (sig.committed()) {
+            const n = if (std.mem.eql(u8, field, "name")) st.edit.text() else now.name;
+            const c = if (std.mem.eql(u8, field, "command")) st.edit.text() else now.command;
+            try p.setProfile(i, n, c);
+        }
+        out.editing = out.editing or sig.box.has(flag.clip);
+        out.pressed = out.pressed or sig.pressed();
+    }
+    _ = try s.setNext(.pref_width, s.em(2.5, 1));
+    const remove = try widgets.button(s, try arena.print("\u{00d7}###terminal_profile_remove_{d}", .{i}));
+    if (remove.clicked()) p.removeProfile(i);
     out.pressed = out.pressed or remove.pressed();
     return out;
 }

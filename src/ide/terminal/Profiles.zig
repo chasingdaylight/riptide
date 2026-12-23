@@ -1,0 +1,173 @@
+//! The Terminal view's profiles (#354, #382), as Windows Terminal has
+//! them: named command lines, those found installed (`detect.zig`) and the
+//! user's own, one of them the default; and the lines a terminal keeps
+//! above its screen. The user's file keeps the user's profiles, the
+//! default's name and the lines:
+//! `terminal_profile: {name: "Zsh", command: "C:/msys64/usr/bin/zsh.exe -l"}`,
+//! `terminal_default_profile: "Git Bash"`, `terminal_scrollback: 5000`.
+//! A user's profile named as a found one takes its place.
+
+// cspell:ignore msys
+
+const std = @import("std");
+const metadesk = @import("rstd").metadesk;
+const settings_text = @import("../settings_text.zig");
+
+const Allocator = std.mem.Allocator;
+const Node = metadesk.Node;
+const Profiles = @This();
+
+pub const Profile = struct { name: []const u8, command: []const u8 };
+
+/// The lines kept where the user's file sets none.
+pub const default_scrollback = 2000;
+/// The most lines kept, Windows Terminal's most for `historySize`.
+pub const max_scrollback = 32767;
+/// The profile where none is found.
+pub const fallback: Profile = .{ .name = "Command Prompt", .command = "cmd.exe" };
+
+gpa: Allocator,
+/// Those found installed, in the order the default is looked for; the
+/// window's, which outlive these.
+found: []const Profile = &.{},
+/// The user's own; the strings are these settings'.
+own: std.ArrayList(Profile) = .empty,
+/// The default's name; empty for the first profile.
+default_name: []const u8 = "",
+/// The user's `terminal_scrollback`; null where the file sets none.
+scrollback: ?usize = null,
+
+pub fn init(gpa: Allocator) Profiles {
+    return .{ .gpa = gpa };
+}
+
+pub fn deinit(self: *Profiles) void {
+    for (self.own.items) |p| self.free(p);
+    self.own.deinit(self.gpa);
+    self.gpa.free(self.default_name);
+}
+
+fn free(self: *Profiles, p: Profile) void {
+    self.gpa.free(p.name);
+    self.gpa.free(p.command);
+}
+
+/// The lines a terminal started now keeps above its screen.
+pub fn lines(self: *const Profiles) usize {
+    return self.scrollback orelse default_scrollback;
+}
+
+/// The profile named `name`, the user's first.
+pub fn find(self: *const Profiles, name: []const u8) ?Profile {
+    for (self.own.items) |p| if (std.mem.eql(u8, p.name, name)) return p;
+    for (self.found) |p| if (std.mem.eql(u8, p.name, name)) return p;
+    return null;
+}
+
+/// Every profile: those found, but those the user's replace, then the user's.
+pub fn all(self: *const Profiles, arena: Allocator) Allocator.Error![]const Profile {
+    var out: std.ArrayList(Profile) = .empty;
+    outer: for (self.found) |p| {
+        for (self.own.items) |o| if (std.mem.eql(u8, o.name, p.name)) continue :outer;
+        try out.append(arena, p);
+    }
+    try out.appendSlice(arena, self.own.items);
+    return out.items;
+}
+
+/// The profile named the default, else the first found, else the user's
+/// first, else `fallback`.
+pub fn default(self: *const Profiles) Profile {
+    if (self.default_name.len != 0) if (self.find(self.default_name)) |p| return p;
+    if (self.found.len != 0) return self.find(self.found[0].name) orelse self.found[0];
+    if (self.own.items.len != 0) return self.own.items[0];
+    return fallback;
+}
+
+/// The command line of a Terminal tab's expression: the default's for
+/// none, a profile's for its name, else the expression itself.
+pub fn commandOf(self: *const Profiles, expr: []const u8) []const u8 {
+    if (expr.len == 0) return self.default().command;
+    if (self.find(expr)) |p| return p.command;
+    return expr;
+}
+
+/// The profile's name a Terminal tab shows for its expression; null for a
+/// command line of its own.
+pub fn nameOf(self: *const Profiles, expr: []const u8) ?[]const u8 {
+    if (expr.len == 0) return self.default().name;
+    if (self.find(expr)) |p| return p.name;
+    return null;
+}
+
+pub fn addProfile(self: *Profiles, name: []const u8, command: []const u8) Allocator.Error!void {
+    try self.own.ensureUnusedCapacity(self.gpa, 1);
+    self.own.appendAssumeCapacity(try self.dupe(name, command));
+}
+
+pub fn setProfile(self: *Profiles, i: usize, name: []const u8, command: []const u8) Allocator.Error!void {
+    const p = try self.dupe(name, command);
+    self.free(self.own.items[i]);
+    self.own.items[i] = p;
+}
+
+pub fn removeProfile(self: *Profiles, i: usize) void {
+    self.free(self.own.orderedRemove(i));
+}
+
+fn dupe(self: *Profiles, name: []const u8, command: []const u8) Allocator.Error!Profile {
+    const n = try self.gpa.dupe(u8, std.mem.trim(u8, name, " "));
+    errdefer self.gpa.free(n);
+    return .{ .name = n, .command = try self.gpa.dupe(u8, std.mem.trim(u8, command, " ")) };
+}
+
+pub fn setDefault(self: *Profiles, name: []const u8) Allocator.Error!void {
+    const owned = try self.gpa.dupe(u8, std.mem.trim(u8, name, " "));
+    self.gpa.free(self.default_name);
+    self.default_name = owned;
+}
+
+/// Sets the lines kept from `text`, a number up to `max_scrollback`;
+/// empty for the default. Other text changes nothing.
+pub fn setScrollback(self: *Profiles, text: []const u8) void {
+    const t = std.mem.trim(u8, text, " ");
+    if (t.len == 0) {
+        self.scrollback = null;
+        return;
+    }
+    const n = std.fmt.parseInt(usize, t, 10) catch return;
+    self.scrollback = @min(n, max_scrollback);
+}
+
+/// Reads the settings of the user file's `text`.
+pub fn read(self: *Profiles, text: []const u8) Allocator.Error!void {
+    var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const parsed = try metadesk.parseText(arena, "", text);
+    if (try settings_text.value(arena, parsed.root, "terminal_default_profile")) |v| try self.setDefault(v);
+    if (try settings_text.value(arena, parsed.root, "terminal_scrollback")) |v| self.setScrollback(v);
+    var it = parsed.root.first;
+    while (it) |c| : (it = c.next) {
+        if (!std.mem.eql(u8, c.string, "terminal_profile")) continue;
+        const name = try settings_text.value(arena, c, "name") orelse continue;
+        try self.addProfile(name, try settings_text.value(arena, c, "command") orelse "");
+    }
+}
+
+/// The settings as config text; empty where the user set none.
+pub fn write(self: *const Profiles, gpa: Allocator) Allocator.Error![]u8 {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var parts: std.ArrayList([]const u8) = .empty;
+    if (self.default_name.len != 0) try parts.append(arena, try settings_text.setting(arena, "terminal_default_profile", self.default_name));
+    if (self.scrollback) |n| try parts.append(arena, try settings_text.setting(arena, "terminal_scrollback", try arena.print("{d}", .{n})));
+    for (self.own.items) |p| {
+        const n = try Node.new(arena, null, "terminal_profile");
+        _ = try Node.new(arena, try Node.new(arena, n, "name"), p.name);
+        _ = try Node.new(arena, try Node.new(arena, n, "command"), p.command);
+        try parts.append(arena, try metadesk.text(arena, n));
+    }
+    return std.mem.concat(gpa, u8, parts.items);
+}
