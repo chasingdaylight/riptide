@@ -14,6 +14,7 @@ const dap = @import("rstd").dap;
 const engine = @import("../engine/__root__.zig");
 const Process = @import("../../project/Process.zig");
 const Adapter = @import("Adapter.zig");
+const adapters = @import("adapters.zig");
 const answers = @import("answers.zig");
 const breakpoints = @import("breakpoints.zig");
 const Values = @import("Values.zig");
@@ -26,12 +27,7 @@ const Event = engine.Event;
 const Session = @This();
 
 /// What is launched, and how.
-pub const Launch = struct {
-    program: []const u8,
-    args: []const []const u8 = &.{},
-    cwd: []const u8,
-    stop_on_entry: bool = false,
-};
+pub const Launch = adapters.Launch;
 
 pub const Breakpoint = breakpoints.Breakpoint;
 
@@ -89,8 +85,10 @@ io: Io,
 adapter: *Adapter,
 state: State = .starting,
 caps: dap.types.Capabilities = .{},
-/// The launch, in `launch_arena`.
-launch: Launch,
+/// The launched program's path, and `launch`'s arguments in the adapter's
+/// words, in `launch_arena`.
+program: []const u8,
+arguments: std.json.Value,
 launch_arena: std.heap.ArenaAllocator,
 asked: std.ArrayList(Asked) = .empty,
 /// What each request was for, kept until it is answered.
@@ -131,7 +129,7 @@ watch_texts: std.ArrayList([]u8) = .empty,
 modules: std.ArrayList(dap.types.Module) = .empty,
 module_arena: std.heap.ArenaAllocator,
 
-pub const StartError = Allocator.Error || std.Thread.SpawnError;
+pub const StartError = adapters.Error || std.Thread.SpawnError;
 
 /// Starts the adapter `argv` in `cwd` to debug `launch`.
 pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, launch: Launch, options: Process.Options) StartError!*Session {
@@ -141,7 +139,8 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
         .gpa = gpa,
         .io = io,
         .adapter = undefined,
-        .launch = launch,
+        .program = "",
+        .arguments = .null,
         .launch_arena = .init(gpa),
         .purpose_arena = .init(gpa),
         .events_arena = .init(gpa),
@@ -152,12 +151,20 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     };
     errdefer self.freeAll();
     const a = self.launch_arena.allocator();
+    const names = adapters.namesOf(argv[0]);
+    // copied: what is given to an adapter outlives the caller's
+    var copy = launch;
+    copy.program = try a.dupe(u8, launch.program);
+    copy.cwd = try a.dupe(u8, launch.cwd);
+    copy.extra = try a.dupe(u8, launch.extra);
     const args = try a.alloc([]const u8, launch.args.len);
     for (args, launch.args) |*d, s| d.* = try a.dupe(u8, s);
-    self.launch = .{ .program = try a.dupe(u8, launch.program), .args = args, .cwd = try a.dupe(u8, launch.cwd), .stop_on_entry = launch.stop_on_entry };
+    copy.args = args;
+    self.program = copy.program;
+    self.arguments = try adapters.launchArguments(a, names, copy);
     self.adapter = try Adapter.start(gpa, io, argv, cwd, options);
     errdefer self.adapter.finish();
-    const name = Io.Dir.path.stem(argv[0]);
+    const name = if (names.id.len != 0) names.id else Io.Dir.path.stem(argv[0]);
     try self.ask(.initialize, try self.adapter.client.initialize(gpa, .{ .client_id = "riptide", .client_name = "RIPTIDE", .adapter_id = name }));
     return self;
 }

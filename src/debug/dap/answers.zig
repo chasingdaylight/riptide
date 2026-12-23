@@ -34,8 +34,7 @@ fn answered(s: *Session, p: Session.Purpose, result: Client.Result) Allocator.Er
     switch (p) {
         .initialize => {
             if (result == .capabilities) s.caps = result.capabilities;
-            const l = s.launch;
-            try s.ask(.launch, try s.adapter.client.launch(s.gpa, .{ .program = l.program, .args = l.args, .cwd = l.cwd, .stopOnEntry = l.stop_on_entry }));
+            try s.ask(.launch, try s.adapter.client.launch(s.gpa, s.arguments));
         },
         .launch => {
             s.launched = true;
@@ -59,7 +58,7 @@ fn failed(s: *Session, arena: Allocator, p: Session.Purpose, message: []const u8
     switch (p) {
         // a launch that fails says why, as the engine's does
         .initialize, .launch => {
-            try s.say(.{ .kind = .@"error", .msg_id = 1, .string = try arena.print("There was an error starting {s}: {s}", .{ std.Io.Dir.path.basename(s.launch.program), message }) });
+            try s.say(.{ .kind = .@"error", .msg_id = 1, .string = try arena.print("There was an error starting {s}: {s}", .{ std.Io.Dir.path.basename(s.program), message }) });
             try s.say(.{ .kind = .stopped, .cause = .@"error" });
             try s.disconnect();
         },
