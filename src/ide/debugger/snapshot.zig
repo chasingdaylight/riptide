@@ -29,6 +29,8 @@ pub const Entity = struct {
     dbg_path: []const u8 = "",
     vaddr_range: [2]u64 = .{ 0, 0 },
     frozen: bool = false,
+    /// A module's debug info, as far as it has come.
+    dbg_state: debug.info.DebugInfo.LoadState = .closed,
 };
 
 /// A breakpoint or target of the project, by its index there.
@@ -47,7 +49,7 @@ pub const Cfg = struct {
 };
 
 /// The store's processes and, after each, its threads and modules, in `a`.
-pub fn entitiesOf(a: Allocator, store: *const debug.engine.entities.Store) Allocator.Error![]const Entity {
+pub fn entitiesOf(a: Allocator, store: *const debug.engine.entities.Store) Allocator.Error![]Entity {
     var out: std.ArrayList(Entity) = .empty;
     var it = store.root.first;
     while (it) |p| : (it = p.next) {

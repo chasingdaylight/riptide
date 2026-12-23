@@ -54,6 +54,8 @@ pub const space_kind = struct {
 /// functions, its module's name and its function's.
 pub const Frame = struct { ip: u64, inline_depth: u64, module: []const u8, procedure: []const u8 = "" };
 
+const ThreadStack = struct { thread: Handle, frames: []const Frame };
+
 /// What the scope is made for.
 pub const Input = struct {
     engine: ?*Engine = null,
@@ -86,6 +88,8 @@ access: ?artifact.Access = null,
 input: Input = .{},
 /// The call stack of `input`, as the `call_stack` collection reads it.
 call_stack: []const Frame = &.{},
+/// Other threads' call stacks, found for their titles in this scope.
+thread_stacks: std.ArrayList(ThreadStack) = .empty,
 /// The entities and settings entries the collections list.
 entities: []const snapshot.Entity = &.{},
 cfgs: []const snapshot.Cfg = &.{},
@@ -163,11 +167,16 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     const fs = try a.alloc(Frame, in.frames.len);
     for (fs, in.frames) |*d, r| d.* = .{ .ip = r.regs.rip, .inline_depth = r.inline_depth, .module = try a.dupe(u8, r.place.module), .procedure = try a.dupe(u8, r.place.procedure) };
     self.call_stack = fs;
+    self.thread_stacks = .empty;
     self.input.frames = &.{};
     if (in.entity_engine) |e| {
-        const store = e.ctrl.lockEntities();
-        defer e.ctrl.unlockEntities();
-        self.entities = try snapshot.entitiesOf(a, store);
+        const es = blk: {
+            const store = e.ctrl.lockEntities();
+            defer e.ctrl.unlockEntities();
+            break :blk try snapshot.entitiesOf(a, store);
+        };
+        try self.moduleStates(e, es);
+        self.entities = es;
     } else {
         const es = try a.dupe(snapshot.Entity, in.entities);
         for (es) |*x| {
@@ -236,9 +245,46 @@ fn modulesOf(self: *Evaluator, a: Allocator, e: *Engine, ip: u64, ip_module: *Ha
     for (found.items, out) |f, *o| {
         o.* = f.m;
         if (f.key.isZero()) continue;
-        if (try e.di.rdiFromKey(access, f.key, false, 0)) |r| o.rdi = r else self.pending = true;
+        if (try e.di.rdiFromKey(access, f.key, false, 0)) |r| o.rdi = r else if (e.di.loadState(f.key) == .loading) self.pending = true;
     }
     return out;
+}
+
+/// A thread's call stack for its title: the selected thread's, or another
+/// stopped thread's as the engine unwinds it in the background, as the
+/// reference's titles do; empty until it is there.
+pub fn stackOf(self: *Evaluator, thread: Handle, process: Handle) Allocator.Error![]const Frame {
+    if (thread.eql(self.input.thread)) return self.call_stack;
+    for (self.thread_stacks.items) |t| if (t.thread.eql(thread)) return t.frames;
+    const e = self.input.entity_engine orelse return &.{};
+    if (self.input.regs == null) return &.{};
+    const a = self.arena.allocator();
+    const got = try frames.rowsOf(e, a, process, thread, false);
+    if (got.stale) self.pending = true;
+    const fs = try a.alloc(Frame, got.rows.len);
+    for (fs, got.rows) |*d, r| d.* = .{ .ip = r.vaddr, .inline_depth = r.inline_depth, .module = r.place.module, .procedure = r.place.procedure };
+    try self.thread_stacks.append(a, .{ .thread = thread, .frames = fs });
+    return fs;
+}
+
+/// The modules' debug info states, each load asked for as the reference's
+/// titles do (`rd_title_fstrs_from_ctrl_entity`).
+fn moduleStates(self: *Evaluator, e: *Engine, es: []snapshot.Entity) Allocator.Error!void {
+    var access: artifact.Access = .init(e.ctrl.gpa);
+    defer access.close(e.ctrl.io);
+    for (es) |*x| {
+        if (x.schema != .module) continue;
+        const key = blk: {
+            const store = e.ctrl.lockEntities();
+            defer e.ctrl.unlockEntities();
+            const m = store.fromHandle(x.handle) orelse continue;
+            break :blk try e.ctrl.dbgiKeyFromModule(m);
+        };
+        if (key.isZero()) continue;
+        _ = try e.di.rdiFromKey(&access, key, false, 0);
+        x.dbg_state = e.di.loadState(key);
+        if (x.dbg_state == .loading) self.pending = true;
+    }
 }
 
 /// `rd_eval_space_gen`: the engine's memory or register generation.

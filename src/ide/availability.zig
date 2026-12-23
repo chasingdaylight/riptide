@@ -10,6 +10,7 @@
 //! Files view shows them (#290). Other commands always can.
 
 const std = @import("std");
+const agents = @import("agents/__root__.zig");
 const build_commands = @import("build_commands.zig");
 const debugger_commands = @import("debugger/commands.zig");
 const target_commands = @import("debugger/target_commands.zig");
@@ -60,6 +61,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
         const t = frame.textTab(id) orelse return .{ .enabled = false };
         return .{ .checked = git_blame.shown(t) };
     }
+    if (std.mem.eql(u8, name, agents.reference.spec.name)) return agents.reference.status(frame, id);
     if (std.mem.eql(u8, name, "new_agent_terminal")) {
         return .{ .enabled = frame.terminals.profiles.hasAgent() };
     }
