@@ -8,6 +8,7 @@ const check = @import("commands/check.zig");
 const files = @import("code/files.zig");
 const ide = @import("ide/__root__.zig");
 const init_command = @import("commands/init.zig");
+const package_command = @import("commands/package.zig");
 const rdi_command = @import("debug/rdi_command.zig");
 const DebugInfo = @import("debug/info/DebugInfo.zig");
 const ui_window = @import("gui/ui_window.zig");
@@ -19,6 +20,7 @@ const usage =
     \\       riptide check FORM...
     \\       riptide init --lang c|zig [DIR]
     \\       riptide rdi --out:FILE [--threads:N] PDB | --dump FILE
+    \\       riptide package check FOLDER | FILE.riptide_package...
     \\       riptide version | help
     \\
     \\Without a command, riptide opens its window, on the project of FOLDER if one
@@ -29,7 +31,9 @@ const usage =
     \\what keeps one from being read. "init" writes the standard files that forms
     \\use into DIR (or here); a file that exists is left as it is. "rdi" converts
     \\a PDB to the debugger's RDI file, on N threads (by default one per
-    \\processor), or writes an RDI file's text dump.
+    \\processor), or writes an RDI file's text dump. "package check" reads
+    \\packages' manifests, a folder of them laid out as the index's or files, and
+    \\says what keeps any from being read.
     \\
 ;
 
@@ -75,6 +79,7 @@ pub fn main(init: std.process.Init) !u8 {
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "init")) return init_command.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "rdi")) return rdi_command.run(init.gpa, io, args[1..], out);
+    if (std.mem.eql(u8, command, "package")) return package_command.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "version") or std.mem.eql(u8, command, "--version")) {
         try out.print("riptide {s}\n", .{version});
         return 0;

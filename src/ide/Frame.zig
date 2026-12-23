@@ -41,6 +41,7 @@ const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
+const popup = @import("popup.zig");
 const problems = @import("problems.zig");
 const project_commands = @import("project_commands.zig");
 const projects_mod = @import("projects.zig");
@@ -54,6 +55,7 @@ const terminal_view = @import("terminal_view.zig");
 const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
 const toolbox_view = @import("toolbox_view.zig");
+const undo_tree_view = @import("undo_tree_view.zig");
 const unsaved = @import("unsaved.zig");
 const views = @import("views.zig");
 const watch_views = @import("debugger/watch/views.zig");
@@ -139,6 +141,8 @@ git_blames: git_blame.Blames,
 terminals: terminal.Terminals,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
+/// The text tab that last had the focus, by ID.
+last_text_tab: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
 last_design_tab: panels.Panel.Id = 0,
 /// What the shell does with files (`file_actions.zig`), given by the window.
@@ -313,6 +317,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const bottom_bar: Bounds = .{ .min = .{ .x = window_rect.min.x, .y = window_dim.y - bar }, .max = window_rect.max };
     const content = (Bounds{ .min = .{ .x = window_rect.min.x, .y = top_bar.max.y + edge * 1.5 }, .max = .{ .x = window_rect.max.x, .y = bottom_bar.min.y } }).pad(-edge);
 
+    // the designer's question over everything, first of all
+    try popup.build(self, s, window_rect);
     // first, as the reference builds its floating views, so it takes the events first
     var lister_ctx = self.listerContext();
     lister_ctx.items = try palette_items.of(self, s.buildArena());
@@ -323,7 +329,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const settings = try self.panel_frame.buildTabSettings(s, content, window_rect);
     if (settings.editing) self.text_edit_mode = true;
     if (settings.bad_font_size) self.setStatus("A font size is a whole number of points, from 6 to 72.");
-    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open;
+    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open or popup.asking(self) != null;
     try value_hover.build(self, s, window_rect);
     try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);
@@ -443,6 +449,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try terminal_view.restart(self, c.regs.tab);
             continue;
         }
+        if (std.mem.eql(u8, c.name, undo_tree_view.spec.name)) {
+            try undo_tree_view.goTo(self, c.regs.tab, c.regs.string);
+            continue;
+        }
         if (std.mem.eql(u8, c.name, "refresh_git")) {
             self.git.refresh = true;
             continue;
@@ -518,6 +528,11 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 try design_commands.undo(d, if (std.mem.eql(u8, c.name, "undo")) .undo else .redo);
+            },
+            .older_text_state, .newer_text_state => if (self.textTab(c.regs.tab)) |t| {
+                const d = self.documents.find(t.expr) orelse continue;
+                const done = if (std.mem.eql(u8, c.name, "older_text_state")) try d.buf.older() else try d.buf.newer();
+                if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
             },
             .inc_view_font_size, .dec_view_font_size => if ((if (c.regs.tab != 0) self.tree.tabFromId(c.regs.tab) else self.tree.focused.selected_tab)) |t| {
                 const now = panels.View.fontSize(t) orelse self.font_size;

@@ -148,7 +148,10 @@ fn row(fr: *Frame, s: *core.State, d: *Design, st: *TabState, r: Row) core.Error
             const key = try arena.print("###property_{t}", .{f});
             const sig = try widgets.lineEdit(s, &st.edit, value, key);
             if (sig.committed()) {
+                const before = session.history.current().form.controls;
                 if (try properties.set(arena, session, f, st.edit.text())) |why| fr.setStatus(why);
+                // a tab control moved, or given its first pages, asks about the controls under it
+                if (f == .x or f == .y or f == .pages) try d.askPages(before);
                 d.changed();
             }
             return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };

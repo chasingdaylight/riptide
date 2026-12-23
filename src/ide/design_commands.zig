@@ -65,7 +65,7 @@ comptime {
 
 /// The Edit menu's commands, which act on text or on a form, then the
 /// line commands, which act on text.
-pub const edit_menu = [_][]const u8{ "undo", "redo", "", "cut", "copy", "paste", "duplicate", "delete_single", "select_all", "", "toggle_comment", "move_lines_up", "move_lines_down", "duplicate_lines", "sort_lines", "upper_case", "lower_case", "align_cursors" };
+pub const edit_menu = [_][]const u8{ "undo", "redo", "older_text_state", "newer_text_state", "", "cut", "copy", "paste", "duplicate", "delete_single", "select_all", "", "toggle_comment", "move_lines_up", "move_lines_down", "duplicate_lines", "sort_lines", "upper_case", "lower_case", "align_cursors" };
 
 /// The Format menu's commands.
 pub const format_menu = [_][]const u8{
@@ -75,8 +75,8 @@ pub const format_menu = [_][]const u8{
 };
 
 /// The letters of the Edit menu's commands: Visual Studio's, then the
-/// first free letter of a word of each line command.
-pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 0, 't', 'c', 'p', 'i', 'd', 'a', 0, 'm', 'v', 'w', 'l', 's', 'e', 'o', 'g' };
+/// first free letter of a word of the others.
+pub const edit_menu_codepoints = [_]u21{ 'u', 'r', 'x', 'n', 0, 't', 'c', 'p', 'i', 'd', 'a', 0, 'm', 'v', 'w', 'l', 's', 'e', 'o', 'g' };
 
 /// The letters of the Format menu's commands.
 pub const format_menu_codepoints = [_]u21{
@@ -97,7 +97,11 @@ pub fn run(d: *Design, kind: Kind) Allocator.Error!void {
     if (d.tab_order and kind != .tab_order) return;
     const session = &d.session;
     switch (kind) {
-        .duplicate => try session.duplicateSelected(),
+        .duplicate => {
+            const before = session.history.current().form.controls;
+            try session.duplicateSelected();
+            try d.askPages(before);
+        },
         .align_lefts => try session.alignSelected(.lefts),
         .align_centers => try session.alignSelected(.centers),
         .align_rights => try session.alignSelected(.rights),
@@ -182,7 +186,9 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotAForm => return .{ .took = true, .why = "The clipboard holds no controls: its text is not a form's file." },
             };
+            const before = session.history.current().form.controls;
             try session.paste(controls);
+            try d.askPages(before);
             d.changed();
             return .{ .took = true };
         },
@@ -195,7 +201,9 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
                     d.changed();
                 },
                 .char => if (evt.flags & ef.keep_mark == 0 and session.selection.count() > 0) {
+                    const before = session.history.current().form.controls;
                     try session.moveSelected(delta.x * geometry.grid, delta.y * geometry.grid);
+                    try d.askPages(before);
                     d.changed();
                 },
                 else => return .{},
