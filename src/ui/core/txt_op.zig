@@ -1,8 +1,9 @@
 //! Text operations: what an edit, navigation or text event does to a single
 //! line with a cursor and a mark (the selection's other end), as a range to
 //! replace, the text to replace it with, the text to copy and the new
-//! cursor and mark. Offsets are bytes; a character is a byte, as in the
-//! reference.
+//! cursor and mark. Offsets are bytes; unlike the reference, whose character
+//! is a byte, a character is all the bytes shown as one (rstd's
+//! `text.clusters`).
 //!
 //! After `UI_TxtOp`, `ui_char_is_scan_boundary`,
 //! `ui_scanned_column_from_column`, `ui_single_line_txt_op_from_event` and
@@ -10,6 +11,7 @@
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
+const clusters = @import("rstd").text.clusters;
 const base = @import("base.zig");
 const event = @import("event.zig");
 
@@ -73,9 +75,9 @@ pub fn singleLineTxtOpFromEvent(arena: Allocator, ev: *const event.Event, string
     var delta: event.PointI32 = ev.delta_2s32;
     const original_delta = delta;
 
-    // the delta in bytes, by its unit; a character is a byte
+    // the delta in bytes, by its unit
     if (ev.delta_unit) |unit| switch (unit) {
-        .char => {},
+        .char => delta.x = @intCast(charsFrom(string, @intCast(@min(rel, size)), delta.x) - rel),
         .word => {
             const side: base.Side = if (delta.x > 0) .max else .min;
             delta.x = @intCast(scannedColumnFromColumn(string, rel + 1, side) - 1 - rel);
@@ -138,6 +140,13 @@ pub fn singleLineTxtOpFromEvent(arena: Allocator, ev: *const event.Event, string
     }
 
     return .{ .replace = replace, .copy = copy, .range = range, .cursor = next_cursor, .mark = next_mark };
+}
+
+/// Where `n` characters after `at` in `string` end, or before it begin.
+fn charsFrom(string: []const u8, at: usize, n: i32) i64 {
+    var o = at;
+    for (0..@abs(n)) |_| o = if (n > 0) o + clusters.first(string[o..]) else clusters.before(string, o);
+    return @intCast(o);
 }
 
 /// `string` with `range` replaced by `replace`, in `arena`; a range past

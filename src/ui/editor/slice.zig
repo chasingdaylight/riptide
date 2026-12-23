@@ -242,8 +242,10 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         const x = ui.mouse.x - container.rect.min.x - gutter - padding;
         const col = if (ui.font_cache) |c| try c.charPosFromX(p.font, p.font_size, 0, p.tab_size, p.lines[mouse_row], x) else 0;
         mouse_off = std.math.clamp(mouse_line.min + col, p.ranges[0].min, p.ranges[count - 1].max);
+        // a letter and its marks are places of their own to the font
+        mouse_off = text.clusters.floor(buf, mouse_off);
         // a wrapped row's end shows on the next row
-        if (p.continues(mouse_row) and mouse_off >= mouse_line.max) mouse_off = buf.prevChar(mouse_line.max);
+        if (p.continues(mouse_row) and mouse_off >= mouse_line.max) mouse_off = text.clusters.prev(buf, mouse_line.max);
         const row = p.rows[mouse_row];
         const lead = if (p.partOf(mouse_row) != 0) text.columns.between(buf, buf.lineStart(row), mouse_line.min, p.tab_width) else 0;
         const cols: u64 = if (p.column_width > 0) @intFromFloat(@max(0, @round(x / p.column_width))) else 0;
@@ -264,7 +266,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
             if (sig.f & sf.left_triple_dragging != 0) {
                 drag = buf.lineRange(p.rows[mouse_row]);
             } else if (sig.f & sf.left_double_dragging != 0) {
-                drag = mouse.wordAt(p.lines[mouse_row], mouse_line, mouse_off);
+                const word = mouse.wordAt(p.lines[mouse_row], mouse_line, mouse_off);
+                drag = .{ .min = text.clusters.floor(buf, word.min), .max = text.clusters.ceil(buf, word.max) };
             }
             try mouse.select(arena, buf, sig, drag, mouse_off);
         }
