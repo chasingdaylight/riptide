@@ -21,8 +21,8 @@ const Spec = ui.commands.Spec;
 pub const Kind = enum { new_project, new_minimal_project };
 
 pub const specs = [_]Spec{
-    .{ .name = "new_project", .display_name = "New Project", .description = "Runs zig init in a folder, made if it is not there, and opens it as the project.", .search_tags = "project,create,init,zig,folder" },
-    .{ .name = "new_minimal_project", .display_name = "New Minimal Project", .description = "Runs zig init --minimal in a folder, made if it is not there, and opens it as the project.", .search_tags = "project,create,init,zig,folder,minimal" },
+    .{ .name = "new_project", .display_name = "New Project", .icon = .add, .description = "Runs zig init in a folder, made if it is not there, and opens it as the project.", .search_tags = "project,create,init,zig,folder" },
+    .{ .name = "new_minimal_project", .display_name = "New Minimal Project", .icon = .add, .description = "Runs zig init --minimal in a folder, made if it is not there, and opens it as the project.", .search_tags = "project,create,init,zig,folder,minimal" },
 };
 
 comptime {

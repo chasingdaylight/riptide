@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const core = @import("../core/__root__.zig");
+const icons = @import("../icons/__root__.zig");
 const Panel = @import("Panel.zig");
 const Tree = @import("Tree.zig");
 
@@ -95,6 +96,9 @@ pub const Rule = struct {
     title: []const u8,
     build: BuildFn,
     tab_title: ?TitleFn = null,
+    /// Drawn before its tabs' titles and its name in menus (the
+    /// reference's view tables' `icon`).
+    icon: ?icons.Kind = null,
     /// Its tabs' settings; a tab of a view without them has no gear button.
     settings: ?Settings = null,
 };

@@ -56,17 +56,17 @@ pub const Kind = enum {
 };
 
 const own_specs = [_]Spec{
-    .{ .name = "exit", .display_name = "Exit", .description = "Exits the program.", .search_tags = "quit,close,abort" },
-    .{ .name = "open", .display_name = "Open", .description = "Opens a file.", .search_tags = "code,source,file" },
-    .{ .name = "save", .display_name = "Save", .description = "Saves the current file.", .search_tags = "code,source,file,write" },
-    .{ .name = "undo", .display_name = "Undo", .description = "Undoes the previous action." },
-    .{ .name = "redo", .display_name = "Redo", .description = "Redoes the first previously undone action." },
+    .{ .name = "exit", .display_name = "Exit", .icon = .x, .description = "Exits the program.", .search_tags = "quit,close,abort" },
+    .{ .name = "open", .display_name = "Open", .icon = .file_outline, .description = "Opens a file.", .search_tags = "code,source,file" },
+    .{ .name = "save", .display_name = "Save", .icon = .save, .description = "Saves the current file.", .search_tags = "code,source,file,write" },
+    .{ .name = "undo", .display_name = "Undo", .icon = .undo, .description = "Undoes the previous action." },
+    .{ .name = "redo", .display_name = "Redo", .icon = .redo, .description = "Redoes the first previously undone action." },
     .{ .name = "older_text_state", .display_name = "Older Text State", .description = "Goes to the state of the text made before this one, on any branch of the undo history, as Vim's g- does.", .search_tags = "undo,history,tree,branch,earlier,time" },
     .{ .name = "newer_text_state", .display_name = "Newer Text State", .description = "Goes to the state of the text made after this one, on any branch of the undo history, as Vim's g+ does.", .search_tags = "redo,history,tree,branch,later,time" },
-    .{ .name = "search", .display_name = "Search", .description = "Begins searching within the active interface.", .search_tags = "sort,search,filter,find" },
-    .{ .name = "search_backwards", .display_name = "Search Backwards", .description = "Begins searching backwards within the active interface.", .search_tags = "sort,search,filter,find" },
-    .{ .name = "find_next", .display_name = "Find Next", .description = "Searches the current code file forward (from the cursor) for the last searched string." },
-    .{ .name = "find_prev", .display_name = "Find Previous", .description = "Searches the current code file backwards (from the cursor) for the last searched string." },
+    .{ .name = "search", .display_name = "Search", .icon = .find, .description = "Begins searching within the active interface.", .search_tags = "sort,search,filter,find" },
+    .{ .name = "search_backwards", .display_name = "Search Backwards", .icon = .find, .description = "Begins searching backwards within the active interface.", .search_tags = "sort,search,filter,find" },
+    .{ .name = "find_next", .display_name = "Find Next", .icon = .find, .description = "Searches the current code file forward (from the cursor) for the last searched string." },
+    .{ .name = "find_prev", .display_name = "Find Previous", .icon = .find, .description = "Searches the current code file backwards (from the cursor) for the last searched string." },
     .{ .name = "replace", .display_name = "Replace", .description = "Replaces the match the cursor selects with a string, and finds the next.", .search_tags = "search,find,substitute" },
     .{ .name = "replace_all", .display_name = "Replace All", .description = "Replaces every match of the last searched string with the last replacement.", .search_tags = "search,find,substitute" },
     .{ .name = "goto_line", .display_name = "Go To Line", .description = "Jumps to a line number in the current code file." },
@@ -75,9 +75,9 @@ const own_specs = [_]Spec{
     .{ .name = "inc_window_font_size", .display_name = "Increase Window Font Size", .description = "Increases the window's font size by one point." },
     .{ .name = "dec_window_font_size", .display_name = "Decrease Window Font Size", .description = "Decreases the window's font size by one point." },
     .{ .name = "reset_to_default_bindings", .display_name = "Reset To Default Bindings", .description = "Resets all keybindings to their defaults." },
-    .{ .name = "open_project", .display_name = "Open Project", .description = "Opens a folder as the project.", .search_tags = "project,folder,session" },
-    .{ .name = "open_recent_project", .display_name = "Open Recent Project", .description = "Opens a recently used project.", .search_tags = "project,folder,session" },
-    .{ .name = "project_settings", .display_name = "Project Settings", .description = "Opens the project's settings file.", .search_tags = "project,settings" },
+    .{ .name = "open_project", .display_name = "Open Project", .icon = .briefcase, .description = "Opens a folder as the project.", .search_tags = "project,folder,session" },
+    .{ .name = "open_recent_project", .display_name = "Open Recent Project", .icon = .briefcase, .description = "Opens a recently used project.", .search_tags = "project,folder,session" },
+    .{ .name = "project_settings", .display_name = "Project Settings", .icon = .gear, .description = "Opens the project's settings file.", .search_tags = "project,settings" },
 };
 
 comptime {

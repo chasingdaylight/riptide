@@ -130,6 +130,15 @@ license of the set it comes from, given with the set.
      U+0054 step_into: U+EAD4 (debug-step-into, in place of the reference's own stepinto)
      U+005A step_over: U+EAD6 (debug-step-over, in place of the reference's own stepover)
      U+0064 step_out: U+EAD5 (debug-step-out, in place of the reference's own stepout)
+     U+0074 tools: U+EB6D (tools, for the Toolbox)
+     U+0051 property: U+EB65 (symbol-property, for Properties)
+     U+0040 symbol: U+EB5B (symbol-class, for Symbols)
+     U+007E history: U+EA82 (history, for the Undo Tree)
+     U+0032 beaker: U+EA79 (beaker, for Tests)
+     U+005B source_control: U+EA68 (source-control, for Git)
+     U+005D diff: U+EAE1 (diff, for Git Diff)
+     U+003D package: U+EB29 (package, for Packages)
+     U+0024 terminal: U+EA85 (terminal, for the Terminal)
 
 ## Fluent System Icons (Regular) 1.1.348
 

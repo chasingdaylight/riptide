@@ -24,8 +24,8 @@ const source =
 /// The center of the line number of `line`, counted from 1.
 fn numberAt(f: *Fixture, line: u64) ?core.PointF32 {
     var buf: [32]u8 = undefined;
-    const suffix = std.mem.print(&buf, "##fold_{d}", .{line}) catch return null;
-    const b = harness.findSuffix(f.h.state.rootBox() orelse return null, suffix) orelse return null;
+    const key = std.mem.print(&buf, "##fold_{d}", .{line}) catch return null;
+    const b = harness.findKey(f.h.state.rootBox() orelse return null, key) orelse return null;
     return b.rect.center();
 }
 

@@ -13,6 +13,8 @@ const Evaluator = @import("../Evaluator.zig");
 const frames = @import("../frames.zig");
 const snapshot = @import("../snapshot.zig");
 const table = @import("../watch/table.zig");
+const titles = @import("../titles.zig");
+const ui = @import("../../../ui/__root__.zig");
 const views = @import("../watch/views.zig");
 const watch_rows = @import("watch_rows.zig");
 
@@ -47,8 +49,10 @@ test "ide debugger lists: threads, processes and modules from the engine's entit
     // the selected thread marked; the one without a name, frozen
     const threads = try watch_rows.of(c, a, &view, &ev.rules, "query:threads");
     try testing.expectEqual(@as(usize, 2), threads.len);
-    try testing.expect(std.mem.startsWith(u8, threads[0].expr, "\u{25BA} main_thread"));
-    try testing.expectEqualStrings("(Frozen) unnamed", threads[1].expr);
+    try testing.expect(std.mem.startsWith(u8, threads[0].expr, "main_thread"));
+    try expectIcons(&.{ .thread, .right_arrow }, threads[0].icons);
+    try testing.expectEqualStrings("unnamed", threads[1].expr);
+    try expectIcons(&.{ .thread, .locked }, threads[1].icons);
     try testing.expect(threads[0].can_expand);
     // the switch of a thread is whether it runs
     try testing.expect((try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:threads[0].active"))).value.int == 1);
@@ -58,6 +62,7 @@ test "ide debugger lists: threads, processes and modules from the engine's entit
     const processes = try watch_rows.of(c, a, &view, &ev.rules, "query:processes");
     try testing.expectEqual(@as(usize, 1), processes.len);
     try testing.expectEqualStrings("main.exe  (PID: 4242)", processes[0].expr);
+    try expectIcons(&.{.threads}, processes[0].icons);
 
     const modules = try watch_rows.of(c, a, &view, &ev.rules, "query:modules");
     try testing.expectEqual(@as(usize, 1), modules.len);
@@ -78,6 +83,12 @@ test "ide debugger lists: threads, processes and modules from the engine's entit
     var process_view: eval.viz.View = .init(testing.allocator);
     defer process_view.deinit();
     try testing.expectEqual(@as(usize, 2), (try watch_rows.of(c, a, &process_view, &ev.rules, "query:processes[0].threads")).len);
+}
+
+/// The kinds of `got`, in order, are `want`.
+fn expectIcons(want: []const ui.icons.Kind, got: []const titles.Icon) !void {
+    try testing.expectEqual(want.len, got.len);
+    for (want, got) |w, g| try testing.expectEqual(w, g.kind);
 }
 
 /// Expands the first row of `query`'s table.
@@ -105,7 +116,9 @@ test "ide debugger lists: breakpoints and targets from the project's settings" {
     const rows = try watch_rows.of(c, a, &view, &ev.rules, "query:breakpoints");
     try testing.expectEqual(@as(usize, 2), rows.len);
     // the one the last stop was at marked, with its hits
-    try testing.expectEqualStrings("\u{25BA}  main.c:3:1  (2 hits)", rows[0].expr);
+    try testing.expectEqualStrings("main.c:3:1  (2 hits)", rows[0].expr);
+    try expectIcons(&.{ .right_arrow, .circle_filled }, rows[0].icons);
+    try expectIcons(&.{.circle_filled}, rows[1].icons);
     try testing.expectEqualStrings("main  if x > 1  (Disabled)", rows[1].expr);
     try testing.expect((try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:breakpoints[1].enabled"))).value.int == 0);
     try testing.expectEqual(@as(u64, 2), (try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:breakpoints[0].hit_count"))).value.int);
