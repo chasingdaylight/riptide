@@ -43,6 +43,7 @@ const new_project_mod = @import("new_project.zig");
 const packages_mod = @import("packages.zig");
 const tests_view = @import("tests_view.zig");
 const line_commands = @import("line_commands.zig");
+const linked_undo = @import("linked_undo.zig");
 const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
@@ -156,6 +157,12 @@ last_text_panel: panels.Panel.Id = 0,
 last_text_tab: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
 last_design_tab: panels.Panel.Id = 0,
+/// Whether the Undo Tree view shows the designer's tree: a designer tab
+/// had the focus since the last text tab.
+undo_tree_design: bool = false,
+/// A text tab's undo or redo waiting for whether the other file's half of
+/// its designer step goes too (`linked_undo.zig`).
+link_asked: ?linked_undo.Asked = null,
 /// What the shell does with files (`file_actions.zig`), given by the window.
 shell: ?file_actions.Shell = null,
 /// Text a command put on the clipboard, in the frame's arena, for the build.
@@ -342,7 +349,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const bottom_bar: Bounds = .{ .min = .{ .x = window_rect.min.x, .y = window_dim.y - bar }, .max = window_rect.max };
     const content = (Bounds{ .min = .{ .x = window_rect.min.x, .y = top_bar.max.y + edge * 1.5 }, .max = .{ .x = window_rect.max.x, .y = bottom_bar.min.y } }).pad(-edge);
 
-    // the designer's question over everything, first of all
+    // the questions asked over everything, first of all
     try popup.build(self, s, window_rect);
     // first, as the reference builds its floating views, so it takes the events first
     var lister_ctx = self.listerContext();
@@ -482,8 +489,12 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try terminal_view.newTerminal(self, c.regs.string, c.regs.ui_key);
             continue;
         }
-        if (std.mem.eql(u8, c.name, undo_tree_view.spec.name)) {
+        if (std.mem.eql(u8, c.name, undo_tree_view.specs[0].name)) {
             try undo_tree_view.goTo(self, c.regs.tab, c.regs.string);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, undo_tree_view.specs[1].name)) {
+            try undo_tree_view.goToDesign(self, c.regs.tab, c.regs.string);
             continue;
         }
         if (std.meta.stringToEnum(packages_mod.Kind, c.name)) |kind| {
@@ -568,9 +579,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             },
             // a field being edited has no history of its own; the form is left alone
             .undo, .redo => if (properties_view.fieldEdited(self, c.regs.tab)) {} else if (self.textTab(c.regs.tab)) |t| {
-                const d = self.documents.find(t.expr) orelse continue;
-                const done = if (std.mem.eql(u8, c.name, "undo")) try d.buf.undo() else try d.buf.redo();
-                if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
+                try linked_undo.run(self, t, if (std.mem.eql(u8, c.name, "undo")) .undo else .redo);
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 try design_commands.undo(d, if (std.mem.eql(u8, c.name, "undo")) .undo else .redo);
             },
@@ -624,7 +633,7 @@ pub fn textTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
 }
 
 /// The form of the designer tab `id`, if it is one and shows a form.
-fn designOfTab(self: *Frame, id: panels.Panel.Id) ?*Design {
+pub fn designOfTab(self: *Frame, id: panels.Panel.Id) ?*Design {
     const t = self.tree.tabFromId(id) orelse return null;
     if (!std.mem.eql(u8, t.view, designer_view.name)) return null;
     const entry = self.designs.find(t.expr) orelse return null;
