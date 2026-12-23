@@ -41,3 +41,14 @@ pub fn init(io: Io, dir: Io.Dir, root: []const u8, files: []const [2][]const u8)
     try git(io, root, &.{ "add", "-A" });
     try git(io, root, &.{ "commit", "-q", "-m", "first" });
 }
+
+/// Gives the repository at `root` the settings of `settings` as its own,
+/// for commands a test does not run itself (the Git view's commits).
+pub fn configure(io: Io, root: []const u8) !void {
+    var i: usize = 1;
+    while (i < settings.len) : (i += 2) {
+        const kv = settings[i];
+        const eq = std.mem.findScalar(u8, kv, '=') orelse continue;
+        try git(io, root, &.{ "config", kv[0..eq], kv[eq + 1 ..] });
+    }
+}
