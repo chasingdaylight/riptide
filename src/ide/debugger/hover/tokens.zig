@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const syntax = @import("../../../syntax/__root__.zig");
+const tokens_disasm = @import("tokens_disasm.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -20,8 +21,26 @@ pub const Kind = enum { null, @"error", whitespace, keyword, identifier, numeric
 /// A token: its kind and its bytes in the line.
 pub const Token = struct { kind: Kind, min: usize, max: usize };
 
-/// `TXT_LangKind`: a file's language, null for one with no tokens.
-pub const Lang = ?syntax.Language;
+/// `TXT_LangKind`: a file's language, or the disassembly's; none for a
+/// text with no tokens.
+pub const Lang = enum {
+    none,
+    c,
+    zig,
+    disasm_x64_intel,
+
+    pub fn fromLanguage(l: syntax.Language) Lang {
+        return switch (l) {
+            .c => .c,
+            .zig => .zig,
+        };
+    }
+
+    /// The language of a file named `path`.
+    pub fn fromPath(path: []const u8) Lang {
+        return if (syntax.Language.fromPath(path)) |l| .fromLanguage(l) else .none;
+    }
+};
 
 /// `TXT_TokenizerRule`: a token from `open` to `close`, inside the rule
 /// numbered `parent` (from 1; 0 for none).
@@ -91,9 +110,13 @@ const Task = struct { rule: ?usize, kind: Kind, start: usize };
 /// `txt_token_array_from_lang_kind_string` over `line`, in `a`.
 pub fn fromLine(a: Allocator, lang: Lang, line: []const u8) Allocator.Error![]Token {
     var out: std.ArrayList(Token) = .empty;
-    const known = lang orelse return out.items;
-    const rules: []const Rule = if (known == .c) &c_rules else &.{};
-    const keywords: []const []const u8 = if (known == .c) &c_keywords else &zig_keywords;
+    switch (lang) {
+        .none => return out.items,
+        .disasm_x64_intel => return tokens_disasm.fromLine(a, line),
+        .c, .zig => {},
+    }
+    const rules: []const Rule = if (lang == .c) &c_rules else &.{};
+    const keywords: []const []const u8 = if (lang == .c) &c_keywords else &zig_keywords;
     var stack: std.ArrayList(Task) = .empty;
     var idx: usize = 0;
     while (idx <= line.len) {

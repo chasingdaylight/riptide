@@ -43,6 +43,7 @@ pub const Kind = enum {
     run_to_line,
     set_next_statement,
     toggle_watch_expr_at_cursor,
+    toggle_watch_expr_at_mouse,
 };
 
 pub const specs = [_]Spec{
@@ -62,6 +63,7 @@ pub const specs = [_]Spec{
     .{ .name = "run_to_line", .display_name = "Run To Line", .description = "Runs until a particular source line is hit." },
     .{ .name = "set_next_statement", .display_name = "Set Next Statement", .description = "Sets the selected thread's instruction pointer to the cursor's position." },
     .{ .name = "toggle_watch_expr_at_cursor", .display_name = "Toggle Watch Expression At Cursor", .description = "Adds or removes the expression that the cursor or selection is currently over to the watches.", .search_tags = "watch" },
+    .{ .name = "toggle_watch_expr_at_mouse", .display_name = "Toggle Watch Expression At Mouse", .description = "Adds or removes the expression that the mouse is currently over to the watches.", .search_tags = "watch" },
 };
 
 comptime {
@@ -93,6 +95,7 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .step_out, .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_to_exit => d.processes != 0 and !d.running,
         .set_next_statement => d.stopped != null and !d.running and inTextTab(fr),
         .toggle_breakpoint, .run_to_line, .toggle_watch_expr_at_cursor => inTextTab(fr),
+        .toggle_watch_expr_at_mouse => true,
     } };
 }
 
@@ -133,6 +136,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         .toggle_breakpoint => try toggle(fr, regs, arena),
         .run_to_line => try runTo(fr, regs, arena),
         .toggle_watch_expr_at_cursor => try watch_toggle.atCursor(fr, regs, arena),
+        .toggle_watch_expr_at_mouse => try watch_toggle.atMouse(fr, arena),
     }
 }
 

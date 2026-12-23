@@ -112,6 +112,11 @@ pub const Signal = struct {
     base: core.Signal,
     /// The offset under the mouse.
     mouse_off: u64,
+    /// The mouse's row: where its text begins, in the window, and its
+    /// first offset and text.
+    row_x: f32 = 0,
+    row_min: u64 = 0,
+    row_text: []const u8 = "",
     /// The line whose fold mark was clicked.
     fold: ?u64 = null,
     /// A click in the debugger's margins.
@@ -230,6 +235,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
     var mouse_line: Range = .{ .min = 0, .max = 0 };
     // the mouse's line and column, past the line's end too
     var here: text.Point = .{};
+    const row_x = container.rect.min.x + gutter + padding;
     if (count > 0) {
         mouse_line = p.ranges[mouse_row];
         const x = ui.mouse.x - container.rect.min.x - gutter - padding;
@@ -337,7 +343,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
             ui.equipCustomDraw(box, drawLine, d);
         }
     }
-    return .{ .base = sig, .mouse_off = mouse_off, .fold = fold, .debug_click = debug_click };
+    const row_text = if (count > 0) p.lines[mouse_row] else "";
+    return .{ .base = sig, .mouse_off = mouse_off, .row_x = row_x, .row_min = mouse_line.min, .row_text = row_text, .fold = fold, .debug_click = debug_click };
 }
 
 /// Whether a selection or cursor is on the line `r`.

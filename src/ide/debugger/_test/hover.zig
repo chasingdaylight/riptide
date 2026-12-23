@@ -42,7 +42,7 @@ test "ide debugger hover: Zig's keywords are its own, and a line of no language 
     const a = arena.allocator();
     try testing.expectEqualSlices(tokens.Kind, &.{ .keyword, .whitespace, .identifier }, try kinds(a, .zig, "const x"));
     try testing.expectEqualSlices(tokens.Kind, &.{ .identifier, .whitespace, .identifier }, try kinds(a, .c, "const_ x"));
-    try testing.expectEqual(0, (try tokens.fromLine(a, null, "int x;")).len);
+    try testing.expectEqual(0, (try tokens.fromLine(a, .none, "int x;")).len);
 }
 
 fn at(a: std.mem.Allocator, line: []const u8, needle: []const u8) ![]const u8 {
@@ -74,4 +74,24 @@ test "ide debugger hover: a number alone, a symbol or a space is no expression" 
     try testing.expectEqualStrings("", try expr_range.textAt(a, .c, line, 0));
     try testing.expectEqualStrings("", try expr_range.textAt(a, .c, line, line.len));
     try testing.expectEqualStrings("", try at(a, "f(\"abc\");", "abc"));
+}
+
+test "ide debugger hover: a line of disassembly splits as the reference's, a register its own expression" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const line = "mov rax, qword ptr [rsp+0x8] > main.c:3";
+    const list = try tokens.fromLine(a, .disasm_x64_intel, line);
+    var texts: std.ArrayList([]const u8) = .empty;
+    for (list) |t| if (t.kind != .whitespace) try texts.append(a, line[t.min..t.max]);
+    const want = [_][]const u8{ "mov", "rax", ",", "qword", "ptr", "[", "rsp", "+", "0x8", "]", "> main.c:3" };
+    try testing.expectEqual(want.len, texts.items.len);
+    for (want, texts.items) |w, got| try testing.expectEqualStrings(w, got);
+    try testing.expectEqual(tokens.Kind.keyword, list[2].kind);
+    try testing.expectEqual(tokens.Kind.line_comment, list[list.len - 1].kind);
+    const off = std.mem.find(u8, line, "rax") orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("rax", try expr_range.textAt(a, .disasm_x64_intel, line, off + 1));
+    // a name in parentheses is an identifier
+    const call = try tokens.fromLine(a, .disasm_x64_intel, "call 0x1000 (deb_inner)");
+    try testing.expectEqual(tokens.Kind.identifier, call[call.len - 2].kind);
 }
