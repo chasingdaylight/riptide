@@ -9,8 +9,8 @@
 //! evaluates `x` and `x + 1`. A step goes a line on. A program named
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
 //! adapter ends as it is launched; with `--stuck` it does not answer
-//! `terminate` and `disconnect`. It says an event no client knows when
-//! it starts, and a module.
+//! `terminate` and `disconnect`. It writes `launch`'s
+//! `greeting`, says an event no client knows when it starts, and a module.
 
 const std = @import("std");
 const dap = @import("rstd").dap;
@@ -96,6 +96,8 @@ const Fake = struct {
             const dir = std.Io.Dir.path.dirname(program) orelse ".";
             if (self.file.len == 0) self.file = try std.Io.Dir.path.join(self.gpa, &.{ dir, "main.c" });
             self.stop_on_entry = if (types.get(args, "stopOnEntry")) |b| b == .bool and b.bool else false;
+            // an argument of its own, from the target's setting
+            if (types.optString(args, "greeting")) |g| try self.event("output", .{ .category = "stdout", .output = g });
             try self.respond(r.seq, cmd, null);
             try self.event("module", .{ .reason = "new", .module = .{ .id = 1, .name = std.Io.Dir.path.basename(program), .path = program, .symbolStatus = "Symbols loaded." } });
         } else if (eq(cmd, "setBreakpoints")) {

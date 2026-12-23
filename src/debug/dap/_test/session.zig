@@ -21,17 +21,17 @@ const Run = struct {
     dir: []const u8,
 
     fn start(self: *Run, program: []const u8, args: []const []const u8, stop_on_entry: bool) !void {
-        return self.startWith(build_options.fake_dap_exe, program, args, stop_on_entry);
+        return self.startWith(build_options.fake_dap_exe, program, args, stop_on_entry, "");
     }
 
-    fn startWith(self: *Run, adapter: []const u8, program: []const u8, args: []const []const u8, stop_on_entry: bool) !void {
+    fn startWith(self: *Run, adapter: []const u8, program: []const u8, args: []const []const u8, stop_on_entry: bool, extra: []const u8) !void {
         self.* = .{ .arena = .init(testing.allocator), .session = undefined, .dir = "" };
         const a = self.arena.allocator();
         const cwd = try std.process.currentPathAlloc(testing.io, a);
         self.dir = try Io.Dir.path.resolveAlloc(a, &.{ cwd, "zig-out" });
         const exe = try Io.Dir.path.resolveAlloc(a, &.{ cwd, adapter });
         const path = try Io.Dir.path.join(a, &.{ self.dir, program });
-        self.session = try Session.start(testing.allocator, testing.io, &.{exe}, cwd, .{ .program = path, .args = args, .cwd = self.dir, .stop_on_entry = stop_on_entry }, .{});
+        self.session = try Session.start(testing.allocator, testing.io, &.{exe}, cwd, .{ .program = path, .args = args, .cwd = self.dir, .stop_on_entry = stop_on_entry, .extra = extra }, .{});
     }
 
     fn deinit(self: *Run) void {
@@ -143,6 +143,14 @@ test "dap session: a launch with no breakpoint runs to its end" {
     try testing.expect(r.last(.@"error") == null);
 }
 
+test "dap session: a target's extra launch arguments are given as written" {
+    var r: Run = undefined;
+    try r.startWith(build_options.fake_dap_exe, "prog.exe", &.{}, true, "{ \"greeting\": \"hello\\n\" }");
+    defer r.deinit();
+    try r.until(framesReady);
+    try testing.expectEqualStrings("hello\n", (r.last(.output) orelse return error.TestUnexpectedResult).string);
+}
+
 test "dap session: a stop at the entry point, a step a line on, and a kill" {
     var r: Run = undefined;
     try r.start("prog.exe", &.{}, true);
@@ -190,7 +198,7 @@ test "dap session: an adapter that ends before the program is said, not waited o
 
 test "dap session: an adapter that cannot be started is said" {
     var r: Run = undefined;
-    try r.startWith("zig-out/no-such-adapter.exe", "prog.exe", &.{}, false);
+    try r.startWith("zig-out/no-such-adapter.exe", "prog.exe", &.{}, false, "");
     defer r.deinit();
     try r.until(ended);
     const err = r.last(.@"error") orelse return error.TestUnexpectedResult;

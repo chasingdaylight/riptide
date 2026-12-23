@@ -7,7 +7,8 @@
 //! MIT, Copyright (c) Epic Games Tools). Paths are kept as the file gives
 //! them; those put in the project's folder are made relative to it. The
 //! exception filters are the reference's `win32_*` settings, at the top
-//! level; a target's `console` is RIPTIDE's (#329).
+//! level; a target's `console` (#329) and `launch_arguments` (#551) are
+//! RIPTIDE's.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -31,6 +32,9 @@ pub const Target = struct {
     /// from the working directory; none for its own. Not with `console:
     /// new`, whose window is its input.
     stdin_path: []const u8 = "",
+    /// RIPTIDE's (#551): a JSON object of arguments a debug adapter's
+    /// `launch` takes besides RIPTIDE's own, or in place of them.
+    launch_arguments: []const u8 = "",
     /// Launched by `run` with the other enabled ones; with none enabled, the
     /// only target is.
     enabled: bool = false,
@@ -88,6 +92,7 @@ pub const Debugging = struct {
                     .entry_point = try field(a, n, "entry_point"),
                     .console = std.meta.stringToEnum(Console, try field(a, n, "console")) orelse .output,
                     .stdin_path = try field(a, n, "stdin_path"),
+                    .launch_arguments = try field(a, n, "launch_arguments"),
                     .enabled = flag(try field(a, n, "enabled"), false),
                 });
             } else if (std.mem.eql(u8, n.string, "breakpoint")) {
@@ -122,6 +127,7 @@ pub const Debugging = struct {
             try put(arena, n, "entry_point", t.entry_point);
             if (t.console != .output) try put(arena, n, "console", @tagName(t.console));
             try put(arena, n, "stdin_path", t.stdin_path);
+            try put(arena, n, "launch_arguments", t.launch_arguments);
             try put(arena, n, "enabled", if (t.enabled) "1" else "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -257,6 +263,8 @@ pub const Debugging = struct {
                     &t.entry_point
                 else if (eql(u8, name, "stdin_path"))
                     &t.stdin_path
+                else if (eql(u8, name, "launch_arguments"))
+                    &t.launch_arguments
                 else if (eql(u8, name, "console")) {
                     t.console = std.meta.stringToEnum(Console, std.mem.trim(u8, text, " \t")) orelse return false;
                     return true;

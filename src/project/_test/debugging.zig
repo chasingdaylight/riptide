@@ -129,7 +129,7 @@ test "project debugging: watch expressions kept in order, edited, a new one adde
     try testing.expectEqualStrings("z[3]", w[1]);
 }
 
-test "project debugging: a target's console and the exception filters, read and written back" {
+test "project debugging: a target's console and launch arguments, and the exception filters, read and written back" {
     var s: Settings = try .read(testing.allocator,
         \\target: { executable: "a.exe", console: new }
         \\target: { executable: "b.exe", console: what }
@@ -146,6 +146,8 @@ test "project debugging: a target's console and the exception filters, read and 
     try testing.expectEqual(debugging.Console.output, t[2].console);
     try testing.expect(try d.setField(.target, 2, "console", "none"));
     try testing.expect(!try d.setField(.target, 2, "console", "elsewhere"));
+    const extra = "{ \"MIMode\": \"gdb\", \"path\": \"C:\\\\x\" }";
+    try testing.expect(try d.setField(.target, 1, "launch_arguments", extra));
     try testing.expect(exception_codes.stops(d.exception_filters, 0xc0000094));
     try testing.expect(!exception_codes.stops(d.exception_filters, 0xc0000005));
     const out = try s.write(testing.allocator);
@@ -157,5 +159,6 @@ test "project debugging: a target's console and the exception filters, read and 
     const b = &again.debugging;
     try testing.expectEqual(debugging.Console.new, b.targets.items[0].console);
     try testing.expectEqual(debugging.Console.none, b.targets.items[2].console);
+    try testing.expectEqualStrings(extra, b.targets.items[1].launch_arguments);
     try testing.expectEqual(d.exception_filters.mask, b.exception_filters.mask);
 }
