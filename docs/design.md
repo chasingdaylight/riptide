@@ -479,6 +479,145 @@ A pseudo console's programs ask its host where the cursor is, so a host that cou
 
 The package is a stopgap, and the fallback: rstd is to get a console server of its own, with libghostty-vt's screen as its buffer (emanspeaks, 2026-12-23; #572).
 
+### The console server
+
+<!-- cspell:ignore CONDRV CONIN conmsgl libuv srvinit winconpty -->
+
+**Decided** (emanspeaks, 2026-12-23; #572): rstd gets a console server of its own for Windows, a fresh implementation in Zig of what a pseudo terminal needs of Microsoft's console host, so that RIPTIDE stays one executable and ships none of Microsoft's files in the end. libghostty-vt's screen (`rstd.vt`) is its buffer; it lives in rstd's `src/_os/windows/conserver` and is reached through `rstd.pty`; a job watches the upstream files that define the driver's protocol; it is tested against Microsoft's own build. The packaged host above is the stopgap and the fallback.
+
+What follows was read in microsoft/terminal (MIT) at [852689ef](https://github.com/microsoft/terminal/tree/852689efb13d7b5097470fdcd13c6c0f24512fe3) (2026-12-23), from which each fact's file is named, and tried on Windows build 26300 with a small unsigned program. No code is taken over: the files tell the protocol and the behavior, and the Zig is new.
+
+#### One executable: yes
+
+A thread of the terminal's own process can be the server. Tried, with a hidden test program as the client:
+
+- **It is allowed.** An ordinary unsigned program opens the server handle, is sent the messages and answers them. Two consoles were served by two threads of one process at once, and a program started by a client joined its parent's console.
+- **Ctrl+C works.** `ConsoleControl` (user32, not documented) with `ConsoleEndTask` brought the client its Ctrl+C. Windows takes that call only from the process that owns the console: the one that registered as its server ([microsoft/terminal#10415](https://github.com/microsoft/terminal/pull/10415), "a signal the operating system rejects from a PID that is not the owner"). Served in the process, the owner is that process. Microsoft's Windows Terminal, which takes a console over from the built-in host, must keep that host alive for this.
+- **No window and no change of foreground** came of it. The client had no console window: `GetConsoleWindow` is a message too, answered by the server.
+- **What it costs:** a fault in the server is a fault in RIPTIDE, and a program that asks for the owner of its console (WSL does, by the same pull request) is told RIPTIDE's process.
+
+Microsoft's own host cannot be used this way: its state is process-wide and it ends the process with the last client (`src/host/srvinit.cpp`, `ConsoleIoThread`).
+
+#### How a console is made
+
+| Step | How | Where upstream |
+| --- | --- | --- |
+| The server's handle | `NtOpenFile` on `\Device\ConDrv\Server`, not inheritable; each open is a new console | `src/server/DeviceHandle.cpp` |
+| The reference | `NtOpenFile` on `\Reference`, relative to the server's handle; it keeps the console alive and is what clients inherit | the same; `src/winconpty/winconpty.h` |
+| Register | `IOCTL_CONDRV_SET_SERVER_INFORMATION` with an event, set while there is input: a client that waits on its input handle waits on this | `src/host/srvinit.cpp` |
+| Serve | a thread in a loop: `IOCTL_CONDRV_READ_IO` gives the last answer and takes the next message | `src/server/ConDrvDeviceComm.cpp` |
+| Start a program | `CreateProcessW` with `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, whose value points to `{signal, reference, process}` | `src/winconpty/winconpty.h` |
+| End | the reference closed and the last client gone, the loop's call fails with `ERROR_PIPE_NOT_CONNECTED` | `src/host/srvinit.cpp` |
+
+This is what `CreatePseudoConsole` does (`src/winconpty/winconpty.cpp`), except that it hands the server's handle to a `conhost.exe` or `OpenConsole.exe` it starts, with two pipes for text and one for signals (resize, clear). None of those is needed in one process. If the driver is not loaded, which `winconpty.cpp` provides for, `NtSetSystemInformation` loads it; a machine with any console open has it.
+
+The start could also use `PROC_THREAD_ATTRIBUTE_CONSOLE_REFERENCE` with the reference alone (`src/server/Entrypoints.cpp`), which was tried and works; the pseudo console attribute is used since it is the documented one, and `winconpty.h` calls the structure behind it part of an ABI shared with the rest of the system.
+
+#### The messages
+
+Eight kinds (`dep/Console/condrv.h`), each with the client's process and object as numbers the server chose:
+
+| Kind | Comes from | Answer |
+| --- | --- | --- |
+| connect | a process starting in the console, or `AttachConsole` | numbers for the process, its input and its output |
+| disconnect | its end | none |
+| create object | `CONIN$`, `CONOUT$`, `CreateConsoleScreenBuffer` | a number for the object |
+| close object | its handle closed | none |
+| raw write | `WriteFile` | the bytes taken |
+| raw read | `ReadFile` | bytes; Ctrl+Z ends the input |
+| raw flush | `FlushFileBuffers` | none; empties the input |
+| call | the console functions | by the call's number: layer in the top byte, index below |
+
+A call's fixed arguments come with the message; longer data is fetched and returned by offset (`IOCTL_CONDRV_READ_INPUT`, `IOCTL_CONDRV_WRITE_OUTPUT`). A call that must wait, such as a read with no input, is left unanswered and completed later (`IOCTL_CONDRV_COMPLETE_IO`) while the loop goes on.
+
+The table of calls (`src/server/ApiSorter.cpp`; numbers and structures in `dep/Console/conmsgl1.h` to `conmsgl3.h`) has 77 entries in three layers: 10, 22 and 45. Of them 51 do something (8, 22 and 21); the other 26 are refused as deprecated.
+
+**How stable it is.** Since the first release in 2019, `conmsgl1.h`, `conmsgl2.h` and `conmsgl3.h` have changed once, by license lines (2022-02), and `condrv.h` twice: the license, and a field's spelling and one more control code, for a display the host does not use (2022-05). The structures and numbers of 2019 are those of today, and Microsoft's package of the host states Windows 10 1809 and later with the same files. There is no published documentation (microsoft/terminal#10463, open since 2021), no version number in the protocol and no promise. What changes is what the host does with a call: `src/server/ApiDispatchers.cpp` has 31 commits, the latest from this month.
+
+#### What a program needs
+
+From the source of programs that run in terminals (.NET's `ConsolePal.Windows.cs`, PowerShell's `ConsoleControl.cs`, libuv, CPython, Git for Windows, Cygwin's `console.cc`, which MSYS2's shells run on, and Vim); no program was traced yet (#575):
+
+| Calls | Used by |
+| --- | --- |
+| `Get`/`SetConsoleMode`, `WriteConsole`, `GetConsoleScreenBufferInfo` | nearly all |
+| Code pages, title, cursor position and look, text attribute | .NET, PowerShell, Git, libuv, Vim, Cygwin |
+| `ReadConsoleInput`, `PeekConsoleInput`, `GetNumberOfConsoleInputEvents`, `FlushConsoleInputBuffer` | .NET, PowerShell, libuv, Cygwin, Vim |
+| `ReadConsole` | `cmd`, .NET, PowerShell, libuv, CPython; `ReadFile` the rest |
+| `FillConsoleOutput…`, `ScrollConsoleScreenBuffer`, `ReadConsoleOutput`, `WriteConsoleOutput` | .NET, PowerShell, Cygwin, Vim; the fills also libuv and Git |
+| `SetConsoleWindowInfo`, `SetConsoleScreenBufferSize`, `GetLargestConsoleWindowSize` | .NET, PowerShell, Vim; the first also Cygwin |
+| `WriteConsoleInput`, `GetConsoleProcessList`, `GetConsoleWindow`, `GetCurrentConsoleFontEx` | Cygwin; all but the process list also Vim |
+| Aliases, history, `CreateConsoleScreenBuffer` | `doskey` and `cmd`; older full-screen programs |
+
+So RIPTIDE's default shell, MSYS2's, needs layers 1 and 2 nearly whole.
+
+#### Onto libghostty-vt's screen
+
+- **Every change is VT text.** What a program writes goes to the screen as UTF-8, and a call that writes cells becomes a cursor move, colors and text: Microsoft's host does the same for the terminal it serves (`src/host/VtIo.cpp`, `Writer`). So libghostty-vt's C interface, which writes only through VT, is enough, and whoever else draws the same bytes sees the same screen.
+- **Every question is read from the screen:** the cursor (`rstd.vt.Screen`), the cells through grid references. A cell's colors come back as the nearest of the console's 16.
+- **The console's buffer is the window**, with no history above it, as a pseudo console's is: buffer size, window size and largest window are one.
+- **Text of a program that has not turned VT processing on** must not be read as VT: its control characters are written as the signs they stand for, and a line feed returns the carriage.
+- **What `rstd.vt` lacks:** whether the parser is between two sequences (libghostty-vt has it, `GHOSTTY_TERMINAL_DATA_VT_GROUND`), so that a call's own VT is not put into the middle of a program's; the cursor waiting at the right edge, its shape and the current style (it has these too); setting one row of cells aside for a call that reads a rectangle needs nothing new.
+- **A further screen buffer** is a screen of its own; making it active is the alternate screen, redrawn, as Microsoft's host does (`Writer::WriteScreenInfo`).
+
+Whether the server's screen is the Terminal view's own or a second one that reads the same bytes is emanspeaks's to answer (#574). The server takes a screen and a lock from whoever starts it, and stands under either answer.
+
+#### Input
+
+The terminal goes on writing VT text to `rstd.pty`. The server asks for win32-input-mode (`CSI ? 9001 h`), as Microsoft's host does at its start (`src/host/VtIo.cpp`, `StartIfNeeded`), and RIPTIDE's key encoder answers in it, so that each key arrives as the whole record a console program expects, key up included. Other VT input (a paste, the mouse, a terminal without that mode) is read as far as Microsoft's host does. The records go to one buffer, from which `ReadConsoleInput` takes them, reads without line input take characters, and a program that set `ENABLE_VIRTUAL_TERMINAL_INPUT` gets VT sequences.
+
+**The line editor is the largest part.** A read in line mode (`cmd`'s prompt, `set /p`, Python's `input` and any `ReadFile` on a console by default) is edited by the host, not by the program: echo, wrapping, moving by words, history, completion through the wake-up characters `cmd` passes. Upstream it is 1,757 lines (`src/host/readDataCooked.cpp`), about 250 of them pop-up menus, with 851 for history and 975 for aliases. Ours is estimated at 700 to 900 lines without the menus, and 400 for history and aliases. PSReadLine, bash's readline and full-screen programs edit for themselves and do not use it.
+
+Ctrl+C is the server's to find: with `ENABLE_PROCESSED_INPUT` set, the key is not put in the buffer; the clients get the event through `ConsoleControl` instead, and a read in line mode ends.
+
+#### Left out
+
+- Windows of any kind, fonts, the console's properties, its own selection and search, IME, accessibility events, full-screen modes, registry settings, sound beyond the bell, handing a console over to another terminal: the terminal has or does not need them.
+- The 26 deprecated calls, which Microsoft's host refuses too.
+- The line editor's pop-up menus (F2, F4, F7, F9).
+- Being Windows' default terminal.
+
+#### How the server is tested
+
+- **The protocol:** the sizes and offsets of the structures, as tests.
+- **The comparison** (rstd N379): one hidden test program goes through the calls, on Microsoft's packaged host and on ours, and reports each answer; the answers and the screens are compared, and a difference fails unless it is listed with its reason. The width samples of `vt conpty` run on it as a third host.
+- **Safety:** a test starts only its own hidden program, in a job that ends with the test. Real shells and programs are a step of their own, on emanspeaks's word (#575).
+
+#### Risks
+
+- **Defender** (emanspeaks, #572: if an unsigned console server is flagged, programs that use it are signed). Nothing was flagged in the first trials. The calls it makes (`ConsoleControl`, a server on `ConDrv`) are rare outside Microsoft's own programs. A detection is reported and work stops; nothing is done around it.
+- **The protocol can change** in any Windows release without notice. The watch job sees it in the open source; the packaged host stays as the fallback.
+- **Behavior no document describes:** programs depend on details of Microsoft's host. The comparison finds what its program asks about, and no more.
+- **A stuck server** holds only its own console's programs, but its thread is RIPTIDE's: closing a terminal must be able to end the loop with clients alive.
+- **Not known yet:** speed beside Microsoft's host (each call is a round trip through the driver either way), 32-bit programs, programs of another integrity level, `AttachConsole` from outside the terminal's job.
+
+#### Following upstream
+
+rstd N377: a workflow in rstd, beside the code, with the commit last looked at in a text file. Weekly, it asks GitHub for later commits to the files that define the protocol (`condrv.h`, `conmsgl1.h` to `conmsgl3.h`, `src/server/ApiMessage.h`, `ApiSorter.cpp`, `ConDrvDeviceComm.cpp`, `DeviceHandle.cpp`, `src/winconpty/winconpty.h`) and opens one issue naming them. The code is then changed by hand and the commit moved. GitHub runs scheduled workflows from the default branch only, so it begins when a release brings it to rstd's `main`; until then `tools/conserver-upstream.sh` is run by hand.
+
+#### The steps
+
+Each lands with its tests; the packaged and the built-in host stay the defaults until emanspeaks says otherwise.
+
+| Step | rstd |
+| --- | --- |
+| The driver's handles, messages and table | N375 |
+| The first proof: a server on a thread, a program's output in a screen, Ctrl+C | N376 |
+| The watch job | N377 |
+| Modes, code pages, cursor, colors, the screen's information, title | N378 |
+| The comparison with Microsoft's host | N379 |
+| Input records, reads that wait | N380 |
+| Ctrl+C from the keyboard, closing, the process list | N381 |
+| The line editor | N382 |
+| Cells written, read, filled, scrolled | N383 |
+| Sizes, and what is left of layer 3 | N384 |
+| Command history and aliases | N385 |
+| Further screen buffers | N386 |
+| Clients of lower integrity and of 32 bits | N387 |
+| `rstd.pty`'s third host | N388 (after #574) |
+
+Then in RIPTIDE: real programs traced and compared (#575), and the setting, with rstd's own server the default once emanspeaks says so (#576). The whole is estimated at 4,000 to 5,000 lines of Zig without tests, of which the first two steps are about a tenth.
+
 ## Packages
 
 What RIPTIDE does not carry can be added at run time, somewhat as VS Code adds extensions (emanspeaks, 2026-12-22; #206, #380): a **package** is installed beforehand from the Packages view, or at first use, when a file wants what it gives. The language servers for C, Zig and in the end Cesium are not packages: they come in RIPTIDE's release archives (#206). Open VSX's extensions are not read: they are JavaScript against the `vscode` API, which RIPTIDE does not offer; whether it ever reads their declarative parts (grammars, themes) is not decided, and nothing is built for it.
