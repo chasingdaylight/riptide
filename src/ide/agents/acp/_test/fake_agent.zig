@@ -1,6 +1,7 @@
 //! An agent of the Agent Client Protocol for the tests and the window's
 //! checks, built by `zig build test` as `fake-acp`: it starts (version 2
-//! with `--version-2`; wanting a login first with `--login`; offering `session/resume` in place
+//! with `--version-2`; wanting a login first with `--login`, or with
+//! `--login-terminal` one in a terminal, which `--do-login` makes; offering `session/resume` in place
 //! of `session/load` with `--resume`, and neither with `--forgetful`), makes a
 //! session, and for each prompt does what its first word says:
 //! `edit PATH` reads the file through the client, asks to add a line to it
@@ -42,12 +43,25 @@ const ConfigOptions = struct {
     struct { id: []const u8, name: []const u8, description: []const u8, type: []const u8, currentValue: bool },
 };
 
+const AuthMethod = struct {
+    id: []const u8,
+    name: []const u8,
+    description: []const u8,
+    type: ?[]const u8 = null,
+    args: ?[]const []const u8 = null,
+    env: ?struct { FAKE_LOGIN: []const u8 } = null,
+};
+
+/// What a login in a terminal leaves in the folder.
+const login_file = "fake-login.txt";
+
 const Agent = struct {
     gpa: Allocator,
     io: Io,
     out: Io.File,
     version: i64 = 1,
     logged_in: bool = true,
+    login_terminal: bool = false,
     /// The prompt being answered.
     turn: ?jsonrpc.Id = null,
     next: i64 = 0,
@@ -155,11 +169,16 @@ const Agent = struct {
     fn request(self: *Agent, arena: Allocator, id: jsonrpc.Id, method: []const u8, params: ?Value) !void {
         if (std.mem.eql(u8, method, "initialize")) {
             std.debug.print("fake agent: initialize\n", .{});
+            const in_terminal = self.login_terminal and types.get(types.get(types.get(params, "clientCapabilities"), "auth"), "terminal") != null;
+            const methods: [1]AuthMethod = .{if (in_terminal)
+                .{ .id = "fake-terminal", .name = "Log In", .description = "Asks in a terminal.", .type = "terminal", .args = &.{"--do-login"}, .env = .{ .FAKE_LOGIN = "1" } }
+            else
+                .{ .id = "fake-login", .name = "Log In", .description = "Logs the fake agent in." }};
             return self.send(try jsonrpc.response(self.gpa, id, .{
                 .protocolVersion = self.version,
                 .agentCapabilities = .{ .loadSession = self.loads, .sessionCapabilities = .{ .@"resume" = if (self.resumes) @as(?@TypeOf(jsonrpc.empty), jsonrpc.empty) else null }, .promptCapabilities = .{ .embeddedContext = true, .image = true } },
                 .agentInfo = .{ .name = "fake-acp", .title = "Fake Agent", .version = "1.0.0" },
-                .authMethods = .{.{ .id = "fake-login", .name = "Log In", .description = "Logs the fake agent in." }},
+                .authMethods = methods,
             }));
         }
         if (std.mem.eql(u8, method, "authenticate")) {
@@ -379,6 +398,15 @@ pub fn main(init: std.process.Init) !u8 {
     for (argv[1..]) |a| {
         if (std.mem.eql(u8, a, "--version-2")) agent.version = 2;
         if (std.mem.eql(u8, a, "--login")) agent.logged_in = false;
+        if (std.mem.eql(u8, a, "--login-terminal")) {
+            agent.login_terminal = true;
+            agent.logged_in = if (Io.Dir.cwd().access(io, login_file, .{})) true else |_| false;
+        }
+        if (std.mem.eql(u8, a, "--do-login")) {
+            try Io.Dir.cwd().writeFile(io, .{ .sub_path = login_file, .data = "" });
+            try agent.out.writeStreamingAll(io, "The fake agent is logged in.\r\n");
+            return 0;
+        }
         if (std.mem.eql(u8, a, "--modes")) agent.modes_only = true;
         if (std.mem.eql(u8, a, "--resume") or std.mem.eql(u8, a, "--forgetful")) agent.loads = false;
         if (std.mem.eql(u8, a, "--resume")) agent.resumes = true;

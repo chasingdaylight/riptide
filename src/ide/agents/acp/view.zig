@@ -24,6 +24,7 @@ const slash = @import("slash.zig");
 const again = @import("again.zig");
 const attach = @import("attach.zig");
 const attachments = @import("attachments.zig");
+const logins = @import("logins.zig");
 const options = @import("options.zig");
 const heading_mod = @import("heading.zig");
 const parts = @import("view_parts.zig");
@@ -198,7 +199,10 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
         .login, .retry, .cancel, .choose, .prompt => {
             const c = conn orelse return;
             switch (a) {
-                .login => |m| if (m < c.agent.auth_methods.len) try c.login(c.agent.auth_methods[m].id),
+                .login => |m| if (m < c.agent.auth_methods.len) switch (c.agent.auth_methods[m].kind) {
+                    .terminal => logins.begin(fr, c, m),
+                    else => try c.login(c.agent.auth_methods[m].id),
+                },
                 .retry => try c.retry(),
                 .cancel => try c.cancel(),
                 .choose => |ch| try c.choose(ch.tool, ch.option),
@@ -270,7 +274,12 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
         },
         .login => |m| if (conn) |c| {
             const method = c.agent.auth_methods[m];
-            if (method.kind == .terminal) {
+            if (method.kind == .terminal and logins.offered(c.argv[0])) {
+                const text = if (method.description.len != 0) try arena.print("{s}: {s}", .{ method.name, method.description }) else method.name;
+                try fill(s, if (c.term_login != null) try arena.print("{s} (in a terminal)", .{text}) else text);
+                if (try button(s, if (c.term_login != null) "Show" else "Log In", "agent_login", tab, m)) out.action = .{ .login = m };
+                if (try button(s, "Try Again", "agent_retry", tab, m)) out.action = .retry;
+            } else if (method.kind == .terminal) {
                 const cmd = try std.mem.join(arena, " ", method.args);
                 try fill(s, try arena.print("{s}: run the agent with {s} in a terminal, then try again.", .{ method.name, cmd }));
                 if (try button(s, "Try Again", "agent_retry", tab, m)) out.action = .retry;

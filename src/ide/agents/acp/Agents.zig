@@ -15,6 +15,7 @@ const Profiles = @import("Profiles.zig");
 const files = @import("files.zig");
 const again = @import("again.zig");
 const attachments = @import("attachments.zig");
+const logins = @import("logins.zig");
 const terminals = @import("terminals.zig");
 const split = @import("../../../project/CompileCommands.zig").split;
 
@@ -173,6 +174,8 @@ pub fn poll(self: *Agents, fr: *Frame, arena: Allocator) Allocator.Error!bool {
         if (c.session.asked.items.len > before) fr.setStatus("An agent asks for permission in its Agent tab");
         if (try files.answer(fr, self, c, arena)) changed = true;
         if (try terminals.answer(fr, self, c, t.tab, arena)) changed = true;
+        // last, as it may start the agent again
+        if (try logins.poll(fr, self, c, t.tab, arena) != .none) changed = true;
     }
     // a question about a request no longer waiting is withdrawn
     if (self.question.about()) |n| if (!self.waiting(n)) self.question.clear(self.gpa);
@@ -183,6 +186,7 @@ fn waiting(self: *const Agents, serial: u64) bool {
     for (self.tabs.items) |t| if (t.conn) |c| {
         for (c.files.items) |f| if (f.serial == serial) return true;
         for (c.term_asks.items) |x| if (x.serial == serial) return true;
+        if (c.term_login) |l| if (l.serial == serial) return true;
     };
     return false;
 }
