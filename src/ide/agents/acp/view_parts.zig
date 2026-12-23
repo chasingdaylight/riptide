@@ -42,6 +42,8 @@ pub const Action = union(enum) {
     open: struct { path: []const u8, line: u32 },
     /// An attachment of the prompt removed, by index.
     detach: usize,
+    /// An option clicked (#537), by its ID.
+    set_option: []const u8,
     /// A tab shown, by its ID.
     show_tab: u64,
 };
