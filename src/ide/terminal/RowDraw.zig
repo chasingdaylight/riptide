@@ -3,8 +3,10 @@
 //! the selection and the cursor in its shape. A wide character, one with
 //! combining marks, or one the code font lacks (drawn with a fallback
 //! font's glyph) is a piece of its own, in its cells, so that the cells
-//! after it stay in their columns whatever its glyphs' advances, and its
-//! marks are drawn over it (`Marks`). A link the program wrote is underlined.
+//! after it stay in their columns whatever its glyphs' advances; a glyph
+//! wider than its cells is drawn smaller (#567), an emoji of several
+//! characters is one glyph where a font has it, and other marks are drawn
+//! over their character (`Marks`). A link the program wrote is underlined.
 const std = @import("std");
 const rstd = @import("rstd");
 const ui = @import("../../ui/__root__.zig");
@@ -142,8 +144,16 @@ pub fn pieces(self: *const RowDraw, arena: Allocator, cache: ?*const fnt.Cache, 
         } else {
             while (end < self.cells.len and !alone(self.cells[end], cache, params.font)) end += 1;
         }
-        var piece: Piece = .{ .cells = end - i, .fstrs = try self.fstrsOf(arena, params, i, end) };
-        if (alone(self.cells[i], cache, params.font)) {
+        const by_itself = alone(self.cells[i], cache, params.font);
+        if (by_itself) if (try emojiOf(arena, self.cells[i])) |text| {
+            var piece: Piece = .{ .cells = end - i, .fstrs = .empty };
+            try piece.fstrs.pushNew(arena, self.fitted(params, piece.cells), .{ .color = self.fgAt(i) }, text);
+            try out.append(arena, piece);
+            i = end;
+            continue;
+        };
+        var piece: Piece = .{ .cells = end - i, .fstrs = try self.fstrsOf(arena, if (by_itself) self.fitted(params, end - i) else params, i, end) };
+        if (by_itself) {
             var marks: std.ArrayList(u8) = .empty;
             // marks of no width that draw; the rest would need the font to shape them
             for (self.cells[i].joined()) |m| {
@@ -157,6 +167,23 @@ pub fn pieces(self: *const RowDraw, arena: Allocator, cache: ?*const fnt.Cache, 
         i = end;
     }
     return out.items;
+}
+
+/// The characters of `c` when together they are one emoji; null for any other.
+fn emojiOf(arena: Allocator, c: vt.Cell) Allocator.Error!?[]const u8 {
+    if (c.joined().len == 0) return null;
+    var text: std.ArrayList(u8) = .empty;
+    try appendChar(arena, &text, c.char);
+    for (c.joined()) |m| try appendChar(arena, &text, m);
+    const seq = rstd.rgl.font.shape.emoji.sequence(text.items) orelse return null;
+    return if (seq.len == text.items.len) text.items else null;
+}
+
+/// `params` with glyphs no wider than `cells` cells.
+fn fitted(self: *const RowDraw, params: FStrParams, cells: usize) FStrParams {
+    var out = params;
+    out.raster_flags.max_advance = @intFromFloat(@max(1, @floor(@as(f32, @floatFromInt(cells)) * self.char_w)));
+    return out;
 }
 
 /// A wide character, one with marks, or one `font` lacks is drawn alone.

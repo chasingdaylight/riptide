@@ -73,3 +73,24 @@ test "ide terminal row: a character the code font lacks is a piece of its own" {
         try testing.expectEqualStrings(want, text(p));
     }
 }
+
+test "ide terminal row: an emoji of several characters is one piece, fitted to its cells" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const emoji = [_][]const u8{ "\u{1F600}", "\u{1F1EF}\u{1F1F5}", "\u{1F44D}\u{1F3FD}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F466}", "1\u{FE0F}\u{20E3}" };
+    for (emoji) |e| {
+        var screen = try vt.Screen.init(testing.allocator, 6, 1, 0);
+        defer screen.deinit();
+        screen.feed(try std.mem.concat(a, u8, &.{ "a", e, "b" }));
+        const row = rowOf(screen.row(0));
+        const pieces = try row.pieces(a, null, .{ .font = @fromBackingInt(0), .color = row.colors.fg, .size = 10 });
+        try testing.expectEqual(@as(usize, 3), pieces.len);
+        try testing.expectEqualStrings(e, text(pieces[1]));
+        try testing.expectEqualStrings("", pieces[1].marks);
+        // libghostty-vt gives each two cells, of 8 pixels here
+        try testing.expectEqual(@as(usize, 2), pieces[1].cells);
+        try testing.expectEqual(@as(u16, 16), pieces[1].fstrs.items.items[0].params.raster_flags.max_advance);
+        try testing.expectEqual(@as(u16, 0), pieces[0].fstrs.items.items[0].params.raster_flags.max_advance);
+    }
+}
