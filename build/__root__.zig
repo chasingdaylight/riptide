@@ -17,9 +17,10 @@ pub fn build(b: *std.Build) !void {
 
     // rstd (vendor/rstd): rgl draws the interface, on Vulkan where it can
     // (#494), which brings vulkan-zig and Vulkan-Headers, pinned by rstd's
-    // hashes (approved by emanspeaks, 2026-12-23); Unicode's data for the
-    // terminal's character widths (rstd.vt)
-    const rstd_mod = try rstdbuild.addRstd(b, target, null, true, .{ .optimize = optimize, .blas_cores = .none, .unicode_data = true });
+    // hashes (approved by emanspeaks, 2026-12-23); libghostty-vt for the
+    // terminal (rstd.vt, #499), and Unicode's data for its widths
+    // cspell:ignore libghostty
+    const rstd_mod = try rstdbuild.addRstd(b, target, null, true, .{ .optimize = optimize, .blas_cores = .none, .unicode_data = true, .vt = true });
 
     // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
     // and disassembles the debuggees' code (src/debug/disasm)
