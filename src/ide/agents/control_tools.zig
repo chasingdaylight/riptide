@@ -6,7 +6,7 @@
 //! each goes through what the window does: the Debug menu's commands,
 //! queued as a key would queue them, the project's breakpoints and
 //! watches, and the value written as a watch row's cell writes it.
-// cspell:ignore vaddr
+
 const std = @import("std");
 const rstd = @import("rstd");
 const eval = @import("../../debug/eval/__root__.zig");

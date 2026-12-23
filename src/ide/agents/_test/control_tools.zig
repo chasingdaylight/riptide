@@ -3,7 +3,7 @@
 //! doing it through the window's commands and the project, No refusing
 //! it; none asked where the project or the user allows them; a question
 //! withdrawn when its client goes; the setting kept in the user's file.
-// cspell:ignore vaddr
+
 const std = @import("std");
 const frame_test = @import("../../_test/frame.zig");
 const harness = @import("../../../ui/core/_test/harness.zig");
