@@ -2,7 +2,8 @@
 //! started with a Claude Code tab, which is given its port; its lock file
 //! in a folder of the test's (never the user's); the handshake as the CLI
 //! makes it; the selection sent as it changes; Send Reference to Agent as
-//! an at-mention; the lock file deleted at the end.
+//! an at-mention; the lock file deleted at the end, and a dead RIPTIDE's
+//! deleted as it is first written (#514).
 
 const std = @import("std");
 const frame_test = @import("../../_test/frame.zig");
@@ -13,6 +14,11 @@ const Profiles = @import("../../terminal/Profiles.zig");
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
+
+/// No process runs.
+fn noneRuns(_: u32) bool {
+    return false;
+}
 
 fn count(fake: *const Fake, needle: []const u8) usize {
     var n: usize = 0;
@@ -39,6 +45,9 @@ test "ide agents claude ide: the port in a Claude tab, the lock file, the handsh
     f.frame.claude_ide.core.starter = .{ .ctx = &fake, .start = Fake.start };
     f.frame.claude_ide.core.pid = 42;
     f.frame.claude_ide.config_dir = config;
+    f.frame.claude_ide.running = noneRuns;
+    try tmp.dir.createDirPath(io, "ide");
+    try tmp.dir.writeFile(io, .{ .sub_path = "ide/11111.lock", .data = "{\"pid\":7,\"ideName\":\"RIPTIDE\"}" });
     const found = [_]Profiles.Profile{
         .{ .name = "Fake Claude", .command = "claude", .agent = .claude },
         .{ .name = "Fake opencode", .command = "opencode", .agent = .opencode },
@@ -56,6 +65,7 @@ test "ide agents claude ide: the port in a Claude tab, the lock file, the handsh
     try testing.expectEqualStrings("true", claude.env[1].value);
 
     const lock = try tmp.dir.readFileAlloc(io, "ide/23456.lock", arena, .limited(1 << 12));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "ide/11111.lock", .{}));
     const parsed = try std.json.parseFromSliceLeaky(struct {
         pid: u32,
         workspaceFolders: []const []const u8,
