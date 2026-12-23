@@ -2,6 +2,9 @@
 .zig-cache*/
 zig-out/
 zig-pkg/
+# written by `zig build` for clangd, and its index
+compile_commands.json
+.cache/
 *.o
 *.obj
 *.pdb

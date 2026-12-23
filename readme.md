@@ -27,6 +27,8 @@ zig build test
 
 The program is `zig-out/bin/riptide.exe`. [`examples/hello`](examples/hello) is a form, and a second shown from it as a modal dialog, with a C and a Zig program around them; `zig build examples` builds both.
 
+`zig build` also writes `compile_commands.json` at the top of the repository (`zig build compile-commands` writes only that), from which clangd in an editor knows how the C files are compiled. It names the packages' and Zig's own folders, so build again after a dependency or Zig changes.
+
 ## License
 
 MIT, see [`LICENSE`](LICENSE).

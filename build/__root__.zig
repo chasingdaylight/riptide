@@ -2,6 +2,7 @@ const std = @import("std");
 
 pub const zon = @import("../build.zig.zon");
 pub const rstd = @import("rstd");
+const CompileCommands = @import("compile_commands.zig");
 const debuggees = @import("debuggees.zig");
 const examples = @import("examples.zig");
 const icon_font = @import("icon_font.zig");
@@ -21,10 +22,13 @@ pub fn build(b: *std.Build) !void {
     // terminal (rstd.vt, #499)
     const rstd_mod = try rstdbuild.addRstd(b, target, null, true, .{ .optimize = optimize, .blas_cores = .none, .vt = true });
 
+    // every C file the build compiles is added to it, for clangd
+    const commands: CompileCommands = .init(b);
+
     // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
     // and disassembles the debuggees' code (src/debug/disasm)
     // and draws its icons with a font it makes from chasingdaylight/fonts (src/ui/icons)
-    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize), .queries = tree_sitter.queriesModule(b), .zydis = zydis.module(b, target, optimize), .icon_font = try icon_font.module(b) };
+    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize, commands), .queries = tree_sitter.queriesModule(b), .zydis = zydis.module(b, target, optimize, commands), .icon_font = try icon_font.module(b) };
 
     const mod = module(b, target, optimize, imports, commonOptions(b));
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
@@ -59,7 +63,7 @@ pub fn build(b: *std.Build) !void {
     converter_mod.addImport("rdi_command", rdi_command_mod);
     const converter = b.addExecutable(.{ .name = "test-converter", .root_module = converter_mod });
     test_options.addOptionPath("converter_exe", converter.getEmittedBin());
-    debuggees.add(b, test_options);
+    debuggees.add(b, test_options, commands);
 
     const test_mod = module(b, target, optimize, imports, test_options);
     // the C and Zig programs whose PDBs the tests of `riptide rdi` convert (never run)
@@ -71,7 +75,7 @@ pub fn build(b: *std.Build) !void {
     run_tests.has_side_effects = true;
     const test_step = b.step("test", "Run riptide's unit tests and the standard files' tests");
     test_step.dependOn(&run_tests.step);
-    standard_tests.add(b, test_step, target, optimize, rstd_mod);
+    standard_tests.add(b, test_step, target, optimize, rstd_mod, commands);
 
     // the window's frames timed off screen (`src/ide/_test/frame_bench.zig`)
     const bench = b.addTest(.{ .name = "riptide-bench", .root_module = test_mod, .filters = &.{"frame bench"} });
@@ -81,7 +85,7 @@ pub fn build(b: *std.Build) !void {
     if (b.option(u32, "bench-frames", "Frames a scene of the bench draws")) |n| run_bench.setEnvironmentVariable("RIPTIDE_BENCH_FRAMES", b.fmt("{d}", .{n}));
     b.step("bench", "Time the window's frames on the software surface and the GPU into .zig-cache/tmp/frame-bench*.txt (with -Doptimize=fast)").dependOn(&run_bench.step);
 
-    try examples.add(b, optimize);
+    try examples.add(b, optimize, commands);
 }
 
 /// The options the program and its tests both have.
