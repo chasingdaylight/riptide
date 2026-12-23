@@ -597,7 +597,7 @@ Ctrl+C is the server's to find: with `ENABLE_PROCESSED_INPUT` set, the key is no
 - **Defender** (emanspeaks, #572: if an unsigned console server is flagged, programs that use it are signed). Nothing was flagged in the first trials. The calls it makes (`ConsoleControl`, a server on `ConDrv`) are rare outside Microsoft's own programs. A detection is reported and work stops; nothing is done around it.
 - **The protocol can change** in any Windows release without notice. The watch job sees it in the open source; the packaged host stays as the fallback.
 - **Behavior no document describes:** programs depend on details of Microsoft's host. The comparison finds what its program asks about, and no more.
-- **A stuck server** holds only its own console's programs, but its thread is RIPTIDE's: closing a terminal must be able to end the loop with clients alive.
+- **A stuck server** holds only its own console's programs, but its thread is RIPTIDE's: closing a terminal must be able to end the loop with clients alive. It can (rstd N376): the wait is canceled and the console closed, after which a program's writes fail. Its process does not end by that alone; the terminal's job ends it.
 - **Not known yet:** speed beside Microsoft's host (each call is a round trip through the driver either way), 32-bit programs, programs of another integrity level, `AttachConsole` from outside the terminal's job.
 
 #### Following upstream
