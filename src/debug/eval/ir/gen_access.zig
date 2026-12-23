@@ -8,7 +8,7 @@
 
 const std = @import("std");
 const core = @import("../core.zig");
-const build = @import("build.zig");
+const build = @import("builder.zig");
 const gen = @import("gen.zig");
 const expr_ = @import("../expr.zig");
 const keys = @import("../types/keys.zig");
