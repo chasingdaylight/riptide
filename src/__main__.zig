@@ -9,11 +9,21 @@ const files = @import("code/files.zig");
 const ide = @import("ide/__root__.zig");
 const init_command = @import("commands/init.zig");
 const package_command = @import("commands/package.zig");
+const package_fetch = @import("gui/package_fetch.zig");
+const packages = @import("packages/__root__.zig");
 const rdi_command = @import("debug/rdi_command.zig");
 const DebugInfo = @import("debug/info/DebugInfo.zig");
 const ui_window = @import("gui/ui_window.zig");
 
 const version = @import("build_options").version;
+const riptide_version = std.SemanticVersion.parse(version) catch @compileError("the version is not MAJOR.MINOR.PATCH");
+
+/// Where WinHTTP is not, nothing downloads.
+const no_fetcher: packages.Job.Fetcher = .{ .get = noFetch };
+
+fn noFetch(_: ?*anyopaque, _: std.mem.Allocator, _: []const u8, _: *std.Io.Writer, _: u64, _: *packages.Job) packages.Job.FetchError!void {
+    return error.Failed;
+}
 
 const usage =
     \\Usage: riptide [--user FILE] [FOLDER] [NAME.form.zig | NAME.form.c]
@@ -21,6 +31,8 @@ const usage =
     \\       riptide init --lang c|zig [DIR]
     \\       riptide rdi --out:FILE [--threads:N] PDB | --dump FILE
     \\       riptide package check FOLDER | FILE.riptide_package...
+    \\       riptide package fetch [--index ADDRESS] [--local FOLDER]
+    \\       riptide package list | install NAME | remove NAME [--local FOLDER]
     \\       riptide version | help
     \\
     \\Without a command, riptide opens its window, on the project of FOLDER if one
@@ -33,7 +45,11 @@ const usage =
     \\a PDB to the debugger's RDI file, on N threads (by default one per
     \\processor), or writes an RDI file's text dump. "package check" reads
     \\packages' manifests, a folder of them laid out as the index's or files, and
-    \\says what keeps any from being read.
+    \\says what keeps any from being read. "package fetch" clones the package index
+    \\(ADDRESS, by default RIPTIDE's) into FOLDER, by default %LOCALAPPDATA%\riptide,
+    \\or fetches it again; "install" downloads the newest version of a package the
+    \\index has, checks it and unpacks it there; "list" and "remove" are the
+    \\installed ones.
     \\
 ;
 
@@ -79,7 +95,12 @@ pub fn main(init: std.process.Init) !u8 {
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "init")) return init_command.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "rdi")) return rdi_command.run(init.gpa, io, args[1..], out);
-    if (std.mem.eql(u8, command, "package")) return package_command.run(arena, io, args[1..], out);
+    if (std.mem.eql(u8, command, "package")) return package_command.run(arena, io, .{
+        .gpa = init.gpa,
+        .local = try packages.local.folder(arena, init.environ_map),
+        .fetcher = if (sysinfo.target.os.tag == .windows) package_fetch.fetcher else no_fetcher,
+        .riptide = riptide_version,
+    }, args[1..], out);
     if (std.mem.eql(u8, command, "version") or std.mem.eql(u8, command, "--version")) {
         try out.print("riptide {s}\n", .{version});
         return 0;
