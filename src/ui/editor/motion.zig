@@ -6,9 +6,10 @@
 //! (`src/raddbg/raddbg_views.c`) and the word scan of
 //! `ui_scanned_column_from_column` (`src/ui/ui_core.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. Unlike
-//! the reference, a character is a UTF-8 sequence, and a goal column counts
-//! characters with tabs to their stops (rstd's `text.columns`), and where
-//! lines wrap, up and down go by the rows shown (`wrap.zig`).
+//! the reference, a character is all the code points shown as one (rstd's
+//! `text.clusters`: a letter with its marks, an emoji of several), a goal
+//! column counts code points with tabs to their stops (`text.columns`), and
+//! where lines wrap, up and down go by the rows shown (`wrap.zig`).
 
 const std = @import("std");
 const text = @import("rstd").text;
@@ -72,8 +73,8 @@ pub fn target(arena: Allocator, buf: *const Buffer, from: u64, goal: ?u64, move:
     const last = buf.lineCount() - 1;
     return switch (move) {
         // past a line's end to the next line's start, and back
-        .left => .{ .offset = if (from <= line.min and row > 0) buf.lineRange(row - 1).max else buf.prevChar(from) },
-        .right => .{ .offset = if (from >= line.max and row < last) buf.lineStart(row + 1) else buf.nextChar(from) },
+        .left => .{ .offset = if (from <= line.min and row > 0) buf.lineRange(row - 1).max else text.clusters.prev(buf, from) },
+        .right => .{ .offset = if (from >= line.max and row < last) buf.lineStart(row + 1) else text.clusters.next(buf, from) },
         .word_left => .{ .offset = if (from <= line.min and row > 0) buf.lineRange(row - 1).max else wordStep(buf, line, from, .min) },
         .word_right => .{ .offset = if (from >= line.max and row < last) buf.lineStart(row + 1) else wordStep(buf, line, from, .max) },
         .up, .down => if (ctx.wrap_columns != 0) try wrapped(arena, buf, from, row, goal, move == .down, ctx) else vertical(buf, from, row, goal, move, ctx),
@@ -127,7 +128,7 @@ fn wrapped(arena: Allocator, buf: *const Buffer, from: u64, row: u64, goal: ?u64
         dest = prev[prev.len - 1];
     }
     // a row's end, where its line goes on, shows on the next row
-    if (more) dest.max = buf.prevChar(dest.max);
+    if (more) dest.max = text.clusters.prev(buf, dest.max);
     return .{ .offset = text.columns.offsetIn(buf, dest, col, ctx.tab_width), .goal = col };
 }
 
@@ -159,7 +160,8 @@ fn home(buf: *const Buffer, line: Range, from: u64) u64 {
 }
 
 /// The end of a word move along the line, as the reference scans: past
-/// spaces, then past a name or a run of other characters.
+/// spaces, then past a name or a run of other characters, all of a letter
+/// or digit that begins a character of several code points.
 fn wordStep(buf: *const Buffer, line: Range, from: u64, side: core.Side) u64 {
     var o = from;
     if (side == .max) {
@@ -169,7 +171,7 @@ fn wordStep(buf: *const Buffer, line: Range, from: u64, side: core.Side) u64 {
         } else {
             while (o < line.max and !std.ascii.isWhitespace(buf.byteAt(o)) and !core.charIsScanBoundary(buf.byteAt(o))) o += 1;
         }
-        return @max(o, buf.nextChar(from));
+        return @max(text.clusters.ceil(buf, o), text.clusters.next(buf, from));
     }
     while (o > line.min and std.ascii.isWhitespace(buf.byteAt(o - 1))) o -= 1;
     if (o > line.min and core.charIsScanBoundary(buf.byteAt(o - 1))) {
@@ -177,5 +179,5 @@ fn wordStep(buf: *const Buffer, line: Range, from: u64, side: core.Side) u64 {
     } else {
         while (o > line.min and !std.ascii.isWhitespace(buf.byteAt(o - 1)) and !core.charIsScanBoundary(buf.byteAt(o - 1))) o -= 1;
     }
-    return @min(o, buf.prevChar(from));
+    return @min(text.clusters.floor(buf, o), text.clusters.prev(buf, from));
 }
