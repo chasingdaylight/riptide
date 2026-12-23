@@ -2,15 +2,14 @@
 //! heading, the agent's options, what the agent said of itself, its log, the login, the
 //! transcript (the user's prompts, the agent's messages and thoughts as
 //! wrapped lines, each tool call with its content, locations, diff and
-//! permission request), the plan, the turn's state and the prompt. Until
-//! emanspeaks answers #524, Markdown is shown as the hover box shows a
-//! language server's: plain lines, a fenced block in the code font with
-//! its fences left out.
+//! permission request), the plan, the turn's state and the prompt. The agent's
+//! messages, thoughts and plans are Markdown (`markdown.zig`; #524).
 
 const std = @import("std");
 const rstd = @import("rstd");
 const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
+const md = @import("markdown.zig");
 const options_mod = @import("options.zig");
 const slash = @import("slash.zig");
 
@@ -31,9 +30,11 @@ pub const Row = union(enum) {
     /// A Start button for an agent, by its name.
     start: []const u8,
     gap,
-    /// A line of a message; `fold` on a folded thought's line, which a
-    /// click unfolds.
-    text: struct { role: Session.Role, line: []const u8, code: bool = false, message: usize, fold: bool = false },
+    /// A line of the user's prompt.
+    text: []const u8,
+    /// A line of the agent's Markdown: of a thought where `thought` gives its
+    /// message, `fold` on a folded one's line, which a click unfolds.
+    md: struct { line: md.Line, thought: ?usize = null, fold: bool = false },
     tool: usize,
     tool_text: struct { tool: usize, line: []const u8 },
     location: struct { tool: usize, index: usize },
@@ -49,7 +50,6 @@ pub const Row = union(enum) {
     /// A plan's heading, by its index, and its entries or its Markdown.
     plan_heading: usize,
     plan: struct { plan: usize, entry: usize },
-    plan_text: struct { line: []const u8, code: bool },
     /// A slash command the prompt may mean (`slash.zig`), by index.
     command: usize,
     /// The turn's state at the end: working, canceling, or how it ended.
@@ -63,6 +63,19 @@ pub const Row = union(enum) {
 pub const Wrap = struct {
     ctx: ?*anyopaque = null,
     func: *const fn (ctx: ?*anyopaque, arena: Allocator, line: []const u8, code: bool) Allocator.Error![]const []const u8,
+
+    /// Where the lines of Markdown are kept, what they are measured with,
+    /// and the colors of their code.
+    texts: ?*md.Cache = null,
+    look: u64 = 0,
+    measure: md.Measure = .{},
+    colorer: ?md.Colorer = null,
+
+    /// The lines of the Markdown `source`, the text `key`.
+    fn markdown(self: Wrap, arena: Allocator, key: u64, source: []const u8) Allocator.Error![]const md.Line {
+        const cache = self.texts orelse return md.lines(arena, source, self.measure, self.colorer);
+        return cache.get(key, source, self.look, self.measure, self.colorer);
+    }
 
     fn lines(self: Wrap, arena: Allocator, line: []const u8, code: bool) Allocator.Error![]const []const u8 {
         return self.func(self.ctx, arena, line, code);
@@ -96,6 +109,9 @@ pub const Shown = struct {
     prompt: []const u8 = "",
     terminals: []const Terminal = &.{},
 };
+
+/// The plans' texts are kept by keys after every message's.
+const plan_key = 1 << 32;
 
 /// The most lines of the log shown.
 pub const log_lines = 200;
@@ -161,45 +177,25 @@ fn planRows(arena: Allocator, out: *std.ArrayList(Row), p: rstd.acp.updates.Plan
         .markdown => |m| {
             try out.append(arena, .gap);
             try out.append(arena, .{ .plan_heading = i });
-            var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, m.text, "\r\n"), '\n');
-            var code = false;
-            while (it.next()) |raw| {
-                const line = std.mem.trimEnd(u8, raw, "\r");
-                if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " "), "```")) {
-                    code = !code;
-                    continue;
-                }
-                for (try wrap.lines(arena, line, code)) |w| try out.append(arena, .{ .plan_text = .{ .line = w, .code = code } });
-            }
+            for (try wrap.markdown(arena, plan_key + i, m.text)) |l| try out.append(arena, .{ .md = .{ .line = l } });
         },
     }
 }
 
-/// A message's lines, a fenced block's in the code font; a thought folded
-/// to its first line unless `unfolded`.
+/// A message's lines: the user's as typed, the agent's as Markdown, a
+/// thought folded to its first line unless `unfolded`.
 fn messageRows(arena: Allocator, out: *std.ArrayList(Row), s: *const Session, i: usize, wrap: Wrap, unfolded: bool) Allocator.Error!void {
     const m = &s.messages.items[i];
     try out.append(arena, .gap);
-    var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, m.text.items, "\r\n"), '\n');
-    var code = false;
-    var first = true;
-    while (it.next()) |raw| {
-        const line = std.mem.trimEnd(u8, raw, "\r");
-        if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " "), "```")) {
-            code = !code;
-            continue;
-        }
-        if (m.role == .thought and !unfolded and !first) {
-            // its first line stands for it, a click unfolding it
-            switch (out.items[out.items.len - 1]) {
-                .text => |*t| t.fold = true,
-                else => {},
-            }
-            return;
-        }
-        for (try wrap.lines(arena, line, code)) |w| try out.append(arena, .{ .text = .{ .role = m.role, .line = w, .code = code, .message = i } });
-        first = false;
+    if (m.role == .user) {
+        var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, m.text.items, "\r\n"), '\n');
+        while (it.next()) |line| for (try wrap.lines(arena, std.mem.trimEnd(u8, line, "\r"), false)) |w| try out.append(arena, .{ .text = w });
+        return;
     }
+    const thought = if (m.role == .thought) i else null;
+    const all = try wrap.markdown(arena, i, m.text.items);
+    const folded = thought != null and !unfolded and all.len > 1;
+    for (if (folded) all[0..1] else all) |l| try out.append(arena, .{ .md = .{ .line = l, .thought = thought, .fold = folded } });
 }
 
 fn toolRows(arena: Allocator, out: *std.ArrayList(Row), s: *const Session, i: usize, diffs: *Diffs, wrap: Wrap, terminals: []const Terminal) Allocator.Error!void {

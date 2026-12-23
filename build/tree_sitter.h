@@ -4,3 +4,5 @@
 
 const TSLanguage *tree_sitter_c(void);
 const TSLanguage *tree_sitter_zig(void);
+const TSLanguage *tree_sitter_markdown(void);
+const TSLanguage *tree_sitter_markdown_inline(void);

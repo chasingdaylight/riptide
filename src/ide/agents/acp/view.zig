@@ -27,6 +27,7 @@ const attachments = @import("attachments.zig");
 const logins = @import("logins.zig");
 const options = @import("options.zig");
 const heading_mod = @import("heading.zig");
+const markdown_row = @import("markdown_row.zig");
 const parts = @import("view_parts.zig");
 const prompt_mod = @import("prompt.zig");
 const terminals = @import("terminals.zig");
@@ -96,7 +97,15 @@ pub fn build(ctx: Context) core.Error!void {
     var spare: Diffs = .init(arena);
     const diffs = if (t) |x| &x.diffs else &spare;
     const terms = if (conn) |c| try terminals.shown(arena, fr, c) else &.{};
-    const rows = try rows_mod.build(arena, conn, diffs, .{ .ctx = &wrap_ctx, .func = wrapLine }, .{
+    var fonts: markdown_row.Fonts = .{ .s = s, .fr = fr };
+    const rows = try rows_mod.build(arena, conn, diffs, .{
+        .ctx = &wrap_ctx,
+        .func = wrapLine,
+        .texts = if (t) |x| &x.texts else null,
+        .look = fonts.look(),
+        .measure = fonts.measure(wrap_ctx.max),
+        .colorer = fonts.colorer(),
+    }, .{
         .agents = names.items,
         .last = if (again.last(fr, ctx.tab)) |l| l.title else null,
         .failed = if (t) |x| x.failed else "",
@@ -248,7 +257,7 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
     _ = try s.setNext(.child_layout_axis, .x);
     const clickable = switch (r) {
         .location, .command => true,
-        .text => |x| x.fold,
+        .md => |x| x.fold,
         else => false,
     };
     // the prompt's key keeps its editing as rows come above it
@@ -298,11 +307,19 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
         },
         .gap, .diff_line => {},
         .text => |x| {
-            if (x.code) _ = try s.setNext(.font, fr.fonts.code);
-            if (x.role != .agent) _ = try s.setNextTag("weak");
-            const shown = if (x.role == .user) try arena.print("> {s}", .{x.line}) else if (x.fold) try arena.print("{s} ...", .{x.line}) else x.line;
-            try fill(s, shown);
-            if (x.fold and s.signalFromBox(box).clicked()) out.action = .{ .unfold = x.message };
+            _ = try s.setNextTag("weak");
+            try fill(s, try arena.print("> {s}", .{x}));
+        },
+        .md => |x| {
+            try markdown_row.line(fr, s, x.line, x.thought != null);
+            if (x.fold) {
+                _ = try s.setNext(.pref_width, .textDim(1, 1));
+                _ = try s.setNextTag("weak");
+                _ = try widgets.label(s, "...");
+                if (s.signalFromBox(box).clicked()) if (x.thought) |m| {
+                    out.action = .{ .unfold = m };
+                };
+            }
         },
         .tool => |k| if (conn) |c| {
             const t = &c.session.tools.items[k];
@@ -383,10 +400,6 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
             if (file) |f| if (try button(s, "Open", "agent_plan", tab, k)) {
                 out.action = .{ .open = .{ .path = try arena.dupe(u8, f), .line = 1 } };
             };
-        },
-        .plan_text => |x| {
-            if (x.code) _ = try s.setNext(.font, fr.fonts.code);
-            try fill(s, x.line);
         },
         .said => |k| if (conn) |c| {
             const n = c.session.notices.items[k].value;

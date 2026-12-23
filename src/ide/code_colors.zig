@@ -83,10 +83,15 @@ fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range)
     if (!try updated(s, &d.buf)) return &.{};
     const q = (try d.queries.get(s.language, .highlights)) orelse return &.{};
     const caps = try s.captures(arena, &d.buf, q, range);
+    return painted(arena, s.language, q, caps, range);
+}
+
+/// The colors of `caps`, the captures of `q` in `range`.
+fn painted(arena: Allocator, language: syntax.Language, q: *const syntax.Query, caps: []const syntax.Syntax.Capture, range: Range) Allocator.Error![]const Span {
     const n: usize = @intCast(range.len());
     const paint = try arena.alloc(?CodeColor, n);
     @memset(paint, null);
-    const first_wins = s.language == .c;
+    const first_wins = language == .c;
     var last: Range = .{ .min = 1, .max = 0 };
     var last_painted = false;
     for (caps) |c| {
@@ -101,6 +106,22 @@ fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range)
         last_painted = true;
     }
     return editor.fromPaint(arena, range.min, paint);
+}
+
+/// The colors of `code`, in the language a Markdown fence names; none for
+/// one RIPTIDE has no grammar of.
+pub fn ofText(arena: Allocator, queries: *syntax.Queries, name: []const u8, code: []const u8) Allocator.Error![]const Span {
+    // a fence names a language as its files' extension does
+    const language = syntax.Language.fromPath(try std.mem.concat(arena, u8, &.{ "x.", name })) orelse return &.{};
+    const q = (try queries.get(language, .highlights)) orelse return &.{};
+    var buf: text.Buffer = try .initText(arena, code);
+    defer buf.deinit();
+    var s = syntax.Syntax.init(language) catch return &.{};
+    defer s.deinit();
+    s.async_min_bytes = std.math.maxInt(u64);
+    if (!try updated(&s, &buf)) return &.{};
+    const all: Range = .{ .min = 0, .max = buf.len() };
+    return painted(arena, language, q, try s.captures(arena, &buf, q, all), all);
 }
 
 /// The editor's folder of `d`; null without a grammar. C's folds query is

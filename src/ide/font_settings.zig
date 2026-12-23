@@ -80,6 +80,43 @@ pub const Settings = struct {
 /// The fonts opened, and the one named that could not be, if any.
 pub const Opened = struct { main: fnt.Tag, code: fnt.Tag, failed: ?[]const u8 };
 
+/// The other faces of the main font (#524), each null where it has none.
+pub const Faces = struct { strong: ?fnt.Tag = null, emphasis: ?fnt.Tag = null, strong_emphasis: ?fnt.Tag = null };
+
+/// The faces of the font `main`, by the names Windows' own fonts give
+/// their files beside the regular one's (`b`, `bd`), or fonts named by
+/// style (`-Bold`).
+pub fn faces(arena: Allocator, cache: *fnt.Cache, io: std.Io, main: fnt.Tag) Allocator.Error!Faces {
+    const path = cache.pathFromTag(main);
+    return .{
+        .strong = try face(arena, cache, io, path, &.{ "b", "bd", "-Bold" }),
+        .emphasis = try face(arena, cache, io, path, &.{ "i", "-Italic" }),
+        .strong_emphasis = try face(arena, cache, io, path, &.{ "z", "bi", "-BoldItalic" }),
+    };
+}
+
+fn face(arena: Allocator, cache: *fnt.Cache, io: std.Io, main: []const u8, suffixes: []const []const u8) Allocator.Error!?fnt.Tag {
+    for (suffixes) |x| {
+        const path = try faceFile(arena, main, x) orelse continue;
+        std.Io.Dir.cwd().access(io, path, .{}) catch continue;
+        return cache.tagFromPath(io, path) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => continue,
+        };
+    }
+    return null;
+}
+
+/// The file a face with `suffix` would have beside `main`, the regular one.
+pub fn faceFile(arena: Allocator, main: []const u8, suffix: []const u8) Allocator.Error!?[]const u8 {
+    const ext = std.Io.Dir.path.extension(main);
+    const stem = main[0 .. main.len - ext.len];
+    if (stem.len == 0) return null;
+    const named = std.ascii.endsWithIgnoreCase(stem, "-Regular");
+    if (named != (suffix[0] == '-')) return null;
+    return try std.mem.concat(arena, u8, &.{ stem[0 .. stem.len - if (named) "-Regular".len else 0], suffix, ext });
+}
+
 fn orNull(s: []const u8) ?[]const u8 {
     return if (s.len == 0) null else s;
 }

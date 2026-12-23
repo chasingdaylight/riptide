@@ -13,6 +13,7 @@ const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
 const Profiles = @import("Profiles.zig");
 const files = @import("files.zig");
+const markdown = @import("markdown.zig");
 const again = @import("again.zig");
 const attachments = @import("attachments.zig");
 const logins = @import("logins.zig");
@@ -34,6 +35,8 @@ pub const Tab = struct {
     failed: []u8 = "",
     /// The diffs its view shows.
     diffs: Diffs,
+    /// The lines of its messages' Markdown (#524).
+    texts: markdown.Cache,
     /// What its next prompt carries besides its text (#539).
     attachments: attachments.List,
 };
@@ -58,6 +61,7 @@ pub fn deinit(self: *Agents) void {
     for (self.tabs.items) |*t| {
         self.freeTab(null, t);
         t.diffs.deinit();
+        t.texts.deinit();
         t.attachments.deinit();
     }
     self.tabs.deinit(self.gpa);
@@ -85,6 +89,8 @@ fn freeTab(self: *Agents, fr: ?*Frame, t: *Tab) void {
     t.failed = "";
     t.diffs.deinit();
     t.diffs = .init(self.gpa);
+    t.texts.deinit();
+    t.texts = .init(self.gpa);
 }
 
 /// The agent of the Agent tab `tab`, if one runs or ran there.
@@ -96,7 +102,7 @@ pub fn of(self: *const Agents, tab: u64) ?*Tab {
 /// The agent of the Agent tab `tab`, made if there is none yet.
 pub fn entry(self: *Agents, tab: u64) Allocator.Error!*Tab {
     if (self.of(tab)) |t| return t;
-    try self.tabs.append(self.gpa, .{ .tab = tab, .diffs = .init(self.gpa), .attachments = .init(self.gpa) });
+    try self.tabs.append(self.gpa, .{ .tab = tab, .diffs = .init(self.gpa), .texts = .init(self.gpa), .attachments = .init(self.gpa) });
     return &self.tabs.items[self.tabs.items.len - 1];
 }
 
@@ -160,6 +166,7 @@ pub fn poll(self: *Agents, fr: *Frame, arena: Allocator) Allocator.Error!bool {
         if (fr.tree.tabFromId(t.tab) == null) {
             self.freeTab(fr, t);
             t.diffs.deinit();
+            t.texts.deinit();
             t.attachments.deinit();
             _ = self.tabs.swapRemove(i);
             changed = true;
