@@ -34,6 +34,7 @@ test {
     _ = @import("_test/focus_panel.zig");
     _ = @import("_test/user_file.zig");
     _ = @import("_test/symbol_settings.zig");
+    _ = @import("_test/renderer_setting.zig");
     _ = @import("_test/themes.zig");
     _ = @import("_test/project_theme.zig");
     _ = @import("_test/tab_settings.zig");
