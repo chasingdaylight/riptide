@@ -127,6 +127,7 @@ fn msys2Env(arena: Allocator, args: []const []const u8) Allocator.Error![]const 
         };
         whole_path = whole_path or std.ascii.eqlIgnoreCase(name, "full-path") or std.ascii.eqlIgnoreCase(name, "use-full-path");
     }
+    // cspell:ignore MSYSTEM CHERE
     try out.append(arena, .{ .name = "MSYSTEM", .value = system });
     try out.append(arena, .{ .name = "CHERE_INVOKING", .value = "1" });
     if (whole_path) try out.append(arena, .{ .name = "MSYS2_PATH_TYPE", .value = "inherit" });
