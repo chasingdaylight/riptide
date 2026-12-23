@@ -2,6 +2,7 @@
 //! (`debug.disasm.Cache`) and each tab's text as a read-only buffer for
 //! the editor, made again when its disassembly changes; a tab not built
 //! for `evict_after` frames lets its buffer go.
+// cspell:ignore Wyhash
 
 const std = @import("std");
 const rstd = @import("rstd");

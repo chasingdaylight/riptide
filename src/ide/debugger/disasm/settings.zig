@@ -2,6 +2,7 @@
 //! `disasm` schema (`src/raddbg/raddbg.mdesk`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools; and their
 //! rows in the tab's settings. Its `arch` is x64 alone here.
+// cspell:ignore dasm
 
 const std = @import("std");
 const debug = @import("../../../debug/__root__.zig");
