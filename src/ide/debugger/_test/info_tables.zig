@@ -12,7 +12,7 @@ const harness = @import("../../../ui/core/_test/harness.zig");
 const info_tables = @import("../info_tables.zig");
 const table = @import("../watch/table.zig");
 const views = @import("../watch/views.zig");
-const watch_rows = @import("watch_rows.zig");
+const watch_rows = @import("../watch/text_rows.zig");
 
 const testing = std.testing;
 const module_base: u64 = 0x140000000;

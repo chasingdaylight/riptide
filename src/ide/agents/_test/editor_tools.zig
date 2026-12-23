@@ -7,7 +7,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const frame_test = @import("../../_test/frame.zig");
 const file_edits = @import("../../file_edits.zig");
-const tools = @import("../tools.zig");
+const calls = @import("call.zig");
 const Frame = @import("../../Frame.zig");
 
 const testing = std.testing;
@@ -15,18 +15,8 @@ const Allocator = std.mem.Allocator;
 const Fixture = frame_test.Fixture;
 const Value = std.json.Value;
 const Problem = @import("../../problems.zig").Problem;
-
-/// The tool `name`'s answer, read as JSON.
-fn call(f: *Fixture, a: Allocator, name: []const u8, args: ?[]const u8) !Value {
-    const arguments: ?Value = if (args) |text| try std.json.parseFromSliceLeaky(Value, a, text, .{}) else null;
-    const ans = try tools.answer(&f.frame, a, .{ .id = .{ .number = 1 }, .name = name, .arguments = arguments });
-    if (ans.is_error) return error.ToolFailed;
-    return std.json.parseFromSliceLeaky(Value, a, ans.text, .{});
-}
-
-fn get(v: Value, name: []const u8) !Value {
-    return rstd.mcp.Server.field(v, name) orelse error.Missing;
-}
+const call = calls.call;
+const get = calls.get;
 
 test "ide agent editor tools: the open files, and the focused one's selections in characters" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);

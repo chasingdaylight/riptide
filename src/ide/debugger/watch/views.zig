@@ -55,7 +55,7 @@ pub fn frameOf(ctx: Context) ?*Frame {
 /// frame selected, and the project's watches.
 pub fn inputOf(fr: *Frame) Evaluator.Input {
     const dbg = &fr.debugger;
-    var in: Evaluator.Input = .{ .entity_engine = if (dbg.engine) |*e| e else null };
+    var in: Evaluator.Input = .{ .entity_engine = if (dbg.engine) |*e| e else null, .entities = dbg.entities };
     if (fr.projects.current) |*p| {
         const d = &p.settings.debugging;
         in.watches = d.watches.items;
