@@ -65,6 +65,7 @@ test {
     _ = @import("_test/line_commands.zig");
     _ = @import("_test/cursor_commands.zig");
     _ = @import("_test/undo_tree.zig");
+    _ = @import("_test/linked_undo.zig");
     _ = @import("_test/whitespace.zig");
     _ = @import("_test/changes.zig");
     _ = @import("_test/cursors.zig");
