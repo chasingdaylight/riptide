@@ -326,3 +326,17 @@ test "ide terminal view: New Agent Terminal opens the one agent's tab, which is 
 fn agentTerminalEnabled(f: *Fixture) bool {
     return Availability.of(availability.of(&f.frame), "new_agent_terminal").enabled;
 }
+
+test "ide terminal view: an agent's tab is the last agent's from its start, focused or not (#485)" {
+    var fake: Fake = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.terminals.starter = .{ .ctx = &fake, .start = Fake.start };
+    _ = try f.frame.terminals.open(77, .{ .columns = 10, .rows = 2 }, .{ .command = "shell.exe" });
+    try testing.expectEqual(@as(u64, 0), f.frame.terminals.agent_tab);
+    const s = try f.frame.terminals.open(78, .{ .columns = 10, .rows = 2 }, .{ .command = "claude.exe", .agent = .claude });
+    try testing.expectEqual(@as(u64, 78), f.frame.terminals.agent_tab);
+    try testing.expect(f.frame.terminals.lastAgent() == s);
+}
