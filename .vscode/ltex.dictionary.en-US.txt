@@ -243,3 +243,6 @@ Bjoern
 Hoehrmann
 
 commctrl
+ConDrv
+nupkg
+winconpty
