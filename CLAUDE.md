@@ -53,6 +53,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 
 - Never write a redirect that can create a `nul` file: `/dev/null` in Bash, `$null` in PowerShell.
 - Kill only processes you started, matched by their own command line.
+- `zig build` writes `compile_commands.json` for clangd (`zig build compile-commands` alone; `build/compile_commands.zig`; not committed). A C file added to the build is added to it too: `commands.addModule` with its module, or `commands.add`.
 
 ## Checks before a pull request
 

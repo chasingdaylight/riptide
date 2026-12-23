@@ -3,11 +3,13 @@
 
 const std = @import("std");
 
+const CompileCommands = @import("compile_commands.zig");
+
 const c_flags: []const []const u8 = &.{"-std=c11"};
 
 /// The module "tree_sitter": Zig's translation of tree-sitter's API and the
 /// grammars' entry points (build/tree_sitter.h), with the library linked
-pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
+pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, commands: CompileCommands) *std.Build.Module {
     const runtime = b.dependency("tree_sitter", .{});
     const lib_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
     lib_mod.addCSourceFile(.{ .file = runtime.path("lib/src/lib.c"), .flags = c_flags });
@@ -21,10 +23,12 @@ pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
         // neither grammar has an external scanner (src/scanner.c)
         lib_mod.addCSourceFile(.{ .file = grammar.path("src/parser.c"), .flags = c_flags });
     }
+    commands.addModule(lib_mod);
     const lib = b.addLibrary(.{ .name = "tree-sitter", .root_module = lib_mod });
 
     const api = b.addTranslateC(.{ .root_source_file = b.path("build/tree_sitter.h"), .target = target, .optimize = optimize });
     api.addIncludePath(runtime.path("lib/include"));
+    commands.add(.{ .files = &.{api.source}, .flags = c_flags, .include_dirs = api.include_dirs.items });
     const mod = api.createModule();
     mod.linkLibrary(lib);
     return mod;
