@@ -31,7 +31,7 @@ const entities = [_]snapshot.Entity{
     .{ .schema = .process, .handle = proc, .process = proc, .os_id = 4242, .name = "C:\\work\\main.exe" },
     .{ .schema = .thread, .handle = main_thread, .process = proc, .os_id = 100, .name = "main_thread" },
     .{ .schema = .thread, .handle = worker, .process = proc, .os_id = 101, .name = "", .frozen = true },
-    .{ .schema = .module, .handle = exe, .process = proc, .name = "C:\\work\\main.exe", .dbg_path = "C:\\work\\main.pdb", .vaddr_range = .{ 0x140000000, 0x140010000 } },
+    .{ .schema = .module, .handle = exe, .process = proc, .name = "C:\\work\\main.exe", .dbg_path = "C:\\work\\main.pdb", .vaddr_range = .{ 0x140000000, 0x140010000 }, .dbg_state = .loaded },
 };
 
 test "ide debugger lists: threads, processes and modules from the engine's entities" {
@@ -66,7 +66,7 @@ test "ide debugger lists: threads, processes and modules from the engine's entit
 
     const modules = try watch_rows.of(c, a, &view, &ev.rules, "query:modules");
     try testing.expectEqual(@as(usize, 1), modules.len);
-    try testing.expectEqualStrings("main.exe", modules[0].expr);
+    try testing.expectEqualStrings("main.exe  main.pdb", modules[0].expr);
 
     // a module's members, expanded: its files as text and its range
     var module_view: eval.viz.View = .init(testing.allocator);
@@ -83,6 +83,40 @@ test "ide debugger lists: threads, processes and modules from the engine's entit
     var process_view: eval.viz.View = .init(testing.allocator);
     defer process_view.deinit();
     try testing.expectEqual(@as(usize, 2), (try watch_rows.of(c, a, &process_view, &ev.rules, "query:processes[0].threads")).len);
+}
+
+test "ide debugger lists: a module's title says how its debug info stands" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var m = entities[3];
+    m.dbg_state = .loading;
+    try testing.expectEqualStrings("main.exe  Loading debug info", try titles.entityPlain(a, null, &m));
+    m.dbg_state = .missing;
+    try testing.expectEqualStrings("main.exe  Debug info not found", try titles.entityPlain(a, null, &m));
+    // a module whose debug info is in its own file names no other
+    m.dbg_state = .loaded;
+    m.dbg_path = m.name;
+    try testing.expectEqualStrings("main.exe", try titles.entityPlain(a, null, &m));
+}
+
+test "ide debugger lists: a thread that is not the selected one has its call stack in its title" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var ev: Evaluator = .init(testing.allocator);
+    defer ev.deinit();
+    var regs = std.mem.zeroes(frames.RegBlock);
+    regs.rip = 0x140001000;
+    _ = try ev.scope(1, .{ .thread = main_thread, .process = proc, .regs = regs, .entities = &entities });
+    // as the engine's unwinding would give it, innermost first
+    const stack = [_]Evaluator.Frame{
+        .{ .ip = 0x7ff800001000, .inline_depth = 0, .module = "ntdll.dll" },
+        .{ .ip = 0x140002000, .inline_depth = 0, .module = "main.exe", .procedure = "work" },
+        .{ .ip = 0x140003000, .inline_depth = 0, .module = "main.exe", .procedure = "worker_main" },
+    };
+    try ev.thread_stacks.append(ev.arena.allocator(), .{ .thread = worker, .frames = &stack });
+    try testing.expectEqualStrings("unnamed worker_main > work > ???", try titles.entityPlain(a, &ev, &entities[2]));
 }
 
 /// The kinds of `got`, in order, are `want`.

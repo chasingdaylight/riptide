@@ -7,8 +7,9 @@
 //! opens. Ported from
 //! `RD_VIEW_UI_FUNCTION_DEF(memory)` (`src/raddbg/raddbg_views.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
-//! its rows in a scroll list, without the reference's rich hover, the
-//! menu of its right click and the commands that center the cursor.
+//! its rows in a scroll list, without the reference's rich hover and the
+//! commands that center the cursor. Ctrl with the wheel zooms, and a
+//! right click opens the view's settings.
 // cspell:ignore vaddr
 
 const std = @import("std");
@@ -246,6 +247,9 @@ pub fn build(ctx: Context) core.Error!void {
     _ = try s.setNext(.child_layout_axis, .y);
     const rows_box = try s.buildBoxFromString(flag.clickable, "###row_container");
     const sig = s.signalFromBox(rows_box);
+    if (sig.hovering()) if (zoomFromWheel(s, set.zoom)) |z| try ctx.setSetting("zoom", try a.print("{d:.1}", .{z}));
+    // a right click opens the view's settings, as the reference's lister of them
+    if (sig.rightClicked()) try fr.panel_frame.push(.tab_settings, .{ .panel = ctx.tab.panel.id, .tab = ctx.tab.id, .ui_key = rows_box.key });
     var hover: ?u64 = null;
     // a press where it was, though the mouse may have moved on since
     const at = if (sig.pressed()) s.dragStartMouse() else s.mouse;
@@ -254,7 +258,7 @@ pub fn build(ctx: Context) core.Error!void {
         st.addr_editing = false;
         try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
     }
-    if (sig.dragging()) if (hover) |h| {
+    if (sig.dragging() or sig.rightClicked()) if (hover) |h| {
         st.cur.cursor = std.math.clamp(h, view.min, last);
         if (sig.pressed()) st.cur.mark = st.cur.cursor;
     };
@@ -291,6 +295,24 @@ pub fn build(ctx: Context) core.Error!void {
     st.last_view = view;
     st.last_columns = cols;
     st.inited = true;
+}
+
+/// The zoom after Ctrl with the wheel, a tenth a notch within [0.5, 2],
+/// those events eaten; null where there were none ("ctrl+scroll -> change
+/// font size").
+pub fn zoomFromWheel(s: *core.State, zoom: f32) ?f32 {
+    var z = zoom;
+    var any = false;
+    var it: ?*core.EventNode = null;
+    while (s.nextEvent(it)) |n| {
+        it = n;
+        const ev = &n.v;
+        if (ev.kind != .scroll or ev.modifiers & core.wm.modifier.ctrl == 0) continue;
+        s.eatEvent(n);
+        any = true;
+        if (ev.delta_2f32.y < 0) z += 0.1 else if (ev.delta_2f32.y > 0) z -= 0.1;
+    }
+    return if (any) std.math.clamp(z, 0.5, 2) else null;
 }
 
 /// The cursor and the mark kept in the view, where they moved.

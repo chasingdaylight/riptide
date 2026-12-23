@@ -1,11 +1,14 @@
 //! A Memory tab's settings, with the defaults and ranges of the reference's
 //! `memory` schema (`src/raddbg/raddbg.mdesk`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The cursor
-//! and the mark are kept there too, as the reference keeps them.
+//! and the mark are kept there too, as the reference keeps them; its
+//! switches are rows of the tab's settings.
 
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");
 
+const core = ui.core;
+const Context = ui.panels.View.Context;
 const Tab = ui.panels.Panel.Tab;
 
 pub const Settings = struct {
@@ -59,4 +62,30 @@ pub fn of(tab: *const Tab) Settings {
     if (tab.setting("mark")) |v| s.mark = parseAddress(v);
     if (tab.setting("zoom")) |v| s.zoom = std.math.clamp(std.fmt.parseFloat(f32, v) catch 1, 0.5, 2);
     return s;
+}
+
+const Flag = struct { name: []const u8, label: []const u8, default: bool };
+
+/// The switches of the schema, by its display names.
+const flags = [_]Flag{
+    .{ .name = "track_mark_to_cursor", .label = "Track Mark To Cursor", .default = true },
+    .{ .name = "allow_mutation", .label = "Allow Mutation", .default = true },
+    .{ .name = "auto_columns", .label = "Automatically Size Columns", .default = false },
+    .{ .name = "peek_as_unsigned", .label = "Peek As Unsigned", .default = true },
+    .{ .name = "peek_as_signed", .label = "Peek As Signed", .default = true },
+    .{ .name = "peek_as_float", .label = "Peek As Float", .default = true },
+};
+
+/// The rows of the tab's settings: a switch for each.
+pub const rows: ui.panels.View.Settings = .{ .rows = flags.len, .build = build };
+
+fn build(ctx: Context) core.Error!void {
+    const s = ctx.ui;
+    for (flags) |f| {
+        try ui.panels.TabSettings.rowBegin(s, f.label);
+        defer _ = s.rowEnd();
+        const on = flag(ctx.tab, f.name, f.default);
+        const sig = try ui.widgets.toggleSwitch(s, on, try s.buildArena().print("###{s}", .{f.name}));
+        if (sig.pressed()) try ctx.setSetting(f.name, if (on) "0" else "1");
+    }
 }
