@@ -1,0 +1,56 @@
+//! Tests: a terminal row's text in pieces, a wide character and one with
+//! marks each drawn alone in its cells.
+
+const std = @import("std");
+const rstd = @import("rstd");
+const RowDraw = @import("../RowDraw.zig");
+const core = @import("../../../ui/core/__root__.zig");
+
+const testing = std.testing;
+const vt = rstd.vt;
+
+fn rowOf(cells: []const vt.Cell) RowDraw {
+    const white: core.RGBAf32 = .{ .r = 1, .g = 1, .b = 1, .a = 1 };
+    return .{
+        .cells = cells,
+        .char_w = 8,
+        .pad = 0,
+        .colors = .{ .fg = white, .bg = white, .cursor = white, .selection = white, .basic = @splat(white) },
+        .cursor = null,
+        .shape = .block,
+        .focused = false,
+        .selected = null,
+    };
+}
+
+fn text(p: RowDraw.Piece) []const u8 {
+    return p.fstrs.items.items[0].string;
+}
+
+test "ide terminal row: wide characters and marks are pieces of their own" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var screen = try vt.Screen.init(testing.allocator, 8, 1, 0);
+    defer screen.deinit();
+    // a, a CJK ideograph, e and a combining acute, a variation selector after b
+    screen.feed("a\xe4\xb8\x80e\xcc\x81b\xef\xb8\x8ecd");
+    const row = rowOf(screen.row(0));
+    const params: rstd.rgl.drawlist.FStrParams = .{ .font = @fromBackingInt(0), .color = row.colors.fg, .size = 10 };
+    const pieces = try row.pieces(a, params);
+    try testing.expectEqual(@as(usize, 5), pieces.len);
+    const want = [_]struct { usize, []const u8, []const u8 }{
+        .{ 1, "a", "" },
+        .{ 2, "\xe4\xb8\x80", "" },
+        // the mark is drawn over its character (`RowDraw.Marks`)
+        .{ 1, "e", "\xcc\x81" },
+        // the selector draws nothing
+        .{ 1, "b", "" },
+        .{ 3, "cd ", "" },
+    };
+    for (want, pieces) |w, p| {
+        try testing.expectEqual(w[0], p.cells);
+        try testing.expectEqualStrings(w[1], text(p));
+        try testing.expectEqualStrings(w[2], p.marks);
+    }
+}
