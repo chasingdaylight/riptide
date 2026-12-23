@@ -52,21 +52,14 @@ pub fn lookup(e: *Engine, arena: Allocator, process: Handle, vaddr: u64) Allocat
 /// into; null for the innermost that has a line. A module without debug
 /// info gives its name alone.
 pub fn lookupIn(e: *Engine, arena: Allocator, process: Handle, vaddr: u64, inner: ?usize) Allocator.Error!Lookup {
-    const key, const base, const module = blk: {
-        const store = e.ctrl.lockEntities();
-        defer e.ctrl.unlockEntities();
-        const p = store.fromHandle(process) orelse return .none;
-        const m = p.moduleFromVaddr(vaddr) orelse return .none;
-        const name = try arena.dupe(u8, std.Io.Dir.path.basename(m.string));
-        break :blk .{ try e.ctrl.dbgiKeyFromModule(m), m.vaddr_range.min, name };
-    };
-    if (key.isZero()) return .{ .found = .{ .module = module } };
+    const mod = try moduleOf(e, arena, process, vaddr) orelse return .none;
+    if (mod.key.isZero()) return .{ .found = .{ .module = mod.name } };
     var access: artifact.Access = .init(e.ctrl.gpa);
     defer access.close(e.ctrl.io);
-    const r = try e.di.rdiFromKey(&access, key, true, 0) orelse return .pending;
-    const voff = vaddr - base;
+    const r = try e.di.rdiFromKey(&access, mod.key, true, 0) orelse return .pending;
+    const voff = vaddr - mod.base;
     const at = lineIn(r, voff, inner);
-    var out: Place = .{ .module = module, .procedure = try arena.dupe(u8, at.name) };
+    var out: Place = .{ .module = mod.name, .procedure = try arena.dupe(u8, at.name) };
     if (at.line.line_num != 0) {
         const file = r.sourceFileFromLine(at.line);
         const named = try rdi.local.pathFromPathNodeIdx(arena, r, file.file_path_node_idx);
@@ -74,6 +67,24 @@ pub fn lookupIn(e: *Engine, arena: Allocator, process: Handle, vaddr: u64, inner
         out.line = at.line.line_num;
     }
     return .{ .found = out };
+}
+
+pub const Module = struct {
+    /// Its file's name, in the arena.
+    name: []const u8,
+    base: u64,
+    /// Its debug info's key; zero for none.
+    key: debug.info.Key,
+};
+
+/// The module of `process` that `vaddr` is in.
+pub fn moduleOf(e: *Engine, arena: Allocator, process: Handle, vaddr: u64) Allocator.Error!?Module {
+    const store = e.ctrl.lockEntities();
+    defer e.ctrl.unlockEntities();
+    const p = store.fromHandle(process) orelse return null;
+    const m = p.moduleFromVaddr(vaddr) orelse return null;
+    const name = try arena.dupe(u8, std.Io.Dir.path.basename(m.string));
+    return .{ .name = name, .base = m.vaddr_range.min, .key = try e.ctrl.dbgiKeyFromModule(m) };
 }
 
 const At = struct { line: rdi.format.Line, name: []const u8 };

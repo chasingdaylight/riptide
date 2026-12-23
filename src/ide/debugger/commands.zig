@@ -13,6 +13,7 @@ const debug = @import("../../debug/__root__.zig");
 const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const unsaved = @import("../unsaved.zig");
+const disasm_view = @import("disasm/view.zig");
 const Debugger = @import("Debugger.zig");
 const stepping = @import("stepping.zig");
 const target_commands = @import("target_commands.zig");
@@ -261,10 +262,17 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         d.place_new = false;
         const s = d.stopped orelse return;
         const pl = s.place orelse return;
-        try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ pl.file, pl.line }) });
+        // a Disassembly tab with the focus keeps its panel (`prefer_disasm`)
+        if (!d.prefer_disasm or !disasmFocused(fr)) try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ pl.file, pl.line }) });
         if (!d.place_quiet) fr.setStatus(try arena.print("{s} at {s}:{d}", .{ stopWhy(d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));
         d.place_quiet = false;
     }
+}
+
+/// Whether the focused panel shows a Disassembly tab.
+fn disasmFocused(fr: *const Frame) bool {
+    const t = fr.tree.focused.selected_tab orelse return false;
+    return std.mem.eql(u8, t.view, disasm_view.name);
 }
 
 /// A stop at breakpoint `id` (its number from 1) counted, as the

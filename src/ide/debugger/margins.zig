@@ -13,6 +13,7 @@ const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
+const Debugger = @import("Debugger.zig");
 const Frame = @import("../Frame.zig");
 const place_mod = @import("place.zig");
 const snapshot = @import("snapshot.zig");
@@ -48,12 +49,19 @@ pub fn marks(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]c
 }
 
 /// A thread's mark ID: its handle.
-fn threadId(h: Handle) u64 {
+pub fn threadId(h: Handle) u64 {
     return @as(u64, h.gen) << 32 | h.index;
 }
 
-fn handleOf(id: u64) Handle {
+pub fn handleOf(id: u64) Handle {
     return .{ .gen = @intCast(id >> 32), .index = @intCast(id & 0xffff_ffff) };
+}
+
+/// Whether the last stop was a halt, a trap or an exception, which colors
+/// the selected thread's mark.
+pub fn badStop(d: *const Debugger) bool {
+    const why = if (d.last_stop) |e| e.cause else .null;
+    return why == .interrupted_by_exception or why == .interrupted_by_trap or why == .interrupted_by_halt;
 }
 
 /// Whether `pl` is a line of the file `here`, not marked yet in `out`.
@@ -69,8 +77,7 @@ fn newLine(arena: Allocator, out: *const std.ArrayList(Mark), pl: Place, here: [
 fn selectedThread(fr: *Frame, arena: Allocator, here: []const u8, out: *std.ArrayList(Mark)) Allocator.Error!void {
     const d = &fr.debugger;
     const s = d.stopped orelse return;
-    const why = if (d.last_stop) |e| e.cause else .null;
-    const bad = why == .interrupted_by_exception or why == .interrupted_by_trap or why == .interrupted_by_halt;
+    const bad = badStop(d);
     const id = threadId(s.thread);
     const stack = &d.stack;
     const sel = stack.selectedRow() orelse {
@@ -138,7 +145,7 @@ pub fn clicked(fr: *Frame, arena: Allocator, path: []const u8, click: Click, sho
 }
 
 /// `enable_cfg` or `disable_cfg` on breakpoint `id` (its number from 1).
-fn enable(fr: *Frame, id: u64, on: bool) Allocator.Error!void {
+pub fn enable(fr: *Frame, id: u64, on: bool) Allocator.Error!void {
     const io = fr.io orelse return;
     if (id == 0) return;
     const p = try fr.projects.get(io);
@@ -150,7 +157,7 @@ fn enable(fr: *Frame, id: u64, on: bool) Allocator.Error!void {
 }
 
 /// Selects the thread `h`, in the process it is in.
-fn selectThread(fr: *Frame, h: Handle) Allocator.Error!void {
+pub fn selectThread(fr: *Frame, h: Handle) Allocator.Error!void {
     const e = if (fr.debugger.engine) |*e| e else return;
     const process = blk: {
         const store = e.ctrl.lockEntities();

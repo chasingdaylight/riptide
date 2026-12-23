@@ -15,6 +15,7 @@ const Engine = @import("Engine.zig");
 const frames = @import("frames.zig");
 const place_mod = @import("place.zig");
 const stepping = @import("stepping.zig");
+const DisasmStore = @import("disasm/Store.zig");
 const Tables = @import("watch/Tables.zig");
 
 const Allocator = std.mem.Allocator;
@@ -102,6 +103,8 @@ launch_error: std.ArrayList(u8) = .empty,
 /// for the selected thread alone, until the next stop.
 run_to_file: std.ArrayList(u8) = .empty,
 run_to_line: u32 = 0,
+/// Or the address the run goes to, from the Disassembly view; 0 for none.
+run_to_vaddr: u64 = 0,
 /// A launch waits for the build to end well; `launch_into` stops it at
 /// the entry point, for Step Into and Step Over.
 launch_after_build: bool = false,
@@ -116,9 +119,11 @@ step_retries: u8 = 0,
 prefer_disasm: bool = false,
 /// What the last command that could not run says, for the window to show.
 user_error: ?[]const u8 = null,
+/// The Disassembly tabs' disassemblies and text.
+disasm: DisasmStore,
 
 pub fn init(gpa: Allocator) Debugger {
-    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa) };
+    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa), .disasm = .init(gpa) };
 }
 
 pub fn deinit(self: *Debugger) void {
@@ -134,6 +139,7 @@ pub fn deinit(self: *Debugger) void {
     self.run_to_file.deinit(self.gpa);
     self.last_run_traps.deinit(self.gpa);
     self.deferred.deinit(self.gpa);
+    self.disasm.deinit();
 }
 
 pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
@@ -232,7 +238,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
         if (need_run) {
             self.run_hash = hashBreakpoints(in.breakpoints);
             // kept until sent, which may be after the caller's arena is gone
-            const extra: usize = if (self.run_to_line != 0) 1 else 0;
+            const extra: usize = if (self.run_to_line != 0 or self.run_to_vaddr != 0) 1 else 0;
             const bps = try a.alloc(dbg_engine.Breakpoint, in.breakpoints.len + extra);
             for (bps[0..in.breakpoints.len], in.breakpoints) |*d, b| {
                 d.* = b;
@@ -245,6 +251,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 .flags = .{ .break_selected_thread_only = true },
                 .file_path = try a.dupe(u8, self.run_to_file.items),
                 .line = self.run_to_line,
+                .vaddr_expr = if (self.run_to_vaddr != 0) try a.print("0x{x}", .{self.run_to_vaddr}) else "",
             };
             const thread: dbg_engine.Handle = if (self.stopped) |s| s.thread else .zero;
             const process: dbg_engine.Handle = if (self.stopped) |s| s.process else .zero;
@@ -316,12 +323,22 @@ pub fn setRunTo(self: *Debugger, file: []const u8, line: u32) Allocator.Error!vo
     self.run_to_file.clearRetainingCapacity();
     try self.run_to_file.appendSlice(self.gpa, file);
     self.run_to_line = line;
+    self.run_to_vaddr = 0;
+}
+
+/// `run_to_line` on an address: the next run goes to `vaddr`, with a
+/// breakpoint there for the selected thread alone until the next stop.
+pub fn setRunToAddress(self: *Debugger, vaddr: u64) void {
+    self.run_to_file.clearRetainingCapacity();
+    self.run_to_line = 0;
+    self.run_to_vaddr = vaddr;
 }
 
 /// The run to a line is over.
 fn endRunTo(self: *Debugger) void {
     self.run_to_file.clearRetainingCapacity();
     self.run_to_line = 0;
+    self.run_to_vaddr = 0;
 }
 
 /// `d_halt`: the debuggees stop where they are; nothing without an engine.
