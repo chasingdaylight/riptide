@@ -16,6 +16,7 @@ const module_info = @import("module_info.zig");
 const info = @import("../info/__root__.zig");
 const ops = @import("ops.zig");
 const run = @import("run.zig");
+const step = @import("step.zig");
 const regs = @import("regs.zig");
 const memory = @import("memory.zig");
 
@@ -361,6 +362,7 @@ fn handleMsg(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         .kill_all => try ops.killAll(c, arena, m),
         .detach => try ops.detach(c, arena, m),
         .run => try run.run(c, arena, m),
+        .single_step => try step.singleStep(c, arena, m),
         .set_user_entry_points => {
             _ = c.user_entry_points_arena.reset(.retain_capacity);
             const a = c.user_entry_points_arena.allocator();
@@ -387,6 +389,13 @@ pub fn ipFromThread(c: *Ctrl, thread: Handle) u64 {
     var block: rstd.arch.x64.RegBlock = .{};
     const got = c.dmn.readRegs(thread, &block) catch return 0;
     return if (got) block.rip else 0;
+}
+
+/// `d_sp_from_thread`.
+pub fn spFromThread(c: *Ctrl, thread: Handle) u64 {
+    var block: rstd.arch.x64.RegBlock = .{};
+    const got = c.dmn.readRegs(thread, &block) catch return 0;
+    return if (got) block.rsp else 0;
 }
 
 /// `d_process_write`: `src` written at `vaddr`, from any thread; the

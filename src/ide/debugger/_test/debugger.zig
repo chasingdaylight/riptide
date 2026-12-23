@@ -177,7 +177,7 @@ test "ide debugger: F9 and the margin toggle breakpoints, kept in the project, a
     for (0..3) |_| try f.step();
     const d = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;
     try testing.expect(enabled(&f, "toggle_breakpoint") and enabled(&f, "run"));
-    try testing.expect(!enabled(&f, "kill_all") and !enabled(&f, "halt") and !enabled(&f, "step_into"));
+    try testing.expect(!enabled(&f, "kill_all") and !enabled(&f, "halt") and !enabled(&f, "step_out"));
 
     // F9 at the cursor's line, the second
     try d.buf.setSelections(&.{.at(d.buf.lineStart(1))}, 0);
