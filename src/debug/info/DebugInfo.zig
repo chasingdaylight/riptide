@@ -13,6 +13,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");
 const load = @import("load.zig");
+const symbols_mod = @import("symbols.zig");
 
 const artifact = rstd.artifact;
 const rdi = rstd.rdi;
@@ -33,6 +34,8 @@ pub const Options = struct {
     /// Where an RDI goes when the folder of its PDB cannot be written; the
     /// reference's `%LOCALAPPDATA%\raddbg\rdis`, `defaultRdisDir`.
     rdis_dir: []const u8,
+    /// Where PDBs fetched from symbol servers go; none fetched when empty.
+    symbols_dir: []const u8 = "",
     /// A job object (a `HANDLE`) the converters are put in, or none.
     job: ?*anyopaque = null,
     /// The artifact cache's workers: a conversion holds one while it runs.
@@ -90,6 +93,8 @@ conversion_thread_count: u64 = 0,
 events: std.ArrayList(Event) = .empty,
 /// Strings of `opts`, the cache's own.
 opts_arena: std.heap.ArenaAllocator,
+/// The symbol path and its fetches, where `opts.symbols_dir` names a folder.
+symbols: ?symbols_mod.Symbols = null,
 
 pub const InitError = artifact.Cache.InitError;
 
@@ -104,6 +109,9 @@ pub fn init(gpa: Allocator, io: Io, opts: Options) InitError!*DebugInfo {
     for (converter, opts.converter) |*d, s| d.* = try a.dupe(u8, s);
     di.opts.converter = converter;
     di.opts.rdis_dir = try a.dupe(u8, opts.rdis_dir);
+    di.opts.symbols_dir = try a.dupe(u8, opts.symbols_dir);
+    if (opts.symbols_dir.len != 0) di.symbols = try .init(gpa, io, opts.symbols_dir);
+    errdefer if (di.symbols) |*s| s.deinit();
     if (di.opts.cpu_count == 0) di.opts.cpu_count = std.Thread.getCpuCount() catch 1;
     di.cache = try artifact.Cache.init(gpa, io, .{ .workers = @max(1, opts.workers) });
     return di;
@@ -123,6 +131,7 @@ pub fn deinit(di: *DebugInfo) void {
     di.paths.deinit(di.gpa);
     for (di.events.items) |e| di.gpa.free(e.string);
     di.events.deinit(di.gpa);
+    if (di.symbols) |*s| s.deinit();
     di.opts_arena.deinit();
     di.gpa.destroy(di);
 }

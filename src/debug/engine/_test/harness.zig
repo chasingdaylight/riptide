@@ -40,6 +40,12 @@ pub const Harness = struct {
     seen: std.ArrayList(Event) = .empty,
 
     pub fn init(h: *Harness) !void {
+        return h.initWith(null);
+    }
+
+    /// With `symbols`, the debug-info cache fetches into a folder of the
+    /// test's own from the servers it names, without a proxy.
+    pub fn initWith(h: *Harness, symbols: ?info.symbols.Settings) !void {
         h.arena_state = .init(testing.allocator);
         errdefer h.arena_state.deinit();
         h.tmp = testing.tmpDir(.{});
@@ -56,10 +62,15 @@ pub const Harness = struct {
         h.di = try info.DebugInfo.init(testing.allocator, testing.io, .{
             .converter = &.{build_options.converter_exe},
             .rdis_dir = try h.arena().print(".zig-cache/tmp/{s}/rdis", .{h.tmp.sub_path}),
+            .symbols_dir = if (symbols != null) try h.arena().print(".zig-cache/tmp/{s}/symbols", .{h.tmp.sub_path}) else "",
             .job = h.job.handle,
             .cpu_count = 4,
         });
         errdefer h.di.deinit();
+        if (h.di.symbols) |*s| {
+            s.proxy = .none;
+            if (symbols) |settings| try s.set(settings);
+        }
         h.ctrl = try Ctrl.init(testing.allocator, testing.io, h.di, .{ .debug_info_wait_us = deadline_ms * 1000 });
     }
 

@@ -33,6 +33,7 @@ const git_diffs_mod = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
 const form_resources = @import("form_resources.zig");
 const font_settings_mod = @import("font_settings.zig");
+const symbol_settings = @import("symbol_settings.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
 const new_project_mod = @import("new_project.zig");
@@ -168,6 +169,8 @@ close_answer: ?unsaved.CloseAnswer = null,
 /// The user's theme, and the fonts their file names.
 theme_settings: ui.themes.Settings,
 font_settings: font_settings_mod.Settings,
+/// The symbol path and downloads, which the debugger's engine starts with.
+symbols: symbol_settings.Owned,
 /// Built from `theme_settings` in one of `theme_arenas`; the other holds
 /// the one before, which the last build used.
 theme: core.Theme = .{},
@@ -198,6 +201,8 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     errdefer theme_settings.deinit();
     var fonts_named = if (user) |text| try font_settings_mod.read(gpa, text) else font_settings_mod.Settings{ .gpa = gpa };
     errdefer fonts_named.deinit();
+    var symbols = if (user) |text| try symbol_settings.Owned.read(gpa, text) else symbol_settings.Owned.init(gpa);
+    errdefer symbols.deinit();
     var theme_arenas: [2]std.heap.ArenaAllocator = .{ .init(gpa), .init(gpa) };
     errdefer for (&theme_arenas) |*a| a.deinit();
     const theme = try theme_settings.build(theme_arenas[0].allocator(), null);
@@ -208,6 +213,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.* = .{
         .theme_settings = theme_settings,
         .font_settings = fonts_named,
+        .symbols = symbols,
         .theme = theme,
         .theme_arenas = theme_arenas,
         .fonts = fonts,
@@ -257,6 +263,7 @@ pub fn deinit(self: *Frame) void {
     self.debugger.deinit();
     for (&self.theme_arenas) |*a| a.deinit();
     self.font_settings.deinit();
+    self.symbols.deinit();
     self.theme_settings.deinit();
     self.output.deinit();
     self.assist.deinit();
@@ -638,7 +645,7 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
 }
 
 /// The user file's config text: the layout, the key bindings, the theme,
-/// the fonts and the recent projects.
+/// the fonts, the symbol settings and the recent projects.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -648,9 +655,11 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(theme);
     const fonts = try self.font_settings.write(gpa);
     defer gpa.free(fonts);
+    const symbols = try self.symbols.write(gpa);
+    defer gpa.free(symbols);
     const recent = try self.projects.writeRecent(gpa);
     defer gpa.free(recent);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, recent });
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent });
 }
 
 /// What the lister and binding buttons read and change.

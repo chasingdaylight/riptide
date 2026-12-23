@@ -58,7 +58,14 @@ fn run(di: *DebugInfo, key: Key, gen: u64, cancel: *const Atomic(bool)) Allocato
 
     const kp = (try di.pathFromKey(arena, key)) orelse return;
     const og_path = kp.path;
-    const og = analyze(di.io, og_path);
+    var og = analyze(di.io, og_path);
+    // `og_is_downloading`: a missing file of the symbol cache is fetched first
+    if (og.size == 0) if (di.symbols) |*s| if (try s.wants(og_path)) {
+        di.pushEvent(.download_started, og_path);
+        const got = try s.fetch(og_path, cancel);
+        di.pushEvent(if (got) .download_ended else .download_failed, og_path);
+        if (got) og = analyze(di.io, og_path);
+    };
 
     // the RDI's path: the file itself, beside it, or in the cache folder
     var rdi_path = og_path;

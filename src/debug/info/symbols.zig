@@ -1,0 +1,209 @@
+//! Debug info from symbol servers and symbol folders (#387): a module's
+//! PDB looked up by its name, GUID and age as a symbol path looks it up,
+//! and fetched over HTTP into RIPTIDE's cache folder when a module needs
+//! it. A port of the RAD Debugger's symbol server
+//! (`src/win32/symbol_server/win32_symbol_server.c`:
+//! `smsv_local_debug_info_path_from_key`, `smsv_fill_local_path` and the
+//! requests of `smsv_async_tick`) at d33d0a49 (MIT; Epic Games Tools). Its
+//! servers come from `_NT_SYMBOL_PATH` there and from a setting here, with
+//! folders among them; a fetch runs on the debug-info cache's worker that
+//! needs the file, rather than on an HTTP layer's threads.
+// cspell:ignore msdl
+
+const std = @import("std");
+const rstd = @import("rstd");
+
+const Allocator = std.mem.Allocator;
+const Atomic = std.atomic.Value;
+const Io = std.Io;
+const http = rstd.windows.http;
+
+/// Microsoft's public symbol server, the reference's fallback.
+pub const microsoft = "https://msdl.microsoft.com/download/symbols";
+
+/// What the user's settings say.
+pub const Settings = struct {
+    /// `auto_download_debug_info`: fetch from the servers when a module
+    /// needs it.
+    download: bool = true,
+    /// `symbol_path`: servers (`http://`, `https://`) and folders laid out
+    /// as symbol stores, in the order they are tried.
+    path: []const []const u8 = &.{microsoft},
+};
+
+/// Whether a `symbol_path` entry is a server rather than a folder.
+pub fn isServer(source: []const u8) bool {
+    return std.ascii.startsWithIgnoreCase(source, "http://") or std.ascii.startsWithIgnoreCase(source, "https://");
+}
+
+/// `NAME/ID/NAME`, a PDB's place in a symbol store: its GUID's fields in
+/// upper-case hexadecimal and its age in lower case, as the reference
+/// writes them.
+pub fn storeEntry(arena: Allocator, name: []const u8, guid: [16]u8, age: u64) Allocator.Error![]const u8 {
+    const d1 = std.mem.readInt(u32, guid[0..4], .little);
+    const d2 = std.mem.readInt(u16, guid[4..6], .little);
+    const d3 = std.mem.readInt(u16, guid[6..8], .little);
+    const d4 = guid[8..16];
+    return arena.print("{s}/{X:0>8}{X:0>4}{X:0>4}{X:0>2}{X:0>2}{X:0>2}{X:0>2}{X:0>2}{X:0>2}{X:0>2}{X:0>2}{x}/{s}", .{
+        name, d1, d2, d3, d4[0], d4[1], d4[2], d4[3], d4[4], d4[5], d4[6], d4[7], age, name,
+    });
+}
+
+/// The symbol settings in force and the fetches that found nothing; shared
+/// by the engine's thread and the debug-info cache's workers.
+pub const Symbols = struct {
+    gpa: Allocator,
+    io: Io,
+    /// Where fetched files go (`%LOCALAPPDATA%\riptide\symbols`), with
+    /// forward slashes.
+    cache_dir: []const u8,
+    /// The system's proxy settings, or none (a test's loopback server).
+    proxy: @FieldType(http.Options, "proxy") = .system,
+    mutex: Io.Mutex = .init,
+    settings_arena: std.heap.ArenaAllocator,
+    settings: Settings = .{},
+    /// Files no server had, this session, not asked for again.
+    missing: std.StringHashMapUnmanaged(void) = .empty,
+
+    pub fn init(gpa: Allocator, io: Io, cache_dir: []const u8) Allocator.Error!Symbols {
+        var s: Symbols = .{ .gpa = gpa, .io = io, .cache_dir = "", .settings_arena = .init(gpa) };
+        errdefer s.settings_arena.deinit();
+        s.cache_dir = try slashes(s.settings_arena.allocator(), std.mem.trimEnd(u8, cache_dir, "/\\"));
+        return s;
+    }
+
+    pub fn deinit(s: *Symbols) void {
+        var it = s.missing.keyIterator();
+        while (it.next()) |k| s.gpa.free(k.*);
+        s.missing.deinit(s.gpa);
+        s.settings_arena.deinit();
+    }
+
+    /// Puts `settings` in force, copied.
+    pub fn set(s: *Symbols, settings: Settings) Allocator.Error!void {
+        var fresh: std.heap.ArenaAllocator = .init(s.gpa);
+        errdefer fresh.deinit();
+        const a = fresh.allocator();
+        const cache_dir = try a.dupe(u8, s.cache_dir);
+        const path = try a.alloc([]const u8, settings.path.len);
+        for (path, settings.path) |*d, p| d.* = try a.dupe(u8, std.mem.trim(u8, p, " \t"));
+        s.mutex.lockUncancelable(s.io);
+        defer s.mutex.unlock(s.io);
+        s.settings_arena.deinit();
+        s.settings_arena = fresh;
+        s.cache_dir = cache_dir;
+        s.settings = .{ .download = settings.download, .path = path };
+        // a server added may have what the others did not
+        var it = s.missing.keyIterator();
+        while (it.next()) |k| s.gpa.free(k.*);
+        s.missing.clearRetainingCapacity();
+    }
+
+    /// Where a module's PDB may be, in `arena`: the folders' entries in the
+    /// order they are listed, and the cache's entry, which a fetch fills
+    /// where downloads are on (`smsv_local_debug_info_path_from_key`).
+    pub fn places(s: *Symbols, arena: Allocator, name: []const u8, guid: [16]u8, age: u64) Allocator.Error!struct { folders: []const []const u8, cache: []const u8, download: bool } {
+        if (name.len == 0) return .{ .folders = &.{}, .cache = "", .download = false };
+        const entry = try storeEntry(arena, name, guid, age);
+        s.mutex.lockUncancelable(s.io);
+        defer s.mutex.unlock(s.io);
+        var folders: std.ArrayList([]const u8) = .empty;
+        for (s.settings.path) |p| {
+            if (p.len == 0 or isServer(p)) continue;
+            try folders.append(arena, try std.mem.concat(arena, u8, &.{ try slashes(arena, std.mem.trimEnd(u8, p, "/\\")), "/", entry }));
+        }
+        const cache = if (s.cache_dir.len == 0) "" else try std.mem.concat(arena, u8, &.{ s.cache_dir, "/", entry });
+        return .{ .folders = folders.items, .cache = cache, .download = s.settings.download and cache.len != 0 };
+    }
+
+    /// Whether `fetch` would ask the servers for `path`.
+    pub fn wants(s: *Symbols, path: []const u8) Allocator.Error!bool {
+        const full = try slashes(s.gpa, path);
+        defer s.gpa.free(full);
+        s.mutex.lockUncancelable(s.io);
+        defer s.mutex.unlock(s.io);
+        return s.entryOf(full) != null;
+    }
+
+    /// `full`'s entry in the cache folder, where downloads are on and no
+    /// server lacked it before; the caller holds the lock.
+    fn entryOf(s: *const Symbols, full: []const u8) ?[]const u8 {
+        if (!s.settings.download or s.cache_dir.len == 0 or s.missing.contains(full)) return null;
+        const n = s.cache_dir.len;
+        if (full.len <= n + 1 or !std.ascii.eqlIgnoreCase(full[0..n], s.cache_dir) or full[n] != '/') return null;
+        return full[n + 1 ..];
+    }
+
+    /// `smsv_fill_local_path`: fetches `path`, an entry of the cache
+    /// folder, from the servers in order, unless downloads are off, it is
+    /// not the cache's, or no server had it before; whether it is there
+    /// now. A file is written whole or not at all.
+    pub fn fetch(s: *Symbols, path: []const u8, cancel: ?*const Atomic(bool)) Allocator.Error!bool {
+        var arena_state: std.heap.ArenaAllocator = .init(s.gpa);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        const full = try slashes(a, path);
+        var servers: std.ArrayList([]const u8) = .empty;
+        const entry = blk: {
+            s.mutex.lockUncancelable(s.io);
+            defer s.mutex.unlock(s.io);
+            const e = s.entryOf(full) orelse return false;
+            for (s.settings.path) |p| if (isServer(p)) try servers.append(a, try a.dupe(u8, std.mem.trimEnd(u8, p, "/")));
+            break :blk e;
+        };
+        const folder = Io.Dir.path.dirname(full) orelse return false;
+        Io.Dir.cwd().createDirPath(s.io, folder) catch return false;
+        const partial = try std.mem.concat(a, u8, &.{ full, ".download" });
+        for (servers.items) |server| {
+            const url = try a.print("{s}/{s}", .{ server, entry });
+            if (try get(s, url, partial, cancel)) {
+                Io.Dir.rename(Io.Dir.cwd(), partial, Io.Dir.cwd(), full, s.io) catch {
+                    Io.Dir.cwd().deleteFile(s.io, partial) catch {};
+                    return false;
+                };
+                return true;
+            }
+            if (cancel) |c| if (c.load(.acquire)) return false;
+        }
+        s.mutex.lockUncancelable(s.io);
+        defer s.mutex.unlock(s.io);
+        const key = try s.gpa.dupe(u8, full);
+        const got = s.missing.getOrPut(s.gpa, key) catch |err| {
+            s.gpa.free(key);
+            return err;
+        };
+        if (got.found_existing) s.gpa.free(key);
+        return false;
+    }
+};
+
+/// `url`'s body written to `partial`; whether it all came.
+fn get(s: *Symbols, url: []const u8, partial: []const u8, cancel: ?*const Atomic(bool)) Allocator.Error!bool {
+    const file = Io.Dir.cwd().createFile(s.io, partial, .{}) catch return false;
+    var buf: [64 * 1024]u8 = undefined;
+    var w = file.writer(s.io, &buf);
+    const ok = if (http.get(s.gpa, url, &w.interface, .{
+        .limit = 4 << 30,
+        .cancel = cancel,
+        .user_agent = "RIPTIDE",
+        .proxy = s.proxy,
+    }, null)) |_| true else |err| switch (err) {
+        error.OutOfMemory => {
+            file.close(s.io);
+            Io.Dir.cwd().deleteFile(s.io, partial) catch {};
+            return error.OutOfMemory;
+        },
+        else => false,
+    };
+    const flushed = ok and if (w.interface.flush()) |_| true else |_| false;
+    file.close(s.io);
+    if (!flushed) Io.Dir.cwd().deleteFile(s.io, partial) catch {};
+    return flushed;
+}
+
+/// `p` with forward slashes, in `arena`.
+fn slashes(arena: Allocator, p: []const u8) Allocator.Error![]const u8 {
+    const r = try arena.dupe(u8, p);
+    std.mem.replaceScalar(u8, r, '\\', '/');
+    return r;
+}

@@ -8,6 +8,7 @@ const types = @import("types.zig");
 pub const DebugInfo = @import("DebugInfo.zig");
 pub const search = @import("search.zig");
 pub const match = @import("match.zig");
+pub const symbols = @import("symbols.zig");
 
 pub const Key = types.Key;
 pub const Event = types.Event;
@@ -21,4 +22,5 @@ pub const timestampOf = @import("load.zig").timestampOf;
 
 test {
     _ = @import("_test/info.zig");
+    _ = @import("_test/symbols.zig");
 }
