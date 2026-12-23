@@ -12,5 +12,6 @@ test {
     _ = @import("_test/input.zig");
     _ = @import("_test/palette.zig");
     _ = @import("_test/profiles.zig");
+    _ = @import("_test/row_draw.zig");
     _ = @import("_test/select.zig");
 }
