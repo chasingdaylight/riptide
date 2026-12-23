@@ -5,7 +5,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const core = @import("../core.zig");
-const build = @import("build.zig");
+const build = @import("builder.zig");
 
 const Allocator = std.mem.Allocator;
 const Parsed = rstd.rdi.Parsed;

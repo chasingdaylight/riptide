@@ -49,7 +49,7 @@ test {
     _ = @import("_test/availability.zig");
     _ = @import("_test/files.zig");
     _ = @import("_test/palette_items.zig");
-    _ = @import("_test/build.zig");
+    _ = @import("_test/building.zig");
     _ = @import("_test/output.zig");
     _ = @import("_test/history.zig");
     _ = @import("_test/format.zig");
