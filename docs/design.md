@@ -483,8 +483,6 @@ The package is a stopgap, and the fallback: rstd is to get a console server of i
 
 ### The console server
 
-<!-- cspell:ignore CONIN conmsgl libuv srvinit -->
-
 **Decided** (emanspeaks, 2026-12-23; #572): rstd gets a console server of its own for Windows, a fresh implementation in Zig of what a pseudo terminal needs of Microsoft's console host, so that RIPTIDE stays one executable and ships none of Microsoft's files in the end. libghostty-vt's screen (`rstd.vt`) is its buffer; it lives in rstd's `src/_os/windows/conserver` and is reached through `rstd.pty`; a job watches the upstream files that define the driver's protocol; it is tested against Microsoft's own build. The packaged host above is the stopgap and the fallback.
 
 What follows was read in microsoft/terminal (MIT) at [852689ef](https://github.com/microsoft/terminal/tree/852689efb13d7b5097470fdcd13c6c0f24512fe3) (2026-12-23), from which each fact's file is named, and tried on Windows build 26300 with a small unsigned program. No code is taken over: the files tell the protocol and the behavior, and the Zig is new.

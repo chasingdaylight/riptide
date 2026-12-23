@@ -194,7 +194,6 @@ test "ide themes: the files of a font's other faces" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    // cspell:ignore segoeuib
     try testing.expectEqualStrings("C:\\F\\segoeuib.ttf", try font_settings.faceFile(a, "C:\\F\\segoeui.ttf", "b") orelse return error.NoFile);
     try testing.expectEqualStrings("C:\\F\\Plex-Bold.ttf", try font_settings.faceFile(a, "C:\\F\\Plex-Regular.ttf", "-Bold") orelse return error.NoFile);
     try testing.expect(try font_settings.faceFile(a, "C:\\F\\segoeui.ttf", "-Bold") == null);
