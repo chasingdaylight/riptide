@@ -173,7 +173,7 @@ pub fn detail(arena: Allocator, line: []const u8, by: []const u8, cwd: []const u
 
 /// A tab for a command beside the Output view, selected there unless that
 /// is the Agent tab's panel; the keyboard stays where it is.
-fn openTab(fr: *Frame, agent_tab: u64) Allocator.Error!*ui.panels.Tab {
+pub fn openTab(fr: *Frame, agent_tab: u64) Allocator.Error!*ui.panels.Tab {
     const home = if (fr.tree.tabFromId(agent_tab)) |t| t.panel else fr.tree.focused;
     const panel = view_tabs.outputPanel(fr) orelse home;
     if (panel == home) {
