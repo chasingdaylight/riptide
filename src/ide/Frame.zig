@@ -55,6 +55,7 @@ const top_bar_mod = @import("top_bar.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const unsaved = @import("unsaved.zig");
 const views = @import("views.zig");
+const watch_views = @import("debugger/watch/views.zig");
 const font = @import("rstd").rgl.font.cache;
 
 const Allocator = std.mem.Allocator;
@@ -464,6 +465,9 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                     .replace => q.with(),
                     .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target => "",
                 });
+            } else if (std.mem.eql(u8, c.name, "search")) {
+                // a watch table's filter
+                try watch_views.openFilter(self, c.regs.tab);
             },
             .find_next, .find_prev => if (self.textTab(c.regs.tab)) |t| {
                 const d = self.documents.find(t.expr) orelse continue;

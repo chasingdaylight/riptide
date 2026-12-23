@@ -17,6 +17,7 @@ const ui = @import("../../../ui/__root__.zig");
 const boundaries = @import("boundaries.zig");
 const cells = @import("cells.zig");
 const collections = @import("../collections.zig");
+const filter = @import("filter.zig");
 const debug = @import("../../../debug/__root__.zig");
 const snapshot = @import("../snapshot.zig");
 const Evaluator = @import("../Evaluator.zig");
@@ -31,7 +32,8 @@ const ef = core.event_flag;
 const widgets = ui.widgets;
 const Context = ui.panels.View.Context;
 
-/// A table's tab state: its scrolling, its cursor and the edit.
+/// A table's tab state: its scrolling, its cursor, the edit and the query
+/// row.
 pub const TabState = struct {
     scroll_pt: core.ScrollPt = .{},
     /// The cursor's row, by key, and its cell.
@@ -42,6 +44,7 @@ pub const TabState = struct {
     edit_watch: ?u64 = null,
     buf: [512]u8 = undefined,
     edit: widgets.Edit = .{ .buffer = &.{} },
+    filter: filter.State = .{},
 };
 
 pub const Options = struct {
@@ -50,6 +53,8 @@ pub const Options = struct {
     rules: *const viz.ExpandRuleTable,
     /// The frame selected, for a call stack's mark.
     selected_frame: ?u64 = null,
+    /// The rows a collection keeps: those whose names hold its parts.
+    filter: []const u8 = "",
 };
 
 /// An edit ended with `text`: of a watch row, or of a value.
@@ -91,7 +96,7 @@ pub const Tree = struct { tree: viz.BlockTree, ranges: viz.BlockRangeList, count
 pub fn treeOf(c: *eval.Ctx, a: Allocator, view: *View, opts: Options) core.Error!Tree {
     try view.setExpansion(viz.Key.root(), rootRowKey(), true);
     const root = try eval.bundles.evalFromString(c, opts.query);
-    const tree = try eval.viz.blocks.fromEval(c, a, opts.rules, view, "", root);
+    const tree = try eval.viz.blocks.fromEval(c, a, opts.rules, view, opts.filter, root);
     var ranges = try eval.viz.coords.rangeListFromTree(a, a, &tree);
     if (ranges.items.len != 0) ranges.items = ranges.items[1..];
     return .{ .tree = tree, .ranges = ranges, .count = tree.total_row_count -| 1 };

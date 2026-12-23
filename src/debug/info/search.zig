@@ -26,16 +26,26 @@ pub const Target = enum { procedures, global_variables, thread_variables, consta
 pub fn search(di: *DebugInfo, arena: Allocator, access: *artifact.Access, target: Target, query: []const u8) Allocator.Error![]SearchItem {
     const keys = try di.allLoadedKeys(arena);
     var items: std.ArrayList(SearchItem) = .empty;
-    var scratch_state: std.heap.ArenaAllocator = .init(di.gpa);
-    defer scratch_state.deinit();
     for (keys) |key| {
         const p = (try di.rdiFromKey(access, key, false, 0)) orelse continue;
-        switch (target) {
-            inline else => |t| try searchTable(t, arena, &scratch_state, p, key, query, &items),
-        }
+        try searchParsed(di.gpa, arena, p, key, target, query, &items);
     }
-    const records = try arena.alloc(Record, items.items.len);
-    for (records, items.items) |*r, *it| {
+    return sorted(arena, items.items);
+}
+
+/// The items of `target` in `p` matching `query`, under `key`, onto `items`.
+pub fn searchParsed(gpa: Allocator, arena: Allocator, p: *const rdi.Parsed, key: Key, target: Target, query: []const u8, items: *std.ArrayList(SearchItem)) Allocator.Error!void {
+    var scratch_state: std.heap.ArenaAllocator = .init(gpa);
+    defer scratch_state.deinit();
+    switch (target) {
+        inline else => |t| try searchTable(t, arena, &scratch_state, p, key, query, items),
+    }
+}
+
+/// `items` fewest bytes missed first, in `arena`.
+pub fn sorted(arena: Allocator, items: []const SearchItem) Allocator.Error![]SearchItem {
+    const records = try arena.alloc(Record, items.len);
+    for (records, items) |*r, *it| {
         r.* = .{ .sort_key = ((it.missed_size & 0xffff_ffff) << 32) | (std.hash.Wyhash.hash(it.idx, it.key.bytes()) & 0xffff_ffff), .item = it.* };
     }
     std.sort.pdq(Record, records, {}, Record.lessThan);

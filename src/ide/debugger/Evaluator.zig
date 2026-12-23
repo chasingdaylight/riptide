@@ -23,6 +23,7 @@ const collections = @import("collections.zig");
 const Engine = @import("Engine.zig");
 const entity_sets = @import("entity_sets.zig");
 const frames = @import("frames.zig");
+const info_tables = @import("info_tables.zig");
 const snapshot = @import("snapshot.zig");
 const spaces = @import("spaces.zig");
 
@@ -200,6 +201,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     try call_stack_sets.insert(&self.ctx, a, macro_map);
     try entity_sets.insert(&self.ctx, a, macro_map);
     try cfg_sets.insert(&self.ctx, a, macro_map);
+    try info_tables.insert(&self.ctx, a, macro_map);
 }
 
 /// The process's modules, with the debug info `e` has loaded; the

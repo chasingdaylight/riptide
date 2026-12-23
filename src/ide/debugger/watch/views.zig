@@ -4,7 +4,9 @@
 //! going to its line; Registers, the selected frame's; Threads, Processes
 //! and Modules, the engine's, a thread's row selecting it; Breakpoints and
 //! Targets, the project's, each with its switch and its text fields
-//! edited in place. After the views of those
+//! edited in place; Globals, Thread Locals, Types and Procedures, the
+//! debug info's (#258). Each has a query row that filters its rows
+//! (`filter.zig`). After the views of those
 //! names of the RAD Debugger (`RD_WatchTabFastPathTable` of
 //! `src/raddbg/raddbg.mdesk`, `rd_view_ui` of `src/raddbg/raddbg_core.c`),
 //! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
@@ -19,6 +21,7 @@ const Frame = @import("../../Frame.zig");
 const Evaluator = @import("../Evaluator.zig");
 const collections = @import("../collections.zig");
 const commit_value = @import("../commit_value.zig");
+const filter = @import("filter.zig");
 const schemas = @import("../schemas.zig");
 const snapshot = @import("../snapshot.zig");
 const table = @import("table.zig");
@@ -35,6 +38,13 @@ pub const processes_name = "processes";
 pub const modules_name = "modules";
 pub const breakpoints_name = "breakpoints";
 pub const targets_name = "targets";
+pub const globals_name = "globals";
+pub const thread_locals_name = "thread_locals";
+pub const types_name = "types";
+pub const procedures_name = "procedures";
+
+/// The views that are watch tables, whose query row filters them.
+const table_names = [_][]const u8{ watch_name, locals_name, call_stack_name, registers_name, threads_name, processes_name, modules_name, breakpoints_name, targets_name, globals_name, thread_locals_name, types_name, procedures_name };
 
 pub fn frameOf(ctx: Context) ?*Frame {
     const p = ctx.user orelse return null;
@@ -66,16 +76,29 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     return in;
 }
 
-/// The table of `query` in `ctx`'s tab, its outcome.
+/// Opens or closes the query row of tab `id`, or of the focused panel's
+/// for 0, if it is a watch table's.
+pub fn openFilter(fr: *Frame, id: u64) std.mem.Allocator.Error!void {
+    const t = (if (id != 0) fr.tree.tabFromId(id) else fr.tree.focused.selected_tab) orelse return;
+    for (table_names) |n| if (std.mem.eql(u8, t.view, n)) return filter.open(&(try fr.panel_frame.states.get(table.TabState, t.id)).filter);
+}
+
+/// The table of `query` in `ctx`'s tab, below its query row, its outcome.
 fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
     const s = ctx.ui;
     const tables = &fr.debugger.tables;
     const c = try tables.evaluator.scope(s.build_index, inputOf(fr));
     if (tables.evaluator.pending) s.is_animating = true;
     const v = try tables.view(ctx.tab.id);
-    const out = try table.build(ctx, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .selected_frame = fr.debugger.stack.selected });
+    const fs = &(try ctx.state(table.TabState)).filter;
+    var below = ctx;
+    below.rect.min.y += try filter.build(ctx, fr, fs);
+    const out = try table.build(below, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .selected_frame = fr.debugger.stack.selected, .filter = fs.text() });
     if (out.text_input) fr.text_edit_mode = true;
-    if (out.pressed) try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
+    if (out.pressed) {
+        fs.query.contents_focused = true;
+        try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
+    }
     try apply(fr, out);
     try commitValue(fr, c, s.buildArena(), out);
     return out;
@@ -241,4 +264,27 @@ pub fn buildBreakpoints(ctx: Context) core.Error!void {
 
 pub fn buildTargets(ctx: Context) core.Error!void {
     try buildList(ctx, "query:targets");
+}
+
+/// The debug info's tables, of the stopped process's modules.
+fn buildInfoTable(ctx: Context, query: []const u8) core.Error!void {
+    const fr = frameOf(ctx) orelse return;
+    if (try notStopped(ctx, fr)) return;
+    _ = try build(ctx, fr, query);
+}
+
+pub fn buildGlobals(ctx: Context) core.Error!void {
+    try buildInfoTable(ctx, "query:globals");
+}
+
+pub fn buildThreadLocals(ctx: Context) core.Error!void {
+    try buildInfoTable(ctx, "query:thread_locals");
+}
+
+pub fn buildTypes(ctx: Context) core.Error!void {
+    try buildInfoTable(ctx, "query:types");
+}
+
+pub fn buildProcedures(ctx: Context) core.Error!void {
+    try buildInfoTable(ctx, "query:procedures");
 }
