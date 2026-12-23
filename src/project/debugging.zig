@@ -5,11 +5,14 @@
 //! `RD_CmdKind_ToggleBreakpoint` and `RD_CmdKind_RelocateCfg` of
 //! `src/raddbg/raddbg_core.c`, commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools). Paths are kept as the file gives
-//! them; those put in the project's folder are made relative to it.
+//! them; those put in the project's folder are made relative to it. The
+//! exception filters are the reference's `win32_*` settings, at the top
+//! level; a target's `console` is RIPTIDE's (#329).
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
 const settings_text = @import("../ide/settings_text.zig");
+const exception_codes = @import("../debug/engine/exception_codes.zig");
 
 const Allocator = std.mem.Allocator;
 const Node = metadesk.Node;
@@ -22,10 +25,16 @@ pub const Target = struct {
     arguments: []const u8 = "",
     working_directory: []const u8 = "",
     entry_point: []const u8 = "",
+    /// RIPTIDE's (#329): where the program's console goes.
+    console: Console = .output,
     /// Launched by `run` with the other enabled ones; with none enabled, the
     /// only target is.
     enabled: bool = false,
 };
+
+/// A target's console (#329): a window of its own (`new`), none, or its
+/// standard output and error in the Output view (`output`).
+pub const Console = enum { new, none, output };
 
 /// A place to stop: a file's line (`source_location`, `PATH:LINE:COLUMN`)
 /// or an address expression (`address_location`); `breakpoint` of the
@@ -49,6 +58,9 @@ pub const Debugging = struct {
     breakpoints: std.ArrayList(Breakpoint) = .empty,
     /// The Watch view's expressions, in order (`watch_expression`).
     watches: std.ArrayList([]const u8) = .empty,
+    /// The exception codes whose first-chance exceptions stop the program,
+    /// the reference's `win32_*` settings.
+    exception_filters: exception_codes.Filters = exception_codes.defaults(),
 
     pub fn init(gpa: Allocator) Debugging {
         return .{ .arena = .init(gpa) };
@@ -70,6 +82,7 @@ pub const Debugging = struct {
                     .arguments = try field(a, n, "arguments"),
                     .working_directory = try field(a, n, "working_directory"),
                     .entry_point = try field(a, n, "entry_point"),
+                    .console = std.meta.stringToEnum(Console, try field(a, n, "console")) orelse .output,
                     .enabled = flag(try field(a, n, "enabled"), false),
                 });
             } else if (std.mem.eql(u8, n.string, "breakpoint")) {
@@ -85,6 +98,9 @@ pub const Debugging = struct {
                 });
             } else if (std.mem.eql(u8, n.string, "watch_expression")) {
                 try self.watches.append(a, try field(a, n, "expression"));
+            } else if (exception_codes.indexOfSetting(n.string)) |i| {
+                const v = if (n.first) |c| c.string else "";
+                self.exception_filters.setValue(i, flag(v, exception_codes.kinds[i].default));
             }
         }
     }
@@ -99,6 +115,7 @@ pub const Debugging = struct {
             try put(arena, n, "arguments", t.arguments);
             try put(arena, n, "working_directory", t.working_directory);
             try put(arena, n, "entry_point", t.entry_point);
+            if (t.console != .output) try put(arena, n, "console", @tagName(t.console));
             try put(arena, n, "enabled", if (t.enabled) "1" else "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -116,6 +133,14 @@ pub const Debugging = struct {
         for (self.watches.items) |w| {
             const n = try Node.new(arena, null, "watch_expression");
             try put(arena, n, "expression", w);
+            try parts.append(arena, try metadesk.text(arena, n));
+        }
+        // the filters that differ from their defaults
+        for (exception_codes.kinds, 0..) |k, i| {
+            const on = self.exception_filters.isSet(i);
+            if (on == k.default) continue;
+            const n = try Node.new(arena, null, try arena.print("{s}{s}", .{ exception_codes.setting_prefix, k.name }));
+            _ = try Node.new(arena, n, if (on) "1" else "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
         return std.mem.concat(arena, u8, parts.items);
@@ -224,8 +249,10 @@ pub const Debugging = struct {
                     &t.working_directory
                 else if (eql(u8, name, "entry_point"))
                     &t.entry_point
-                else
-                    return false;
+                else if (eql(u8, name, "console")) {
+                    t.console = std.meta.stringToEnum(Console, std.mem.trim(u8, text, " \t")) orelse return false;
+                    return true;
+                } else return false;
                 slot.* = try a.dupe(u8, text);
             },
             .breakpoint => {

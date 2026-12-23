@@ -57,6 +57,7 @@ const target = [_]Member{
     .{ .name = "arguments", .kind = .string },
     .{ .name = "working_directory", .kind = .path },
     .{ .name = "entry_point", .kind = .expr_string },
+    .{ .name = "console", .kind = .string },
     .{ .name = "enabled", .kind = .bool, .no_expand = true },
 };
 

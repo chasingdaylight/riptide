@@ -2,13 +2,14 @@
 //! more when none is queued, and the engine events each one makes. Ported
 //! from the RAD Debugger's `dbg_engine/dbg_engine_ctrl.c`
 //! (`d_ctrl_thread__next_dmn_event`) at d33d0a49 (MIT; Epic Games Tools),
-//! for the local demon only: no servers, no spoofs, no exception code
-//! filters (every first-chance exception goes back to the program) and no
-//! ASan special case.
+//! for the local demon only: no servers, no spoofs and no ASan special
+//! case. A first-chance exception goes back to the program unless its
+//! code's filter is on (`exception_codes.zig`).
 // cspell:ignore vaddr pdatas voff dbgi ctrls
 
 const std = @import("std");
 const rstd = @import("rstd");
+const exception_codes = @import("exception_codes.zig");
 const types = @import("types.zig");
 const paths = @import("paths.zig");
 const Ctrl = @import("Ctrl.zig");
@@ -26,11 +27,11 @@ pub fn next(c: *Ctrl, arena: Allocator, msg: *const Msg, ctrls: *demon.RunCtrls)
     var scratch_state = std.heap.ArenaAllocator.init(c.gpa);
     defer scratch_state.deinit();
     const ev: demon.Event = while (true) {
-        // the queued events first, skipping first-chance exceptions
+        // the queued events first, skipping the first-chance exceptions not asked for
         if (c.dmn_head < c.dmn_events.items.len) {
             const e = c.dmn_events.items[c.dmn_head];
             c.dmn_head += 1;
-            const filter = e.kind == .exception and !e.exception_repeated;
+            const filter = e.kind == .exception and !e.exception_repeated and !exception_codes.stops(msg.exception_filters, e.code);
             ctrls.ignore_previous_exception = !filter;
             const got = if (filter) null else try e.clone(arena);
             if (c.dmn_head >= c.dmn_events.items.len) clearQueue(c);

@@ -4,6 +4,7 @@
 const std = @import("std");
 const debugging = @import("../debugging.zig");
 const Settings = @import("../Settings.zig");
+const exception_codes = @import("../../debug/engine/exception_codes.zig");
 
 const testing = std.testing;
 
@@ -126,4 +127,35 @@ test "project debugging: watch expressions kept in order, edited, a new one adde
     try testing.expectEqual(@as(usize, 2), w.len);
     try testing.expectEqualStrings("y", w[0]);
     try testing.expectEqualStrings("z[3]", w[1]);
+}
+
+test "project debugging: a target's console and the exception filters, read and written back" {
+    var s: Settings = try .read(testing.allocator,
+        \\target: { executable: "a.exe", console: new }
+        \\target: { executable: "b.exe", console: what }
+        \\target: { executable: "c.exe" }
+        \\win32_integer_division_by_zero: 1
+        \\win32_access_violation: 0
+        \\
+    );
+    defer s.deinit();
+    const d = &s.debugging;
+    const t = d.targets.items;
+    try testing.expectEqual(debugging.Console.new, t[0].console);
+    try testing.expectEqual(debugging.Console.output, t[1].console);
+    try testing.expectEqual(debugging.Console.output, t[2].console);
+    try testing.expect(try d.setField(.target, 2, "console", "none"));
+    try testing.expect(!try d.setField(.target, 2, "console", "elsewhere"));
+    try testing.expect(exception_codes.stops(d.exception_filters, 0xc0000094));
+    try testing.expect(!exception_codes.stops(d.exception_filters, 0xc0000005));
+    const out = try s.write(testing.allocator);
+    defer testing.allocator.free(out);
+    // the defaults are not written
+    try testing.expect(std.mem.find(u8, out, "win32_array_bounds_exceeded") == null);
+    var again: Settings = try .read(testing.allocator, out);
+    defer again.deinit();
+    const b = &again.debugging;
+    try testing.expectEqual(debugging.Console.new, b.targets.items[0].console);
+    try testing.expectEqual(debugging.Console.none, b.targets.items[2].console);
+    try testing.expectEqual(d.exception_filters.mask, b.exception_filters.mask);
 }

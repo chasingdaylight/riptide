@@ -40,4 +40,5 @@ test {
     _ = @import("_test/hover.zig");
     _ = @import("_test/value_hover.zig");
     _ = @import("_test/disasm.zig");
+    _ = @import("_test/exceptions.zig");
 }
