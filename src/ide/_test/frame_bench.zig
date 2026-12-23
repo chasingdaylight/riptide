@@ -1,7 +1,7 @@
 //! A bench, run by `zig build bench` (with `-Doptimize=fast` for numbers
 //! that mean something) and skipped otherwise: the window frame's real
 //! frames at 1280 by 800 (a text tab, the palette, a menu, a form's
-//! designer, the Watch view) built, painted into a draw list and drawn on
+//! designer, the Watch view, a text of ideographs and emoji) built, painted into a draw list and drawn on
 //! rgl's software surface, many times each. The median of each stage, the
 //! best, median and worst draw (the best is the least disturbed by other
 //! work on the machine), and a hash of each scene's pixels, are written to
@@ -19,6 +19,7 @@ const png = @import("../../ui/paint/_test/png.zig");
 const paint = @import("../../ui/paint/__root__.zig");
 const icons = @import("../../ui/icons/__root__.zig");
 const core = @import("../../ui/core/__root__.zig");
+const fallback_fonts = @import("../fallback_fonts.zig");
 const views = @import("../debugger/watch/views.zig");
 const examples_dir = @import("build_options").examples_dir;
 
@@ -31,7 +32,7 @@ pub const warm_frames = 30;
 pub const default_frames = 100;
 pub const out_dir = ".zig-cache/tmp";
 
-pub const Scene = enum { text, palette, menu, designer, watch };
+pub const Scene = enum { text, palette, menu, designer, watch, emoji };
 
 /// One small change for frame `i` of a scene's changing frames, back and
 /// forth: the caret in the text tab, the selection in the palette, the
@@ -39,9 +40,9 @@ pub const Scene = enum { text, palette, menu, designer, watch };
 pub fn change(f: *Fixture, scene: Scene, i: usize) !void {
     const there = i % 2 == 0;
     switch (scene) {
-        .text, .palette => {
+        .text, .palette, .emoji => {
             const k: core.wm.Key = switch (scene) {
-                .text => if (there) .right else .left,
+                .text, .emoji => if (there) .right else .left,
                 else => if (there) .down else .up,
             };
             try f.h.push(.{ .kind = .press, .key = k });
@@ -201,6 +202,17 @@ fn setUp(f: *Fixture, scene: Scene, dir: []const u8) !void {
             const body = try std.Io.Dir.cwd().readFileAlloc(testing.io, "src/ide/Frame.zig", gpa, .limited(1 << 20));
             _ = try f.frame.documents.adopt(name, body);
             try f.frame.openFile(name);
+        },
+        .emoji => {
+            // what the fallback fonts draw, on every line
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            try f.cache.setFallbacks((try fallback_fonts.open(arena.allocator(), &f.cache, testing.io, "", &.{})).tags);
+            const line = "// \u{4E00}\u{3042}\u{D55C} \u{1F600} \u{1F1EF}\u{1F1F5} \u{1F44D}\u{1F3FD} \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} 1\u{FE0F}\u{20E3} \u{2764}\u{FE0F} \u{2764}\n";
+            var body: std.ArrayList(u8) = .empty;
+            for (0..60) |_| try body.appendSlice(gpa, line);
+            _ = try f.frame.documents.adopt("emoji.zig", try body.toOwnedSlice(gpa));
+            try f.frame.openFile("emoji.zig");
         },
         .palette => try f.key(.p, m.ctrl | m.shift),
         .menu => try f.click(.left, "File"),
