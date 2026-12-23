@@ -118,6 +118,8 @@ pub const entries = [_]Entry{
     e("run_to_line", .f10, ctrl),
     e("set_next_statement", .f10, ctrl | shift),
     e("toggle_watch_expr_at_cursor", .w, alt),
+    // the reference's Ctrl+D is Duplicate's here (#431)
+    e("toggle_watch_expr_at_mouse", .w, alt | shift),
     e("goto_address", .g, alt),
     // the language server's, as Visual Studio binds them
     e("complete", .space, ctrl),
