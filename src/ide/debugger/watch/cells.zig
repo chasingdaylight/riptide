@@ -185,6 +185,8 @@ pub const Text = struct {
     weak: bool = false,
     /// Before `value`: a title's icons.
     icons: []const titles.Icon = &.{},
+    /// After `value`: a module's debug info state.
+    after: ?titles.After = null,
 };
 
 /// The title of an entity's or settings entry's own row.
@@ -192,7 +194,7 @@ fn title(c: *eval.Ctx, a: Allocator, e: core.Eval) Error!Text {
     const ev = Evaluator.fromCtx(c) orelse return .{};
     if (e.space.kind == Evaluator.space_kind.meta_ctrl_entity) {
         const x = snapshot.entityOf(ev.entities, snapshot.handleOfSpace(e.space)) orelse return .{};
-        return .{ .value = try titles.entityPlain(a, ev, x), .icons = try titles.entityIcons(a, ev, x) };
+        return .{ .value = try titles.entityPlain(a, ev, x), .icons = try titles.entityIcons(a, ev, x), .after = titles.entityAfter(x) };
     }
     const ref = snapshot.cfgOfSpace(e.space) orelse return .{};
     const cfg = snapshot.cfgOf(ev.cfgs, ref.schema, ref.index) orelse return .{};

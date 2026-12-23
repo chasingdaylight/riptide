@@ -91,12 +91,17 @@ test "ide debugger lists: a module's title says how its debug info stands" {
     var m = entities[3];
     m.dbg_state = .loading;
     try testing.expectEqualStrings("main.exe  Loading debug info", try titles.entityPlain(a, null, &m));
+    try testing.expectEqual(ui.icons.Kind.circle_filled, (titles.entityAfter(&m) orelse return error.TestUnexpectedResult).kind);
     m.dbg_state = .missing;
     try testing.expectEqualStrings("main.exe  Debug info not found", try titles.entityPlain(a, null, &m));
+    try testing.expectEqualStrings("bad_pop", (titles.entityAfter(&m) orelse return error.TestUnexpectedResult).tag);
     // a module whose debug info is in its own file names no other
     m.dbg_state = .loaded;
     m.dbg_path = m.name;
     try testing.expectEqualStrings("main.exe", try titles.entityPlain(a, null, &m));
+    try testing.expectEqual(ui.icons.Kind.check, (titles.entityAfter(&m) orelse return error.TestUnexpectedResult).kind);
+    // only modules have one
+    try testing.expect(titles.entityAfter(&entities[0]) == null);
 }
 
 test "ide debugger lists: a thread that is not the selected one has its call stack in its title" {
