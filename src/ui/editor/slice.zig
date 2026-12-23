@@ -387,8 +387,14 @@ const LineDraw = struct {
     line_height: f32,
 
     fn px(self: *const LineDraw, box: *const Box, off: u64) fnt.Error!f32 {
+        return (try self.place(box, off)).x;
+    }
+
+    /// Where the offset `off` is on the line.
+    fn place(self: *const LineDraw, box: *const Box, off: u64) fnt.Error!fnt.Place {
+        const c = self.ui.font_cache orelse return .{ .x = 0 };
         const n: usize = @intCast(@min(off -| self.range.min, self.line.len));
-        return width(self.ui, box.font orelse return 0, box.font_size, self.tab_size, self.line[0..n]);
+        return c.placeOf(box.font orelse return .{ .x = 0 }, box.font_size, 0, self.tab_size, self.line, n);
     }
 };
 
@@ -419,10 +425,12 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
         _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = y }, .max = .{ .x = x0 + @max(b, a + 2), .y = y + t } }, d.colors.notes[@backingInt(u.severity)], 0, 0, 0);
     }
 
-    // unusual characters tinted; one that takes no room, a bar
+    // unusual characters tinted, an emoji of several once; one that takes no room, a bar
     for (d.unusual) |m| {
+        const end = try d.place(box, d.range.min + m.max);
+        if (end.inside) continue;
         const a = try d.px(box, d.range.min + m.min);
-        const b = @max(try d.px(box, d.range.min + m.max), a + @max(2, @floor(d.font_size * 0.25)));
+        const b = @max(end.x, a + @max(2, @floor(d.font_size * 0.25)));
         var color = d.colors.unusual[@backingInt(m.kind)];
         color.a *= 0.35;
         _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = box.rect.min.y + 1 }, .max = .{ .x = x0 + b, .y = box.rect.max.y - 1 } }, color, 2, 0, 1);
