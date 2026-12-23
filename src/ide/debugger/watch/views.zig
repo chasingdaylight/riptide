@@ -99,9 +99,15 @@ fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
         fs.query.contents_focused = true;
         try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
     }
-    try apply(fr, out);
-    try commitValue(fr, c, s.buildArena(), out);
+    try take(fr, c, s.buildArena(), out);
     return out;
+}
+
+/// What a table's rows did, done: to the debugger's own entries, and a
+/// value cell's edit written to the debuggee.
+pub fn take(fr: *Frame, c: *eval.Ctx, a: std.mem.Allocator, out: table.Outcome) core.Error!void {
+    try apply(fr, out);
+    try commitValue(fr, c, a, out);
 }
 
 /// What any table's rows did to the debugger's own entries: a thread

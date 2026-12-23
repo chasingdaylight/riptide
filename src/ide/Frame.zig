@@ -56,6 +56,7 @@ const toolbox_view = @import("toolbox_view.zig");
 const unsaved = @import("unsaved.zig");
 const views = @import("views.zig");
 const watch_views = @import("debugger/watch/views.zig");
+const value_hover = @import("debugger/hover/floating.zig");
 const font = @import("rstd").rgl.font.cache;
 
 const Allocator = std.mem.Allocator;
@@ -322,6 +323,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     if (settings.editing) self.text_edit_mode = true;
     if (settings.bad_font_size) self.setStatus("A font size is a whole number of points, from 6 to 72.");
     self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open;
+    try value_hover.build(self, s, window_rect);
     try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);
     try self.bottomBar(s, bottom_bar);

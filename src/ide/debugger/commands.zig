@@ -15,6 +15,7 @@ const ui = @import("../../ui/__root__.zig");
 const unsaved = @import("../unsaved.zig");
 const Debugger = @import("Debugger.zig");
 const target_commands = @import("target_commands.zig");
+const watch_toggle = @import("watch/toggle.zig");
 const Frame = @import("../Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -23,7 +24,7 @@ const Status = ui.commands.Availability.Status;
 const debugging = project_mod.debugging;
 const engine = debug.engine;
 
-pub const Kind = enum { run, kill_all, restart, halt, step_into, step_over, step_out, toggle_breakpoint, run_to_line };
+pub const Kind = enum { run, kill_all, restart, halt, step_into, step_over, step_out, toggle_breakpoint, run_to_line, toggle_watch_expr_at_cursor };
 
 pub const specs = [_]Spec{
     .{ .name = "run", .display_name = "Run", .description = "Runs all targets after starting them if they have not been started yet.", .search_tags = "play" },
@@ -35,6 +36,7 @@ pub const specs = [_]Spec{
     .{ .name = "step_out", .display_name = "Step Out", .description = "Runs to the first instruction after the current scope is exited." },
     .{ .name = "toggle_breakpoint", .display_name = "Toggle Line Breakpoint", .description = "Places or removes a breakpoint at a given location (file path and line number, address, or symbol name)." },
     .{ .name = "run_to_line", .display_name = "Run To Line", .description = "Runs until a particular source line is hit." },
+    .{ .name = "toggle_watch_expr_at_cursor", .display_name = "Toggle Watch Expression At Cursor", .description = "Adds or removes the expression that the cursor or selection is currently over to the watches.", .search_tags = "watch" },
 };
 
 comptime {
@@ -51,8 +53,8 @@ comptime {
 }
 
 /// Whether `kind` can run now: Kill All while a debuggee is there, Halt
-/// while it runs, Toggle Line Breakpoint in a text tab; the steps wait for
-/// the engine's (#253).
+/// while it runs, Toggle Line Breakpoint and the watch toggle in a text
+/// tab; the steps wait for the engine's (#253).
 pub fn status(fr: *Frame, kind: Kind) Status {
     const d = &fr.debugger;
     return .{ .enabled = switch (kind) {
@@ -60,7 +62,7 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .kill_all => d.active(),
         .halt => d.running,
         .step_into, .step_over, .step_out => false,
-        .toggle_breakpoint, .run_to_line => if (fr.textTab(ui.panels.commands.regsFromTree(fr.tree).tab)) |t| fr.documents.find(t.expr) != null else false,
+        .toggle_breakpoint, .run_to_line, .toggle_watch_expr_at_cursor => if (fr.textTab(ui.panels.commands.regsFromTree(fr.tree).tab)) |t| fr.documents.find(t.expr) != null else false,
     } };
 }
 
@@ -83,6 +85,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         .step_into, .step_over, .step_out => fr.setStatus("Stepping is not there yet"),
         .toggle_breakpoint => try toggle(fr, regs, arena),
         .run_to_line => try runTo(fr, regs, arena),
+        .toggle_watch_expr_at_cursor => try watch_toggle.atCursor(fr, regs, arena),
     }
 }
 

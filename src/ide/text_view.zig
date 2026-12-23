@@ -6,12 +6,14 @@
 //! After the `text` view (`RD_VIEW_UI_FUNCTION_DEF(text)`,
 //! `src/raddbg/raddbg_views.c`), commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools; of its debugger parts, the
-//! margins' breakpoints and stopped thread (#250).
+//! margins' breakpoints and stopped thread (#250), and the value hover
+//! (#258).
 
 const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const code_colors = @import("code_colors.zig");
 const debugger_margins = @import("debugger/margins.zig");
+const value_hover = @import("debugger/hover/follow.zig");
 const assist = @import("assist/follow.zig");
 const semantic = @import("assist/semantic.zig");
 const documents = @import("documents.zig");
@@ -143,6 +145,7 @@ pub fn build(ctx: Context) core.Error!void {
         const focused = panel_focused and text_focus != .off;
         const r = try editor.build(s, &d.buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h - row_h) }, params, key);
         try assist.follow(fr, s, ctx.tab.id, d, focused, r, before);
+        try value_hover.follow(fr, s, &d.buf, d.path, r.hover);
         if (r.margin_click) |c| try debugger_margins.clicked(fr, s.buildArena(), d.path, c, debug_marks);
         if (r.font_step != 0) {
             const tab = ctx.tree.tabFromId(ctx.tab.id) orelse return;
