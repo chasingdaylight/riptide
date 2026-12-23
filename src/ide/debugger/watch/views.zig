@@ -22,6 +22,7 @@ const Evaluator = @import("../Evaluator.zig");
 const collections = @import("../collections.zig");
 const commit_value = @import("../commit_value.zig");
 const filter = @import("filter.zig");
+const go_to = @import("../memory/go_to.zig");
 const schemas = @import("../schemas.zig");
 const snapshot = @import("../snapshot.zig");
 const table = @import("table.zig");
@@ -111,9 +112,11 @@ pub fn take(fr: *Frame, c: *eval.Ctx, a: std.mem.Allocator, out: table.Outcome) 
 }
 
 /// What any table's rows did to the debugger's own entries: a thread
-/// selected, a switch flipped, a breakpoint or target deleted.
+/// selected, a switch flipped, a breakpoint or target deleted; and the
+/// commands on a value right-clicked listed.
 fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
     const d = &fr.debugger;
+    if (out.eval_menu) |k| fr.lister.openWith(go_to.commands_tag, false, k);
     const ev = &d.tables.evaluator;
     if (out.chosen_thread) |h| if (snapshot.entityOf(ev.entities, h)) |e| try d.selectThread(h, e.process);
     if (out.toggled) |t| {

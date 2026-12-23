@@ -48,6 +48,19 @@ pub const TabState = struct {
     filter: filter.State = .{},
     /// What the rows' views keep.
     views: viz_views.Slots = .{},
+    /// The cursor's expression while the table had the focus, for Go To
+    /// Memory (`rd_regs()->expr` of the watch view).
+    selected_buf: [512]u8 = undefined,
+    selected_len: usize = 0,
+
+    pub fn selected(self: *const TabState) []const u8 {
+        return self.selected_buf[0..self.selected_len];
+    }
+
+    fn select(self: *TabState, expr: []const u8) void {
+        self.selected_len = @min(expr.len, self.selected_buf.len);
+        @memcpy(self.selected_buf[0..self.selected_len], expr[0..self.selected_len]);
+    }
 };
 
 pub const Options = struct {
@@ -87,6 +100,9 @@ pub const Outcome = struct {
     text_input: bool = false,
     /// A row was pressed: the view's panel takes the focus.
     pressed: bool = false,
+    /// A right click on a cell of the debuggee's: the box of the cell, for
+    /// the lister of the commands on its expression.
+    eval_menu: ?core.Key = null,
 };
 
 /// The key of the root's row, which the implicit root expands.
@@ -138,6 +154,7 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     if (cursor_info) |ci| st.cursor_cell = std.math.clamp(st.cursor_cell, 0, @as(i64, @intCast(ci.cells.len)) - 1);
     const cursor_cell: ?*const cells.Cell = if (cursor_info) |ci| &ci.cells[@intCast(st.cursor_cell)] else null;
     const cursor_editable = if (cursor_cell) |cc| cc.flags.can_edit else false;
+    if (focused) st.select(if (cursor_cell) |cc| try eval.bundles.fullExprStringFromKey(c, a, cc.eval.key) else "");
 
     // Return, Delete and typing on the cursor's cell, before the list's moves
     if (focused and !st.editing) if (cursor_row) |*r| if (cursor_info) |ci| {
@@ -275,6 +292,17 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
                     num = @intCast(row_num);
                 }
             }
+            // a right click on the debuggee's value: the commands on it
+            if (sig.rightClicked() and !editing_here and inDebuggee(cell.eval.space)) {
+                out.pressed = true;
+                if (st.editing) out.committed = try commit(a, st, cursor_cell);
+                st.editing = false;
+                st.cursor_key = row.key;
+                st.cursor_cell = @intCast(x);
+                num = @intCast(row_num);
+                st.select(try eval.bundles.fullExprStringFromKey(c, a, cell.eval.key));
+                out.eval_menu = cell_box.key;
+            }
             if (sig.doubleClicked() and cell.flags.can_edit and !st.editing) try beginEdit(c, a, st, row, cell, info.watch, "");
             if (sig.clicked()) if (info.frame) |f| {
                 out.chosen_frame = f;
@@ -288,6 +316,11 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     }
     sl.end(s);
     return out;
+}
+
+/// Whether `space` is a process's memory or a thread's registers.
+fn inDebuggee(space: eval.core.Space) bool {
+    return space.kind == Evaluator.space_kind.memory or space.kind == Evaluator.space_kind.registers;
 }
 
 /// A view's cell: the whole of its rows, those out of the window clipped

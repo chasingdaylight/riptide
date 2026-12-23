@@ -4,7 +4,7 @@
 //! mouse; the stack, frames, procedures, globals and locals marked over
 //! their bytes; bytes typed, pasted and deleted written to the process;
 //! the cursor's address edited in the address bar, which Go To Address
-//! opens. Ported from
+//! and Go To Memory open. Ported from
 //! `RD_VIEW_UI_FUNCTION_DEF(memory)` (`src/raddbg/raddbg_views.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
 //! its rows in a scroll list, without the reference's rich hover and the
@@ -18,6 +18,7 @@ const eval = @import("../../../debug/eval/__root__.zig");
 const ui = @import("../../../ui/__root__.zig");
 const annotations = @import("annotations.zig");
 const bars = @import("bars.zig");
+const go_to = @import("go_to.zig");
 const keys = @import("keys.zig");
 const rows = @import("rows.zig");
 const settings = @import("settings.zig");
@@ -52,6 +53,8 @@ const TabState = struct {
     addr_editing: bool = false,
     /// Go To Address gave the bar its text, to be gone to at the next frame.
     go: bool = false,
+    /// The text is Go To Memory's expression, gone to where it is (#377).
+    go_expr: bool = false,
     buf: [256]u8 = undefined,
     edit: widgets.Edit = .{ .buffer = &.{} },
 };
@@ -67,6 +70,13 @@ pub fn gotoAddress(fr: *Frame, id: ui.panels.Panel.Id, expr: []const u8) Allocat
     st.edit = .{ .buffer = &st.buf, .len = n, .cursor = n, .mark = 0 };
     st.addr_editing = true;
     st.go = expr.len != 0;
+    st.go_expr = false;
+}
+
+/// Go To Memory's `expr` gone to in Memory tab `id` at the next frame.
+pub fn goToExpr(fr: *Frame, id: ui.panels.Panel.Id, expr: []const u8) Allocator.Error!void {
+    try gotoAddress(fr, id, expr);
+    (try fr.panel_frame.states.get(TabState, id)).go_expr = true;
 }
 
 /// The bytes the tab's expression names in `space` (`rd_space_range_from_eval`),
@@ -80,6 +90,12 @@ pub fn viewRange(c: *eval.Ctx, expr: []const u8, size: u64) eval.core.Error!Rang
     var r = try eval.bundles.rangeFromEval(c, e);
     if (size != 0) r.max = r.min +| size;
     return r;
+}
+
+/// The value of the address bar's `text`; null where it has none.
+fn valueOf(c: *eval.Ctx, text: []const u8) eval.core.Error!?u64 {
+    const e = try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, text));
+    return if (e.msgs.max_kind == .null) e.value.int else null;
 }
 
 /// The columns of a row: the setting's, or as many as fit.
@@ -207,10 +223,11 @@ pub fn build(ctx: Context) core.Error!void {
     }
     if (commit_addr) {
         st.addr_editing = false;
-        const e = try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, st.edit.text()));
-        if (e.msgs.max_kind == .null) {
-            st.cur.cursor = e.value.int;
-            st.cur.mark = e.value.int;
+        const at = if (st.go_expr) try go_to.addressOf(c, st.edit.text()) else try valueOf(c, st.edit.text());
+        st.go_expr = false;
+        if (at) |v| {
+            st.cur.cursor = v;
+            st.cur.mark = v;
             st.center = true;
         } else failure = "The address could not be evaluated.";
     }
