@@ -4,7 +4,9 @@
 //! another writes its input as it is given, so that a shell that does not
 //! read holds up no one, and a third waits for the shell to end, then hangs
 //! the terminal up, which ends the output once the last of it is read and
-//! the input's writes.
+//! the input's writes. With rstd's own console server there is no output to
+//! read: it writes into the view's screen, with the shell's `screen_lock`
+//! held, and tells of it once until the view looks.
 const std = @import("std");
 const rstd = @import("rstd");
 const Pty = @import("Pty.zig");
@@ -19,7 +21,11 @@ const Shell = struct {
     io: Io,
     pty: SystemPty,
     wake: ?Wake,
-    reader: std.Thread = undefined,
+    /// For the host that writes into the screen itself.
+    screen_lock: Io.Mutex = .init,
+    changed: rstd.pty.Shared.Changed = .{ .func = wakeOf },
+    /// None where there is no output to read.
+    reader: ?std.Thread = null,
     watcher: std.Thread = undefined,
     writer: std.Thread = undefined,
     mutex: Io.Mutex = .init,
@@ -47,10 +53,18 @@ const Shell = struct {
             kept catch break;
             self.wakeUp();
         }
+        self.end();
+    }
+
+    fn end(self: *Shell) void {
         self.mutex.lockUncancelable(self.io);
         self.ended = true;
         self.mutex.unlock(self.io);
         self.wakeUp();
+    }
+
+    fn wakeOf(ctx: ?*anyopaque) void {
+        shellOf(ctx.?).wakeUp();
     }
 
     fn writeInput(self: *Shell) void {
@@ -96,6 +110,7 @@ const Shell = struct {
         self.hung_up = true;
         self.mutex.unlock(self.io);
         self.pty.hangUp();
+        if (self.pty.host() == .server) self.end();
     }
 
     fn wakeUp(self: *Shell) void {
@@ -112,12 +127,18 @@ pub fn starter(base: *const Base) Pty.Starter {
     return .{ .ctx = @constCast(base), .start = start };
 }
 
-fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, size: Pty.Size, wake: ?Wake) Pty.StartError!Pty {
+fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, on: Pty.On, wake: ?Wake) Pty.StartError!Pty {
     const base: *const Base = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
     const environment: ?rstd.pty.Env = if (env.len == 0) null else .{ .base = base.environ orelse return error.CannotStart, .changes = env };
     const self = try gpa.create(Shell);
     errdefer gpa.destroy(self);
-    self.* = .{ .gpa = gpa, .io = base.io, .pty = SystemPty.open(.{ .columns = size.columns, .rows = size.rows }) catch return error.CannotStart, .wake = wake };
+    self.* = .{ .gpa = gpa, .io = base.io, .pty = undefined, .wake = wake };
+    self.changed.ctx = self;
+    self.pty = SystemPty.openWith(.{ .columns = on.size.columns, .rows = on.size.rows }, .{
+        .host = on.host,
+        .shared = .{ .io = self.io, .screen = on.screen, .lock = &self.screen_lock, .changed = &self.changed },
+    }) catch return error.CannotStart;
+    const shared = self.pty.host() == .server;
     errdefer self.pty.close();
     self.pty.spawn(gpa, command_line, if (cwd.len == 0) null else cwd, environment) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -125,15 +146,15 @@ fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []cons
     };
     self.writer = std.Thread.spawn(.{}, Shell.writeInput, .{self}) catch return error.CannotStart;
     errdefer self.endWriter();
-    self.reader = std.Thread.spawn(.{}, Shell.read, .{self}) catch return error.CannotStart;
+    if (!shared) self.reader = std.Thread.spawn(.{}, Shell.read, .{self}) catch return error.CannotStart;
     self.watcher = std.Thread.spawn(.{}, Shell.watch, .{self}) catch {
         // the reader ends with the output
         self.pty.kill();
         self.pty.hangUp();
-        self.reader.join();
+        if (self.reader) |t| t.join();
         return error.CannotStart;
     };
-    return .{ .ctx = self, .vtable = &vtable };
+    return .{ .ctx = self, .vtable = &vtable, .lock = if (shared) .{ .io = self.io, .mutex = &self.screen_lock } else null };
 }
 
 const vtable: Pty.VTable = .{ .take = take, .write = write, .resize = resize, .exitCode = exitCode, .kill = kill, .close = close };
@@ -144,6 +165,8 @@ fn shellOf(ctx: *anyopaque) *Shell {
 
 fn take(ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void {
     const self = shellOf(ctx);
+    // a change from here on is told of anew
+    _ = self.changed.take();
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
     try out.appendSlice(gpa, self.output.items);
@@ -186,7 +209,7 @@ fn close(ctx: *anyopaque) void {
     self.watcher.join();
     // a write held up fails once the terminal is hung up
     self.endWriter();
-    self.reader.join();
+    if (self.reader) |t| t.join();
     self.pty.close();
     self.output.deinit(self.gpa);
     self.input.deinit(self.gpa);

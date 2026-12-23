@@ -51,6 +51,11 @@ pub fn build(b: *std.Build) !void {
     const fake_lsp = b.addExecutable(.{ .name = "fake-lsp", .root_module = fake_mod });
     const test_options = commonOptions(b);
     test_options.addOptionPath("fake_lsp_exe", fake_lsp.getEmittedBin());
+    // a shell for the tests of the terminal on rstd's console server
+    const shell_mod = b.createModule(.{ .root_source_file = b.path("src/ide/terminal/_test/shell.zig"), .target = target, .optimize = optimize });
+    rstd_mod.addImportToModule(shell_mod);
+    const test_shell = b.addExecutable(.{ .name = "test-shell", .root_module = shell_mod });
+    test_options.addOptionPath("test_shell_exe", test_shell.getEmittedBin());
     // an agent of the Agent Client Protocol for the tests of the Agent tabs
     const fake_acp_mod = b.createModule(.{ .root_source_file = b.path("src/ide/agents/acp/_test/fake_agent.zig"), .target = target, .optimize = optimize });
     rstd_mod.addImportToModule(fake_acp_mod);

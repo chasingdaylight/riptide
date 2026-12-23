@@ -65,6 +65,7 @@ const Row = union(enum) {
     analysis: Check,
     terminal_default,
     terminal_scrollback,
+    terminal_host,
     terminal_profile: usize,
     terminal_add,
     agents_control,
@@ -107,7 +108,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
                 try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
             } else try rows.append(arena, .{ .font = .font });
             try rows.append(arena, .{ .font = .fallback_fonts });
-            try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
             try rows.appendSlice(arena, &.{ .{ .heading = "Agents" }, .agents_control, .agents_commands });
@@ -270,6 +271,14 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             const p = &fr.terminals.profiles;
             const sig = try widgets.lineEdit(s, &st.edit, try arena.print("{d}", .{p.lines()}), "###terminal_scrollback");
             if (sig.committed()) p.setScrollback(st.edit.text());
+            return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
+        },
+        .terminal_host => {
+            try nameCell(s, "Terminal Host");
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            const p = &fr.terminals.profiles;
+            const sig = try widgets.lineEdit(s, &st.edit, @tagName(p.host), "###terminal_host");
+            if (sig.committed()) p.setHost(st.edit.text());
             return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
         },
         // a profile taken out by an earlier row of this frame

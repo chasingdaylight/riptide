@@ -4,7 +4,10 @@
 //! above its screen. The user's file keeps the user's profiles, the
 //! default's name and the lines:
 //! `terminal_profile: {name: "Zsh", command: "C:/msys64/usr/bin/zsh.exe -l"}`,
-//! `terminal_default_profile: "Git Bash"`, `terminal_scrollback: 5000`.
+//! `terminal_default_profile: "Git Bash"`, `terminal_scrollback: 5000`;
+//! and the console host of the terminals started from then on:
+//! `terminal_host: packaged` (Microsoft's, beside `riptide.exe`; the
+//! default), `system` (Windows' own) or `server` (rstd's, in this process).
 //! A user's profile named as a found one takes its place. A profile that
 //! runs a coding agent (#457) names its kind:
 //! `terminal_profile: {name: "Claude Code", command: "claude", agent: "claude"}`.
@@ -20,6 +23,8 @@ const Profiles = @This();
 /// The coding agents a profile may run, whose tabs are given what they
 /// need to find the window.
 pub const Agent = enum { claude, opencode };
+
+pub const Host = @import("Pty.zig").Host;
 
 pub const Profile = struct {
     name: []const u8,
@@ -45,6 +50,7 @@ own: std.ArrayList(Profile) = .empty,
 default_name: []const u8 = "",
 /// The user's `terminal_scrollback`; null where the file sets none.
 scrollback: ?usize = null,
+host: Host = .packaged,
 
 pub fn init(gpa: Allocator) Profiles {
     return .{ .gpa = gpa };
@@ -64,6 +70,17 @@ fn free(self: *Profiles, p: Profile) void {
 /// The lines a terminal started now keeps above its screen.
 pub fn lines(self: *const Profiles) usize {
     return self.scrollback orelse default_scrollback;
+}
+
+/// The host a terminal started now is given; none for the default, which
+/// falls back on Windows' own where its files are not there.
+pub fn hostWanted(self: *const Profiles) ?Host {
+    return if (self.host == .packaged) null else self.host;
+}
+
+/// Sets the host from its name; other text changes nothing.
+pub fn setHost(self: *Profiles, text: []const u8) void {
+    self.host = std.meta.stringToEnum(Host, std.mem.trim(u8, text, " ")) orelse return;
 }
 
 /// The profile named `name`, the user's first.
@@ -183,6 +200,7 @@ pub fn read(self: *Profiles, text: []const u8) Allocator.Error!void {
     const parsed = try metadesk.parseText(arena, "", text);
     if (try settings_text.value(arena, parsed.root, "terminal_default_profile")) |v| try self.setDefault(v);
     if (try settings_text.value(arena, parsed.root, "terminal_scrollback")) |v| self.setScrollback(v);
+    if (try settings_text.value(arena, parsed.root, "terminal_host")) |v| self.setHost(v);
     var it = parsed.root.first;
     while (it) |c| : (it = c.next) {
         if (!std.mem.eql(u8, c.string, "terminal_profile")) continue;
@@ -201,6 +219,7 @@ pub fn write(self: *const Profiles, gpa: Allocator) Allocator.Error![]u8 {
     var parts: std.ArrayList([]const u8) = .empty;
     if (self.default_name.len != 0) try parts.append(arena, try settings_text.setting(arena, "terminal_default_profile", self.default_name));
     if (self.scrollback) |n| try parts.append(arena, try settings_text.setting(arena, "terminal_scrollback", try arena.print("{d}", .{n})));
+    if (self.host != .packaged) try parts.append(arena, try settings_text.setting(arena, "terminal_host", @tagName(self.host)));
     for (self.own.items) |p| {
         const n = try Node.new(arena, null, "terminal_profile");
         _ = try Node.new(arena, try Node.new(arena, n, "name"), p.name);

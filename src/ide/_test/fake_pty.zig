@@ -2,6 +2,7 @@
 //! what was written to it and gives the output a test puts in it.
 
 const std = @import("std");
+const vt = @import("rstd").vt;
 const Process = @import("../../project/Process.zig");
 const Pty = @import("../terminal/Pty.zig");
 
@@ -14,6 +15,10 @@ pub const Fake = struct {
     cwd: []const u8 = "",
     env: []const Pty.Var = &.{},
     size: Pty.Size = .{ .columns = 0, .rows = 0 },
+    host: ?Pty.Host = null,
+    /// With the host `server`, which writes into it itself (`draw`).
+    screen: ?*vt.Screen = null,
+    mutex: std.Io.Mutex = .init,
     output: std.ArrayList(u8) = .empty,
     written: std.ArrayList(u8) = .empty,
     exit: ?u32 = null,
@@ -25,7 +30,7 @@ pub const Fake = struct {
         self.written.deinit(testing.allocator);
     }
 
-    pub fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, size: Pty.Size, wake: ?Process.Wake) Pty.StartError!Pty {
+    pub fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, on: Pty.On, wake: ?Process.Wake) Pty.StartError!Pty {
         _ = gpa;
         _ = wake;
         const self: *Fake = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
@@ -33,9 +38,18 @@ pub const Fake = struct {
         self.command = command_line;
         self.cwd = cwd;
         self.env = env;
-        self.size = size;
+        self.size = on.size;
+        self.host = on.host;
         self.exit = null;
-        return .{ .ctx = self, .vtable = &vtable };
+        if (on.host == .server) self.screen = on.screen;
+        return .{ .ctx = self, .vtable = &vtable, .lock = if (on.host == .server) .{ .io = testing.io, .mutex = &self.mutex } else null };
+    }
+
+    /// Writes into the screen as the host `server` does.
+    pub fn draw(self: *Fake, text: []const u8) void {
+        self.mutex.lockUncancelable(testing.io);
+        defer self.mutex.unlock(testing.io);
+        if (self.screen) |s| s.feed(text);
     }
 
     const vtable: Pty.VTable = .{ .take = take, .write = write, .resize = resize, .exitCode = exitCode, .kill = kill, .close = close };
@@ -55,7 +69,11 @@ pub const Fake = struct {
     }
 
     fn resize(ctx: *anyopaque, size: Pty.Size) void {
-        of(ctx).size = size;
+        const self = of(ctx);
+        self.size = size;
+        self.mutex.lockUncancelable(testing.io);
+        defer self.mutex.unlock(testing.io);
+        if (self.screen) |s| s.resize(size.columns, size.rows) catch {};
     }
 
     fn exitCode(ctx: *anyopaque) ?u32 {
@@ -69,6 +87,8 @@ pub const Fake = struct {
     }
 
     fn close(ctx: *anyopaque) void {
-        of(ctx).closed += 1;
+        const self = of(ctx);
+        self.closed += 1;
+        self.screen = null;
     }
 };

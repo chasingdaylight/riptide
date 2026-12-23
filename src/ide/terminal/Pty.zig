@@ -2,6 +2,7 @@
 //! (`Starter`, `shell_pty.zig`): the Terminal view reads its
 //! output and writes its keys through this, and tests give one of their own.
 const std = @import("std");
+const rstd = @import("rstd");
 const Process = @import("../../project/Process.zig");
 
 const Allocator = std.mem.Allocator;
@@ -12,15 +13,37 @@ pub const Size = struct { columns: u16, rows: u16 };
 pub const StartError = Allocator.Error || error{CannotStart};
 
 /// A variable of a shell's environment.
-pub const Var = @import("rstd").pty.Var;
+pub const Var = rstd.pty.Var;
+
+/// The program that keeps the terminal; null for Microsoft's packaged host,
+/// or Windows' own where that is not there.
+pub const Host = rstd.pty.Host;
+
+/// The lock of a screen that the host writes into itself (`rstd.pty.Shared`).
+pub const Lock = struct {
+    io: std.Io,
+    mutex: *std.Io.Mutex,
+
+    pub fn hold(self: Lock) void {
+        self.mutex.lockUncancelable(self.io);
+    }
+
+    pub fn letGo(self: Lock) void {
+        self.mutex.unlock(self.io);
+    }
+};
+
+/// What a shell is started on: a console of `size`, kept by `host`, whose
+/// `screen` is written into where the host does that itself.
+pub const On = struct { size: Size, host: ?Host = null, screen: *rstd.vt.Screen };
 
 /// Starts `command_line` in the folder `cwd` (the working folder if empty),
 /// with `env` added to the window's environment or replacing its variables,
-/// on a console of `size`; `wake` is called from another thread when
+/// on a console (`On`); `wake` is called from another thread when
 /// there is output to take or the shell ended.
 pub const Starter = struct {
     ctx: ?*anyopaque = null,
-    start: *const fn (ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Var, size: Size, wake: ?Process.Wake) StartError!Pty,
+    start: *const fn (ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Var, on: On, wake: ?Process.Wake) StartError!Pty,
 };
 
 pub const VTable = struct {
@@ -39,6 +62,11 @@ pub const VTable = struct {
 
 ctx: *anyopaque,
 vtable: *const VTable,
+/// Set where the host writes into the screen itself: then `take` gives
+/// nothing, the screen's answers are the host's, `resize` gives the screen its
+/// size too, and the screen is used only while this is held. Nothing here is
+/// called while it is, but `write` and `exitCode`.
+lock: ?Lock = null,
 
 pub fn take(self: Pty, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void {
     return self.vtable.take(self.ctx, gpa, out);
