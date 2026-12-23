@@ -24,6 +24,7 @@ test {
     _ = @import("_test/designer.zig");
     _ = @import("_test/popup.zig");
     _ = @import("_test/form_files.zig");
+    _ = @import("_test/form_resources.zig");
     _ = @import("_test/keys.zig");
     _ = @import("_test/palette.zig");
     _ = @import("_test/menus.zig");

@@ -6,11 +6,15 @@ const std = @import("std");
 const kinds = @import("kinds.zig");
 pub const pages = @import("pages.zig");
 pub const menus = @import("menu.zig");
+pub const resource_paths = @import("resource_paths.zig");
 
 const Form = @This();
 
 /// The window's title
 title: []const u8 = "",
+/// The window's icon, by a path to an `.ico` file relative to the form's
+/// file; empty for Windows's own (`resource_paths`)
+icon: []const u8 = "",
 /// The size of the client area
 width: u16 = 480,
 height: u16 = 320,
@@ -99,6 +103,8 @@ pub const Problem = union(enum) {
     bad_range: []const u8,
     /// Text that is not UTF-8, in the control named (or the title, when empty)
     bad_text: []const u8,
+    /// An icon that is not a path to an `.ico` file relative to the form's (`resource_paths.isPath`)
+    bad_icon,
     too_many_controls,
     /// A tab order that does not name each control once
     bad_tab_order,
@@ -125,6 +131,7 @@ pub const Problem = union(enum) {
                 try writer.writeAll("the title is not UTF-8")
             else
                 try writer.print("the text of \"{s}\" is not UTF-8", .{name}),
+            .bad_icon => try writer.print("the icon is not the path of an .ico file relative to the form's file, of {d} characters at most, without a quote or a colon", .{resource_paths.max_path}),
             .too_many_controls => try writer.print("more than {d} controls", .{max_controls}),
             .bad_tab_order => try writer.writeAll("the tab order does not name each control once"),
             .c_clash => |c| try c.with.say(writer, c.name),
@@ -213,6 +220,7 @@ pub fn cClashOf(form: *const Form, names: CNames, name: []const u8, as: enum { c
 /// The first thing that keeps the form from being written as code, or null
 pub fn problem(form: *const Form) ?Problem {
     if (!std.unicode.utf8ValidateSlice(form.title)) return .{ .bad_text = "" };
+    if (form.icon.len != 0 and !resource_paths.isPath(form.icon, .icon)) return .bad_icon;
     if (form.controls.len > max_controls) return .too_many_controls;
     for (form.handlers.values) |function| {
         if (function.len != 0 and !isName(function)) return .{ .bad_name = function };
@@ -344,7 +352,7 @@ pub fn find(form: *const Form, name: []const u8) ?usize {
 /// Whether `a` and `b` say the same, whatever their controls' IDs and the
 /// addresses of their strings
 pub fn same(a: *const Form, b: *const Form) bool {
-    if (!std.mem.eql(u8, a.title, b.title) or a.width != b.width or a.height != b.height) return false;
+    if (!std.mem.eql(u8, a.title, b.title) or !std.mem.eql(u8, a.icon, b.icon) or a.width != b.width or a.height != b.height) return false;
     if (a.min_width != b.min_width or a.min_height != b.min_height) return false;
     for (a.handlers.values, b.handlers.values) |x, y| {
         if (!std.mem.eql(u8, x, y)) return false;

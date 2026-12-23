@@ -309,6 +309,42 @@ static void riptide_rescale(RiptideForm *form, UINT dpi, const RECT *suggested) 
     riptide_lay_out(form);
 }
 
+BOOL riptide_resource_name(const WCHAR *path, WCHAR *buf, int size) {
+    static const WCHAR prefix[] = L"RIPTIDE_";
+    int n = 0;
+    for (const WCHAR *p = prefix; *p != 0; p++) {
+        if (n + 1 >= size) return FALSE;
+        buf[n++] = *p;
+    }
+    for (const WCHAR *p = path; *p != 0; p++) {
+        if (n + 1 >= size) return FALSE;
+        WCHAR c = *p;
+        // a pair of surrogates is one character
+        if (c >= 0xD800 && c <= 0xDBFF && p[1] >= 0xDC00 && p[1] <= 0xDFFF) p++;
+        if (c >= L'a' && c <= L'z') c = (WCHAR)(c - L'a' + L'A');
+        else if (!((c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9'))) c = L'_';
+        buf[n++] = c;
+    }
+    buf[n] = 0;
+    return TRUE;
+}
+
+// Gives the window the form's icon at the sizes of `dpi`, from the program's
+// resources, and lets go of the ones it had; none when the form has none or
+// its resource is missing, nor with `dpi` 0, as the window goes
+static void riptide_set_icons(RiptideForm *form, UINT dpi) {
+    if (form->desc->icon == NULL || form->desc->icon[0] == 0 || form->hwnd == NULL) return;
+    WCHAR name[RIPTIDE_MAX_TEXT];
+    BOOL named = dpi != 0 && riptide_resource_name(form->desc->icon, name, RIPTIDE_MAX_TEXT);
+    HINSTANCE instance = (HINSTANCE)GetWindowLongPtrW(form->hwnd, GWLP_HINSTANCE);
+    static const int sizes[2][3] = {{ICON_BIG, SM_CXICON, SM_CYICON}, {ICON_SMALL, SM_CXSMICON, SM_CYSMICON}};
+    for (int i = 0; i < 2; i++) {
+        HANDLE icon = named ? LoadImageW(instance, name, IMAGE_ICON, GetSystemMetricsForDpi(sizes[i][1], dpi), GetSystemMetricsForDpi(sizes[i][2], dpi), 0) : NULL;
+        HICON old = (HICON)SendMessageW(form->hwnd, WM_SETICON, (WPARAM)sizes[i][0], (LPARAM)icon);
+        if (old != NULL) DestroyIcon(old);
+    }
+}
+
 // Keeps the window no smaller than the form's minimum client area
 static void riptide_minimum(const RiptideForm *form, MINMAXINFO *info) {
     const RiptideFormDesc *desc = form->desc;
@@ -657,6 +693,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     switch (message) {
     case WM_CREATE:
         if (!riptide_controls(form)) return -1;
+        riptide_set_icons(form, GetDpiForWindow(hwnd));
         // a window made hidden has no WM_SIZE until it is shown
         riptide_lay_out(form);
         return 0;
@@ -688,6 +725,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     }
     case WM_DPICHANGED:
         riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
+        riptide_set_icons(form, LOWORD(wparam));
         return 0;
     case WM_NOTIFY: {
         RiptideHandler handle = riptide_notified(form, (const NMHDR *)lparam);
@@ -713,6 +751,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         riptide_minimum(form, (MINMAXINFO *)lparam);
         return 0;
     case WM_DESTROY:
+        riptide_set_icons(form, 0);
         if (form->font != NULL) DeleteObject(form->font);
         form->font = NULL;
         if (form->accel != NULL) DestroyAcceleratorTable(form->accel);

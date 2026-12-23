@@ -13,6 +13,7 @@ static const RiptideControl hello_controls[HELLO_COUNT] = {
 
 const RiptideFormDesc hello_form = {
     .title = L"Hello from RIPTIDE",
+    .icon = L"hello.ico",
     .width = 340,
     .height = 150,
     .min_width = 340,

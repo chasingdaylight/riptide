@@ -165,6 +165,10 @@ typedef struct RiptideMenuItem {
 // A form's description: its window and its table
 typedef struct RiptideFormDesc {
     const WCHAR *title;
+    // the window's icon, by the path of its .ico file relative to the form's
+    // file, which names its resource in the project's resources.rc (see
+    // riptide_resource_name); NULL or empty for none
+    const WCHAR *icon;
     int width;
     int height;
     // the smallest the user may make the client area; 0 for no limit
@@ -238,5 +242,12 @@ HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back);
 // WS_GROUP to the next, the first row starting one), going round its ends;
 // from NULL, in the first group
 HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back);
+
+// The name RIPTIDE gives, in the project's resources.rc, the resource of the
+// file a form names by `path`: RIPTIDE_, then each character of the path, an
+// ASCII letter in capitals, a digit as it is, any other an underscore; in
+// `buf`, of `size` characters with the terminating zero. Returns FALSE when
+// it does not fit.
+BOOL riptide_resource_name(const WCHAR *path, WCHAR *buf, int size);
 
 #endif // RIPTIDE_FORM_H

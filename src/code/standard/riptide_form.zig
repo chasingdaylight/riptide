@@ -120,6 +120,10 @@ pub const MenuItem = struct {
 /// A form's description: its window and its table
 pub const Form = struct {
     title: []const u8 = "",
+    /// The window's icon, by the path of its `.ico` file relative to the
+    /// form's file, which names its resource in the project's resources.rc
+    /// (see `resourceName`); empty for none
+    icon: []const u8 = "",
     width: i32 = 480,
     height: i32 = 320,
     /// The smallest the user may make the client area; 0 for no limit
@@ -138,6 +142,25 @@ pub const Form = struct {
     /// table (see `tabOrder`); empty for the table's order
     tab_order: []const u16 = &.{},
 };
+
+/// The name RIPTIDE gives, in the project's resources.rc, the resource of
+/// the file a form names by `path`: `RIPTIDE_`, then each character of the
+/// path, an ASCII letter in capitals, a digit as it is, any other an
+/// underscore; in `buf`
+pub fn resourceName(buf: *[max_text:0]u16, path: []const u8) error{ TextTooLong, InvalidUtf8 }![:0]const u16 {
+    const prefix = "RIPTIDE_";
+    for (prefix, 0..) |c, i| buf[i] = c;
+    var n: usize = prefix.len;
+    const view = std.unicode.Utf8View.init(path) catch return error.InvalidUtf8;
+    var it = view.iterator();
+    while (it.nextCodepoint()) |c| {
+        if (n == max_text) return error.TextTooLong;
+        buf[n] = if (c < 0x80 and std.ascii.isAlphanumeric(@intCast(c))) std.ascii.toUpper(@intCast(c)) else '_';
+        n += 1;
+    }
+    buf[n] = 0;
+    return buf[0..n :0];
+}
 
 /// A form's tab order from the tags of its enumeration of its controls:
 /// `tabOrder(Control, &.{ .name, .close })`
@@ -401,7 +424,7 @@ const first_menu_id = 0x4000;
 /// The most shortcuts a form's menu has
 const max_shortcuts = 1024;
 /// The longest text of a control or title, in UTF-16 units
-const max_text = 1024;
+pub const max_text = 1024;
 const font_points = 9;
 
 /// What a kind of control is in Win32
@@ -602,6 +625,26 @@ fn showPage(form: *const Instance, place: usize) void {
 /// The controls' font at `dpi`
 fn makeFont(dpi: u32) ?win32.HFONT {
     return win32.CreateFontW(-win32.MulDiv(font_points, @intCast(dpi), 72), 0, 0, 0, @intCast(bits(win32.FW_NORMAL)), 0, 0, 0, bits(win32.DEFAULT_CHARSET), bits(win32.OUT_DEFAULT_PRECIS), bits(win32.CLIP_DEFAULT_PRECIS), bits(win32.CLEARTYPE_QUALITY), bits(win32.DEFAULT_PITCH) | bits(win32.FF_DONTCARE), std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"));
+}
+
+/// Gives the window the form's icon at the sizes of `dpi`, from the
+/// program's resources, and lets go of the ones it had; none when the form
+/// has none or its resource is missing, nor with `dpi` 0, as the window goes
+fn setIcons(form: *const Instance, dpi: u32) void {
+    if (form.desc.icon.len == 0) return;
+    const hwnd = form.hwnd orelse return;
+    var buf: [max_text:0]u16 = undefined;
+    const name: ?[*:0]const u16 = if (dpi == 0) null else if (resourceName(&buf, form.desc.icon)) |n| n.ptr else |_| null;
+    const instance: ?win32.HINSTANCE = @ptrFromInt(@as(usize, @bitCast(win32.GetWindowLongPtrW(hwnd, win32.GWLP_HINSTANCE))));
+    const sizes = [_]struct { which: u32, x: win32.SYSTEM_METRICS_INDEX, y: win32.SYSTEM_METRICS_INDEX }{
+        .{ .which = win32.ICON_BIG, .x = win32.SM_CXICON, .y = win32.SM_CYICON },
+        .{ .which = win32.ICON_SMALL, .x = win32.SM_CXSMICON, .y = win32.SM_CYSMICON },
+    };
+    for (sizes) |s| {
+        const icon = if (name) |n| win32.LoadImageW(instance, n, win32.IMAGE_ICON, win32.GetSystemMetricsForDpi(s.x, dpi), win32.GetSystemMetricsForDpi(s.y, dpi), .{}) else null;
+        const old = win32.SendMessageW(hwnd, win32.WM_SETICON, s.which, @bitCast(@intFromPtr(icon)));
+        if (old != 0) _ = win32.DestroyIcon(@ptrFromInt(@as(usize, @bitCast(old))));
+    }
 }
 
 /// Follows a change of the window's DPI: makes the font again, places the
@@ -930,6 +973,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
     switch (message) {
         win32.WM_CREATE => {
             if (!controls(form)) return -1;
+            setIcons(form, win32.GetDpiForWindow(hwnd));
             // a window made hidden has no WM_SIZE until it is shown
             layOut(form);
             return 0;
@@ -962,6 +1006,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         win32.WM_DPICHANGED => {
             rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
+            setIcons(form, @as(u16, @truncate(wparam)));
             return 0;
         },
         win32.WM_NOTIFY => if (notified(form, lparam)) |handle| {
@@ -983,6 +1028,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             return 0;
         },
         win32.WM_DESTROY => {
+            setIcons(form, 0);
             if (form.font) |font| _ = win32.DeleteObject(font);
             form.font = null;
             if (form.accel) |accel| _ = win32.DestroyAcceleratorTable(accel);

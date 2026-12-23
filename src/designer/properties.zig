@@ -11,10 +11,10 @@ const kinds = @import("../form/kinds.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const Field = enum { name, text, pages, x, y, width, height, minimum, maximum, value, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
+pub const Field = enum { name, text, icon, pages, x, y, width, height, minimum, maximum, value, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
 
 /// In `Field`'s order
-pub const labels = [_][]const u8{ "Name", "Text", "Pages", "X", "Y", "Width", "Height", "Minimum", "Maximum", "Value", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
+pub const labels = [_][]const u8{ "Name", "Text", "Icon", "Pages", "X", "Y", "Width", "Height", "Minimum", "Maximum", "Value", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
 /// In `kinds.Flag`'s order
 pub const flag_labels = [_][]const u8{ "Disabled", "Hidden", "Read only", "Password", "Multiline", "Default button", "Sorted" };
 /// In `kinds.Alignment`'s order
@@ -62,14 +62,14 @@ pub fn heading(arena: Allocator, session: *const Session) Allocator.Error![]cons
 /// Whether `field` is shown for the primary control, or for the form.
 pub fn shown(session: *const Session, field: Field) bool {
     const index = session.primary() orelse return switch (field) {
-        .text, .width, .height, .min_width, .min_height, .load, .resize, .closing => true,
+        .text, .icon, .width, .height, .min_width, .min_height, .load, .resize, .closing => true,
         else => false,
     };
     if (eventOf(field)) |event| return session.controls.items[index].kind.info().has(event);
     return switch (field) {
         .pages => session.controls.items[index].kind == .tabs,
         .minimum, .maximum, .value => session.controls.items[index].kind.info().ranged,
-        .min_width, .min_height, .load, .resize, .closing => false,
+        .icon, .min_width, .min_height, .load, .resize, .closing => false,
         else => true,
     };
 }
@@ -79,6 +79,7 @@ pub fn value(arena: Allocator, session: *const Session, field: Field) Allocator.
     const form = &session.form;
     const index = session.primary() orelse return switch (field) {
         .text => form.title,
+        .icon => form.icon,
         .width => arena.print("{d}", .{form.width}),
         .height => arena.print("{d}", .{form.height}),
         .min_width => arena.print("{d}", .{form.min_width}),
@@ -118,6 +119,13 @@ pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) 
     }
     const index = session.primary() orelse {
         if (field == .text) return setText(arena, session, null, text);
+        if (field == .icon) {
+            session.setIcon(trimmed) catch |err| return switch (err) {
+                error.OutOfMemory => error.OutOfMemory,
+                error.BadIcon => try arena.print("\"{s}\" is not the path of an .ico file relative to the form's file, without a quote or a colon.", .{trimmed}),
+            };
+            return null;
+        }
         const event = formEventOf(field) orelse return null;
         session.setFormHandler(event, trimmed) catch |err| return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
