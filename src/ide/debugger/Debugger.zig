@@ -11,6 +11,7 @@ const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const project = @import("../../project/__root__.zig");
 const Engine = @import("Engine.zig");
+const dap_link = @import("dap_link.zig");
 const frames = @import("frames.zig");
 const place_mod = @import("place.zig");
 const stepping = @import("stepping.zig");
@@ -135,15 +136,18 @@ output: std.ArrayList(u8) = .empty,
 /// Where there is no engine, the processes, threads and modules the lists
 /// show: made up by tests.
 entities: []const snapshot.Entity = &.{},
+/// The session of a debug adapter, where the project names one (#261).
+dap: dap_link.Link,
 
 pub fn init(gpa: Allocator) Debugger {
-    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa), .disasm = .init(gpa) };
+    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa), .disasm = .init(gpa), .dap = .init(gpa) };
 }
 
 pub fn deinit(self: *Debugger) void {
     // what the evaluator holds of the engine's caches goes first
     self.tables.deinit();
     if (self.engine) |*e| e.stop();
+    self.dap.deinit();
     self.cmds.deinit(self.gpa);
     self.msgs.deinit(self.gpa);
     self.msg_arena.deinit();
@@ -161,9 +165,10 @@ pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
     try self.cmds.append(self.gpa, cmd);
 }
 
-/// Whether a debuggee is there: started and not yet ended.
+/// Whether a debuggee is there, started and not yet ended, or a debug
+/// adapter.
 pub fn active(self: *const Debugger) bool {
-    return self.processes != 0 or self.running;
+    return self.processes != 0 or self.running or self.dap.session != null;
 }
 
 /// The targets `launch_and_run` starts: those enabled, or with none enabled
@@ -307,17 +312,7 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
     var argv: std.ArrayList([]const u8) = .empty;
     const exe = std.mem.trim(u8, t.executable, " \t");
     try argv.append(a, try project.debugging.absolute(a, folder, exe));
-    const args = std.mem.trim(u8, t.arguments, " \t");
-    var start: usize = 0;
-    var quoted = false;
-    for (0..args.len + 1) |idx| {
-        const byte: u8 = if (idx < args.len) args[idx] else 0;
-        if (byte == '"') quoted = !quoted;
-        if (!quoted and (byte == 0 or std.ascii.isWhitespace(byte))) {
-            if (idx > start) try argv.append(a, try a.dupe(u8, args[start..idx]));
-            start = idx + 1;
-        }
-    }
+    try splitArgs(a, &argv, std.mem.trim(u8, t.arguments, " \t"));
     const wd = std.mem.trim(u8, t.working_directory, " \t");
     const entry = std.mem.trim(u8, t.entry_point, " \t");
     const entries: []const []const u8 = if (entry.len == 0) &.{} else try a.dupe([]const u8, &.{try a.dupe(u8, entry)});
@@ -335,6 +330,21 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
         .capture_output = t.console == .output,
         .job = if (self.engine) |e| e.job else null,
     };
+}
+
+/// `args` split at spaces outside quotes, the quotes kept, each appended to
+/// `argv` in `a`.
+pub fn splitArgs(a: Allocator, argv: *std.ArrayList([]const u8), args: []const u8) Allocator.Error!void {
+    var start: usize = 0;
+    var quoted = false;
+    for (0..args.len + 1) |idx| {
+        const byte: u8 = if (idx < args.len) args[idx] else 0;
+        if (byte == '"') quoted = !quoted;
+        if (!quoted and (byte == 0 or std.ascii.isWhitespace(byte))) {
+            if (idx > start) try argv.append(a, try a.dupe(u8, args[start..idx]));
+            start = idx + 1;
+        }
+    }
 }
 
 /// `run_to_line`: the next run, or launch and run, goes to line `line` of
@@ -373,7 +383,8 @@ fn halt(self: *Debugger) void {
 pub fn selectThread(self: *Debugger, thread: dbg_engine.Handle, process: dbg_engine.Handle) Allocator.Error!void {
     const s = &(self.stopped orelse return);
     if (s.thread.eql(thread)) return;
-    const rip = if (self.engine) |e| (try e.ctrl.regBlock(thread)).rip else 0;
+    // an adapter's thread's comes with its call stack
+    const rip = if (self.dap.session != null) 0 else if (self.engine) |e| (try e.ctrl.regBlock(thread)).rip else 0;
     s.* = .{ .thread = thread, .process = process, .vaddr = rip };
     self.place_pending = true;
     self.place_quiet = true;
@@ -384,6 +395,10 @@ pub fn selectThread(self: *Debugger, thread: dbg_engine.Handle, process: dbg_eng
 /// `freeze_entity` and `thaw_entity` on a thread: a run going on is
 /// halted for it and run again.
 pub fn freeze(self: *Debugger, thread: dbg_engine.Handle, frozen: bool) Allocator.Error!void {
+    if (self.dap.session != null) {
+        self.user_error = "Threads are not frozen through a debug adapter";
+        return;
+    }
     try self.msgs.append(self.gpa, .{ .kind = if (frozen) .freeze_thread else .thaw_thread, .entity = thread, .msg_id = self.newId() });
     if (self.running) try self.push(.soft_halt_refresh);
 }

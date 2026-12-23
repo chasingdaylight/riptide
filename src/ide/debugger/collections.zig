@@ -23,7 +23,7 @@ const Error = core.Error;
 pub const new_row_id = std.math.maxInt(u64);
 
 /// The names a collection's rows evaluate, chosen at its expansion.
-const Accel = struct { names: []const []const u8 };
+pub const Accel = struct { names: []const []const u8 };
 
 /// The collections as macros of `macro_map`: a set type each, in the
 /// meta query space.
@@ -47,7 +47,7 @@ pub fn insert(c: *eval.Ctx, a: Allocator, macro_map: *eval.maps.ExprMap) Error!v
 }
 
 /// `names` that `filter` fuzzily matches, as an expansion's accelerator.
-fn filtered(a: Allocator, filter: []const u8, names: []const []const u8) Error!*Accel {
+pub fn filtered(a: Allocator, filter: []const u8, names: []const []const u8) Error!*Accel {
     var scratch: std.heap.ArenaAllocator = .init(a);
     defer scratch.deinit();
     var kept: std.ArrayList([]const u8) = .empty;
@@ -116,14 +116,14 @@ fn registersRange(c: *eval.Ctx, a: Allocator, user_data: ?*anyopaque, e: core.Ev
 }
 
 /// A watch's id is its number; the new row's is `new_row_id`.
-fn watchesIdFromNum(user_data: ?*anyopaque, num: u64) u64 {
+pub fn watchesIdFromNum(user_data: ?*anyopaque, num: u64) u64 {
     const accel: *const Accel = @ptrCast(@alignCast(user_data orelse return 0));
     if (1 <= num and num <= accel.names.len) return num;
     if (num == accel.names.len + 1) return new_row_id;
     return 0;
 }
 
-fn watchesNumFromId(user_data: ?*anyopaque, id: u64) u64 {
+pub fn watchesNumFromId(user_data: ?*anyopaque, id: u64) u64 {
     const accel: *const Accel = @ptrCast(@alignCast(user_data orelse return 0));
     if (id == new_row_id) return accel.names.len + 1;
     if (1 <= id and id <= accel.names.len) return id;

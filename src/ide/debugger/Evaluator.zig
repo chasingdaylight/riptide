@@ -19,6 +19,7 @@ const project = @import("../../project/__root__.zig");
 const call_stack_sets = @import("call_stack_sets.zig");
 const cfg_sets = @import("cfg_sets.zig");
 const collections = @import("collections.zig");
+const dap_sets = @import("dap_sets.zig");
 const Engine = @import("Engine.zig");
 const entity_sets = @import("entity_sets.zig");
 const frames = @import("frames.zig");
@@ -47,6 +48,8 @@ pub const space_kind = struct {
     pub const meta_ctrl_entity: u64 = core.SpaceKind.first_user_defined + 4;
     /// A breakpoint or target of the project, and its member (`MetaCfg`).
     pub const meta_cfg: u64 = core.SpaceKind.first_user_defined + 5;
+    /// A debug adapter's value, by its entry (#261).
+    pub const meta_dap: u64 = core.SpaceKind.first_user_defined + 6;
 };
 
 /// A frame of the call stack: its instruction, how deep in inlined
@@ -77,6 +80,9 @@ pub const Input = struct {
     targets: []const project.debugging.Target = &.{},
     /// The breakpoint the last stop was at, by its number from 1; 0 for none.
     stop_breakpoint: u64 = 0,
+    /// A debug adapter's values, where one debugs: the collections are
+    /// of them (`dap_sets.zig`).
+    dap: ?*debug.dap.Values = null,
 };
 
 gpa: Allocator,
@@ -212,7 +218,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     }, .{ .type_views = &eval.zig_types.type_views, .hook_fallback = eval.zig_types.hookFromType });
     // zwanzig-disable-next-line optional-unwrap -- `scope.begin` always makes the macro map
     const macro_map = s.ir.macro_map.?;
-    try collections.insert(&self.ctx, a, macro_map);
+    if (in.dap != null) try dap_sets.insert(&self.ctx, a, macro_map) else try collections.insert(&self.ctx, a, macro_map);
     try call_stack_sets.insert(&self.ctx, a, macro_map);
     try entity_sets.insert(&self.ctx, a, macro_map);
     try cfg_sets.insert(&self.ctx, a, macro_map);
@@ -322,6 +328,7 @@ fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceR
         },
         space_kind.meta_ctrl_entity => return entity_sets.read(self.entities, space, out, range),
         space_kind.meta_cfg => return cfg_sets.read(self.cfgs, space, out, range),
+        space_kind.meta_dap => return dap_sets.read(self.input.dap, space, out, range),
         else => return false,
     }
 }
