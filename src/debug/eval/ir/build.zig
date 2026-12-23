@@ -4,7 +4,6 @@
 //! list functions", "ir tree core building helpers", "ir subtree building
 //! helpers", "rule tag poison checking") at d33d0a49 (MIT; Epic Games
 //! Tools).
-// cspell:ignore irnode irtree sconst uconst oplist unpoison
 
 const std = @import("std");
 const core = @import("../core.zig");

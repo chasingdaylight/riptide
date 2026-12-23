@@ -4,7 +4,6 @@
 //! (`src/dbg_info/dbg_info.c`) of the RAD Debugger at d33d0a49 (MIT; Epic
 //! Games Tools), on the caller's thread rather than as an artifact, its
 //! radix sort a sort by the same keys.
-// cspell:ignore Wyhash udts
 
 const std = @import("std");
 const rstd = @import("rstd");

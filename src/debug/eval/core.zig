@@ -6,7 +6,6 @@
 //! Trees end in nil nodes (`expr_nil`, `irnode_nil`), as in the reference:
 //! a node's missing child, sibling or reference is the nil node, never
 //! null, and the nil nodes are never written.
-// cspell:ignore irext irnode irtree vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

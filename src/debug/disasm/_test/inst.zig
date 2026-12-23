@@ -1,5 +1,4 @@
 //! Known byte sequences decoded: their text, size, kind and target.
-// cspell:ignore vaddr movsb
 
 const std = @import("std");
 const disasm = @import("../__root__.zig");

@@ -4,7 +4,6 @@
 //! `eval/eval_types.c` ("(Built-In Type Hooks) Default Hooks" to the
 //! `array` lens) and the default rule of `eval/eval_types.h` at d33d0a49
 //! (MIT; Epic Games Tools).
-// cspell:ignore irtree lref rref wrapf evals
 
 const std = @import("std");
 const core = @import("../core.zig");

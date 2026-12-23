@@ -5,7 +5,6 @@
 //! `eval/eval_ir.c` (`E_TYPE_ACCESS_FUNCTION_DEF(default)`, and the member
 //! access case of `e_push_irtree_and_type_from_expr`) at d33d0a49 (MIT;
 //! Epic Games Tools).
-// cspell:ignore exprl exprr irtree restype irnode lref rref
 
 const std = @import("std");
 const core = @import("../core.zig");

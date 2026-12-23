@@ -1,6 +1,5 @@
 //! The control thread on the programs `zig build test` builds for it:
 //! launching, breakpoints, running to the end and killing.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const engine = @import("../__root__.zig");

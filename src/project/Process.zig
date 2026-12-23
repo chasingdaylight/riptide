@@ -265,7 +265,6 @@ fn writeInput(self: *Process, file: Io.File) void {
     while (true) {
         self.mutex.lockUncancelable(self.io);
         while (self.input.items.len == 0 and !self.input_closed and !self.stop_asked.load(.acquire)) {
-            // cspell:ignore Uncancelable
             self.input_ready.waitUncancelable(self.io, &self.mutex);
         }
         if (self.input.items.len == 0 or self.stop_asked.load(.acquire)) {

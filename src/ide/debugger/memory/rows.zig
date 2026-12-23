@@ -6,7 +6,6 @@
 //! byte values in all cells" of `RD_VIEW_UI_FUNCTION_DEF(memory)`
 //! (`src/raddbg/raddbg_views.c`), commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

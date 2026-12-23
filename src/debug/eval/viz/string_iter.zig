@@ -3,7 +3,6 @@
 //! for the values inside it. Ported from the RAD Debugger's
 //! `eval_visualization/eval_visualization_core.c` ("tree stringification
 //! iterator", "eval -> string path") at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irtree lref rref
 
 const std = @import("std");
 const core = @import("../core.zig");

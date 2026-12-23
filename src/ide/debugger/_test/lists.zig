@@ -1,7 +1,6 @@
 //! Tests: the Threads, Processes, Modules, Breakpoints and Targets tables
 //! from made-up engine state and settings, and a breakpoint disabled from
 //! its row (#254).
-// cspell:ignore vaddr
 
 const std = @import("std");
 const frame_test = @import("../../_test/frame.zig");

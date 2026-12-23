@@ -4,7 +4,6 @@
 //! `dbg_engine/dbg_engine_ctrl.c` (`d_ctrl_thread__run`, "on launches,
 //! detect entry points, place traps") at d33d0a49 (MIT; Epic Games
 //! Tools), without the entry points a module bakes in for that debugger.
-// cspell:ignore voff vaddr dbgi wmain
 
 const std = @import("std");
 const rstd = @import("rstd");

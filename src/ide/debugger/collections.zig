@@ -8,7 +8,6 @@
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The
 //! reference keeps its watches in its config tree; here they are the
 //! project's, which the evaluator holds.
-// cspell:ignore evals
 
 const std = @import("std");
 const rstd = @import("rstd");

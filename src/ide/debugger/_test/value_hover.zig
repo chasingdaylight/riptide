@@ -1,7 +1,6 @@
 //! Tests: the value hover's timing and what it shows, its table floating
 //! in the window while a thread is stopped, and Alt+W toggling the watch
 //! at the cursor (#258).
-// cspell:ignore vaddr
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

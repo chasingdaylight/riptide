@@ -2,7 +2,6 @@
 //! cursor moved, bytes typed, deleted, pasted and copied), its rows' text
 //! and outline, the marks over the bytes and how the footer writes them,
 //! the view with nothing stopped (#255), its zoom and its settings (#377).
-// cspell:ignore vaddr
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

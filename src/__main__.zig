@@ -1,5 +1,4 @@
 //! The riptide program: its command line
-// cspell:ignore rdis
 
 const std = @import("std");
 const sysinfo = @import("builtin");

@@ -4,7 +4,6 @@
 //! (their cases of `e_push_irtree_and_type_from_expr`) at d33d0a49 (MIT;
 //! Epic Games Tools). File paths are not ported: the reference reads the
 //! file system for them, and this evaluator has no file or folder types.
-// cspell:ignore irtree
 
 const std = @import("std");
 const core = @import("../core.zig");

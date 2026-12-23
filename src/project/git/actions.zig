@@ -6,8 +6,6 @@
 //! forward slashes, as `status` gives them. Credentials are git's own
 //! helpers' to ask for.
 
-// cspell:ignore unstaging
-
 const std = @import("std");
 
 const Allocator = std.mem.Allocator;

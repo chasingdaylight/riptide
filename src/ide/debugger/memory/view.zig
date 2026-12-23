@@ -10,7 +10,6 @@
 //! its rows in a scroll list, without the reference's rich hover and the
 //! commands that center the cursor. Ctrl with the wheel zooms, and a
 //! right click opens the view's settings.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

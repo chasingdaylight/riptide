@@ -6,7 +6,6 @@
 //! immediate-mode configs based on loaded modules" and "add auto-hook rules
 //! for type views") at d33d0a49 (MIT; Epic Games Tools), without the
 //! columns of the interface's views and the visualizer's expansion rules.
-// cspell:ignore irext Mypair Myval Myres Mydata Mysize TCHAR ANSICHAR UTF8CHAR
 
 const std = @import("std");
 const core = @import("core.zig");

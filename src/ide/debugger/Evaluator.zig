@@ -10,7 +10,6 @@
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. With
 //! nothing stopped, the scope has no thread and no module, as the
 //! reference's.
-// cspell:ignore vaddr dbgi cfgs
 
 const std = @import("std");
 const rstd = @import("rstd");

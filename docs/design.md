@@ -1,7 +1,5 @@
 # The design of RIPTIDE
 
-<!-- cspell:ignore pkgs msys Fontello -->
-
 Where RIPTIDE is going and why. It is a first draft, written with the first code (emanspeaks asked for the project on 2026-12-21); the parts marked **Open** are questions for emanspeaks, each with an issue, and what stands there until he answers is the choice the code makes today. A change to the design is a pull request that changes this file.
 
 ## What it is
@@ -249,8 +247,6 @@ The RAD Debugger (Epic Games Tools, MIT license) is the reference for its archit
 
 The port, in the order it is built. The sizes are the reference's lines of C, headers and generated tables included; about 85,000 in all before the views.
 
-<!-- cspell:ignore frompdb zyantific zycore -->
-
 | Layer | Ported from | Lines | Where | Issues |
 | --- | --- | --- | --- | --- |
 | PE images | the readers of `pe` and `coff` (not their writers, which are its linker's) | 6,100 | rstd (`rstd.pe`) | #233 |
@@ -448,8 +444,6 @@ A view as the others (`packages`, in the View menu and the palette), after the R
 `riptide-pkgs` has `main` and `dev`, as RIPTIDE has: a manifest is added by a pull request into `dev`, and `main`, which RIPTIDE reads, takes `dev` through the standing pull request that emanspeaks merges. Its CI checks each pull request with RIPTIDE's own reader, built from a pinned commit of RIPTIDE (`riptide package check packages`): every file reads, its folder and name agree with its fields, and its fields are well-formed. Its readme says how a manifest is added.
 
 ## Coding agents
-
-<!-- cspell:ignore opencode claudecode ediff avante -->
 
 RIPTIDE hosts coding agents, it does not have one (emanspeaks, 2026-12-22; #389, after #298, where an AI feature of RIPTIDE's own was turned down): an agent's own terminal program, Claude Code's `claude` or opencode's `opencode`, runs in a terminal tab of its own, and what matters is the integration around it, not a view of its conversation. Four things are wanted: a diff view of the agent's edits; the selection and the open files given to the agent; the diagnostics given to it; and, beyond what VS Code offers, the debugger's state while a program is stopped (its call stack, locals and watch values). Nothing is downloaded or installed: the user has the agents' programs, which RIPTIDE finds or the user file names, as the language servers are named. The path (emanspeaks, 2026-12-23; #453): the agents' terminal programs first, with servers in RIPTIDE (its own MCP server for both agents, and Claude Code's `ide` server on its undocumented protocol), and the Agent Client Protocol later, as another kind of agent tab.
 

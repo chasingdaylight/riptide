@@ -3,7 +3,6 @@
 //! `rd_eval_space_read` and `rd_eval_space_write`
 //! (`src/raddbg/raddbg_core.c`, their control entities' cases), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");

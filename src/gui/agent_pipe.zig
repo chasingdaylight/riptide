@@ -15,8 +15,6 @@ const Wake = ide.terminal.Wake;
 const pipe = rstd.windows.pipe;
 const Lines = rstd.mcp.Lines;
 
-// cspell:ignore Uncancelable
-
 /// What endpoints start with: the `io` their threads lock with.
 pub const Base = struct { io: Io };
 

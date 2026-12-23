@@ -2,7 +2,6 @@
 //! the order of the symbol path, and a missing PDB fetched into the cache
 //! and converted when its key loads (#387). Nothing is downloaded from
 //! elsewhere.
-// cspell:ignore rdis
 
 const std = @import("std");
 const rstd = @import("rstd");

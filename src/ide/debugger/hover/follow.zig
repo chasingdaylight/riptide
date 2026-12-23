@@ -3,7 +3,6 @@
 //! value in the debuggee. After the "hover eval" of `rd_code_slice`
 //! (`src/raddbg/raddbg_widgets.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-// cspell:ignore irtree
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

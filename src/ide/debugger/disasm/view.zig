@@ -9,7 +9,6 @@
 //! `RD_VIEW_UI_FUNCTION_DEF(disasm)` (`src/raddbg/raddbg_views.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
 //! without its other architectures.
-// cspell:ignore vaddr dasm
 
 const std = @import("std");
 const rstd = @import("rstd");

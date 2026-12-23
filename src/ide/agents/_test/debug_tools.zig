@@ -3,7 +3,6 @@
 //! modules and breakpoints, what the debuggees wrote, the call stack, a
 //! frame's registers, an expression with its members, and memory and code
 //! as the tools write them.
-// cspell:ignore vaddr
 const std = @import("std");
 const frame_test = @import("../../_test/frame.zig");
 const debug = @import("../../../debug/__root__.zig");

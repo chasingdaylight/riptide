@@ -5,7 +5,6 @@
 //! Ported from the RAD Debugger's `eval/eval_ir.c` (the leaf identifier
 //! case of `e_push_irtree_and_type_from_expr`) at d33d0a49 (MIT; Epic
 //! Games Tools).
-// cspell:ignore irext irtree oplist voff uconst vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

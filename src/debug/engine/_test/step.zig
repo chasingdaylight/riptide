@@ -1,6 +1,5 @@
 //! Stepping on the programs `zig build test` builds: over, into and out of
 //! lines, by instructions, and to a scope's exit.
-// cspell:ignore vaddr
 const std = @import("std");
 const engine = @import("../__root__.zig");
 const harness = @import("harness.zig");

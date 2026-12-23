@@ -2,7 +2,6 @@
 //! converters in a job that ends them when it is closed, `riptide rdi` as
 //! its converter, PDBs fetched into RIPTIDE's `symbols` folder as the
 //! user's settings say, and frames asked for from its threads.
-// cspell:ignore rdis
 
 const std = @import("std");
 const rstd = @import("rstd");

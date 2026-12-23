@@ -7,7 +7,6 @@
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 //! A peek reads the selection's address in the process, where the
 //! reference adds its offset to the view's expression.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

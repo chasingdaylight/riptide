@@ -2,7 +2,6 @@
 //! node, made breadth first from the view's expansion state. Ported from
 //! the RAD Debugger's `eval_visualization/eval_visualization_core.c`
 //! (`ev_block_tree_from_eval`) at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irtree
 
 const std = @import("std");
 const core = @import("../core.zig");

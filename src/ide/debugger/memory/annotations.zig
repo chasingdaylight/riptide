@@ -6,7 +6,6 @@
 //! `RD_VIEW_UI_FUNCTION_DEF(memory)` (`src/raddbg/raddbg_views.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
 //! without the debuggee's own annotations, which the engine does not keep.
-// cspell:ignore vaddr voff rdi irtree
 
 const std = @import("std");
 const rstd = @import("rstd");

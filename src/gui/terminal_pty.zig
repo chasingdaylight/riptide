@@ -17,8 +17,6 @@ const pc = rstd.windows.pseudoconsole;
 const kernel32 = rstd.win32.kernel32;
 const Job = rstd.windows.job.Job;
 
-// cspell:ignore Uncancelable
-
 const Shell = struct {
     gpa: Allocator,
     io: Io,

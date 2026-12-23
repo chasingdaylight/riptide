@@ -6,7 +6,6 @@
 //! without its spoofs, which the reference turns off there. Threads on a
 //! user breakpoint are stepped off it first; breakpoints that filter other
 //! threads, and trap-net traps hit by other threads, are stepped past.
-// cspell:ignore vaddr voff ctrls
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");

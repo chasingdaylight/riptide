@@ -6,7 +6,6 @@
 //! the Control menu of `rd_window_frame` in `src/raddbg/raddbg_core.c`),
 //! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
 //! Tools. `run` saves and builds first, as `run_program` does.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");

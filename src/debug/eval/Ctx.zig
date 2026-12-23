@@ -6,7 +6,6 @@
 //! `e_select_base_ctx` does. Ported from the RAD Debugger's
 //! `eval/eval_core.h` and `eval/eval_core.c` ("Evaluation Context",
 //! "Cache Creation & Selection") at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore voff wyhash irtree
 
 const std = @import("std");
 const rstd = @import("rstd");
