@@ -143,7 +143,7 @@ const Writing = struct {
             .maximum => w.print("{d}", .{c.maximum}),
             .value => w.print("{d}", .{c.value}),
             inline .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character => |f| literal.handler(w, language, c.handlers.get(@field(kinds.Event, @tagName(f)))),
-            .left, .top, .right, .bottom, .none, .title, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
+            .left, .top, .right, .bottom, .none, .title, .icon, .letter, .shortcut, .key, .ctrl, .shift, .alt, .separator, .items, .min_width, .min_height, .load, .resize, .closing, .menu, .menu_count, .controls, .count, .tab_order, .tab_count => unreachable,
         }) catch return error.OutOfMemory;
         return out.written();
     }
@@ -237,6 +237,11 @@ const Writing = struct {
             var out: Writer.Allocating = .init(self.arena);
             literal.string(&out.writer, self.source.language, new.title) catch return error.OutOfMemory;
             try self.set(init, .title, out.written());
+        }
+        if (!std.mem.eql(u8, old.icon, new.icon)) {
+            var out: Writer.Allocating = .init(self.arena);
+            if (new.icon.len != 0) literal.string(&out.writer, self.source.language, new.icon) catch return error.OutOfMemory;
+            try self.set(init, .icon, if (new.icon.len == 0) null else out.written());
         }
         if (old.width != new.width) try self.set(init, .width, try self.print("{d}", .{new.width}));
         if (old.height != new.height) try self.set(init, .height, try self.print("{d}", .{new.height}));

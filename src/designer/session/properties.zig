@@ -30,6 +30,15 @@ pub fn setText(session: *Session, index: ?usize, text: []const u8) error{ Invali
     try session.commitKept();
 }
 
+/// Gives the form the icon at `path`, relative to the form's file; empty
+/// for none (`Form.resource_paths`)
+pub fn setIcon(session: *Session, path: []const u8) error{ BadIcon, OutOfMemory }!void {
+    if (std.mem.eql(u8, session.form.icon, path)) return;
+    if (path.len != 0 and !Form.resource_paths.isPath(path, .icon)) return error.BadIcon;
+    session.form.icon = try session.arena.allocator().dupe(u8, path);
+    try session.commitKept();
+}
+
 /// Sets the size of the form's client area
 pub fn resizeForm(session: *Session, width: i32, height: i32) error{OutOfMemory}!void {
     const w = std.math.lossyCast(u16, @max(width, geometry.min_size));

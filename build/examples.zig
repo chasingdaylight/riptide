@@ -28,6 +28,8 @@ pub fn add(b: *std.Build, optimize: std.lang.Optimize) !void {
         .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror", "-DUNICODE", "-D_UNICODE" },
     });
     c_mod.addIncludePath(dir);
+    // the resource script RIPTIDE writes of the forms' icons (`riptide resources`)
+    c_mod.addWin32ResourceFile(.{ .file = dir.path(b, "resources.rc") });
     c_mod.linkSystemLibrary("user32", .{ .use_pkg_config = .no });
     c_mod.linkSystemLibrary("gdi32", .{ .use_pkg_config = .no });
     c_mod.linkSystemLibrary("comctl32", .{ .use_pkg_config = .no });
@@ -41,6 +43,7 @@ pub fn add(b: *std.Build, optimize: std.lang.Optimize) !void {
     // rstd, which the standard Zig file takes its Win32 from, as a project does
     const rstd_mod = try rstd.buildutils.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none });
     rstd_mod.addImportToModule(zig_mod);
+    zig_mod.addWin32ResourceFile(.{ .file = dir.path(b, "resources.rc") });
     const zig_exe = b.addExecutable(.{ .name = "hello-zig", .root_module = zig_mod, .win32_manifest = manifest });
     zig_exe.subsystem = .windows;
     step.dependOn(&b.addInstallArtifact(zig_exe, dest).step);

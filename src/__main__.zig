@@ -9,6 +9,7 @@ const files = @import("code/files.zig");
 const ide = @import("ide/__root__.zig");
 const init_command = @import("commands/init.zig");
 const rdi_command = @import("debug/rdi_command.zig");
+const resources_command = @import("commands/resources.zig");
 const DebugInfo = @import("debug/info/DebugInfo.zig");
 const ui_window = @import("gui/ui_window.zig");
 
@@ -18,6 +19,7 @@ const usage =
     \\Usage: riptide [--user FILE] [FOLDER] [NAME.form.zig | NAME.form.c]
     \\       riptide check FORM...
     \\       riptide init --lang c|zig [DIR]
+    \\       riptide resources [DIR]
     \\       riptide rdi --out:FILE [--threads:N] PDB | --dump FILE
     \\       riptide version | help
     \\
@@ -27,9 +29,11 @@ const usage =
     \\default %APPDATA%\riptide\default.riptide_user. "ui" before the options is
     \\the same as no command. "check" reads forms as the designer does and says
     \\what keeps one from being read. "init" writes the standard files that forms
-    \\use into DIR (or here); a file that exists is left as it is. "rdi" converts
-    \\a PDB to the debugger's RDI file, on N threads (by default one per
-    \\processor), or writes an RDI file's text dump.
+    \\use into DIR (or here); a file that exists is left as it is. "resources"
+    \\writes the resource script resources.rc of the project in DIR (or here)
+    \\from the icons its forms name. "rdi" converts a PDB to the debugger's RDI
+    \\file, on N threads (by default one per processor), or writes an RDI
+    \\file's text dump.
     \\
 ;
 
@@ -74,6 +78,7 @@ pub fn main(init: std.process.Init) !u8 {
     const command = args[0];
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "init")) return init_command.run(arena, io, args[1..], out);
+    if (std.mem.eql(u8, command, "resources")) return resources_command.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "rdi")) return rdi_command.run(init.gpa, io, args[1..], out);
     if (std.mem.eql(u8, command, "version") or std.mem.eql(u8, command, "--version")) {
         try out.print("riptide {s}\n", .{version});

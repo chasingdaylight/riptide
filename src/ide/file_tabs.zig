@@ -7,6 +7,7 @@ const std = @import("std");
 const designer_view = @import("designer_view.zig");
 const form_files = @import("../code/files.zig");
 const designs = @import("designs.zig");
+const form_resources = @import("form_resources.zig");
 const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
 const text_view = @import("text_view.zig");
@@ -195,7 +196,7 @@ pub fn saveAs(fr: *Frame, t: *panels.Tab, path: []const u8, arena: Allocator) Al
         try fr.designs.rename(e, path);
         try fr.tree.setTabExpr(t, path);
     }
-    if (try d.save(io, arena)) |why| fr.setStatus(why);
+    if (try form_resources.save(fr, d, io, arena)) |why| fr.setStatus(why);
 }
 
 /// The first of the files of the form whose one is `path` that exists.
