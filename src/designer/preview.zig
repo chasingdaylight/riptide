@@ -182,3 +182,32 @@ pub fn nextGroupItem(usable: []const bool, groups: []const bool, from: ?usize, b
     }
     return null;
 }
+
+/// The first label among `children` that `usable` marks as visible and
+/// enabled whose `&` letter is `letter`, an ASCII letter in either case;
+/// Tab from it is where the letter takes the focus. The standard files'
+/// `mnemonic`.
+pub fn labelWithLetter(children: []const Child, usable: []const bool, letter: u16) ?usize {
+    for (children, usable, 0..) |child, ok, i| {
+        if (child.kind == .label and ok and hasLetter(child.text, letter)) return i;
+    }
+    return null;
+}
+
+// whether the first `&` letter of `text`, not one of `&&`, is `letter`
+fn hasLetter(text: []const u8, letter: u16) bool {
+    var i: usize = 0;
+    while (i + 1 < text.len) : (i += 1) {
+        if (text[i] != '&') continue;
+        if (text[i + 1] == '&') {
+            i += 1;
+            continue;
+        }
+        const len = std.unicode.utf8ByteSequenceLength(text[i + 1]) catch return false;
+        if (i + 1 + len > text.len) return false;
+        const c = std.unicode.utf8Decode(text[i + 1 ..][0..len]) catch return false;
+        if (c < 0x80 and letter < 0x80) return std.ascii.toLower(@intCast(c)) == std.ascii.toLower(@intCast(letter));
+        return c == letter;
+    }
+    return false;
+}

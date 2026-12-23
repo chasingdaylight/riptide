@@ -248,6 +248,12 @@ HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back);
 // from NULL, in the first group
 HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back);
 
+// The control a label's & letter `letter` takes the focus to: the next tab
+// stop after the first visible, enabled label with that letter, by the form's
+// tab order or the rows' order, as a dialog's label gives it to the next
+// control in the dialog's own order; NULL for none
+HWND riptide_mnemonic(const RiptideForm *form, WCHAR letter);
+
 // The name RIPTIDE gives, in the project's resources.rc, the resource of the
 // file a form names by `path`: RIPTIDE_, then each character of the path, an
 // ASCII letter in capitals, a digit as it is, any other an underscore; in

@@ -106,3 +106,29 @@ test "preview: anchored and docked controls follow the window's size" {
     try testing.expectEqual(layout.Rect{ .x = 0, .y = 0, .width = 100, .height = 228 }, places[2]);
     try testing.expectEqual(null, places[3]);
 }
+
+test "preview: a label's & letter names the label Tab goes on from" {
+    const letters: Form = .{
+        .title = "Letters",
+        .width = 300,
+        .height = 200,
+        .controls = &.{
+            .{ .id = 1, .kind = .label, .name = "name_label", .text = "&Name:", .x = 10, .y = 10, .width = 80, .height = 20 },
+            .{ .id = 2, .kind = .textbox, .name = "name", .x = 100, .y = 10, .width = 120, .height = 23 },
+            .{ .id = 3, .kind = .label, .name = "code_label", .text = "A && B, &Code", .x = 10, .y = 40, .width = 80, .height = 20 },
+            .{ .id = 4, .kind = .button, .name = "go", .text = "&Go", .x = 100, .y = 40, .width = 80, .height = 26 },
+            .{ .id = 5, .kind = .label, .name = "gone", .text = "&Hidden", .x = 10, .y = 70, .width = 80, .height = 20, .flags = .initOne(.hidden) },
+        },
+    };
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const p = try preview.plan(arena.allocator(), &letters, 96);
+    const usable = [_]bool{ true, true, true, true, false };
+    try testing.expectEqual(0, preview.labelWithLetter(p.children, &usable, 'n'));
+    try testing.expectEqual(0, preview.labelWithLetter(p.children, &usable, 'N'));
+    try testing.expectEqual(2, preview.labelWithLetter(p.children, &usable, 'c'));
+    // a button's letter is the dialog manager's, `&&` is no letter, and a hidden label has none
+    try testing.expectEqual(null, preview.labelWithLetter(p.children, &usable, 'g'));
+    try testing.expectEqual(null, preview.labelWithLetter(p.children, &usable, 'b'));
+    try testing.expectEqual(null, preview.labelWithLetter(p.children, &usable, 'h'));
+}

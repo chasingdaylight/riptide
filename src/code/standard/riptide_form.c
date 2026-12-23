@@ -605,6 +605,13 @@ static BOOL riptide_usable(HWND window, DWORD also) {
     return (style & also) == also && (style & WS_VISIBLE) != 0 && (style & WS_DISABLED) == 0;
 }
 
+// Gives the focus to the tab stop `window`, and selects its text when it is an
+// edit control, as a dialog does
+static void riptide_focus_tab_stop(HWND window) {
+    SetFocus(window);
+    if ((SendMessageW(window, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL) != 0) SendMessageW(window, EM_SETSEL, 0, -1);
+}
+
 HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
     const int *order = form->desc->tab_count > 0 ? form->desc->tab_order : NULL;
     int n = order != NULL ? form->desc->tab_count : form->desc->count;
@@ -686,9 +693,45 @@ static BOOL riptide_tab(RiptideForm *form, const MSG *msg) {
     if (GetKeyState(VK_CONTROL) < 0) return FALSE;
     HWND next = riptide_next_tab_stop(form, GetFocus(), GetKeyState(VK_SHIFT) < 0);
     if (next == NULL) return TRUE;
-    SetFocus(next);
-    // as a dialog selects the text of the edit control it tabs to
-    if ((SendMessageW(next, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL) != 0) SendMessageW(next, EM_SETSEL, 0, -1);
+    riptide_focus_tab_stop(next);
+    return TRUE;
+}
+
+// Whether the first & letter of `text`, not one of &&, is `letter`, an ASCII
+// letter in either case
+static BOOL riptide_has_letter(const WCHAR *text, WCHAR letter) {
+    if (text == NULL) return FALSE;
+    for (int i = 0; text[i] != 0 && text[i + 1] != 0; i++) {
+        if (text[i] != L'&') continue;
+        if (text[i + 1] == L'&') {
+            i++;
+            continue;
+        }
+        return riptide_lower(text[i + 1]) == riptide_lower(letter);
+    }
+    return FALSE;
+}
+
+HWND riptide_mnemonic(const RiptideForm *form, WCHAR letter) {
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        HWND window = form->controls[i];
+        if (row->kind != RIPTIDE_LABEL || window == NULL || !riptide_has_letter(row->text, letter)) continue;
+        if (riptide_usable(window, 0)) return riptide_next_tab_stop(form, window, FALSE);
+    }
+    return NULL;
+}
+
+// On a label's & letter, typed with Alt or where the control with the focus
+// takes no characters, moves the focus as riptide_mnemonic says. Returns
+// whether it took the message.
+static BOOL riptide_label_key(RiptideForm *form, const MSG *msg) {
+    if (msg->message != WM_SYSCHAR && msg->message != WM_CHAR) return FALSE;
+    if (form->hwnd == NULL || (msg->hwnd != form->hwnd && !IsChild(form->hwnd, msg->hwnd))) return FALSE;
+    if (msg->message == WM_CHAR && (SendMessageW(msg->hwnd, WM_GETDLGCODE, msg->wParam, (LPARAM)msg) & (DLGC_WANTCHARS | DLGC_WANTMESSAGE)) != 0) return FALSE;
+    HWND next = riptide_mnemonic(form, (WCHAR)msg->wParam);
+    if (next == NULL) return FALSE;
+    riptide_focus_tab_stop(next);
     return TRUE;
 }
 
@@ -721,9 +764,9 @@ static BOOL riptide_may_close(RiptideForm *form) {
 }
 
 // Hands a message to the form it is for: a control's key handlers, a menu
-// item's shortcut, the Tab and arrow keys by the rows' order, which is not the
-// dialog manager's (the last row is on top), and the other keys of a dialog;
-// then to its window
+// item's shortcut, the Tab and arrow keys and a label's & letter by the rows'
+// order, which is not the dialog manager's (the last row is on top), and the
+// other keys of a dialog; then to its window
 static void riptide_dispatch(MSG *msg) {
     RiptideForm *form = riptide_form_of(msg->hwnd);
     if (form != NULL) {
@@ -731,6 +774,7 @@ static void riptide_dispatch(MSG *msg) {
         if (form->accel != NULL && TranslateAcceleratorW(form->hwnd, form->accel, msg)) return;
         if (riptide_tab(form, msg)) return;
         if (riptide_arrow(form, msg)) return;
+        if (riptide_label_key(form, msg)) return;
         if (IsDialogMessageW(form->hwnd, msg)) return;
     }
     TranslateMessage(msg);
