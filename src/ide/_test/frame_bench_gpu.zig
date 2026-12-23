@@ -7,7 +7,8 @@
 //! written to `.zig-cache/tmp/frame-bench-gpu.txt`, each scene's last frame
 //! as a PNG beside it. Then the frames as the window draws them on the GPU:
 //! only the box around what changed while one small thing changes each
-//! frame (#506), nothing idle. Two tests that are not part of the bench,
+//! frame (#506), nothing idle; timed until the frame is handed to the
+//! device, which is all the window's thread waits for, and until drawn. Two tests that are not part of the bench,
 //! where a device is found: each scene drawn both ways, the pixels
 //! compared; and each scene's frames drawn in parts, as the window draws
 //! them, against the same frames drawn whole.
@@ -92,7 +93,8 @@ test "GPU frames: drawn only where they changed, the bench's scenes keep their p
             const arena = arena_state.allocator();
             bucket = .empty;
             try paint.drawUi(&f.h.state, arena, &bucket, .{});
-            const change = try drawChanged(gpa, arena, &parts, &damage, &surface, &bucket);
+            const change = try submitChanged(gpa, arena, &parts, &damage, &surface, &bucket);
+            if (change != null) try parts.wait();
             if (change) |c| {
                 if (c.box.x1 - c.box.x0 < width or c.box.y1 - c.box.y0 < height) parted += 1;
             }
@@ -184,14 +186,15 @@ fn run(gpa: std.mem.Allocator, w: *std.Io.Writer, device: *gpu.Offscreen, scene:
     const t = times.get(.draw);
     try w.print("  {d:>7.2} {d:>7.2} {d:>7.2}", .{ bench.ms(t[0]), bench.ms(bench.median(t)), bench.ms(t[t.len - 1]) });
     try w.print(" {d:>9} {d:>6} {d:>9} {d:>3}\n", .{ instances, blurs, differ.over, differ.worst });
-    try runDamaged(gpa, w, device, &f, scene, frames, times.getPtr(.draw).*);
+    try runDamaged(gpa, w, device, &f, scene, frames, times.getPtr(.draw).*, times.getPtr(.record).*);
 }
 
 /// The frames of `f` drawn as the window draws them on the GPU, each
 /// frame's whole time (build, paint, and record and draw when something
-/// changed) in `t`: while something changes, then idle; then how the last
-/// frame differs from the software surface's.
-fn runDamaged(gpa: std.mem.Allocator, w: *std.Io.Writer, device: *gpu.Offscreen, f: *Fixture, scene: Scene, frames: usize, t: []u64) !void {
+/// changed) in `t`, and up to the frame handed to the device in `handed`:
+/// while something changes, then idle; then how the last frame differs from
+/// the software surface's.
+fn runDamaged(gpa: std.mem.Allocator, w: *std.Io.Writer, device: *gpu.Offscreen, f: *Fixture, scene: Scene, frames: usize, t: []u64, handed: []u64) !void {
     var surface: rgl.Surface = try .init(gpa, width, height, .{ .vulkan = .{} });
     defer surface.deinit(gpa);
     var damage: rgl.drawlist.Damage = .empty;
@@ -210,17 +213,21 @@ fn runDamaged(gpa: std.mem.Allocator, w: *std.Io.Writer, device: *gpu.Offscreen,
             try f.step();
             bucket = .empty;
             try paint.drawUi(&f.h.state, arena, &bucket, .{});
-            const change = try drawChanged(gpa, arena, device, &damage, &surface, &bucket);
+            const change = try submitChanged(gpa, arena, device, &damage, &surface, &bucket);
+            const t1 = bench.now();
+            if (change != null) try device.wait();
             // the first frames draw all, and idle ones settle first
             if (i < bench.warm_frames) continue;
             t[i - bench.warm_frames] = bench.now() - t0;
+            handed[i - bench.warm_frames] = t1 - t0;
             if (change) |c| {
                 drawn += 1;
                 area += @as(u64, c.box.x1 - c.box.x0) * (c.box.y1 - c.box.y0);
             }
         }
         std.mem.sort(u64, t, {}, std.sort.asc(u64));
-        try w.print("    {s:<9} frame: best {d:.2} median {d:.2} worst {d:.2} ms, {d} of {d} frames drawn, a box of {d} pixels a frame\n", .{ if (changing) "changing" else "idle", bench.ms(t[0]), bench.ms(bench.median(t)), bench.ms(t[t.len - 1]), drawn, frames, area / frames });
+        std.mem.sort(u64, handed, {}, std.sort.asc(u64));
+        try w.print("    {s:<9} frame: best {d:.2} median {d:.2} worst {d:.2} ms, handed over best {d:.2} middle {d:.2}, {d} of {d} frames drawn, a box of {d} pixels a frame\n", .{ if (changing) "changing" else "idle", bench.ms(t[0]), bench.ms(bench.median(t)), bench.ms(t[t.len - 1]), bench.ms(handed[0]), bench.ms(bench.median(handed)), drawn, frames, area / frames });
     }
     var got = try device.readback(gpa);
     defer got.deinit(gpa);
@@ -231,12 +238,13 @@ fn runDamaged(gpa: std.mem.Allocator, w: *std.Io.Writer, device: *gpu.Offscreen,
 }
 
 /// `bucket` drawn on `device` as the window draws it: recorded on `surface`
-/// and drawn within the box of what changed since the last one `damage`
-/// saw, over the last frame; nothing when nothing changed. What changed.
-fn drawChanged(gpa: std.mem.Allocator, arena: std.mem.Allocator, device: *gpu.Offscreen, damage: *rgl.drawlist.Damage, surface: *rgl.Surface, bucket: *const rgl.drawlist.Bucket) !?rgl.drawlist.Damage.Change {
+/// and handed over within the box of what changed since the last one
+/// `damage` saw, over the last frame; nothing when nothing changed. What
+/// changed; when anything did, `device.wait` comes next.
+fn submitChanged(gpa: std.mem.Allocator, arena: std.mem.Allocator, device: *gpu.Offscreen, damage: *rgl.drawlist.Damage, surface: *rgl.Surface, bucket: *const rgl.drawlist.Bucket) !?rgl.drawlist.Damage.Change {
     const change = try damage.region(gpa, arena, width, height, bucket) orelse return null;
     try record(arena, surface, bucket);
-    try device.drawRegion(gpa, &surface.impl.vulkan, width, height, .{ .part = .{ .box = change.box, .again = change.again } });
+    try device.submitRegion(gpa, &surface.impl.vulkan, width, height, .{ .part = .{ .box = change.box, .again = change.again } });
     return change;
 }
 
