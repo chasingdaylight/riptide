@@ -317,7 +317,7 @@ After it: stepping (#253), which finds the exits of a line's code by disassembli
 
 ### The Debug Adapter Protocol
 
-The optional path (#6). The protocol is general and goes in rstd beside `rstd.lsp`, sharing its framing by `Content-Length` (#260). A project names an adapter in its settings (`debug_adapter`, its command line; empty for RIPTIDE's own engine), started without a console window as the language servers are, and driven by the same commands (#261). Its threads, stack, scopes and variables fill the same views as rows the watch table takes; what the adapter cannot give shows as unavailable. zfls's debug adapter (`zfls dap`), which drives gdb, lldb-dap and Windows's Debugger Engine, is the nearer reference for this path.
+The optional path (#6). The protocol is general and is in rstd, `rstd.dap` beside `rstd.lsp`, sharing its framing by `Content-Length` (#260; rstd N362): version 1.71 of the specification (microsoft/debug-adapter-protocol, tagged `v1.71.0` on 2026-02-06), its messages, the types and events a client reads, and the requests a client makes. A project names an adapter in its settings (`debug_adapter`, its command line; empty for RIPTIDE's own engine), started without a console window as the language servers are, and driven by the same commands (#261). Its threads, stack, scopes and variables fill the same views as rows the watch table takes; what the adapter cannot give shows as unavailable. zfls's debug adapter (`zfls dap`), which drives gdb, lldb-dap and Windows's Debugger Engine, is the nearer reference for this path.
 
 ### Testing
 
