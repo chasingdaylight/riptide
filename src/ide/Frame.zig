@@ -500,7 +500,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .goto_address => "",
                 });
             } else if (std.mem.eql(u8, c.name, "search")) {
                 // a watch table's filter
