@@ -25,3 +25,23 @@
 {"rule":"COMMA_COMPOUND_SENTENCE","sentence":"^\\QNotes: SVG images, not a font: the FAQ says \"Entypo+ doesn't come as a font anymore but you can create your own using the SVG images\", recommending Fontello, Fontastic.me or the IcoMoon app.\\E$"}
 {"rule":"NOUN_APOSTROPHE_S_VERB","sentence":"^\\QThe PDBs of Windows's own DLLs come from symbol servers, as the reference's do (\\E(?:Dummy|Ina|Jimmy-|Dummy-|Maniquí-|Maniquíes-|Atrapa-|Dummy\\+|Dummy's\\+)[0-9]+\\Q; emanspeaks, 2026-12-22; #232, #387): see \"Symbol servers\" below.\\E$"}
 {"rule":"NOUN_APOSTROPHE_S_VERB","sentence":"^\\QAn exception stops the program as the reference's do: a first-chance exception goes back to the program unless its code's filter is on, and one the program does not handle stops it; the filters are the reference's \\E(?:Dummy|Ina|Jimmy-|Dummy-|Maniquí-|Maniquíes-|Atrapa-|Dummy\\+|Dummy's\\+)[0-9]+\\Q settings (\\E(?:Dummy|Ina|Jimmy-|Dummy-|Maniquí-|Maniquíes-|Atrapa-|Dummy\\+|Dummy's\\+)[0-9]+\\Q, \\E(?:Dummy|Ina|Jimmy-|Dummy-|Maniquí-|Maniquíes-|Atrapa-|Dummy\\+|Dummy's\\+)[0-9]+\\Q and the rest of the 37 codes it knows, each on or off by the reference's default), at the top of the project file, written only where they differ from the default (\\E(?:Dummy|Ina|Jimmy-|Dummy-|Maniquí-|Maniquíes-|Atrapa-|Dummy\\+|Dummy's\\+)[0-9]+\\Q).\\E$"}
+
+{"rule":"A_SCISSOR","sentence":"(?s)^.*\\Qthe group's clip a scissor of whole pixels\\E.*$"}
+{"rule":"APOSTROPHE_PLURAL_","sentence":"(?s)^.*\\Qwithout the analyzer's when the analyzer is off\\E.*$"}
+{"rule":"PRP_HAVE_VB","sentence":"(?s)^.*\\Qa group's heading has Stage All or Unstage All\\E.*$"}
+{"rule":"NOUN_APOSTROPHE_S_VERB","sentence":"(?s)^.*\\Qas the reference's do\\E.*$"}
+{"rule":"EN_UNPAIRED_BRACKETS","sentence":"(?s)^.*\\QCtrl+[, Ctrl+I and Ctrl+M\\E.*$"}
+{"rule":"VERB_APOSTROPHE_S","sentence":"(?s)^.*\\bupstream's\\b.*$"}
+{"rule":"I_LOWERCASE","sentence":"(?s)^.*\\Qi think we could at least grab a release DLL\\E.*$"}
+{"rule":"I_LOWERCASE","sentence":"(?s)^.*\\Qi don't want functionality of the consoles\\E.*$"}
+{"rule":"A_WINDOWS","sentence":"(?s)^.*\\Qdepend on windows if we can implement something ourselves\\E.*$"}
+{"rule":"HAVE_PART_AGREEMENT","sentence":"(?s)^.*\\Qalternate screen, scrolling region\\E.*$"}
+{"rule":"ENGLISH_WORD_REPEAT_RULE","sentence":"(?s)^.*\\Qalternate screen, scrolling region\\E.*$"}
+{"rule":"NOUN_AROUND_IT","sentence":"(?s)^.*\\Qwhat matters is the integration around it\\E.*$"}
+{"rule":"COMMA_COMPOUND_SENTENCE","sentence":"(?s)^.*\\Qthe editor starts the agent as a child process and they speak\\E.*$"}
+{"rule":"RECOMMENDED_COMPOUNDS","sentence":"(?s)^.*\\Qboth take servers the user names\\E.*$"}
+{"rule":"APOS_ARE","sentence":"(?s)^.*\\Qas the pipe's are\\E.*$"}
+{"rule":"HAVE_PART_AGREEMENT","sentence":"(?s)^.*\\Qfirst row has Accept and Reject\\E.*$"}
+{"rule":"MAKE_SINCE","sentence":"(?s)^.*\\bmade since\\b.*$"}
+{"rule":"A_MY","sentence":"(?s)^.*\\Qevery file of the folder but those its\\E.*$"}
+{"rule":"OVER_COMPOUNDS","sentence":"(?s)^.*\\QStart Over takes the files\\E.*$"}
