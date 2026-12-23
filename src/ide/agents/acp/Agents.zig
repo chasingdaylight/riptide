@@ -2,7 +2,8 @@
 //! which agents there are (`Profiles.zig`), each tab's connection, started
 //! in the project's folder with RIPTIDE's MCP server, polled each frame,
 //! and closed with its tab; and RIPTIDE's question about a file an agent
-//! asks to read or write (`files.zig`), one at a time.
+//! asks to read or write (`files.zig`) or a command it asks to run
+//! (`terminals.zig`), one at a time.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -13,6 +14,7 @@ const Diffs = @import("Diffs.zig");
 const Profiles = @import("Profiles.zig");
 const files = @import("files.zig");
 const attachments = @import("attachments.zig");
+const terminals = @import("terminals.zig");
 const split = @import("../../../project/CompileCommands.zig").split;
 
 const Allocator = std.mem.Allocator;
@@ -49,7 +51,7 @@ pub fn init(gpa: Allocator) Agents {
 
 pub fn deinit(self: *Agents) void {
     for (self.tabs.items) |*t| {
-        self.freeTab(t);
+        self.freeTab(null, t);
         t.diffs.deinit();
         t.attachments.deinit();
     }
@@ -58,8 +60,13 @@ pub fn deinit(self: *Agents) void {
     self.question.deinit(self.gpa);
 }
 
-fn freeTab(self: *Agents, t: *Tab) void {
-    if (t.conn) |c| c.finish();
+/// Ends the agent of `t` and, in `fr`, its commands; without one, they
+/// end with the terminals.
+fn freeTab(self: *Agents, fr: ?*Frame, t: *Tab) void {
+    if (t.conn) |c| {
+        if (fr) |f| terminals.releaseAll(f, c);
+        c.finish();
+    }
     t.conn = null;
     self.gpa.free(t.failed);
     t.failed = "";
@@ -92,7 +99,7 @@ pub fn start(self: *Agents, fr: *Frame, tab: u64, name: []const u8) Allocator.Er
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const t = try self.entry(tab);
-    self.freeTab(t);
+    self.freeTab(fr, t);
     const why = try self.startIn(fr, arena, t, name) orelse return;
     t.failed = try self.gpa.dupe(u8, why);
 }
@@ -132,7 +139,7 @@ pub fn poll(self: *Agents, fr: *Frame, arena: Allocator) Allocator.Error!bool {
     while (i < self.tabs.items.len) {
         const t = &self.tabs.items[i];
         if (fr.tree.tabFromId(t.tab) == null) {
-            self.freeTab(t);
+            self.freeTab(fr, t);
             t.diffs.deinit();
             t.attachments.deinit();
             _ = self.tabs.swapRemove(i);
@@ -146,6 +153,7 @@ pub fn poll(self: *Agents, fr: *Frame, arena: Allocator) Allocator.Error!bool {
         // a permission asked is said where the tab may not be seen
         if (c.session.asked.items.len > before) fr.setStatus("An agent asks for permission in its Agent tab");
         if (try files.answer(fr, self, c, arena)) changed = true;
+        if (try terminals.answer(fr, self, c, t.tab, arena)) changed = true;
     }
     // a question about a request no longer waiting is withdrawn
     if (self.question.about()) |n| if (!self.waiting(n)) self.question.clear(self.gpa);
@@ -153,7 +161,10 @@ pub fn poll(self: *Agents, fr: *Frame, arena: Allocator) Allocator.Error!bool {
 }
 
 fn waiting(self: *const Agents, serial: u64) bool {
-    for (self.tabs.items) |t| if (t.conn) |c| for (c.files.items) |f| if (f.serial == serial) return true;
+    for (self.tabs.items) |t| if (t.conn) |c| {
+        for (c.files.items) |f| if (f.serial == serial) return true;
+        for (c.term_asks.items) |x| if (x.serial == serial) return true;
+    };
     return false;
 }
 

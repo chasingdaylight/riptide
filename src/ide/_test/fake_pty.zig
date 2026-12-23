@@ -18,6 +18,7 @@ pub const Fake = struct {
     written: std.ArrayList(u8) = .empty,
     exit: ?u32 = null,
     closed: usize = 0,
+    kills: usize = 0,
 
     pub fn deinit(self: *Fake) void {
         self.output.deinit(testing.allocator);
@@ -37,7 +38,7 @@ pub const Fake = struct {
         return .{ .ctx = self, .vtable = &vtable };
     }
 
-    const vtable: Pty.VTable = .{ .take = take, .write = write, .resize = resize, .exitCode = exitCode, .close = close };
+    const vtable: Pty.VTable = .{ .take = take, .write = write, .resize = resize, .exitCode = exitCode, .kill = kill, .close = close };
 
     fn of(ctx: *anyopaque) *Fake {
         return @ptrCast(@alignCast(ctx));
@@ -59,6 +60,12 @@ pub const Fake = struct {
 
     fn exitCode(ctx: *anyopaque) ?u32 {
         return of(ctx).exit;
+    }
+
+    fn kill(ctx: *anyopaque) void {
+        const self = of(ctx);
+        self.kills += 1;
+        self.exit = 1;
     }
 
     fn close(ctx: *anyopaque) void {

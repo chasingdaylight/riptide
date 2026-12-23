@@ -4,8 +4,9 @@
 //! (`project.Process`), and its protocol (`rstd.acp`): the start, a login
 //! where the agent wants one, a session in the project's folder with
 //! RIPTIDE's MCP server, the turns, the permission requests and the
-//! cancel. The files the agent asks to read or write wait in `files` for
-//! the window to answer (`files.zig`). What the agent writes to its
+//! cancel. The files the agent asks to read or write wait in `files`, and
+//! its `terminal/*` requests in `term_asks`, for the window to answer
+//! (`files.zig`, `terminals.zig`), which keeps its commands in `terminals`. What the agent writes to its
 //! standard error is kept in `log`.
 
 const std = @import("std");
@@ -21,6 +22,31 @@ const Id = rstd.lsp.jsonrpc.Id;
 const Connection = @This();
 
 pub const State = enum { starting, logging_in, ready, ended };
+
+/// A `terminal/*` request of the agent's; its strings in its arena.
+pub const TermAsk = struct {
+    arena: std.heap.ArenaAllocator,
+    id: Id,
+    /// Its number, which RIPTIDE's question about a create keeps.
+    serial: u64,
+    what: union(enum) {
+        create: Create,
+        terminal: struct { id: []const u8, asked: acp.Client.TerminalAsk },
+    },
+};
+
+/// A command to run; `cwd` null for the session's folder.
+pub const Create = struct {
+    command: []const u8,
+    args: []const []const u8,
+    env: []const types.EnvVariable,
+    cwd: ?[]const u8,
+    limit: ?u64,
+};
+
+/// A terminal made for the agent: its ID, in `gpa`, and the tab that
+/// shows it.
+pub const Term = struct { id: []u8, tab: u64, limit: ?u64, released: bool = false };
 
 /// The most of `log` kept; past it, its older half is dropped.
 pub const max_log = 1 << 20;
@@ -59,6 +85,9 @@ servers_arena: std.heap.ArenaAllocator,
 servers: []const types.McpServer = &.{},
 files: std.ArrayList(FileAsk) = .empty,
 next_serial: u64 = 1,
+term_asks: std.ArrayList(TermAsk) = .empty,
+terminals: std.ArrayList(Term) = .empty,
+next_terminal: u64 = 1,
 
 /// Starts `argv` in the folder `cwd`, which is absolute, for a session
 /// there with `servers`.
@@ -84,19 +113,27 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     self.servers = try copyServers(self.servers_arena.allocator(), servers);
     self.process = try Process.start(gpa, io, argv, o);
     errdefer self.process.finish();
-    try self.send(try self.client.initialize(gpa, .{ .name = "riptide", .title = "RIPTIDE", .version = version }, .{ .read_files = true, .write_files = true }));
+    try self.send(try self.client.initialize(gpa, .{ .name = "riptide", .title = "RIPTIDE", .version = version }, .{ .read_files = true, .write_files = true, .terminal = true }));
     return self;
 }
 
 fn copyServers(a: Allocator, servers: []const types.McpServer) Allocator.Error![]const types.McpServer {
     const out = try a.alloc(types.McpServer, servers.len);
     for (servers, out) |s, *o| {
-        const args = try a.alloc([]const u8, s.args.len);
-        for (s.args, args) |x, *y| y.* = try a.dupe(u8, x);
-        const env = try a.alloc(types.EnvVariable, s.env.len);
-        for (s.env, env) |x, *y| y.* = .{ .name = try a.dupe(u8, x.name), .value = try a.dupe(u8, x.value) };
-        o.* = .{ .name = try a.dupe(u8, s.name), .command = try a.dupe(u8, s.command), .args = args, .env = env };
+        o.* = .{ .name = try a.dupe(u8, s.name), .command = try a.dupe(u8, s.command), .args = try dupeAll(a, s.args), .env = try dupeEnv(a, s.env) };
     }
+    return out;
+}
+
+fn dupeAll(a: Allocator, list: []const []const u8) Allocator.Error![]const []const u8 {
+    const out = try a.alloc([]const u8, list.len);
+    for (list, out) |x, *y| y.* = try a.dupe(u8, x);
+    return out;
+}
+
+fn dupeEnv(a: Allocator, env: []const types.EnvVariable) Allocator.Error![]const types.EnvVariable {
+    const out = try a.alloc(types.EnvVariable, env.len);
+    for (env, out) |x, *y| y.* = .{ .name = try a.dupe(u8, x.name), .value = try a.dupe(u8, x.value) };
     return out;
 }
 
@@ -128,6 +165,10 @@ fn freeParts(self: *Connection) void {
     gpa.free(self.cwd);
     for (self.files.items) |*f| freeAsk(gpa, f);
     self.files.deinit(gpa);
+    for (self.term_asks.items) |*t| t.arena.deinit();
+    self.term_asks.deinit(gpa);
+    for (self.terminals.items) |t| gpa.free(t.id);
+    self.terminals.deinit(gpa);
 }
 
 fn freeAsk(gpa: Allocator, f: *FileAsk) void {
@@ -158,7 +199,7 @@ fn setNotice(self: *Connection, text: []const u8) Allocator.Error!void {
 /// Handles what the agent sent since the last call; true when anything
 /// changed.
 pub fn poll(self: *Connection) Allocator.Error!bool {
-    const before = .{ self.session.version, self.state, self.files.items.len, self.log.items.len };
+    const before = .{ self.session.version, self.state, self.files.items.len, self.term_asks.items.len, self.log.items.len };
     try self.process.takeErrors(self.gpa, &self.log);
     self.output.clearRetainingCapacity();
     const end = try self.process.take(self.gpa, &self.output);
@@ -178,7 +219,7 @@ pub fn poll(self: *Connection) Allocator.Error!bool {
         @memmove(self.log.items[0..keep.len], keep);
         self.log.shrinkRetainingCapacity(keep.len);
     }
-    const after = .{ self.session.version, self.state, self.files.items.len, self.log.items.len };
+    const after = .{ self.session.version, self.state, self.files.items.len, self.term_asks.items.len, self.log.items.len };
     return !std.meta.eql(before, after);
 }
 
@@ -234,6 +275,8 @@ fn handle(self: *Connection, arena: Allocator, line: []const u8) Allocator.Error
         },
         .read_file => |r| try self.addAsk(r.id, false, r.path, r.line, r.limit, ""),
         .write_file => |w| try self.addAsk(w.id, true, w.path, null, null, w.content),
+        .create_terminal => |t| try self.addTermAsk(t.id, t.session, .{ .create = .{ .command = t.command, .args = t.args, .env = t.env, .cwd = t.cwd, .limit = t.output_limit } }),
+        .terminal => |t| try self.addTermAsk(t.id, t.session, .{ .terminal = .{ .id = t.terminal, .asked = t.asked } }),
     }
 }
 
@@ -274,6 +317,52 @@ pub fn answerFile(self: *Connection, i: usize, body: []u8) Allocator.Error!void 
     var f = self.files.orderedRemove(i);
     defer freeAsk(self.gpa, &f);
     try self.send(body);
+}
+
+fn addTermAsk(self: *Connection, id: Id, session: []const u8, what: @FieldType(TermAsk, "what")) Allocator.Error!void {
+    if (!std.mem.eql(u8, session, self.session.id)) return self.send(try acp.Client.answerError(self.gpa, id, acp.Client.invalid_params, "No session has that ID."));
+    var arena: std.heap.ArenaAllocator = .init(self.gpa);
+    errdefer arena.deinit();
+    const a = arena.allocator();
+    const copy: @FieldType(TermAsk, "what") = switch (what) {
+        .create => |c| .{ .create = .{
+            .command = try a.dupe(u8, c.command),
+            .args = try dupeAll(a, c.args),
+            .env = try dupeEnv(a, c.env),
+            .cwd = if (c.cwd) |d| try a.dupe(u8, d) else null,
+            .limit = c.limit,
+        } },
+        .terminal => |t| .{ .terminal = .{ .id = try a.dupe(u8, t.id), .asked = t.asked } },
+    };
+    const owned: Id = switch (id) {
+        .number => id,
+        .string => |s| .{ .string = try a.dupe(u8, s) },
+    };
+    try self.term_asks.append(self.gpa, .{ .arena = arena, .id = owned, .serial = self.next_serial, .what = copy });
+    self.next_serial += 1;
+}
+
+/// Answers the terminal request at `i` with `body`, which it frees, and
+/// forgets it.
+pub fn answerTerm(self: *Connection, i: usize, body: []u8) Allocator.Error!void {
+    var t = self.term_asks.orderedRemove(i);
+    defer t.arena.deinit();
+    try self.send(body);
+}
+
+/// A new terminal of the agent's, shown in the tab `tab`; its ID.
+pub fn addTerminal(self: *Connection, tab: u64, limit: ?u64) Allocator.Error![]const u8 {
+    const id = try self.gpa.print("term_{d}", .{self.next_terminal});
+    errdefer self.gpa.free(id);
+    try self.terminals.append(self.gpa, .{ .id = id, .tab = tab, .limit = limit });
+    self.next_terminal += 1;
+    return id;
+}
+
+/// The agent's terminal `id`.
+pub fn terminalOf(self: *Connection, id: []const u8) ?*Term {
+    for (self.terminals.items) |*t| if (std.mem.eql(u8, t.id, id)) return t;
+    return null;
 }
 
 fn newSession(self: *Connection) Allocator.Error!void {

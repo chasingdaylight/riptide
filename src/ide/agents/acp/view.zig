@@ -23,6 +23,7 @@ const attachments = @import("attachments.zig");
 const heading_mod = @import("heading.zig");
 const parts = @import("view_parts.zig");
 const prompt_mod = @import("prompt.zig");
+const terminals = @import("terminals.zig");
 
 const Allocator = std.mem.Allocator;
 const core = ui.core;
@@ -86,12 +87,14 @@ pub fn build(ctx: Context) core.Error!void {
     var wrap_ctx: WrapCtx = .{ .s = s, .main = fr.fonts.main, .code = fr.fonts.code, .max = @max(fs * 10, ctx.rect.size().x - fs * 4) };
     var spare: Diffs = .init(arena);
     const diffs = if (t) |x| &x.diffs else &spare;
+    const terms = if (conn) |c| try terminals.shown(arena, fr, c) else &.{};
     const rows = try rows_mod.build(arena, conn, diffs, .{ .ctx = &wrap_ctx, .func = wrapLine }, .{
         .agents = names.items,
         .failed = if (t) |x| x.failed else "",
         .show_log = st.show_log,
         .unfolded = st.unfolded[0..st.unfolded_len],
         .attachments = if (t) |x| x.attachments.items.items.len else 0,
+        .terminals = terms,
     });
 
     const n: i64 = @intCast(rows.len);
@@ -131,7 +134,7 @@ pub fn build(ctx: Context) core.Error!void {
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
         const index: usize = @intCast(i);
-        const out = try row(fr, s, conn, st, rows[index], index, i + 1 == st.cursor[1], ctx.tab.id);
+        const out = try row(fr, s, conn, st, terms, rows[index], index, i + 1 == st.cursor[1], ctx.tab.id);
         pressed = pressed or out.pressed;
         if (out.editing) fr.text_edit_mode = true;
         if (out.action) |a| action = action orelse a;
@@ -168,6 +171,10 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
             st.unfolded_len += 1;
         },
         .detach => |k| if (fr.acp.of(tab.id)) |x| x.attachments.remove(k),
+        .show_tab => |id| if (fr.tree.tabFromId(id)) |t| {
+            fr.tree.focusTab(t.panel, t);
+            fr.tree.focusPanel(t.panel);
+        },
         .open => |o| try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}", .{ o.path, o.line }) }),
         .login, .retry, .cancel, .choose, .prompt => {
             const c = conn orelse return;
@@ -195,7 +202,7 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
     }
 }
 
-fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, r: Row, i: usize, selected: bool, tab: u64) core.Error!Outcome {
+fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []const rows_mod.Terminal, r: Row, i: usize, selected: bool, tab: u64) core.Error!Outcome {
     const arena = s.buildArena();
     if (r == .diff_line) {
         const d = r.diff_line;
@@ -218,7 +225,9 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, r: Row, i:
         .text => |x| x.fold,
         else => false,
     };
-    const box = try s.buildBoxFromPrint((if (clickable) flag.clickable | flag.draw_hot_effects else 0) | (if (selected) flag.draw_background else 0), "##agent_row_{d}_{d}", .{ tab, i });
+    // the prompt's key keeps its editing as rows come above it
+    const key = if (r == .prompt) std.math.maxInt(usize) else i;
+    const box = try s.buildBoxFromPrint((if (clickable) flag.clickable | flag.draw_hot_effects else 0) | (if (selected) flag.draw_background else 0), "##agent_row_{d}_{d}", .{ tab, key });
     _ = try s.push(.parent, box);
     defer _ = s.pop(.parent);
     _ = try s.spacer(s.em(0.5, 1));
@@ -278,6 +287,16 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, r: Row, i:
             _ = try s.setNext(.font, fr.fonts.code);
             _ = try s.setNextTag("weak");
             try fill(s, x.line);
+        },
+        .terminal => |k| {
+            const t = terms[k];
+            _ = try s.spacer(s.em(1, 1));
+            _ = try s.setNext(.font, fr.fonts.code);
+            try fill(s, t.command);
+            _ = try s.setNext(.pref_width, .textDim(1, 1));
+            _ = try s.setNextTag("weak");
+            _ = try widgets.label(s, t.state);
+            if (t.tab != 0 and try button(s, "Show", "agent_terminal", tab, i)) out.action = .{ .show_tab = t.tab };
         },
         .location => |x| if (conn) |c| {
             const l = c.session.tools.items[x.tool].locations[x.index];

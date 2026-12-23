@@ -87,6 +87,16 @@ test "ide agents acp rows: messages, a folded thought, a tool call with its diff
     // the thought unfolded, by its message's index
     const unfolded = try rows.build(a, &c, &d, .{ .func = asIs }, .{ .unfolded = &.{1} });
     try testing.expectEqual(list.len + 1, unfolded.len);
+    // a command's terminal, with the end of its output, and one not known
+    try s.apply(.{ .tool_call = .{ .id = "t", .content = &.{ .{ .terminal = "term_1" }, .{ .terminal = "term_9" } } } });
+    const ran = try rows.build(a, &c, &d, .{ .func = asIs }, .{ .terminals = &.{.{ .id = "term_1", .tab = 7, .command = "zig build", .state = "running", .lines = &.{ "one", "two" } }} });
+    try testing.expectEqual(1, count(ran, .terminal));
+    var said: std.ArrayList([]const u8) = .empty;
+    for (ran) |r| switch (r) {
+        .tool_text => |t| try said.append(a, t.line),
+        else => {},
+    };
+    try testing.expectEqualDeep(&[_][]const u8{ "one", "two", "Terminal term_9" }, said.items);
     // Accept and Reject stand for the first of each
     const asked = s.askedAbout("e") orelse return error.NotAsked;
     try testing.expectEqualStrings("y", (rows.firstOf(asked.options, &.{ .allow_once, .allow_always }) orelse return error.NoOption).id);

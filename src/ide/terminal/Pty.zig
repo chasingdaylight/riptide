@@ -31,6 +31,8 @@ pub const VTable = struct {
     resize: *const fn (ctx: *anyopaque, size: Size) void,
     /// The shell's exit code once it ended and its output was all taken.
     exitCode: *const fn (ctx: *anyopaque) ?u32,
+    /// Ends the shell and what it started; its exit code comes after.
+    kill: *const fn (ctx: *anyopaque) void,
     /// Ends the shell and what it started, and frees the pty.
     close: *const fn (ctx: *anyopaque) void,
 };
@@ -52,6 +54,10 @@ pub fn resize(self: Pty, size: Size) void {
 
 pub fn exitCode(self: Pty) ?u32 {
     return self.vtable.exitCode(self.ctx);
+}
+
+pub fn kill(self: Pty) void {
+    self.vtable.kill(self.ctx);
 }
 
 pub fn close(self: Pty) void {
