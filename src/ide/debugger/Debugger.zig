@@ -92,6 +92,9 @@ place_pending: bool = false,
 place_new: bool = false,
 /// That place is a thread's selected, not a stop: the status stays.
 place_quiet: bool = false,
+/// A stop's address has no line, for the status bar to say where it is
+/// once the call stack is there.
+place_none: bool = false,
 stop_arena: std.heap.ArenaAllocator,
 /// The stopped thread's call stack, and the frame selected (#251).
 stack: frames.Stack,
@@ -308,11 +311,14 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
     const wd = std.mem.trim(u8, t.working_directory, " \t");
     const entry = std.mem.trim(u8, t.entry_point, " \t");
     const entries: []const []const u8 = if (entry.len == 0) &.{} else try a.dupe([]const u8, &.{try a.dupe(u8, entry)});
+    const run_in = if (wd.len != 0) try project.debugging.absolute(a, folder, wd) else try a.dupe(u8, folder);
+    const stdin = std.mem.trim(u8, t.stdin_path, " \t");
     return .{
         .kind = .launch,
         .msg_id = self.newId(),
         .cmd_line = argv.items,
-        .path = if (wd.len != 0) try project.debugging.absolute(a, folder, wd) else try a.dupe(u8, folder),
+        .path = run_in,
+        .stdin_path = if (stdin.len == 0 or t.console == .new) "" else try project.debugging.absolute(a, run_in, stdin),
         .entry_points = entries,
         .env_inherit = true,
         .no_window = t.console != .new,
@@ -372,6 +378,13 @@ pub fn freeze(self: *Debugger, thread: dbg_engine.Handle, frozen: bool) Allocato
     if (self.running) try self.push(.soft_halt_refresh);
 }
 
+/// `D_MsgKind_SetModuleDebugInfoPath`: `module`'s debug info is the file
+/// at `path` from now on.
+pub fn setModuleDebugInfoPath(self: *Debugger, module: dbg_engine.Handle, path: []const u8) Allocator.Error!void {
+    const owned = try self.msg_arena.allocator().dupe(u8, path);
+    try self.msgs.append(self.gpa, .{ .kind = .set_module_debug_info_path, .entity = module, .path = owned, .msg_id = self.newId() });
+}
+
 /// Sends the messages waiting, after halting a run going on so that the
 /// control thread takes them; without an engine they wait.
 pub fn flush(self: *Debugger) Allocator.Error!void {
@@ -414,6 +427,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             self.last_stop = copy;
             self.stopped = null;
             self.place_pending = false;
+            self.place_none = false;
             self.place_quiet = false;
             self.endRunTo();
             self.stack.clear();
@@ -460,6 +474,10 @@ pub fn resolvePlace(self: *Debugger) Allocator.Error!void {
             self.place_pending = false;
         },
         .pending => {},
-        .none => self.place_pending = false,
+        .none => {
+            self.place_pending = false;
+            self.place_none = !self.place_quiet;
+            self.place_quiet = false;
+        },
     }
 }

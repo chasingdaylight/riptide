@@ -67,6 +67,9 @@ pub const Params = struct {
     margin: []const margin.Marks = &.{},
     /// The width of the line numbers, in digits, for the marks to line up.
     digits: u64 = 1,
+    /// The number each line shows in place of its own, 0 for none; its own
+    /// where empty.
+    line_labels: []const u32 = &.{},
     /// Each row's text, without its line ending, and its bytes.
     lines: []const []const u8,
     ranges: []const Range,
@@ -193,7 +196,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 _ = try ui.setNextTag(sev.tag());
             } else if (!selected) _ = try ui.setNextTag("weak");
             // a wrapped line's number on its first row only
-            const box = if (p.partOf(i) != 0) try ui.buildBoxFromKey(0, .zero) else if (p.marks.len == 0) try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1}) else box: {
+            const label: ?u64 = if (p.line_labels.len == 0) null else if (row < p.line_labels.len) p.line_labels[@intCast(row)] else 0;
+            const box = if (p.partOf(i) != 0 or label == 0) try ui.buildBoxFromKey(0, .zero) else if (label) |n| try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_label_{d}", .{ n, row }) else if (p.marks.len == 0) try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1}) else box: {
                 // a mark takes its row's clicks before the text does
                 const mark = p.marks[i];
                 const glyph = switch (mark) {

@@ -28,7 +28,18 @@ const EventCause = types.EventCause;
 /// cannot be started is an error event with the message's ID, saying so as
 /// `dmn_ctrl_launch` does. With `capture_output`, its standard output and
 /// error go into a pipe that a reader of its own turns into `output` events.
+/// With `stdin_path`, it reads that file as its standard input
+/// (`ds_ctrl_launch`); one that cannot be opened is an error event.
 pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    const stdin: ?std.Io.File = if (m.stdin_path.len == 0) null else std.Io.Dir.cwd().openFile(c.io, m.stdin_path, .{}) catch {
+        const text = try arena.print("The standard input {s} could not be opened", .{m.stdin_path});
+        return c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = text }});
+    };
+    defer if (stdin) |f| f.close(c.io);
+    if (stdin) |f| if (kernel32.SetHandleInformation(f.handle, 1, .{ .INHERIT = 1 }) == 0) {
+        const text = try arena.print("The standard input {s} could not be given to the program", .{m.stdin_path});
+        return c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = text }});
+    };
     const pipe: ?output_pipe.Pipe = if (m.capture_output) output_pipe.Pipe.make() else null;
     // the program has the write end; the read end is the reader's once it starts
     defer if (pipe) |p| {
@@ -47,6 +58,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         .debug_subprocesses = m.debug_subprocesses,
         .no_window = m.no_window,
         .job = m.job,
+        .stdin = if (stdin) |f| f.handle else null,
         .stdout = out,
         .stderr = out,
     }) catch |err| switch (err) {

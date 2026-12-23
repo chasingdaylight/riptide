@@ -1,7 +1,8 @@
 //! Tests: the Disassembly view's lines and marks laid out from made-up
 //! code, its buffers kept and let go, and the view on a C program stopped
 //! at a breakpoint, following its thread and stepping by instructions
-//! while it has the focus (#256).
+//! while it has the focus (#256); Go To Address, and a line breakpoint's
+//! addresses for the margin (#427).
 // cspell:ignore vaddr debuggee rdis
 const std = @import("std");
 const build_options = @import("build_options");
@@ -172,6 +173,19 @@ test "ide debugger disasm: a C program's code at its stop, followed and stepped 
     const next = (d.stopped orelse return error.TestUnexpectedResult).vaddr;
     try testing.expect(next > rip and next - rip <= 15);
     try expectBar(&f, &woke, next);
+
+    // the breakpoint's line has the stop among its addresses, for the margin's mark
+    const e = if (d.engine) |*e| e else return error.TestUnexpectedResult;
+    const process = (d.stopped orelse return error.TestUnexpectedResult).process;
+    const addrs = try debug.engine.resolve.lineAddresses(e.ctrl, a, process, rip, src, call);
+    var has_rip = false;
+    for (addrs) |v| has_rip = has_rip or v == rip;
+    try testing.expect(has_rip);
+
+    // Go To Address puts the cursor on the address
+    const tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
+    try f.frame.queue.push("goto_address", .{ .tab = tab.id, .string = try a.print("0x{x}", .{rip}) });
+    try expectBar(&f, &woke, rip);
 
     try f.frame.queue.push("kill_all", .{});
     try dbg_test.stepUntil(&f, &woke, ended);

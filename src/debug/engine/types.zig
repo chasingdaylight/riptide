@@ -175,6 +175,9 @@ pub const Msg = struct {
     job: ?*anyopaque = null,
     no_window: bool = false,
     capture_output: bool = false,
+    /// `stdin_path`: the file a launched program reads as its standard
+    /// input, an absolute path; none for its own.
+    stdin_path: []const u8 = "",
     /// `exception_code_filters`: the codes whose first-chance exceptions stop.
     exception_filters: exception_codes.Filters = exception_codes.defaults(),
 
@@ -182,6 +185,7 @@ pub const Msg = struct {
     pub fn clone(m: Msg, arena: std.mem.Allocator) std.mem.Allocator.Error!Msg {
         var r = m;
         r.path = try arena.dupe(u8, m.path);
+        r.stdin_path = try arena.dupe(u8, m.stdin_path);
         r.cmd_line = try cloneStrings(arena, m.cmd_line);
         r.env = try cloneStrings(arena, m.env);
         r.entry_points = try cloneStrings(arena, m.entry_points);

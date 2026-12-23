@@ -96,6 +96,7 @@ pub fn cfgsOf(a: Allocator, breakpoints: []const project.debugging.Breakpoint, t
             .{ "working_directory", t.working_directory },
             .{ "entry_point", t.entry_point },
             .{ "console", @tagName(t.console) },
+            .{ "stdin_path", t.stdin_path },
         }) });
     }
     return out.items;
