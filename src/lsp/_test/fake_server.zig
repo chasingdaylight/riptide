@@ -4,6 +4,7 @@
 //! error at the word) or `odd` (a warning), so that a client that sends a
 //! wrong change sees wrong diagnostics. It answers `initialize` (with
 //! incremental changes) and `shutdown`, logs a message when it starts,
+//! then its arguments and its initialization options,
 //! asks the client for its configuration once, and exits at `exit`; it
 //! answers completion, hover, signature help, semantic tokens, formatting
 //! and code actions (`fake_features.zig`), and navigation
@@ -29,6 +30,8 @@ const Server = struct {
     docs: std.StringArrayHashMapUnmanaged([]u8) = .empty,
     /// The command run, while the client makes its edits.
     command: ?i64 = null,
+    /// Its arguments, after its program.
+    args: []const []const u8 = &.{},
 
     fn send(self: *Server, body: []const u8) !void {
         defer self.gpa.free(body);
@@ -79,6 +82,7 @@ const Server = struct {
                 if (std.mem.eql(u8, r.method, "initialize")) {
                     try self.send(try jsonrpc.response(self.gpa, r.id, .{ .capabilities = fake_features.capabilities, .serverInfo = .{ .name = "fake" } }));
                     try self.send(try jsonrpc.notification(self.gpa, "window/logMessage", .{ .type = 3, .message = "fake server started" }));
+                    try self.logStart(arena.allocator(), r.params);
                     try self.send(try jsonrpc.request(self.gpa, .{ .string = "config-1" }, "workspace/configuration", .{ .items = &[_]struct { section: []const u8 }{.{ .section = "fake" }} }));
                 } else if (std.mem.eql(u8, r.method, "shutdown")) {
                     try self.send(try jsonrpc.response(self.gpa, r.id, null));
@@ -118,6 +122,16 @@ const Server = struct {
             },
         }
         return true;
+    }
+
+    /// Logs the arguments it was started with and the options `initialize`
+    /// gave, for the tests to read.
+    fn logStart(self: *Server, arena: Allocator, params: ?Value) !void {
+        const args = try std.mem.join(arena, " ", self.args);
+        try self.send(try jsonrpc.notification(self.gpa, "window/logMessage", .{ .type = 3, .message = try arena.print("arguments: {s}", .{args}) }));
+        const options = if (params) |p| field(p, "initializationOptions") orelse .null else .null;
+        const text = try std.json.Stringify.valueAlloc(arena, options, .{});
+        try self.send(try jsonrpc.notification(self.gpa, "window/logMessage", .{ .type = 3, .message = try arena.print("options: {s}", .{text}) }));
     }
 
     /// The result of a request for a language feature, as JSON text in
@@ -217,7 +231,8 @@ fn str(v: Value) ?[]const u8 {
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
     const io = init.io;
-    var server: Server = .{ .gpa = gpa, .io = io, .out = Io.File.stdout() };
+    const argv = try init.minimal.args.toSlice(init.arena.allocator());
+    var server: Server = .{ .gpa = gpa, .io = io, .out = Io.File.stdout(), .args = argv[1..] };
     defer {
         for (server.docs.keys(), server.docs.values()) |k, v| {
             gpa.free(k);
