@@ -153,6 +153,7 @@ pub fn buildBoxFromKey(self: *State, flags: Box.Flags, key_in: Key) Allocator.Er
     box.text_padding = s.text_padding.top();
     box.hover_cursor = s.hover_cursor.top();
     box.custom_draw = null;
+    box.custom_underdraw = null;
     box.tags_key = self.topTagsKey();
     if (box.has(flag.draw_background)) {
         box.background_color = if (!s.background_color.isEmpty()) s.background_color.top() else try self.colorFromName("background");
@@ -251,6 +252,13 @@ pub fn equipDrawBucket(self: *State, box: *Box, bucket: *draw.Bucket) Allocator.
 pub fn equipCustomDraw(self: *State, box: *Box, func: Box.CustomDrawFn, user_data: ?*anyopaque) void {
     _ = self;
     box.custom_draw = .{ .func = func, .user_data = user_data };
+}
+
+/// Has `func` draw between the box's background and its text, as
+/// `equipCustomDraw` does over both.
+pub fn equipCustomUnderdraw(self: *State, box: *Box, func: Box.CustomDrawFn, user_data: ?*anyopaque) void {
+    _ = self;
+    box.custom_underdraw = .{ .func = func, .user_data = user_data };
 }
 
 /// `ui_box_text_position`, in the state's font cache.

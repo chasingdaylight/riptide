@@ -185,3 +185,33 @@ test "editor: a read-only editor moves but does not edit" {
     _ = try keys.apply(arena.allocator(), &buf, &ev, .{ .read_only = true });
     try expectText(&buf, "abc");
 }
+
+test "editor: an emoji of several code points is passed, selected and deleted whole" {
+    const family = "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+    const n = family.len;
+    var buf: Buffer = try .initText(testing.allocator, "a" ++ family ++ "e\u{301}z\nabcdefgh\n");
+    defer buf.deinit();
+    try buf.setSelections(&.{.at(1)}, 0);
+    _ = try apply(&buf, nav(0, .char, 1, 0));
+    try cursors(&buf, &.{1 + n});
+    _ = try apply(&buf, nav(0, .char, 1, 0));
+    try cursors(&buf, &.{4 + n});
+    // a word ends after the whole letter, not before its mark
+    _ = try apply(&buf, nav(0, .word, -1, 0));
+    try cursors(&buf, &.{1 + n});
+    _ = try apply(&buf, nav(0, .char, -1, 0));
+    try cursors(&buf, &.{1});
+    // the column within it below is one of its sides above
+    try buf.setSelections(&.{.at(n + 9)}, 0);
+    _ = try apply(&buf, nav(0, .char, 0, -1));
+    try testing.expectEqual(buf.primarySelection().cursor, text.clusters.floor(&buf, buf.primarySelection().cursor));
+
+    try buf.setSelections(&.{.at(1)}, 0);
+    _ = try apply(&buf, nav(f.keep_mark, .char, 1, 0));
+    try testing.expectEqual(Selection{ .mark = 1, .cursor = 1 + n }, buf.primarySelection());
+    try buf.setSelections(&.{.at(1 + n)}, 0);
+    _ = try apply(&buf, .{ .kind = .edit, .flags = f.delete, .delta_unit = .char, .delta_2s32 = .{ .x = -1, .y = 0 } });
+    try expectText(&buf, "ae\u{301}z\nabcdefgh\n");
+    _ = try apply(&buf, .{ .kind = .edit, .flags = f.delete, .delta_unit = .char, .delta_2s32 = .{ .x = 1, .y = 0 } });
+    try expectText(&buf, "az\nabcdefgh\n");
+}

@@ -191,3 +191,18 @@ test "core: a range replaced in a string" {
     // a range starting past the end starts at 0 and ends at the end
     try testing.expectEqualStrings("Z", try core.pushStringReplaceRange(arena, "abcd", .{ .min = 5, .max = 5 }, "Z"));
 }
+
+test "core: a character of several bytes or code points is one" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const thumb = "\u{1f44d}\u{1f3fd}";
+    var l: Line = .init("a\u{e9}" ++ thumb, 0, 0);
+    for ([_]u64{ 1, 3, 3 + thumb.len, 3 + thumb.len }) |want| {
+        try l.apply(arena.allocator(), nav(1, .char, 0));
+        try testing.expectEqual(want, l.cursor);
+    }
+    try l.apply(arena.allocator(), edit(-1, .char, flag.delete));
+    try testing.expectEqualStrings("a\u{e9}", l.text());
+    try l.apply(arena.allocator(), edit(-1, .char, flag.delete));
+    try testing.expectEqualStrings("a", l.text());
+}

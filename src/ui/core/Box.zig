@@ -52,6 +52,8 @@ fastpath_codepoint: ?u21 = null,
 group_key: Key = .zero,
 draw_bucket: ?*draw.Bucket = null,
 custom_draw: ?CustomDraw = null,
+/// Draws between the box's background and its text; not in the reference.
+custom_underdraw: ?CustomDraw = null,
 background_color: RGBAf32 = .blank,
 text_color: RGBAf32 = .blank,
 border_color: RGBAf32 = .blank,

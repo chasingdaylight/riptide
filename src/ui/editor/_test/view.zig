@@ -145,6 +145,12 @@ test "editor: unusual characters put a dot beside their line's number" {
     fx.unusual = true;
     _ = try fx.frame(false);
     try testing.expectEqual(plain + 1, fx.lineBoxes());
+    // the tint is drawn under the text, on that line only
+    var under: usize = 0;
+    const root = fx.h.state.rootBox() orelse return error.NoBoxes;
+    var it: ?*core.Box = root;
+    while (it) |b| : (it = b.recDfPre(root).next) under += @intFromBool(b.custom_underdraw != null);
+    try testing.expectEqual(@as(usize, 1), under);
 }
 
 test "editor: a line changed since the text was saved has a bar beside its number" {

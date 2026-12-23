@@ -2,7 +2,7 @@
 //! background, the lines' text in its colors, the selections with corners
 //! rounded where they meet the lines above and below, the cursors with the
 //! primary one's trail, the matches of a search and the selection's other
-//! occurrences, unusual characters tinted, the marks beside the lines'
+//! occurrences, unusual characters tinted under the text, the marks beside the lines'
 //! numbers (`margin.zig`), a wrapped line's number on its first row only,
 //! and the mouse (`mouse.zig`), a drag that began with Alt selecting a
 //! column.
@@ -242,8 +242,10 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
         const x = ui.mouse.x - container.rect.min.x - gutter - padding;
         const col = if (ui.font_cache) |c| try c.charPosFromX(p.font, p.font_size, 0, p.tab_size, p.lines[mouse_row], x) else 0;
         mouse_off = std.math.clamp(mouse_line.min + col, p.ranges[0].min, p.ranges[count - 1].max);
+        // a letter and its marks are places of their own to the font
+        mouse_off = text.clusters.floor(buf, mouse_off);
         // a wrapped row's end shows on the next row
-        if (p.continues(mouse_row) and mouse_off >= mouse_line.max) mouse_off = buf.prevChar(mouse_line.max);
+        if (p.continues(mouse_row) and mouse_off >= mouse_line.max) mouse_off = text.clusters.prev(buf, mouse_line.max);
         const row = p.rows[mouse_row];
         const lead = if (p.partOf(mouse_row) != 0) text.columns.between(buf, buf.lineStart(row), mouse_line.min, p.tab_width) else 0;
         const cols: u64 = if (p.column_width > 0) @intFromFloat(@max(0, @round(x / p.column_width))) else 0;
@@ -264,7 +266,8 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
             if (sig.f & sf.left_triple_dragging != 0) {
                 drag = buf.lineRange(p.rows[mouse_row]);
             } else if (sig.f & sf.left_double_dragging != 0) {
-                drag = mouse.wordAt(p.lines[mouse_row], mouse_line, mouse_off);
+                const word = mouse.wordAt(p.lines[mouse_row], mouse_line, mouse_off);
+                drag = .{ .min = text.clusters.floor(buf, word.min), .max = text.clusters.ceil(buf, word.max) };
             }
             try mouse.select(arena, buf, sig, drag, mouse_off);
         }
@@ -342,6 +345,7 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
                 .line_height = p.line_height,
             };
             ui.equipCustomDraw(box, drawLine, d);
+            if (d.unusual.len != 0) ui.equipCustomUnderdraw(box, drawUnder, d);
         }
     }
     const row_text = if (count > 0) p.lines[mouse_row] else "";
@@ -402,6 +406,22 @@ fn intersect(a: Range, b: Range) Range {
     return .{ .min = @max(a.min, b.min), .max = @min(a.max, b.max) };
 }
 
+/// Under one line's text: its unusual characters tinted, an emoji of
+/// several code points once; one that takes no room, a bar.
+fn drawUnder(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fnt.Error!void {
+    const d: *const LineDraw = @ptrCast(@alignCast(user_data orelse return));
+    const x0 = box.rect.min.x + d.font_size;
+    for (d.unusual) |m| {
+        const end = try d.place(box, d.range.min + m.max);
+        if (end.inside) continue;
+        const a = try d.px(box, d.range.min + m.min);
+        const b = @max(end.x, a + @max(2, @floor(d.font_size * 0.25)));
+        var color = d.colors.unusual[@backingInt(m.kind)];
+        color.a *= 0.35;
+        _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = box.rect.min.y + 1 }, .max = .{ .x = x0 + b, .y = box.rect.max.y - 1 } }, color, 2, 0, 1);
+    }
+}
+
 /// The search's matches, the selections and the cursors on one line.
 fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque) fnt.Error!void {
     const d: *const LineDraw = @ptrCast(@alignCast(user_data orelse return));
@@ -423,17 +443,6 @@ fn drawLine(box: *Box, bucket: *Bucket, arena: Allocator, user_data: ?*anyopaque
         const t = @max(1, @floor(d.font_size * 0.1));
         const y = box.rect.max.y - d.line_height * 0.2;
         _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = y }, .max = .{ .x = x0 + @max(b, a + 2), .y = y + t } }, d.colors.notes[@backingInt(u.severity)], 0, 0, 0);
-    }
-
-    // unusual characters tinted, an emoji of several once; one that takes no room, a bar
-    for (d.unusual) |m| {
-        const end = try d.place(box, d.range.min + m.max);
-        if (end.inside) continue;
-        const a = try d.px(box, d.range.min + m.min);
-        const b = @max(end.x, a + @max(2, @floor(d.font_size * 0.25)));
-        var color = d.colors.unusual[@backingInt(m.kind)];
-        color.a *= 0.35;
-        _ = try bucket.rect(arena, .{ .min = .{ .x = x0 + a, .y = box.rect.min.y + 1 }, .max = .{ .x = x0 + b, .y = box.rect.max.y - 1 } }, color, 2, 0, 1);
     }
 
     // the primary selection's other occurrences
