@@ -5,6 +5,7 @@
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const cells = @import("cells.zig");
+const dap_sets = @import("../dap_sets.zig");
 const table = @import("table.zig");
 const titles = @import("../titles.zig");
 
@@ -53,6 +54,7 @@ pub fn opened(c: *eval.Ctx, a: Allocator, view: *View, rules: *const Rules, quer
             const r = &wr.row;
             if (r.block.depth() -| 1 != level or view.expansionFromKey(r.key)) continue;
             if (!try eval.viz.rows.rowIsExpandable(c, rules, r)) continue;
+            if (dap_sets.entryOf(c, r.eval)) |e| if (e.ref == 0) continue;
             try view.setExpansion(r.block.key, r.key, true);
             changed = true;
         }
@@ -84,7 +86,7 @@ fn texts(c: *eval.Ctx, a: Allocator, rules: *const Rules, rows: []const eval.viz
             .expr = expr.value,
             .icons = expr.icons,
             .value = value.value,
-            .type = try eval.types.string.fromKey(c, a, wr.row.eval.irtree.type_key),
+            .type = if (dap_sets.entryOf(c, wr.row.eval)) |e| e.type else try eval.types.string.fromKey(c, a, wr.row.eval.irtree.type_key),
             .is_error = value.is_error,
             .can_expand = info.can_expand,
             .watch = info.watch,

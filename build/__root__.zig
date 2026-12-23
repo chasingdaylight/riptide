@@ -46,6 +46,11 @@ pub fn build(b: *std.Build) !void {
     rstd_mod.addImportToModule(fake_acp_mod);
     const fake_acp = b.addExecutable(.{ .name = "fake-acp", .root_module = fake_acp_mod });
     test_options.addOptionPath("fake_acp_exe", fake_acp.getEmittedBin());
+    // a debug adapter for the tests of the Debug Adapter Protocol's client
+    const fake_dap_mod = b.createModule(.{ .root_source_file = b.path("src/debug/dap/_test/fake_adapter.zig"), .target = target, .optimize = optimize });
+    rstd_mod.addImportToModule(fake_dap_mod);
+    const fake_dap = b.addExecutable(.{ .name = "fake-dap", .root_module = fake_dap_mod });
+    test_options.addOptionPath("fake_dap_exe", fake_dap.getEmittedBin());
 
     // `riptide rdi` alone, the converter the debug-info cache's tests start
     const rdi_command_mod = b.createModule(.{ .root_source_file = b.path("src/debug/rdi_command.zig"), .target = target, .optimize = optimize });

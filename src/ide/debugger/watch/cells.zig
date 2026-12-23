@@ -13,6 +13,7 @@ const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const debug = @import("../../../debug/__root__.zig");
 const collections = @import("../collections.zig");
+const dap_sets = @import("../dap_sets.zig");
 const Evaluator = @import("../Evaluator.zig");
 const schemas = @import("../schemas.zig");
 const snapshot = @import("../snapshot.zig");
@@ -80,7 +81,7 @@ pub const RowInfo = struct {
 
 /// Whether an evaluation is in a space of the debugger's own entries.
 fn isMeta(kind: u64) bool {
-    return kind == Evaluator.space_kind.meta_ctrl_entity or kind == Evaluator.space_kind.meta_cfg;
+    return kind == Evaluator.space_kind.meta_ctrl_entity or kind == Evaluator.space_kind.meta_cfg or kind == Evaluator.space_kind.meta_dap;
 }
 
 /// The type of `key`.
@@ -157,6 +158,8 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         // settings entry's is edited in place
         const own_text = isMeta(space.kind) and value_type.kind == .array;
         if (own_text) info.can_expand = false;
+        // a debug adapter's value expands where it has children
+        if (dap_sets.entryOf(c, row.eval)) |entry| info.can_expand = entry.ref != 0;
         info.style = "normal";
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
         // a value in memory or a register is edited as the reference's
@@ -227,6 +230,16 @@ pub fn cellText(c: *eval.Ctx, a: Allocator, row: *const viz.Row, cell: *const Ce
         out.value = parts.items;
         out.is_error = true;
         return out;
+    }
+
+    // a debug adapter's value: its name, and why it has none where it failed
+    if (dap_sets.entryOf(c, e)) |entry| {
+        if (cell.flags.no_eval) return .{ .value = entry.name };
+        if (entry.failed) {
+            out.value = entry.value;
+            out.is_error = true;
+            return out;
+        }
     }
 
     var expr_string: []const u8 = "";

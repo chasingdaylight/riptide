@@ -8,7 +8,8 @@
 //! are indented and saved (#282, #291), the build's configurations (#288),
 //! the static analysis's checks (#37), the debugger's targets and
 //! breakpoints, as the reference's project keeps them (#250), and whether
-//! the agents control the debugger without asking (#463). A setting
+//! the agents control the debugger without asking (#463), and the debug
+//! adapter that debugs in place of its engine (#261). A setting
 //! the file does not give keeps its default.
 
 const std = @import("std");
@@ -70,11 +71,14 @@ current_configuration: []const u8 = "",
 /// Whether the agents' tools that control the debugger run without asking
 /// (#463); off by default.
 agents_control_debugger: bool = false,
+/// The command line of a debug adapter that debugs in place of RIPTIDE's
+/// own engine (#261); empty for the engine.
+debug_adapter: []const u8 = "",
 /// The debugger's targets and breakpoints (#250).
 debugging: Debugging,
 
 /// The string settings, by name.
-const strings = [_][]const u8{ "zig", "build_step", "run_step", "test_step", "zig_server", "c_server", "check_step", "clang_tidy_program", "current_configuration" };
+const strings = [_][]const u8{ "zig", "build_step", "run_step", "test_step", "zig_server", "c_server", "check_step", "clang_tidy_program", "current_configuration", "debug_adapter" };
 
 /// The widths of `whitespace.widths` as the setting writes them.
 const width_names = [_][]const u8{ "2", "3", "4", "8" };
