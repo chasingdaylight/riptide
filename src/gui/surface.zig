@@ -149,8 +149,10 @@ pub fn finish(h: *Host) void {
 
 // a drag is one step of the history, which closes when it ends
 fn endDrag(h: *Host) void {
-    if (h.drag == null) return;
+    const d = h.drag orelse return;
     h.drag = null;
+    // the form before the drag is the history's still, as a step records nothing until it ends
+    if (d.part == .body) h.design.askPages(h.design.session.history.current().form.controls) catch h.alert("Out of memory.");
     h.design.session.end() catch h.alert("Out of memory.");
     h.on_change(h);
 }
@@ -381,6 +383,7 @@ fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win3
             }
             if (d.tool) |kind| {
                 _ = d.session.add(kind, x, y) catch return 0;
+                d.askPages(&.{}) catch h.alert("Out of memory.");
                 d.tool = null;
                 changed(h) catch {};
                 return 0;

@@ -41,6 +41,7 @@ const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
+const popup = @import("popup.zig");
 const problems = @import("problems.zig");
 const project_commands = @import("project_commands.zig");
 const projects_mod = @import("projects.zig");
@@ -313,6 +314,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const bottom_bar: Bounds = .{ .min = .{ .x = window_rect.min.x, .y = window_dim.y - bar }, .max = window_rect.max };
     const content = (Bounds{ .min = .{ .x = window_rect.min.x, .y = top_bar.max.y + edge * 1.5 }, .max = .{ .x = window_rect.max.x, .y = bottom_bar.min.y } }).pad(-edge);
 
+    // the designer's question over everything, first of all
+    try popup.build(self, s, window_rect);
     // first, as the reference builds its floating views, so it takes the events first
     var lister_ctx = self.listerContext();
     lister_ctx.items = try palette_items.of(self, s.buildArena());
@@ -323,7 +326,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const settings = try self.panel_frame.buildTabSettings(s, content, window_rect);
     if (settings.editing) self.text_edit_mode = true;
     if (settings.bad_font_size) self.setStatus("A font size is a whole number of points, from 6 to 72.");
-    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open;
+    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open or popup.asking(self) != null;
     try value_hover.build(self, s, window_rect);
     try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);

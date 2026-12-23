@@ -97,7 +97,11 @@ pub fn run(d: *Design, kind: Kind) Allocator.Error!void {
     if (d.tab_order and kind != .tab_order) return;
     const session = &d.session;
     switch (kind) {
-        .duplicate => try session.duplicateSelected(),
+        .duplicate => {
+            const before = session.history.current().form.controls;
+            try session.duplicateSelected();
+            try d.askPages(before);
+        },
         .align_lefts => try session.alignSelected(.lefts),
         .align_centers => try session.alignSelected(.centers),
         .align_rights => try session.alignSelected(.rights),
@@ -182,7 +186,9 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotAForm => return .{ .took = true, .why = "The clipboard holds no controls: its text is not a form's file." },
             };
+            const before = session.history.current().form.controls;
             try session.paste(controls);
+            try d.askPages(before);
             d.changed();
             return .{ .took = true };
         },
@@ -195,7 +201,9 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
                     d.changed();
                 },
                 .char => if (evt.flags & ef.keep_mark == 0 and session.selection.count() > 0) {
+                    const before = session.history.current().form.controls;
                     try session.moveSelected(delta.x * geometry.grid, delta.y * geometry.grid);
+                    try d.askPages(before);
                     d.changed();
                 },
                 else => return .{},
