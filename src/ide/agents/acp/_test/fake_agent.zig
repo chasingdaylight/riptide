@@ -6,7 +6,8 @@
 //! session, and for each prompt does what its first word says:
 //! `edit PATH` reads the file through the client, asks to add a line to it
 //! with the change as a diff, and writes it through the client if
-//! allowed; `read PATH` says the file's first line; `wait` asks about a
+//! allowed; `both PATH` adds one at the file's start too, two hunks, and
+//! told of the hunks kept it makes the edit of the end alone; `read PATH` says the file's first line; `wait` asks about a
 //! command and waits until canceled; `run COMMAND ARGS...` runs the
 //! command in a terminal of the client's, waits for it, says how it ended
 //! and its output, and releases it, `shell LINE` does so with a whole line
@@ -107,6 +108,8 @@ const Agent = struct {
     waiting_id: i64 = 0,
     path: []u8 = "",
     old: []u8 = "",
+    /// Whether the edit adds a line at the file's start too.
+    both: bool = false,
     servers: []u8 = "",
     /// The terminal of `run` and `kill`, and whether it is killed first.
     term: []u8 = "",
@@ -281,8 +284,11 @@ const Agent = struct {
         }
         var words = std.mem.tokenizeScalar(u8, said, ' ');
         const first = words.next() orelse "";
-        const rest = std.mem.trim(u8, said[@min(said.len, first.len)..], " ");
-        if (std.mem.eql(u8, first, "edit")) {
+        var rest = std.mem.trim(u8, said[@min(said.len, first.len)..], " ");
+        const told = std.mem.startsWith(u8, said, "I accepted only part");
+        if (told or std.mem.eql(u8, first, "edit") or std.mem.eql(u8, first, "both")) {
+            self.both = std.mem.eql(u8, first, "both");
+            if (told) rest = keptFile(said);
             try self.setPath(rest);
             try self.update(.{ .sessionUpdate = "tool_call", .toolCallId = "edit", .title = try arena.print("Edit {s}", .{std.Io.Dir.path.basename(rest)}), .kind = "edit", .status = "pending", .locations = .{.{ .path = rest, .line = 1 }} });
             return self.ask(.read_for_edit, "fs/read_text_file", .{ .sessionId = "fake-session", .path = rest });
@@ -346,6 +352,13 @@ const Agent = struct {
         try self.end("end_turn");
     }
 
+    /// The file named before the first diff in what it was told.
+    fn keptFile(said: []const u8) []const u8 {
+        const stop = std.mem.find(u8, said, "\n```diff") orelse return "";
+        const start = std.mem.findScalarLast(u8, said[0..stop], '\n') orelse return "";
+        return said[start + 1 .. stop];
+    }
+
     fn answered(self: *Agent, arena: Allocator, id: ?jsonrpc.Id, result: ?Value) !void {
         const n = if (id) |i| switch (i) {
             .number => |x| x,
@@ -360,7 +373,7 @@ const Agent = struct {
                 const old = types.optString(result, "content") orelse "";
                 self.gpa.free(self.old);
                 self.old = try self.gpa.dupe(u8, old);
-                const new = try std.mem.concat(arena, u8, &.{ old, added });
+                const new = try std.mem.concat(arena, u8, &.{ if (self.both) added else "", old, added });
                 try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = "edit", .content = .{.{ .type = "diff", .path = self.path, .oldText = old, .newText = new }} });
                 try self.ask(.permission_edit, "session/request_permission", .{ .sessionId = "fake-session", .toolCall = .{ .toolCallId = "edit" }, .options = .{
                     .{ .optionId = "allow", .name = "Allow", .kind = "allow_once" },
@@ -387,7 +400,7 @@ const Agent = struct {
                     return self.end("end_turn");
                 }
                 try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = tool, .status = "in_progress" });
-                try self.ask(.write, "fs/write_text_file", .{ .sessionId = "fake-session", .path = self.path, .content = try std.mem.concat(arena, u8, &.{ self.old, added }) });
+                try self.ask(.write, "fs/write_text_file", .{ .sessionId = "fake-session", .path = self.path, .content = try std.mem.concat(arena, u8, &.{ if (self.both) added else "", self.old, added }) });
             },
             .term_create => {
                 const term = types.optString(result, "terminalId") orelse {

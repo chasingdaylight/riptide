@@ -1,6 +1,7 @@
 //! The diffs of an agent's tool calls (#467), as the Git Diff tab's
 //! lines with three lines of context, as a proposed edit's (#465): each
-//! made once and kept while its texts stay the same.
+//! made once and kept while its texts stay the same, with what the user
+//! chose for each hunk (#525).
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -9,6 +10,7 @@ const Proposals = @import("../Proposals.zig");
 
 const Allocator = std.mem.Allocator;
 const Line = project.git.diff.Line;
+const Id = rstd.lsp.jsonrpc.Id;
 const types = rstd.acp.types;
 const Diffs = @This();
 
@@ -18,6 +20,9 @@ const Entry = struct {
     index: usize,
     key: u64,
     lines: []const Line,
+    /// Each hunk's choice, for the permission request `ask`.
+    hunks: []Proposals.Choice = &.{},
+    ask: u64 = 0,
 };
 
 gpa: Allocator,
@@ -61,7 +66,34 @@ fn fill(e: *Entry, tool: []const u8, index: usize, key: u64, d: types.Diff) Allo
     e.index = index;
     e.key = key;
     e.lines = try project.git.diff.parse(a, try rstd.text.diff.unified(a, d.old_text orelse "", d.new_text, Proposals.context));
+    var n: usize = 0;
+    for (e.lines) |l| n += @intFromBool(l.kind == .hunk);
+    e.hunks = try a.alloc(Proposals.Choice, n);
+    @memset(e.hunks, .open);
     return e.lines;
+}
+
+/// What is chosen for the hunks of the diff `d`, content `index` of the
+/// tool call `tool`, to change: all open at first for each permission
+/// request `ask`. Without one, as they were left.
+pub fn choices(self: *Diffs, tool: []const u8, index: usize, d: types.Diff, ask: ?Id) Allocator.Error![]Proposals.Choice {
+    _ = try self.get(tool, index, d);
+    for (self.list.items) |*e| if (e.index == index and std.mem.eql(u8, e.tool, tool)) {
+        if (ask) |id| {
+            const key = askKey(id);
+            if (e.ask != key) @memset(e.hunks, .open);
+            e.ask = key;
+        }
+        return e.hunks;
+    };
+    return &.{};
+}
+
+fn askKey(id: Id) u64 {
+    return switch (id) {
+        .number => |n| std.hash.Wyhash.hash(1, std.mem.asBytes(&n)),
+        .string => |s| std.hash.Wyhash.hash(2, s),
+    };
 }
 
 test {
