@@ -50,7 +50,7 @@ pub const viz = struct {
     pub const string_ptr = @import("viz/string_ptr.zig");
 };
 pub const ir = struct {
-    pub const build = @import("ir/build.zig");
+    pub const build = @import("ir/builder.zig");
     pub const lower = @import("ir/lower.zig");
     pub const location = @import("ir/location.zig");
     pub const gen = @import("ir/gen.zig");

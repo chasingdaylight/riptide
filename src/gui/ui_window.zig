@@ -101,6 +101,8 @@ var window: Window = undefined;
 pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8, profiles: []const ide.terminal.Profiles.Profile, environ: *const std.process.Environ.Map, nt_symbol_path: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
+    // without it, what a font lacks is drawn as its missing glyph
+    cache.useSystemFallback(io) catch {};
     var user_arena: std.heap.ArenaAllocator = .init(gpa);
     defer user_arena.deinit();
     const user = if (user_path) |p| try ide.user_file.load(user_arena.allocator(), io, p) else null;
