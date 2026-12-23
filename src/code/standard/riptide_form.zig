@@ -258,10 +258,10 @@ pub const Instance = struct {
         if (self.hwnd) |hwnd| _ = win32.DestroyWindow(hwnd);
     }
 
-    /// On Tab or Shift+Tab in the form, when it has a tab order of its own,
-    /// moves the focus by it. Returns whether it took the message.
+    /// On Tab or Shift+Tab in the form, moves the focus by its tab order, or
+    /// the rows' order. Returns whether it took the message.
     fn tab(self: *Instance, msg: *const win32.MSG) bool {
-        if (self.desc.tab_order.len == 0 or msg.message != win32.WM_KEYDOWN or msg.wParam != @backingInt(win32.VK_TAB)) return false;
+        if (msg.message != win32.WM_KEYDOWN or msg.wParam != @backingInt(win32.VK_TAB)) return false;
         const form = self.hwnd orelse return false;
         if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
         if (win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0) return false;
@@ -273,27 +273,88 @@ pub const Instance = struct {
         return true;
     }
 
+    /// On an arrow key in a control that does not take the arrows, moves the
+    /// focus within its group by the rows' order, and checks an automatic
+    /// radio button it comes to, as a dialog does. Returns whether it took the message.
+    fn arrow(self: *Instance, msg: *const win32.MSG) bool {
+        if (msg.message != win32.WM_KEYDOWN) return false;
+        const back = switch (msg.wParam) {
+            @backingInt(win32.VK_LEFT), @backingInt(win32.VK_UP) => true,
+            @backingInt(win32.VK_RIGHT), @backingInt(win32.VK_DOWN) => false,
+            else => return false,
+        };
+        const form = self.hwnd orelse return false;
+        if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
+        const asked: isize = @bitCast(@intFromPtr(msg));
+        const code: usize = @bitCast(win32.SendMessageW(msg.hwnd, win32.WM_GETDLGCODE, msg.wParam, asked));
+        if (code & (win32.DLGC_WANTARROWS | win32.DLGC_WANTMESSAGE) != 0) return false;
+        const next = self.nextGroupItem(win32.GetFocus(), back) orelse return true;
+        _ = win32.SetFocus(next);
+        const next_code: usize = @bitCast(win32.SendMessageW(next, win32.WM_GETDLGCODE, msg.wParam, asked));
+        if (next_code & win32.DLGC_RADIOBUTTON != 0) {
+            const style: u32 = @bitCast(win32.GetWindowLongW(next, win32.GWL_STYLE));
+            const auto = style & @as(u32, @bitCast(win32.BS_TYPEMASK)) == bits(win32.BS_AUTORADIOBUTTON);
+            if (auto and win32.SendMessageW(next, win32.BM_GETCHECK, 0, 0) != @backingInt(win32.BST_CHECKED)) _ = win32.SendMessageW(next, win32.BM_CLICK, 1, 0);
+        } else if (next_code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(next, win32.EM_SETSEL, 0, -1);
+        return true;
+    }
+
     /// The control Tab, or Shift+Tab when `back`, takes the focus to from the
-    /// control `from`, or from none to the first: by the form's tab order, the
-    /// next that is a tab stop, visible and enabled; without one, as a dialog does
+    /// control `from`, or from none to the first: by the form's tab order, or
+    /// the rows' order without one, the next that is a tab stop, visible and enabled
     pub fn nextTabStop(self: *const Instance, from: ?win32.HWND, back: bool) ?win32.HWND {
-        if (self.desc.tab_order.len == 0) return win32.GetNextDlgTabItem(self.hwnd, from, @intFromBool(back));
         const order = self.desc.tab_order;
-        var at: usize = if (back) 0 else order.len - 1;
-        for (order, 0..) |place, k| {
-            const window = self.controlAt(place) orelse continue;
+        const n = if (order.len == 0) self.desc.controls.len else order.len;
+        if (n == 0) return null;
+        var at: usize = if (back) 0 else n - 1;
+        for (0..n) |k| {
+            const window = self.controlAt(if (order.len == 0) k else order[k]) orelse continue;
             if (from) |f| {
                 if (window == f or win32.IsChild(window, f) != 0) at = k;
             }
         }
-        for (0..order.len) |_| {
-            at = if (back) (at + order.len - 1) % order.len else (at + 1) % order.len;
-            const window = self.controlAt(order[at]) orelse continue;
-            // its own styles: IsWindowVisible would also ask that the form be shown
-            const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
-            if (style & bits(win32.WS_TABSTOP) != 0 and style & bits(win32.WS_VISIBLE) != 0 and style & bits(win32.WS_DISABLED) == 0) return window;
+        for (0..n) |_| {
+            at = if (back) (at + n - 1) % n else (at + 1) % n;
+            const window = self.controlAt(if (order.len == 0) at else order[at]) orelse continue;
+            if (usable(window, bits(win32.WS_TABSTOP))) return window;
         }
         return null;
+    }
+
+    /// The control an arrow key takes the focus to from the control `from`:
+    /// the next, or the one before when `back`, that is visible and enabled,
+    /// by the rows' order, among the rows of its group (from a row whose
+    /// control has WS_GROUP to the next, the first row starting one), going
+    /// round its ends; from none, in the first group
+    pub fn nextGroupItem(self: *const Instance, from: ?win32.HWND, back: bool) ?win32.HWND {
+        const n = self.desc.controls.len;
+        var at: ?usize = null;
+        for (0..n) |k| {
+            const window = self.controlAt(k) orelse continue;
+            if (from) |f| {
+                if (window == f or win32.IsChild(window, f) != 0) at = k;
+            }
+        }
+        var start = at orelse 0;
+        while (start > 0 and !self.startsGroup(start)) start -= 1;
+        var end = start + 1;
+        while (end < n and !self.startsGroup(end)) end += 1;
+        if (end > n) return null;
+        const len = end - start;
+        var k = at orelse (if (back) start else end - 1);
+        for (0..len) |_| {
+            k = start + if (back) (k - start + len - 1) % len else (k - start + 1) % len;
+            const window = self.controlAt(k) orelse continue;
+            if (usable(window, 0)) return window;
+        }
+        return null;
+    }
+
+    // whether the control at `place` begins a group of the arrow keys
+    fn startsGroup(self: *const Instance, place: usize) bool {
+        const window = self.controlAt(place) orelse return false;
+        const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+        return style & bits(win32.WS_GROUP) != 0;
     }
 
     /// Hands a key pressed or a character typed in a control to the handler
@@ -379,8 +440,8 @@ fn info(kind: Kind) Info {
         .datepicker => .{ .class = win32.DATETIMEPICK_CLASS, .style = tabstop },
         .listview => .{ .class = win32.WC_LISTVIEW, .style = tabstop | win32.LVS_REPORT | win32.LVS_SINGLESEL | win32.LVS_SHOWSELALWAYS, .ex_style = edge },
         .treeview => .{ .class = win32.WC_TREEVIEW, .style = tabstop | win32.TVS_HASBUTTONS | win32.TVS_HASLINES | win32.TVS_LINESATROOT | win32.TVS_SHOWSELALWAYS, .ex_style = edge },
-        // drawn under the controls on its pages, which it leaves alone
-        .tabs => .{ .class = win32.WC_TABCONTROLW, .style = tabstop | bits(win32.WS_CLIPSIBLINGS) },
+        // drawn under the controls on its pages (see `controls`)
+        .tabs => .{ .class = win32.WC_TABCONTROLW, .style = tabstop },
         // it places itself along the bottom (see `layOut`)
         .statusbar => .{ .class = win32.STATUSCLASSNAME, .style = 0 },
     };
@@ -388,7 +449,8 @@ fn info(kind: Kind) Info {
 
 /// The window styles of the control in `row`
 fn styleOf(row: *const Control) u32 {
-    var style = bits(win32.WS_CHILD) | info(row.kind).style;
+    // overlapping controls are drawn in the order they are stacked
+    var style = bits(win32.WS_CHILD) | bits(win32.WS_CLIPSIBLINGS) | info(row.kind).style;
     // a tab control shows its first page
     if (!row.hidden and row.page <= 1) style |= bits(win32.WS_VISIBLE);
     if (row.disabled) style |= bits(win32.WS_DISABLED);
@@ -417,6 +479,13 @@ fn styleOf(row: *const Control) u32 {
         else => {},
     }
     return style;
+}
+
+/// Whether `window` is visible and enabled and has the styles `also`, by its
+/// own styles: IsWindowVisible would also ask that the form be shown
+fn usable(window: win32.HWND, also: u32) bool {
+    const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+    return style & also == also and style & bits(win32.WS_VISIBLE) != 0 and style & bits(win32.WS_DISABLED) == 0;
 }
 
 /// The place in the table of the button Enter presses, if a row says one
@@ -480,6 +549,8 @@ fn controls(form: *Instance) bool {
             _ = win32.SendMessageW(hwnd.*, win32.TBM_SETPOS, 1, row.value);
         }
     }
+    // the last row on top: each over those before it (null is HWND_TOP)
+    for (form.controls[0..form.desc.controls.len]) |w| _ = win32.SetWindowPos(w, null, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
     for (form.desc.controls, 0..) |*row, tab| {
         if (row.kind != .tabs) continue;
         // a tab control goes under every control on its pages, at any depth
@@ -815,13 +886,16 @@ fn slid(form: *const Instance, lparam: win32.LPARAM, code: u16) ?Handler {
     return if (row.kind == .slider) row.change else null;
 }
 
-/// Hands a message to the form it is for: a menu item's shortcut, the Tab
-/// key and the other keys of a dialog; then to its window
+/// Hands a message to the form it is for: a control's key handlers, a menu
+/// item's shortcut, the Tab and arrow keys by the rows' order, which is not
+/// the dialog manager's (the last row is on top), and the other keys of a
+/// dialog; then to its window
 fn dispatch(msg: *win32.MSG) void {
     if (formOf(msg.hwnd)) |form| {
         if (form.keyed(msg)) return;
         if (form.accel != null and win32.TranslateAcceleratorW(form.hwnd, form.accel, msg) != 0) return;
         if (form.tab(msg)) return;
+        if (form.arrow(msg)) return;
         if (win32.IsDialogMessageW(form.hwnd, msg) != 0) return;
     }
     _ = win32.TranslateMessage(msg);

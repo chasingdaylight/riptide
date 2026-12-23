@@ -228,8 +228,15 @@ BOOL riptide_show_modal(RiptideForm *form, HINSTANCE instance, RiptideForm *owne
 void riptide_close(RiptideForm *form, int result);
 
 // The control Tab, or Shift+Tab when `back`, takes the focus to from the
-// control `from`, or from NULL to the first: by the form's tab order, the next
-// that is a tab stop, visible and enabled; without one, as a dialog does
+// control `from`, or from NULL to the first: by the form's tab order, or the
+// rows' order without one, the next that is a tab stop, visible and enabled
 HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back);
+
+// The control an arrow key takes the focus to from the control `from`: the
+// next, or the one before when `back`, that is visible and enabled, by the
+// rows' order, among the rows of its group (from a row whose control has
+// WS_GROUP to the next, the first row starting one), going round its ends;
+// from NULL, in the first group
+HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back);
 
 #endif // RIPTIDE_FORM_H
