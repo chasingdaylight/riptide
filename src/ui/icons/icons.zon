@@ -3,8 +3,8 @@
 // (`build.zig.zon`): the RAD Debugger's icons (its `icons.ttf`, a Fontello
 // build), each taken from the set that build took it from and placed in the
 // em as Fontello placed it, at the letter the reference draws it with
-// (`RD_IconTable`, `src/raddbg/raddbg.mdesk` at d33d0a49). A
-// provisional icon stands in for one of the reference's own drawings.
+// (`RD_IconTable`, `src/raddbg/raddbg.mdesk` at d33d0a49). In place of
+// the reference's six own drawings, the glyphs emanspeaks picked (#395).
 // The sets' authors and file names as their upstreams write them:
 // cspell:ignore Gandy Onori Caserta Hutchings LICENCE
 .{
@@ -104,6 +104,19 @@
             .homepage = "https://github.com/microsoft/vscode-codicons",
             .license_files = .{"codicons/LICENSE"},
         },
+        .{
+            .id = "fluent-system-icons",
+            .file = "fluent-system-icons/fonts/FluentSystemIcons-Regular.ttf",
+            // as high as the reference's own drawings, in one em
+            .fit = .{ .scale = 1.1, .x = .center, .y = .ink },
+            .title = "Fluent System Icons (Regular)",
+            .version = "1.1.348",
+            .copyright = "Copyright (c) 2020 Microsoft Corporation",
+            .license = "MIT",
+            .license_url = "https://opensource.org/license/mit",
+            .homepage = "https://github.com/microsoft/fluentui-system-icons",
+            .license_files = .{"fluent-system-icons/LICENSE"},
+        },
     },
     .icons = .{
         .{ .name = "folder_open_outline", .code = 'b', .set = "font-awesome-4", .glyph = .{ .codepoint = 0xF115 }, .note = "folder-open-o" },
@@ -158,12 +171,12 @@
         .{ .name = "clipboard", .code = 'a', .set = "typicons", .glyph = .{ .codepoint = 0xE04A }, .note = "clipboard" },
         .{ .name = "scheduler", .code = 'z', .set = "entypo-2", .glyph = .{ .codepoint = 0x1F56A }, .note = "flow-tree" },
         .{ .name = "module", .code = 'y', .set = "font-awesome-4", .glyph = .{ .codepoint = 0xF187 }, .note = "archive" },
-        .{ .name = "x_split", .code = 'X', .set = "codicons", .glyph = .{ .codepoint = 0xEB56 }, .note = "split-horizontal, standing in for the reference's own horizontal_split", .provisional = true },
-        .{ .name = "y_split", .code = 'Y', .set = "codicons", .glyph = .{ .codepoint = 0xEB57 }, .note = "split-vertical, standing in for the reference's own vertical_split", .provisional = true },
-        .{ .name = "close_panel", .code = 'S', .set = "codicons", .glyph = .{ .codepoint = 0xEAC1 }, .note = "close-all, standing in for the reference's own close_panel", .provisional = true },
-        .{ .name = "step_into", .code = 'T', .set = "codicons", .glyph = .{ .codepoint = 0xEAD4 }, .note = "debug-step-into, standing in for the reference's own stepinto", .provisional = true },
-        .{ .name = "step_over", .code = 'Z', .set = "codicons", .glyph = .{ .codepoint = 0xEAD6 }, .note = "debug-step-over, standing in for the reference's own stepover", .provisional = true },
-        .{ .name = "step_out", .code = 'd', .set = "codicons", .glyph = .{ .codepoint = 0xEAD5 }, .note = "debug-step-out, standing in for the reference's own stepout", .provisional = true },
+        .{ .name = "x_split", .code = 'X', .set = "fluent-system-icons", .glyph = .{ .codepoint = 0xEB61 }, .note = "split_vertical_24, in place of the reference's own horizontal_split" },
+        .{ .name = "y_split", .code = 'Y', .set = "fluent-system-icons", .glyph = .{ .codepoint = 0xEB5A }, .note = "split_horizontal_24, in place of the reference's own vertical_split" },
+        .{ .name = "close_panel", .code = 'S', .set = "fluent-system-icons", .glyph = .{ .codepoint = 0xF01A7 }, .note = "panel_left_text_dismiss_24, in place of the reference's own close_panel" },
+        .{ .name = "step_into", .code = 'T', .set = "codicons", .glyph = .{ .codepoint = 0xEAD4 }, .note = "debug-step-into, in place of the reference's own stepinto" },
+        .{ .name = "step_over", .code = 'Z', .set = "codicons", .glyph = .{ .codepoint = 0xEAD6 }, .note = "debug-step-over, in place of the reference's own stepover" },
+        .{ .name = "step_out", .code = 'd', .set = "codicons", .glyph = .{ .codepoint = 0xEAD5 }, .note = "debug-step-out, in place of the reference's own stepout" },
         .{ .name = "find", .code = 'N', .set = "modern-pictograms-1", .glyph = .{ .codepoint = 0x73 }, .note = "search" },
         .{ .name = "palette", .code = 'E', .set = "entypo-2", .glyph = .{ .codepoint = 0x1F3A8 }, .note = "palette" },
         .{ .name = "thumbnails", .code = 'H', .set = "font-awesome-4", .glyph = .{ .codepoint = 0xF00A }, .note = "th" },
