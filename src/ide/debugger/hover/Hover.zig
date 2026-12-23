@@ -41,6 +41,9 @@ recent: bool = false,
 /// Set or kept in the last frame: the mouse was there a frame ago, however
 /// long that frame took.
 was_recent: bool = false,
+/// The expression the mouse is on in a text in the last frame, shown or
+/// not, for Toggle Watch Expression At Mouse.
+at_mouse: std.ArrayList(u8) = .empty,
 
 pub fn init(gpa: Allocator) Hover {
     return .{ .gpa = gpa, .states = .init(gpa) };
@@ -48,6 +51,7 @@ pub fn init(gpa: Allocator) Hover {
 
 pub fn deinit(self: *Hover) void {
     self.string.deinit(self.gpa);
+    self.at_mouse.deinit(self.gpa);
     self.states.deinit();
 }
 
@@ -87,12 +91,24 @@ pub fn waiting(self: *const Hover, now_us: u64) bool {
 pub fn nextFrame(self: *Hover) void {
     self.was_recent = self.recent;
     self.recent = false;
+    self.at_mouse.clearRetainingCapacity();
 }
 
 /// The mouse is over the table, or it has the keyboard: it stays open.
 pub fn keep(self: *Hover, now_us: u64) void {
     self.last_us = now_us;
     self.recent = true;
+}
+
+/// The mouse is on `string` in a text in this frame.
+pub fn setAtMouse(self: *Hover, string: []const u8) Allocator.Error!void {
+    self.at_mouse.clearRetainingCapacity();
+    try self.at_mouse.appendSlice(self.gpa, string);
+}
+
+/// The expression the mouse was on in the last frame, if any.
+pub fn atMouse(self: *const Hover) ?[]const u8 {
+    return if (self.at_mouse.items.len == 0) null else self.at_mouse.items;
 }
 
 /// A press outside the table, or Escape: the hover ends.
