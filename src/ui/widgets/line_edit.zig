@@ -120,6 +120,20 @@ pub fn lineEditFocused(ui: *State, edit: *Edit, string: []const u8) fnt.Error!Si
     return keyed(ui, edit, "", string, .fromString(ui.activeSeedKey(), string), false);
 }
 
+/// Starts editing the line edit of `key` with the text `pre_edit_value`,
+/// the cursor at its end, as a double click does; called while its
+/// navigating parent is the one built.
+pub fn beginEdit(ui: *State, edit: *Edit, pre_edit_value: []const u8, key: Key) void {
+    const len = @min(edit.buffer.len, pre_edit_value.len);
+    // the caller may pass its own buffer's text
+    @memmove(edit.buffer[0..len], pre_edit_value[0..len]);
+    edit.len = len;
+    ui.setAutoFocusActiveKey(key);
+    ui.killAction();
+    edit.cursor = len;
+    edit.mark = 0;
+}
+
 /// The line edit of `key`; `auto` where a navigating parent focuses it.
 fn keyed(ui: *State, edit: *Edit, pre_edit_value: []const u8, string: []const u8, key: Key, auto: bool) fnt.Error!Signal {
     const arena = ui.buildArena();
@@ -181,16 +195,7 @@ fn keyed(ui: *State, edit: *Edit, pre_edit_value: []const u8, string: []const u8
     }
 
     var sig = ui.signalFromBox(box);
-    if (!focus_active and sig.f & (sf.left_double_clicked | sf.keyboard_pressed) != 0) {
-        const len = @min(edit.buffer.len, pre_edit_value.len);
-        // the caller may pass its own buffer's text
-        @memmove(edit.buffer[0..len], pre_edit_value[0..len]);
-        edit.len = len;
-        ui.setAutoFocusActiveKey(key);
-        ui.killAction();
-        edit.cursor = len;
-        edit.mark = 0;
-    }
+    if (!focus_active and sig.f & (sf.left_double_clicked | sf.keyboard_pressed) != 0) beginEdit(ui, edit, pre_edit_value, key);
     if (focus_active and sig.f & sf.keyboard_pressed != 0) {
         ui.setAutoFocusActiveKey(.zero);
         sig.f |= sf.commit;
