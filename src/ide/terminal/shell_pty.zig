@@ -1,28 +1,23 @@
-//! The Terminal view's shells as the window starts them (#297): each in a
-//! pseudo console of its own (`rstd.windows.pseudoconsole`), in a job that
-//! ends it and what it started when the tab is closed. A thread reads the
-//! console's output, another writes its input as it is given, so that a
-//! shell that does not read holds up no one, and a third waits for the
-//! shell to end, then closes the console, which ends the output once the
-//! last of it is read and the input's writes.
+//! The Terminal view's shells as the window starts them (#297, #512): each
+//! on a pseudo terminal of its own (`rstd.pty`), which ends it and what it
+//! started when the tab is closed. A thread reads the terminal's output,
+//! another writes its input as it is given, so that a shell that does not
+//! read holds up no one, and a third waits for the shell to end, then hangs
+//! the terminal up, which ends the output once the last of it is read and
+//! the input's writes.
 const std = @import("std");
 const rstd = @import("rstd");
-const ide = @import("../ide/__root__.zig");
+const Pty = @import("Pty.zig");
+const Wake = @import("../../project/Process.zig").Wake;
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-const Pty = ide.terminal.Pty;
-const Wake = ide.terminal.Wake;
-const pc = rstd.windows.pseudoconsole;
-const kernel32 = rstd.win32.kernel32;
-const Job = rstd.windows.job.Job;
+const SystemPty = rstd.pty.Pty;
 
 const Shell = struct {
     gpa: Allocator,
     io: Io,
-    console: pc.PseudoConsole,
-    process: pc.Process,
-    job: Job,
+    pty: SystemPty,
     wake: ?Wake,
     reader: std.Thread = undefined,
     watcher: std.Thread = undefined,
@@ -32,9 +27,9 @@ const Shell = struct {
     output: std.ArrayList(u8) = .empty,
     /// Set by the reader when the output ended; under `mutex`.
     ended: bool = false,
-    /// Set by the watcher once it closed the console; under `mutex`.
-    console_closed: bool = false,
-    /// What waits to be written to the console's input; under `mutex`.
+    /// Set by the watcher before it hangs the terminal up; under `mutex`.
+    hung_up: bool = false,
+    /// What waits to be written to the terminal; under `mutex`.
     input: std.ArrayList(u8) = .empty,
     /// Set when the writer is to end; under `mutex`.
     closing: bool = false,
@@ -44,8 +39,8 @@ const Shell = struct {
     fn read(self: *Shell) void {
         var buf: [8192]u8 = undefined;
         while (true) {
-            var n: u32 = 0;
-            if (kernel32.ReadFile(self.console.output, &buf, buf.len, &n, null) == 0 or n == 0) break;
+            const n = self.pty.read(&buf);
+            if (n == 0) break;
             self.mutex.lockUncancelable(self.io);
             const kept = self.output.appendSlice(self.gpa, buf[0..n]);
             self.mutex.unlock(self.io);
@@ -71,14 +66,14 @@ const Shell = struct {
             // the bytes change hands, and are written without the lock
             std.mem.swap(std.ArrayList(u8), &chunk, &self.input);
             self.mutex.unlock(self.io);
-            // fails once the console is closed
-            if (!writeAll(self.console.input, chunk.items)) {
+            // fails once the terminal is hung up
+            self.pty.write(chunk.items) catch {
                 self.mutex.lockUncancelable(self.io);
                 self.closing = true;
                 self.input.clearRetainingCapacity();
                 self.mutex.unlock(self.io);
                 return;
-            }
+            };
             chunk.clearRetainingCapacity();
         }
     }
@@ -93,14 +88,14 @@ const Shell = struct {
     }
 
     fn watch(self: *Shell) void {
-        _ = kernel32.WaitForSingleObject(self.process.handle, std.math.maxInt(u32));
-        // what the console still draws of the shell's last output
+        self.pty.wait();
+        // what the terminal still draws of the shell's last output
         self.io.sleep(.fromMilliseconds(100), .awake) catch {};
-        // no resize after this; closing waits for the reader, which takes the lock
+        // no resize after this; hanging up waits for the reader, which takes the lock
         self.mutex.lockUncancelable(self.io);
-        self.console_closed = true;
+        self.hung_up = true;
         self.mutex.unlock(self.io);
-        kernel32.ClosePseudoConsole(self.console.handle);
+        self.pty.hangUp();
     }
 
     fn wakeUp(self: *Shell) void {
@@ -119,41 +114,23 @@ pub fn starter(base: *const Base) Pty.Starter {
 
 fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, size: Pty.Size, wake: ?Wake) Pty.StartError!Pty {
     const base: *const Base = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
-    const block: ?[:0]u16 = if (env.len == 0) null else blk: {
-        const environ = base.environ orelse return error.CannotStart;
-        break :blk rstd.windows.environment.block(gpa, environ, env) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => return error.CannotStart,
-        };
-    };
-    defer if (block) |b| gpa.free(b);
-    const job = Job.create() catch return error.CannotStart;
-    errdefer job.close();
-    const console = pc.PseudoConsole.create(.{ .columns = size.columns, .rows = size.rows }) catch return error.CannotStart;
-    var console_open = true;
-    errdefer if (console_open) console.close();
-    const process = console.spawn(gpa, command_line, if (cwd.len == 0) null else cwd, job, block) catch |err| switch (err) {
+    const environment: ?rstd.pty.Env = if (env.len == 0) null else .{ .base = base.environ orelse return error.CannotStart, .changes = env };
+    const self = try gpa.create(Shell);
+    errdefer gpa.destroy(self);
+    self.* = .{ .gpa = gpa, .io = base.io, .pty = SystemPty.open(.{ .columns = size.columns, .rows = size.rows }) catch return error.CannotStart, .wake = wake };
+    errdefer self.pty.close();
+    self.pty.spawn(gpa, command_line, if (cwd.len == 0) null else cwd, environment) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.CannotStart,
     };
-    errdefer {
-        process.kill();
-        process.close();
-    }
-    const self = try gpa.create(Shell);
-    errdefer gpa.destroy(self);
-    self.* = .{ .gpa = gpa, .io = base.io, .console = console, .process = process, .job = job, .wake = wake };
     self.writer = std.Thread.spawn(.{}, Shell.writeInput, .{self}) catch return error.CannotStart;
     errdefer self.endWriter();
     self.reader = std.Thread.spawn(.{}, Shell.read, .{self}) catch return error.CannotStart;
     self.watcher = std.Thread.spawn(.{}, Shell.watch, .{self}) catch {
-        // the reader ends with the console
-        process.kill();
-        kernel32.ClosePseudoConsole(console.handle);
+        // the reader ends with the output
+        self.pty.kill();
+        self.pty.hangUp();
         self.reader.join();
-        _ = kernel32.CloseHandle(console.input);
-        _ = kernel32.CloseHandle(console.output);
-        console_open = false;
         return error.CannotStart;
     };
     return .{ .ctx = self, .vtable = &vtable };
@@ -182,23 +159,11 @@ fn write(ctx: *anyopaque, bytes: []const u8) Allocator.Error!void {
     self.input_ready.signal(self.io);
 }
 
-/// Whether all of `bytes` were written to `pipe`.
-fn writeAll(pipe: rstd.win32.foundation.HANDLE, bytes: []const u8) bool {
-    var rest = bytes;
-    while (rest.len != 0) {
-        var n: u32 = 0;
-        const chunk: u32 = @intCast(@min(rest.len, 1 << 16));
-        if (kernel32.WriteFile(pipe, rest.ptr, chunk, &n, null) == 0 or n == 0) return false;
-        rest = rest[n..];
-    }
-    return true;
-}
-
 fn resize(ctx: *anyopaque, size: Pty.Size) void {
     const self = shellOf(ctx);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
-    if (!self.console_closed) self.console.resize(.{ .columns = size.columns, .rows = size.rows });
+    if (!self.hung_up) self.pty.resize(.{ .columns = size.columns, .rows = size.rows });
 }
 
 fn exitCode(ctx: *anyopaque) ?u32 {
@@ -207,26 +172,19 @@ fn exitCode(ctx: *anyopaque) ?u32 {
     const done = self.ended and self.output.items.len == 0;
     self.mutex.unlock(self.io);
     if (!done) return null;
-    return self.process.exitCode();
+    return self.pty.exitCode();
 }
 
 fn close(ctx: *anyopaque) void {
     const self = shellOf(ctx);
-    // ending the job ends the shell, then the watcher closes the console and the output ends
-    self.job.terminate(1);
+    // ending the shell lets the watcher hang up, and the output ends
+    self.pty.kill();
     self.watcher.join();
-    // the console's input is closed with it: a write held up fails
+    // a write held up fails once the terminal is hung up
     self.endWriter();
     self.reader.join();
-    self.job.close();
-    _ = kernel32.CloseHandle(self.console.input);
-    _ = kernel32.CloseHandle(self.console.output);
-    self.process.close();
+    self.pty.close();
     self.output.deinit(self.gpa);
     self.input.deinit(self.gpa);
     self.gpa.destroy(self);
-}
-
-test {
-    _ = @import("_test/terminal_pty.zig");
 }
