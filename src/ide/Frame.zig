@@ -517,6 +517,11 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 try design_commands.undo(d, if (std.mem.eql(u8, c.name, "undo")) .undo else .redo);
             },
+            .older_text_state, .newer_text_state => if (self.textTab(c.regs.tab)) |t| {
+                const d = self.documents.find(t.expr) orelse continue;
+                const done = if (std.mem.eql(u8, c.name, "older_text_state")) try d.buf.older() else try d.buf.newer();
+                if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
+            },
             .inc_view_font_size, .dec_view_font_size => if ((if (c.regs.tab != 0) self.tree.tabFromId(c.regs.tab) else self.tree.focused.selected_tab)) |t| {
                 const now = panels.View.fontSize(t) orelse self.font_size;
                 const step: f32 = if (std.mem.eql(u8, c.name, "inc_view_font_size")) 1 else -1;
