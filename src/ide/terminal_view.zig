@@ -13,6 +13,8 @@
 //! again. New Terminal opens a tab of a profile, from their list; New
 //! Agent Terminal one of a profile that runs a coding agent (#457), which
 //! the tab keeps, so that what goes to an agent finds its tab.
+//! The same view shows a command an ACP agent ran (#534), under a name of
+//! its own (`agents/acp/terminals.zig`), which starts nothing itself.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -27,6 +29,7 @@ const RowDraw = @import("terminal/RowDraw.zig");
 const report = @import("terminal/report.zig");
 const select = @import("terminal/select.zig");
 const view_tabs = @import("view_tabs.zig");
+const split = @import("../project/CompileCommands.zig").split;
 
 const Allocator = std.mem.Allocator;
 const Tab = ui.panels.Tab;
@@ -37,6 +40,9 @@ const Context = ui.panels.View.Context;
 const Spec = ui.commands.Spec;
 
 pub const name = "terminal";
+
+/// The view of a command an ACP agent ran.
+pub const command_name = "agent_command";
 
 /// The lister's tag for the profiles.
 pub const profiles_tag = "terminal_profiles";
@@ -55,6 +61,16 @@ pub fn title(_: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Error![
     const p = user orelse return "Terminal";
     const fr: *Frame = @ptrCast(@alignCast(p));
     return fr.terminals.profiles.nameOf(tab.expr) orelse "Terminal";
+}
+
+/// The title of a command's tab: its program's.
+pub fn commandTitle(arena: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Error![]const u8 {
+    const p = user orelse return "Agent Command";
+    const fr: *Frame = @ptrCast(@alignCast(p));
+    const s = fr.terminals.of(tab.id) orelse return "Agent Command";
+    const argv = try split(arena, s.command);
+    if (argv.len == 0) return "Agent Command";
+    return arena.print("Agent: {s}", .{std.Io.Dir.path.basename(argv[0])});
 }
 
 /// New Terminal: a tab of the profile `profile` beside the Output view's,
@@ -122,6 +138,7 @@ pub fn build(ctx: Context) core.Error!void {
         .rows = @intFromFloat(std.math.clamp(@floor((dim.y - pad * 2) / line_h), 1, 1000)),
     };
     const session = fr.terminals.of(ctx.tab.id) orelse blk: {
+        if (std.mem.eql(u8, ctx.tab.view, command_name)) return text_view.message(ctx, "The agent's command ran before RIPTIDE was last closed; its output is gone.");
         const opened = try fr.terminals.open(ctx.tab.id, grid, try agents_mod.launch.start(fr, s.buildArena(), ctx.tab.expr));
         if (opened.agent != null) fr.last_agent_tab = ctx.tab.id;
         break :blk opened;
@@ -228,7 +245,7 @@ pub fn build(ctx: Context) core.Error!void {
     if (session.exit) |code| {
         _ = try s.setNextTag("weak");
         _ = try s.setNext(.text_padding, pad);
-        _ = try ui.widgets.label(s, try arena.print("The shell ended with code {d}. Press Return to start it again.", .{code}));
+        _ = try ui.widgets.label(s, if (session.rerun) try arena.print("The shell ended with code {d}. Press Return to start it again.", .{code}) else try arena.print("The command ended with code {d}.", .{code}));
     }
 }
 

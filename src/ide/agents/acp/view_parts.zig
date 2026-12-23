@@ -42,6 +42,8 @@ pub const Action = union(enum) {
     open: struct { path: []const u8, line: u32 },
     /// An attachment of the prompt removed, by index.
     detach: usize,
+    /// A tab shown, by its ID.
+    show_tab: u64,
 };
 
 pub const Outcome = struct { pressed: bool = false, editing: bool = false, action: ?Action = null };

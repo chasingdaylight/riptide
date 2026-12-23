@@ -48,6 +48,8 @@ pub const Session = struct {
     colors: ?vt.Screen.Colors = null,
     /// The coding agent it runs (#457); null for a shell.
     agent: ?Profiles.Agent = null,
+    /// Whether it may be started again; not a command an ACP agent ran (#534).
+    rerun: bool = true,
 
     fn deinit(self: *Session, gpa: Allocator) void {
         if (self.pty) |p| p.close();
@@ -101,6 +103,11 @@ pub const Session = struct {
         }
     }
 
+    /// Ends the program if it runs; its exit code comes with a later poll.
+    pub fn kill(self: *const Session) void {
+        if (self.exit == null) if (self.pty) |p| p.kill();
+    }
+
     pub fn running(self: *const Session) bool {
         return self.pty != null and self.exit == null;
     }
@@ -151,6 +158,7 @@ pub const Start = struct {
     cwd: []const u8 = "",
     env: []const Pty.Var = &.{},
     agent: ?Profiles.Agent = null,
+    rerun: bool = true,
 };
 
 /// The session of `tab`, with `start` started on a screen of `size`,
@@ -168,6 +176,7 @@ pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, start_with: 
     s.env = try dupeEnv(self.gpa, start_with.env);
     errdefer freeEnv(self.gpa, s.env);
     s.agent = start_with.agent;
+    s.rerun = start_with.rerun;
     try self.list.append(self.gpa, s);
     // the newest agent's tab is the last one until another has the focus,
     // though another tab took the focus before it was drawn focused (#485)
@@ -178,7 +187,7 @@ pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, start_with: 
 
 /// Starts the shell of `s` again, on a cleared screen, if it ended.
 pub fn restart(self: *Terminals, s: *Session) Allocator.Error!void {
-    if (s.running()) return;
+    if (s.running() or !s.rerun) return;
     if (s.pty) |p| p.close();
     s.pty = null;
     s.exit = null;

@@ -4,18 +4,23 @@ const std = @import("std");
 
 const rstd = @import("rstd");
 
+const CompileCommands = @import("compile_commands.zig");
+
 /// The standard files that RIPTIDE writes into a project, which the examples use as a project would
 const standard_dir = "src/code/standard";
+const example_dir = "examples/hello";
+const c_files = [_][]const u8{ "main.c", "hello.form.c", "clear.form.c" };
+const c_flags: []const []const u8 = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror", "-DUNICODE", "-D_UNICODE" };
 
 /// Adds the step "examples", which builds each example as a Windows
 /// program, with the standard files beside its own as in a project
-pub fn add(b: *std.Build, optimize: std.lang.Optimize) !void {
+pub fn add(b: *std.Build, optimize: std.lang.Optimize, commands: CompileCommands) !void {
     const step = b.step("examples", "Build the example programs: zig-out/examples");
     const target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows });
     const dest: std.Build.Step.InstallArtifact.Options = .{ .dest_dir = .{ .override = .{ .custom = "examples" } } };
 
     const files = b.addWriteFiles();
-    _ = files.addCopyDirectory(b.path("examples/hello"), "", .{});
+    _ = files.addCopyDirectory(b.path(example_dir), "", .{});
     for ([_][]const u8{ "riptide_form.zig", "riptide_form.h", "riptide_form.c" }) |name| {
         _ = files.addCopyFile(b.path(b.pathJoin(&.{ standard_dir, name })), name);
     }
@@ -24,9 +29,11 @@ pub fn add(b: *std.Build, optimize: std.lang.Optimize) !void {
     const c_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
     c_mod.addCSourceFiles(.{
         .root = dir,
-        .files = &.{ "main.c", "hello.form.c", "clear.form.c", "riptide_form.c" },
-        .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror", "-DUNICODE", "-D_UNICODE" },
+        .files = &(c_files ++ .{"riptide_form.c"}),
+        .flags = c_flags,
     });
+    // the files that are edited, not the copies: the standard ones are in a folder of their own
+    for (c_files) |file| commands.add(.{ .files = &.{b.path(b.pathJoin(&.{ example_dir, file }))}, .flags = c_flags, .include_dirs = &.{.{ .path = b.path(standard_dir) }} });
     c_mod.addIncludePath(dir);
     // the resource script RIPTIDE writes of the forms' icons (`riptide resources`)
     c_mod.addWin32ResourceFile(.{ .file = dir.path(b, "resources.rc") });

@@ -5,8 +5,10 @@
 //! `edit PATH` reads the file through the client, asks to add a line to it
 //! with the change as a diff, and writes it through the client if
 //! allowed; `read PATH` says the file's first line; `wait` asks about a
-//! command and waits until canceled; `servers` says the MCP servers it
-//! was given; a prompt with blocks other than text is answered with a
+//! command and waits until canceled; `run COMMAND ARGS...` runs the command in a terminal of the client's,
+//! waits for it, says how it ended and its output, and releases it, and
+//! `kill COMMAND ARGS...` kills it first; `servers` says the MCP servers
+//! it was given; a prompt with blocks other than text is answered with a
 //! line for each of those (its type, name and URI); anything else with a
 //! message in Markdown, a thought and a plan. It logs to its standard
 //! error.
@@ -32,11 +34,15 @@ const Agent = struct {
     turn: ?jsonrpc.Id = null,
     next: i64 = 0,
     /// What the turn waits for, by the request's ID.
-    waiting: enum { none, read_for_edit, read, permission_edit, permission_wait, write } = .none,
+    waiting: enum { none, read_for_edit, read, permission_edit, permission_wait, write, term_create, term_kill, term_wait, term_output, term_release } = .none,
     waiting_id: i64 = 0,
     path: []u8 = "",
     old: []u8 = "",
     servers: []u8 = "",
+    /// The terminal of `run` and `kill`, and whether it is killed first.
+    term: []u8 = "",
+    kill_first: bool = false,
+    exit_text: []u8 = "",
 
     fn send(self: *Agent, body: []u8) !void {
         defer self.gpa.free(body);
@@ -146,6 +152,13 @@ const Agent = struct {
                 .{ .optionId = "reject", .name = "Reject", .kind = "reject_once" },
             } });
         }
+        if (std.mem.eql(u8, first, "run") or std.mem.eql(u8, first, "kill")) {
+            self.kill_first = std.mem.eql(u8, first, "kill");
+            const program = words.next() orelse return self.end("refusal");
+            var args: std.ArrayList([]const u8) = .empty;
+            while (words.next()) |w| try args.append(arena, w);
+            return self.ask(.term_create, "terminal/create", .{ .sessionId = "fake-session", .command = program, .args = args.items, .env = .{.{ .name = "FAKE_AGENT", .value = "1" }}, .outputByteLimit = 4096 });
+        }
         if (std.mem.eql(u8, first, "servers")) {
             try self.say(self.servers);
             return self.end("end_turn");
@@ -204,6 +217,31 @@ const Agent = struct {
                 try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = tool, .status = "in_progress" });
                 try self.ask(.write, "fs/write_text_file", .{ .sessionId = "fake-session", .path = self.path, .content = try std.mem.concat(arena, u8, &.{ self.old, added }) });
             },
+            .term_create => {
+                const term = types.optString(result, "terminalId") orelse {
+                    try self.say("The command was refused.");
+                    return self.end("end_turn");
+                };
+                self.gpa.free(self.term);
+                self.term = try self.gpa.dupe(u8, term);
+                try self.update(.{ .sessionUpdate = "tool_call", .toolCallId = "term", .title = "Run a command", .kind = "execute", .status = "in_progress", .content = .{.{ .type = "terminal", .terminalId = term }} });
+                if (self.kill_first) return self.ask(.term_kill, "terminal/kill", .{ .sessionId = "fake-session", .terminalId = term });
+                try self.ask(.term_wait, "terminal/wait_for_exit", .{ .sessionId = "fake-session", .terminalId = term });
+            },
+            .term_kill => try self.ask(.term_wait, "terminal/wait_for_exit", .{ .sessionId = "fake-session", .terminalId = self.term }),
+            .term_wait => {
+                self.gpa.free(self.exit_text);
+                self.exit_text = if (types.get(result, "exitCode")) |c| try self.gpa.dupe(u8, try arena.print("{d}", .{c.integer})) else try self.gpa.dupe(u8, "none");
+                try self.ask(.term_output, "terminal/output", .{ .sessionId = "fake-session", .terminalId = self.term });
+            },
+            .term_output => {
+                try self.say(try arena.print("exit {s}: {s}", .{ self.exit_text, types.optString(result, "output") orelse "(no output)" }));
+                try self.ask(.term_release, "terminal/release", .{ .sessionId = "fake-session", .terminalId = self.term });
+            },
+            .term_release => {
+                try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = "term", .status = "completed" });
+                try self.end("end_turn");
+            },
             .write => {
                 const failed = result == null;
                 try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = "edit", .status = if (failed) "failed" else "completed" });
@@ -223,6 +261,8 @@ pub fn main(init: std.process.Init) !u8 {
         gpa.free(agent.path);
         gpa.free(agent.old);
         gpa.free(agent.servers);
+        gpa.free(agent.term);
+        gpa.free(agent.exit_text);
     }
     for (argv[1..]) |a| {
         if (std.mem.eql(u8, a, "--version-2")) agent.version = 2;
