@@ -1,10 +1,10 @@
 //! A row of a terminal's cells as the Terminal view draws it: its text in
 //! pieces, each in runs of one color, and under it the cells' backgrounds,
-//! the selection and the cursor in its shape. A wide character, or one with
-//! combining marks, is a piece of its own, in its cells, so that the cells
+//! the selection and the cursor in its shape. A wide character, one with
+//! combining marks, or one the code font lacks (drawn with a fallback
+//! font's glyph) is a piece of its own, in its cells, so that the cells
 //! after it stay in their columns whatever its glyphs' advances, and its
-//! marks are drawn over it (`Marks`); a code point the code font lacks
-//! draws as text elsewhere does. A link the program wrote is underlined.
+//! marks are drawn over it (`Marks`). A link the program wrote is underlined.
 const std = @import("std");
 const rstd = @import("rstd");
 const ui = @import("../../ui/__root__.zig");
@@ -130,19 +130,20 @@ pub const Marks = struct {
     }
 };
 
-/// The row's text, in pieces from its first cell to its last.
-pub fn pieces(self: *const RowDraw, arena: Allocator, params: FStrParams) Allocator.Error![]Piece {
+/// The row's text, in pieces from its first cell to its last; the glyphs
+/// `params`' font has are looked up in `cache`, all taken as there without.
+pub fn pieces(self: *const RowDraw, arena: Allocator, cache: ?*const fnt.Cache, params: FStrParams) Allocator.Error![]Piece {
     var out: std.ArrayList(Piece) = .empty;
     var i: usize = 0;
     while (i < self.cells.len) {
         var end = i + 1;
-        if (alone(self.cells[i])) {
+        if (alone(self.cells[i], cache, params.font)) {
             if (self.cells[i].part == .left and end < self.cells.len) end += 1;
         } else {
-            while (end < self.cells.len and !alone(self.cells[end])) end += 1;
+            while (end < self.cells.len and !alone(self.cells[end], cache, params.font)) end += 1;
         }
         var piece: Piece = .{ .cells = end - i, .fstrs = try self.fstrsOf(arena, params, i, end) };
-        if (alone(self.cells[i])) {
+        if (alone(self.cells[i], cache, params.font)) {
             var marks: std.ArrayList(u8) = .empty;
             // marks of no width that draw; the rest would need the font to shape them
             for (self.cells[i].joined()) |m| {
@@ -158,9 +159,13 @@ pub fn pieces(self: *const RowDraw, arena: Allocator, params: FStrParams) Alloca
     return out.items;
 }
 
-/// A wide character, or one with marks, is drawn alone.
-fn alone(c: vt.Cell) bool {
-    return c.part == .left or c.joined().len > 0;
+/// A wide character, one with marks, or one `font` lacks is drawn alone.
+fn alone(c: vt.Cell, cache: ?*const fnt.Cache, font: fnt.Tag) bool {
+    if (c.part == .left or c.joined().len > 0) return true;
+    // the code fonts have ASCII; a right half draws nothing
+    if (c.char < 0x80 or c.part == .right) return false;
+    const from = cache orelse return false;
+    return !from.hasGlyph(font, c.char);
 }
 
 /// The text of cells `from` to `to` in runs of one color, without marks;
