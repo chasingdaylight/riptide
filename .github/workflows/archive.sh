@@ -25,6 +25,8 @@ for server in .github/servers/*/; do
   "$exe" package install "$(basename "$server")" --local "$stage"
 done
 rm -rf "$stage/index" "$stage/downloads"
+# the store as the window reads it
+"$exe" package list --local "$stage"
 
 # what is bundled, and under which license
 mkdir -p "$stage/licenses"
@@ -37,5 +39,6 @@ cp "$stage"/packages/clangd/*/clangd_*/LICENSE.TXT "$stage/licenses/clangd.txt"
 
 # 7-Zip, which the Windows runners have, where it is not on PATH
 command -v 7z > /dev/null || PATH="/c/Program Files/7-Zip:$PATH"
-(cd zig-out/archive && 7z a -tzip -bso0 "$name.zip" "$name")
+(cd zig-out/archive && 7z a -bso0 "$name.zip" "$name")
+(cd zig-out/archive && find "$name" -maxdepth 4 -not -path "*/lib/*" | sort)
 echo "zig-out/archive/$name.zip"
