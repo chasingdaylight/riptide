@@ -34,6 +34,8 @@ pub const Document = struct {
     /// mark the lines changed since (#281).
     opened: text.Snapshot,
     saved: ?text.Snapshot = null,
+    /// Counts the times it was saved.
+    saves: u64 = 0,
     /// The file as it was read or saved; null where it was not looked at.
     stamp: ?Stamp = null,
 };
@@ -252,6 +254,7 @@ pub const Documents = struct {
         const saved: text.Snapshot = try .take(self.gpa, &d.buf);
         if (d.saved) |*s| s.deinit(self.gpa);
         d.saved = saved;
+        d.saves += 1;
     }
 
     /// Whether `d`'s file was written since it was read or saved; one gone

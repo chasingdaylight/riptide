@@ -2,6 +2,7 @@
 //! plain data, tested without a window.
 
 pub const Build = @import("Build.zig");
+pub const analysis = @import("analysis.zig");
 pub const CompileCommands = @import("CompileCommands.zig");
 pub const Process = @import("Process.zig");
 pub const Project = @import("Project.zig");
@@ -23,6 +24,7 @@ test {
     _ = @import("_test/project.zig");
     _ = @import("_test/parts.zig");
     _ = @import("_test/problems.zig");
+    _ = @import("_test/analysis.zig");
     _ = @import("_test/locations.zig");
     _ = @import("_test/build.zig");
     _ = @import("_test/tree.zig");
