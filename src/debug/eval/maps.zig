@@ -149,6 +149,9 @@ pub const AutoHookParams = struct {
 pub const AutoHookMap = struct {
     exact: std.StringHashMapUnmanaged(std.ArrayList(*AutoHookNode)) = .empty,
     patterns: std.ArrayList(*AutoHookNode) = .empty,
+    /// The hook expression of a type that no name or pattern matched, or
+    /// null; not the reference's (`zig_types.zig`).
+    fallback: ?*const fn (c: *Ctx, a: Allocator, type_key: TypeKey) core.Error!?[]const u8 = null,
 
     /// `e_auto_hook_map_insert_new_`: a pattern that names a type is
     /// keyed by that type's name; others are matched part by part, `?`
