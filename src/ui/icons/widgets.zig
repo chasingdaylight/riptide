@@ -4,8 +4,10 @@
 //! and `rd_error_label` (`src/raddbg/raddbg_widgets.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
+const std = @import("std");
 const core = @import("../core/__root__.zig");
 const basic = @import("../widgets/basic.zig");
+const draw = @import("rstd").rgl.drawlist;
 const table = @import("table.zig");
 
 const State = core.State;
@@ -31,6 +33,28 @@ pub fn popFont(ui: *State) void {
 pub fn setNextFont(ui: *State) core.Error!void {
     _ = try ui.setNext(.font, ui.iconFont());
     _ = try ui.setNext(.text_raster_flags, .{ .smooth = true });
+}
+
+/// Pushes the icon `kind` onto `list` in the weak text color with
+/// `space` after it in `params`, as the reference's titles begin
+/// (`rd_title_fstrs_from_cfg`); nothing without an icon font.
+pub fn pushTitleIcon(ui: *State, list: *draw.FStrList, kind: table.Kind, params: draw.FStrParams, space: []const u8) std.mem.Allocator.Error!void {
+    if (ui.iconFont() == null) return;
+    _ = try ui.pushTag("weak");
+    const color = try ui.colorFromName("text");
+    _ = ui.popTag();
+    try pushIcon(ui, list, kind, params, color);
+    try list.push(ui.buildArena(), .{ .string = space, .params = params });
+}
+
+/// Pushes the icon `kind` onto `list` in `color`, at `params`' size.
+pub fn pushIcon(ui: *State, list: *draw.FStrList, kind: table.Kind, params: draw.FStrParams, color: core.RGBAf32) std.mem.Allocator.Error!void {
+    const font = ui.iconFont() orelse return;
+    var p = params;
+    p.font = font;
+    p.raster_flags = .{ .smooth = true };
+    p.color = color;
+    try list.push(ui.buildArena(), .{ .string = text(kind), .params = p });
 }
 
 /// A label of the icon `kind`.

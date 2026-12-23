@@ -5,12 +5,15 @@ const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const cells = @import("../watch/cells.zig");
 const table = @import("../watch/table.zig");
+const titles = @import("../titles.zig");
 
 const Allocator = std.mem.Allocator;
 
 pub const Row = struct {
     depth: u64,
     expr: []const u8,
+    /// The icons before `expr`: a title's.
+    icons: []const titles.Icon,
     value: []const u8,
     is_error: bool,
     can_expand: bool,
@@ -39,6 +42,7 @@ pub fn filtered(c: *eval.Ctx, a: Allocator, view: *eval.viz.View, rules: *const 
         o.* = .{
             .depth = wr.row.block.depth() -| 1,
             .expr = expr.value,
+            .icons = expr.icons,
             .value = value.value,
             .is_error = value.is_error,
             .can_expand = info.can_expand,

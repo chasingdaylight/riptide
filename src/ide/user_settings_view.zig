@@ -312,7 +312,7 @@ fn colorRow(fr: *Frame, s: *core.State, st: *TabState, target: Target, i: usize)
         out.pressed = out.pressed or sig.pressed();
     }
     _ = try s.setNext(.pref_width, s.em(2.5, 1));
-    const remove = try widgets.button(s, try arena.print("\u{00d7}###color_remove_{d}", .{i}));
+    const remove = try ui.icons.button(s, .x, try arena.print("###color_remove_{d}", .{i}));
     if (remove.clicked()) {
         settings.removeColor(i);
         try theme_commands.changed(fr, target);
@@ -390,7 +390,7 @@ fn profileRow(fr: *Frame, s: *core.State, st: *TabState, i: usize) core.Error!Ou
         out.pressed = out.pressed or sig.pressed();
     }
     _ = try s.setNext(.pref_width, s.em(2.5, 1));
-    const remove = try widgets.button(s, try arena.print("\u{00d7}###terminal_profile_remove_{d}", .{i}));
+    const remove = try ui.icons.button(s, .x, try arena.print("###terminal_profile_remove_{d}", .{i}));
     if (remove.clicked()) p.removeProfile(i);
     out.pressed = out.pressed or remove.pressed();
     return out;

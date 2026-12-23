@@ -38,7 +38,7 @@ pub const name = "terminal";
 pub const profiles_tag = "terminal_profiles";
 
 pub const specs = [_]Spec{
-    .{ .name = "new_terminal", .display_name = "New Terminal", .description = "Opens a terminal of a profile: a shell's command line, named.", .search_tags = "terminal,shell,profile,console" },
+    .{ .name = "new_terminal", .display_name = "New Terminal", .icon = .terminal, .description = "Opens a terminal of a profile: a shell's command line, named.", .search_tags = "terminal,shell,profile,console" },
     .{ .name = "restart_terminal", .display_name = "Restart Terminal", .description = "Starts the shell of the terminal again, if it ended.", .search_tags = "terminal,shell,restart" },
 };
 

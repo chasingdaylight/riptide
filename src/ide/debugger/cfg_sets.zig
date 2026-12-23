@@ -84,12 +84,11 @@ fn setInfo(c: *eval.Ctx, a: Allocator, e: core.Eval, filter: []const u8) Error!c
     const s = schemaOfSet(t.name) orelse return .{};
     var scratch: std.heap.ArenaAllocator = .init(c.gpa);
     defer scratch.deinit();
-    const stop = if (Evaluator.fromCtx(c)) |ev| ev.input.stop_breakpoint else 0;
     var kept: std.ArrayList(usize) = .empty;
     for (cfgs(c)) |*cfg| {
         if (cfg.schema != s) continue;
         if (filter.len != 0) {
-            const title = try titles.cfgPlain(scratch.allocator(), cfg, stop);
+            const title = try titles.cfgPlain(scratch.allocator(), cfg);
             if (!(try fuzzy.find(scratch.allocator(), filter, title)).all()) continue;
         }
         try kept.append(a, cfg.index);

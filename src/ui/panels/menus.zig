@@ -11,6 +11,7 @@ const std = @import("std");
 const cmds = @import("../commands/__root__.zig");
 const commands = @import("commands.zig");
 const core = @import("../core/__root__.zig");
+const icons = @import("../icons/__root__.zig");
 const widgets = @import("../widgets/__root__.zig");
 const Frame = @import("Frame.zig");
 const View = @import("View.zig");
@@ -23,10 +24,9 @@ const tab_menu_key = "###tab_menu";
 /// A command's button: its display name, from `frame`'s table, or else a
 /// view's title or the name, and its bindings at the right when `frame`
 /// has them (`rd_cmd_spec_button`). The bindings take their own clicks.
-/// One not `status.enabled` is drawn disabled; `check_slot` leaves room
-/// at the left for the mark of a checked one, as the reference does for
-/// its icon.
-pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8, status: cmds.Availability.Status, check_slot: bool) core.Error!core.Signal {
+/// One not `status.enabled` is drawn disabled; `icon_slot` leaves room
+/// at the left for its icon, or the check of a checked one.
+pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8, status: cmds.Availability.Status, icon_slot: bool) core.Error!core.Signal {
     const title = if (cmds.Spec.fromName(frame.specs, name)) |s|
         s.display_name
     else if (View.ruleFromName(frame.rules, name)) |r| r.title else name;
@@ -42,10 +42,13 @@ pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8, status: cmds
     _ = try ui.push(.parent, box);
     _ = try ui.push(.pref_height, .pct(1, 0));
     _ = try ui.spacer(ui.em(1, 1));
-    if (check_slot) {
+    if (icon_slot) {
         _ = try ui.setNext(.pref_width, ui.em(2, 1));
         _ = try ui.setNext(.text_alignment, .center);
-        _ = try widgets.label(ui, if (status.checked orelse false) cmds.Availability.check_mark else "");
+        if (slotIcon(frame, name, status)) |kind| {
+            if (status.checked == null) _ = try ui.setNextTag("weak");
+            _ = try icons.label(ui, kind);
+        } else _ = try widgets.label(ui, "");
     }
     {
         _ = try ui.push(.pref_width, .textDim(10, 1));
@@ -79,16 +82,28 @@ pub fn cmdButton(frame: *const Frame, ui: *State, name: []const u8, status: cmds
     return ui.signalFromBox(box);
 }
 
+/// What the icon slot of `name`'s button shows: the check of a command
+/// that is on, nothing for one that is off, else its icon or its view's.
+pub fn slotIcon(frame: *const Frame, name: []const u8, status: cmds.Availability.Status) ?icons.Kind {
+    if (status.checked) |on| return if (on) cmds.Availability.check_icon else null;
+    if (cmds.Spec.fromName(frame.specs, name)) |s| return s.icon;
+    if (View.ruleFromName(frame.rules, name)) |r| return r.icon;
+    return null;
+}
+
 /// The buttons of the commands `names`, an empty name a divider; the one
 /// clicked is queued to run for the focused panel and its selected tab,
 /// and the menu closes (`rd_cmd_list_menu_buttons`); one that cannot run
-/// is not. When one of them can be checked, each has room for the mark.
+/// is not. When one of them has an icon or can be checked, each has room
+/// for one.
 /// `codepoints`, empty or one per name, are the letters that pick them (0 for
 /// none); choosing one leaves the menu bar.
 pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8, codepoints: []const u21) core.Error!void {
-    var check_slot = false;
+    var icon_slot = false;
     for (names) |name| {
-        if (name.len != 0 and cmds.Availability.of(frame.availability, name).checked != null) check_slot = true;
+        if (name.len == 0) continue;
+        const status = cmds.Availability.of(frame.availability, name);
+        if (status.checked != null or slotIcon(frame, name, status) != null) icon_slot = true;
     }
     for (names, 0..) |name, i| {
         if (name.len == 0) {
@@ -99,7 +114,7 @@ pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8, code
         }
         const status = cmds.Availability.of(frame.availability, name);
         if (i < codepoints.len and codepoints[i] != 0) _ = try ui.setNext(.fastpath_codepoint, codepoints[i]);
-        if ((try cmdButton(frame, ui, name, status, check_slot)).clicked() and status.enabled) {
+        if ((try cmdButton(frame, ui, name, status, icon_slot)).clicked() and status.enabled) {
             try frame.pushRun(name);
             ui.ctxMenuClose();
             frame.menu_bar.leave();

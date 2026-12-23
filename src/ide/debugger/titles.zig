@@ -5,9 +5,8 @@
 //! Ported from the RAD Debugger's `src/raddbg/raddbg_widgets.c`
 //! (`rd_title_fstrs_from_ctrl_entity`, `rd_title_fstrs_from_cfg`) and
 //! `rd_name_from_ctrl_entity` (`src/raddbg/raddbg_core.c`), commit d33d0a49
-//! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools, without
-//! their icons and colors, as RIPTIDE has no icon font: the selected
-//! thread's and a breakpoint hit's arrows are the call stack's mark.
+//! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools, as text
+//! and, apart, the icons before it, without their colors.
 
 // cspell:ignore vaddr
 
@@ -15,14 +14,18 @@ const std = @import("std");
 const Evaluator = @import("Evaluator.zig");
 const project = @import("../../project/__root__.zig");
 const snapshot = @import("snapshot.zig");
+const ui = @import("../../ui/__root__.zig");
 
 const Allocator = std.mem.Allocator;
 const Entity = snapshot.Entity;
 const Cfg = snapshot.Cfg;
 const basename = std.Io.Dir.path.basename;
 
-/// The mark of the selected thread and of the breakpoint hit.
-pub const mark = "\u{25BA}";
+/// An icon before a title, drawn weak, plain, or in the "bad" color.
+pub const Icon = struct {
+    kind: ui.icons.Kind,
+    style: enum { weak, plain, bad } = .weak,
+};
 
 /// `rd_name_from_ctrl_entity`.
 pub fn entityName(e: *const Entity) []const u8 {
@@ -51,14 +54,29 @@ pub fn isFrozen(list: []const Entity, e: *const Entity) bool {
     };
 }
 
+/// The icons of `rd_title_fstrs_from_ctrl_entity`: its kind's, a lock
+/// where it is frozen, an arrow where it is the selected thread.
+pub fn entityIcons(a: Allocator, ev: ?*const Evaluator, e: *const Entity) Allocator.Error![]const Icon {
+    const list = if (ev) |v| v.entities else &.{};
+    var out: std.ArrayList(Icon) = .empty;
+    const kind: ?ui.icons.Kind = switch (e.schema) {
+        .process => .threads,
+        .thread => .thread,
+        .module => .module,
+        else => null,
+    };
+    if (kind) |k| try out.append(a, .{ .kind = k });
+    if (e.schema != .module and isFrozen(list, e)) try out.append(a, .{ .kind = .locked, .style = .bad });
+    if (e.schema == .thread) if (ev) |v| if (e.handle.eql(v.input.thread)) {
+        try out.append(a, .{ .kind = .right_arrow, .style = .plain });
+    };
+    return out.items;
+}
+
 /// `rd_title_fstrs_from_ctrl_entity` with its extras, as text.
 pub fn entityPlain(a: Allocator, ev: ?*const Evaluator, e: *const Entity) Allocator.Error![]const u8 {
     const list = if (ev) |v| v.entities else &.{};
     var out: std.ArrayList(u8) = .empty;
-    if (e.schema != .module and isFrozen(list, e)) try out.appendSlice(a, "(Frozen) ");
-    if (e.schema == .thread) if (ev) |v| if (e.handle.eql(v.input.thread)) {
-        try out.appendSlice(a, mark ++ " ");
-    };
     if (e.schema == .thread or e.schema == .module) {
         var processes: usize = 0;
         for (list) |x| processes += @intFromBool(x.schema == .process);
@@ -110,11 +128,23 @@ pub fn disabled(c: *const Cfg) bool {
     return !c.enabled;
 }
 
-/// `rd_title_fstrs_from_cfg` without its extras, as text; `stop_breakpoint`
-/// is the breakpoint the last stop was at, by its number from 1.
-pub fn cfgPlain(a: Allocator, c: *const Cfg, stop_breakpoint: u64) Allocator.Error![]const u8 {
+/// The icons of `rd_title_fstrs_from_cfg`: an arrow where it is the
+/// breakpoint the last stop was at (`stop_breakpoint`, by its number from
+/// 1), and its kind's.
+pub fn cfgIcons(a: Allocator, c: *const Cfg, stop_breakpoint: u64) Allocator.Error![]const Icon {
+    var out: std.ArrayList(Icon) = .empty;
+    if (c.schema == .breakpoint and stop_breakpoint == c.index + 1) try out.append(a, .{ .kind = .right_arrow });
+    switch (c.schema) {
+        .breakpoint => try out.append(a, .{ .kind = .circle_filled }),
+        .target => try out.append(a, .{ .kind = .target }),
+        else => {},
+    }
+    return out.items;
+}
+
+/// `rd_title_fstrs_from_cfg` without its icons and extras, as text.
+pub fn cfgPlain(a: Allocator, c: *const Cfg) Allocator.Error![]const u8 {
     var parts: std.ArrayList([]const u8) = .empty;
-    if (c.schema == .breakpoint and stop_breakpoint == c.index + 1) try parts.append(a, mark);
     const label = c.value("label");
     if (label.len != 0) try parts.append(a, label);
     switch (c.schema) {

@@ -6,6 +6,7 @@ const std = @import("std");
 const text = @import("rstd").text;
 const core = @import("../../core/__root__.zig");
 const folds = @import("../folds.zig");
+const icons = @import("../../icons/__root__.zig");
 const harness = @import("../../core/_test/harness.zig");
 const view_test = @import("view.zig");
 
@@ -67,8 +68,8 @@ fn giveFolds(_: *anyopaque, _: std.mem.Allocator, _: *text.Buffer) std.mem.Alloc
 /// The box of the line number of `line`, counted from 1.
 fn numberBox(fx: *view_test.Fixture, line: u64) ?*core.Box {
     var buf: [32]u8 = undefined;
-    const suffix = std.mem.print(&buf, "##fold_{d}", .{line}) catch return null;
-    return harness.findSuffix(fx.h.state.rootBox() orelse return null, suffix);
+    const key = std.mem.print(&buf, "##fold_{d}", .{line}) catch return null;
+    return harness.findKey(fx.h.state.rootBox() orelse return null, key);
 }
 
 test "editor folds: a click on a mark closes the fold, and the cursor going in opens it" {
@@ -79,7 +80,7 @@ test "editor folds: a click on a mark closes the fold, and the cursor going in o
     _ = try fx.frame(true);
     _ = try fx.frame(true);
     const mark = numberBox(&fx, 3) orelse return error.TestUnexpectedResult;
-    try testing.expect(std.mem.find(u8, mark.string, "\u{25BC}") != null);
+    try testing.expect(std.mem.endsWith(u8, mark.string, icons.text(.down_caret)));
     const below = (numberBox(&fx, 12) orelse return error.TestUnexpectedResult).rect.min.y;
     const at = mark.rect.center();
     try fx.h.moveMouse(at.x, at.y);
@@ -93,7 +94,7 @@ test "editor folds: a click on a mark closes the fold, and the cursor going in o
     try testing.expectEqual(@as(u64, 0), fx.buf.primarySelection().cursor);
     try testing.expect(numberBox(&fx, 5) == null);
     const closed = numberBox(&fx, 3) orelse return error.TestUnexpectedResult;
-    try testing.expect(std.mem.find(u8, closed.string, "\u{25BA}") != null);
+    try testing.expect(std.mem.endsWith(u8, closed.string, icons.text(.right_caret)));
     const next = numberBox(&fx, 12) orelse return error.TestUnexpectedResult;
     try testing.expect(next.rect.min.y < below);
 

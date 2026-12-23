@@ -193,5 +193,16 @@
         .{ .name = "window_restore", .code = '(', .set = "font-awesome-4", .glyph = .{ .codepoint = 0xF2D2 }, .note = "window-restore" },
         .{ .name = "window_minimize", .code = ')', .set = "font-awesome-4", .glyph = .{ .codepoint = 0xF2D1 }, .note = "window-minimize" },
         .{ .name = "duplicate", .code = '#', .set = "font-awesome-4", .glyph = .{ .codepoint = 0xF0C5 }, .note = "files-o" },
+        // RIPTIDE's own, for what the reference has no icon of, at their own
+        // size, centered in the em
+        .{ .name = "tools", .code = 't', .set = "codicons", .glyph = .{ .codepoint = 0xEB6D }, .fit = .{ .x = .center, .y = .ink }, .note = "tools, for the Toolbox" },
+        .{ .name = "property", .code = 'Q', .set = "codicons", .glyph = .{ .codepoint = 0xEB65 }, .fit = .{ .x = .center, .y = .ink }, .note = "symbol-property, for Properties" },
+        .{ .name = "symbol", .code = '@', .set = "codicons", .glyph = .{ .codepoint = 0xEB5B }, .fit = .{ .x = .center, .y = .ink }, .note = "symbol-class, for Symbols" },
+        .{ .name = "history", .code = '~', .set = "codicons", .glyph = .{ .codepoint = 0xEA82 }, .fit = .{ .x = .center, .y = .ink }, .note = "history, for the Undo Tree" },
+        .{ .name = "beaker", .code = '2', .set = "codicons", .glyph = .{ .codepoint = 0xEA79 }, .fit = .{ .x = .center, .y = .ink }, .note = "beaker, for Tests" },
+        .{ .name = "source_control", .code = '[', .set = "codicons", .glyph = .{ .codepoint = 0xEA68 }, .fit = .{ .x = .center, .y = .ink }, .note = "source-control, for Git" },
+        .{ .name = "diff", .code = ']', .set = "codicons", .glyph = .{ .codepoint = 0xEAE1 }, .fit = .{ .x = .center, .y = .ink }, .note = "diff, for Git Diff" },
+        .{ .name = "package", .code = '=', .set = "codicons", .glyph = .{ .codepoint = 0xEB29 }, .fit = .{ .x = .center, .y = .ink }, .note = "package, for Packages" },
+        .{ .name = "terminal", .code = '$', .set = "codicons", .glyph = .{ .codepoint = 0xEA85 }, .fit = .{ .x = .center, .y = .ink }, .note = "terminal, for the Terminal" },
     },
 }

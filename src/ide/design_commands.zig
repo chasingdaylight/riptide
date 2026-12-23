@@ -38,7 +38,7 @@ pub const Kind = enum {
 };
 
 pub const specs = [_]Spec{
-    .{ .name = "duplicate", .display_name = "Duplicate", .description = "Adds copies of the selected controls beside them; in text, copies the selected lines below themselves.", .search_tags = "designer,copy,clone,lines" },
+    .{ .name = "duplicate", .display_name = "Duplicate", .icon = .duplicate, .description = "Adds copies of the selected controls beside them; in text, copies the selected lines below themselves.", .search_tags = "designer,copy,clone,lines" },
     .{ .name = "align_lefts", .display_name = "Align Lefts", .description = "Aligns the left edges of the selected controls with the first one's.", .search_tags = "designer,format" },
     .{ .name = "align_centers", .display_name = "Align Centers", .description = "Aligns the centers of the selected controls across with the first one's.", .search_tags = "designer,format" },
     .{ .name = "align_rights", .display_name = "Align Rights", .description = "Aligns the right edges of the selected controls with the first one's.", .search_tags = "designer,format" },
@@ -54,8 +54,8 @@ pub const specs = [_]Spec{
     .{ .name = "tab_order", .display_name = "Tab Order", .description = "Turns tab-order mode on or off: clicks give the controls their places in the tab order.", .search_tags = "designer,order,focus" },
     .{ .name = "view_code", .display_name = "View Code", .description = "Shows the form of the current designer tab as text.", .search_tags = "designer,text,source,switch" },
     .{ .name = "view_designer", .display_name = "View Designer", .description = "Shows the form's file of the current text tab in the designer.", .search_tags = "designer,form,switch" },
-    .{ .name = "new_form", .display_name = "New Form", .description = "Starts a new form in a file of its own, named first.", .search_tags = "designer,create,file" },
-    .{ .name = "save_as", .display_name = "Save As", .description = "Saves the current form to other files, which it keeps.", .search_tags = "designer,write,file,rename" },
+    .{ .name = "new_form", .display_name = "New Form", .icon = .add, .description = "Starts a new form in a file of its own, named first.", .search_tags = "designer,create,file" },
+    .{ .name = "save_as", .display_name = "Save As", .icon = .save, .description = "Saves the current form to other files, which it keeps.", .search_tags = "designer,write,file,rename" },
     .{ .name = "preview", .display_name = "Preview", .description = "Shows the form in a window of its own, its controls live, without its handlers.", .search_tags = "designer,run,test,try" },
 };
 
