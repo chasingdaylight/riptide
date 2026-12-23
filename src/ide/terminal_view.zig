@@ -9,7 +9,9 @@
 //! view as more come; a program that asks for the mouse is told of it
 //! instead (`terminal/report.zig`). The cursor takes the shape the program
 //! asks for, and blinks if it asks. Return starts a shell that ended
-//! again. New Terminal opens a tab of a profile, from their list.
+//! again. New Terminal opens a tab of a profile, from their list; New
+//! Agent Terminal one of a profile that runs a coding agent (#457), which
+//! the tab keeps, so that what goes to an agent finds its tab.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -37,9 +39,13 @@ pub const name = "terminal";
 /// The lister's tag for the profiles.
 pub const profiles_tag = "terminal_profiles";
 
+/// The lister's tag for the agents' profiles.
+pub const agents_tag = "agent_profiles";
+
 pub const specs = [_]Spec{
     .{ .name = "new_terminal", .display_name = "New Terminal", .icon = .terminal, .description = "Opens a terminal of a profile: a shell's command line, named.", .search_tags = "terminal,shell,profile,console" },
     .{ .name = "restart_terminal", .display_name = "Restart Terminal", .description = "Starts the shell of the terminal again, if it ended.", .search_tags = "terminal,shell,restart" },
+    .{ .name = "new_agent_terminal", .display_name = "New Agent Terminal", .icon = .terminal, .description = "Opens a terminal of a coding agent's profile, in the project's folder.", .search_tags = "agent,claude,opencode,terminal,ai" },
 };
 
 /// The tab's title: its profile's name, or the view's for a command line.
@@ -59,6 +65,25 @@ pub fn newTerminal(fr: *Frame, profile: []const u8, opener: core.Key) Allocator.
     }
     const t = try view_tabs.open(fr, name);
     try fr.tree.setTabExpr(t, profile);
+}
+
+/// New Agent Terminal: a tab of the agent's profile `profile`, or of the
+/// one agent's, or the list of agents' profiles to choose from.
+pub fn newAgentTerminal(fr: *Frame, profile: []const u8, opener: core.Key, arena: Allocator) Allocator.Error!void {
+    const agents = try fr.terminals.profiles.agents(arena);
+    if (profile.len == 0 and agents.len != 1) {
+        fr.lister.openItems(agents_tag, opener);
+        fr.panel_frame.menu_bar.leave();
+        return;
+    }
+    try newTerminal(fr, if (profile.len == 0) agents[0].name else profile, opener);
+}
+
+/// The agents' profiles as the lister's items.
+pub fn agentItems(fr: *Frame, arena: Allocator) Allocator.Error![]const ui.commands.Item {
+    var out: std.ArrayList(ui.commands.Item) = .empty;
+    for (try fr.terminals.profiles.agents(arena)) |pr| try out.append(arena, .{ .name = pr.name, .detail = pr.command, .command = "new_agent_terminal", .string = pr.name });
+    return out.items;
 }
 
 /// The profiles as the lister's items, the default's detail saying so.
@@ -94,7 +119,11 @@ pub fn build(ctx: Context) core.Error!void {
         .columns = @intFromFloat(std.math.clamp(@floor((dim.x - pad * 2) / char_w), 1, 1000)),
         .rows = @intFromFloat(std.math.clamp(@floor((dim.y - pad * 2) / line_h), 1, 1000)),
     };
-    const session = fr.terminals.of(ctx.tab.id) orelse try fr.terminals.open(ctx.tab.id, grid, fr.terminals.profiles.commandOf(ctx.tab.expr), if (fr.projects.current) |*pr| pr.root else "");
+    const session = fr.terminals.of(ctx.tab.id) orelse try fr.terminals.open(ctx.tab.id, grid, .{
+        .command = fr.terminals.profiles.commandOf(ctx.tab.expr),
+        .cwd = if (fr.projects.current) |*pr| pr.root else "",
+        .agent = fr.terminals.profiles.agentOf(ctx.tab.expr),
+    });
     if (session.failed) return text_view.message(ctx, "The shell could not be started.");
     try Terminals.resize(session, grid);
     const screen = &session.screen;
@@ -134,6 +163,7 @@ pub fn build(ctx: Context) core.Error!void {
     } else select.mouse(session, sig, grid_at.cell(s.dragStartMouse()), grid_at.cell(s.mouse));
     if (focused) {
         if (fr.window_focused and !fr.menu_open and !fr.lister.open) fr.terminals.keys_tab = ctx.tab.id;
+        if (session.agent != null) fr.terminals.agent_tab = ctx.tab.id;
         try editEvents(s, session);
     }
 

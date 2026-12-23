@@ -7,7 +7,7 @@ const detect = @import("../detect.zig");
 
 const testing = std.testing;
 
-// cspell:ignore msys
+// cspell:ignore msys opencode
 
 const found = [_]Profiles.Profile{
     .{ .name = "MSYS2 UCRT64", .command = "C:\\msys64\\msys2_shell.cmd -defterm -here -no-start -ucrt64" },
@@ -119,4 +119,50 @@ test "ide terminal profiles: those found, MSYS2 first, Git Bash from PATH" {
     try testing.expectEqualStrings("D:\\msys64\\msys2_shell.cmd -defterm -here -no-start -ucrt64", ps[0].command);
     try testing.expectEqualStrings("\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"", ps[3].command);
     try testing.expectEqualStrings("E:\\Tools\\Git\\bin\\bash.exe --login -i", ps[4].command);
+}
+
+test "ide terminal profiles: the agents found on PATH, and an agent's profile written and read back" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var env: std.process.Environ.Map = .init(testing.allocator);
+    defer env.deinit();
+    try env.put("SystemRoot", "C:\\Windows");
+    try env.put("PATH", "C:\\Windows;C:\\Users\\me\\.local\\bin\\;D:\\Tools");
+    var none: Disk = .{ .files = &.{} };
+    const bare = try detect.profiles(arena, &env, .{ .ctx = &none, .func = Disk.has });
+    for (bare) |p| try testing.expect(p.agent == null);
+    var some: Disk = .{ .files = &.{ "C:\\Users\\me\\.local\\bin\\claude.exe", "D:\\Tools\\opencode.exe", "C:\\Windows\\opencode.exe" } };
+    const ps = try detect.profiles(arena, &env, .{ .ctx = &some, .func = Disk.has });
+    const agents = ps[ps.len - 2 ..];
+    try testing.expectEqualStrings("Claude Code", agents[0].name);
+    try testing.expectEqualStrings("C:\\Users\\me\\.local\\bin\\claude.exe", agents[0].command);
+    try testing.expectEqual(@as(?Profiles.Agent, .claude), agents[0].agent);
+    // the first on PATH
+    try testing.expectEqualStrings("C:\\Windows\\opencode.exe", agents[1].command);
+    try testing.expectEqual(@as(?Profiles.Agent, .opencode), agents[1].agent);
+
+    var p: Profiles = .init(testing.allocator);
+    defer p.deinit();
+    p.found = ps;
+    try testing.expect(p.hasAgent());
+    try testing.expectEqual(@as(usize, 2), (try p.agents(arena)).len);
+    // the default stays a shell
+    try testing.expect(p.default().agent == null);
+    try testing.expectEqual(@as(?Profiles.Agent, .claude), p.agentOf("Claude Code"));
+    // a user's profile without the field takes a found agent's place as a shell
+    try p.addProfile("Claude Code", "claude --verbose");
+    try testing.expect(p.agentOf("Claude Code") == null);
+    try p.read("terminal_profile: {name: \"Mine\", command: \"claude.cmd\", agent: \"claude\"}");
+    try testing.expectEqual(@as(?Profiles.Agent, .claude), p.agentOf("Mine"));
+    try p.setProfile(1, "Mine", "claude.cmd --x");
+    try testing.expectEqual(@as(?Profiles.Agent, .claude), p.agentOf("Mine"));
+    const text = try p.write(testing.allocator);
+    defer testing.allocator.free(text);
+    try testing.expect(std.mem.find(u8, text, "agent: claude") != null or std.mem.find(u8, text, "agent: \"claude\"") != null);
+    var q: Profiles = .init(testing.allocator);
+    defer q.deinit();
+    try q.read(text);
+    try testing.expectEqual(@as(?Profiles.Agent, .claude), q.agentOf("Mine"));
+    try testing.expect(q.agentOf("Claude Code") == null);
 }
