@@ -87,6 +87,7 @@ pub fn makeFont(dpi: c_uint) ?win32.HFONT {
 /// Destroys the windows and frees the host.
 pub fn destroy(self: *Host) void {
     surface_file.finish(self);
+    controls.release(self);
     if (self.surface) |s| _ = win32.DestroyWindow(s);
     controls.deinit(self);
     if (self.font) |f| _ = win32.DeleteObject(f);

@@ -11,10 +11,10 @@ const kinds = @import("../form/kinds.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const Field = enum { name, text, icon, pages, x, y, width, height, minimum, maximum, value, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
+pub const Field = enum { name, text, icon, image, pages, x, y, width, height, minimum, maximum, value, min_width, min_height, click, change, select, double_click, got_focus, lost_focus, key_down, character, load, resize, closing };
 
 /// In `Field`'s order
-pub const labels = [_][]const u8{ "Name", "Text", "Icon", "Pages", "X", "Y", "Width", "Height", "Minimum", "Maximum", "Value", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
+pub const labels = [_][]const u8{ "Name", "Text", "Icon", "Image", "Pages", "X", "Y", "Width", "Height", "Minimum", "Maximum", "Value", "Min width", "Min height", "Click", "Change", "Select", "Double click", "Got focus", "Lost focus", "Key down", "Character", "Load", "Resize", "Closing" };
 /// In `kinds.Flag`'s order
 pub const flag_labels = [_][]const u8{ "Disabled", "Hidden", "Read only", "Password", "Multiline", "Default button", "Sorted" };
 /// In `kinds.Alignment`'s order
@@ -69,7 +69,10 @@ pub fn shown(session: *const Session, field: Field) bool {
     return switch (field) {
         .pages => session.controls.items[index].kind == .tabs,
         .minimum, .maximum, .value => session.controls.items[index].kind.info().ranged,
+        .image => session.controls.items[index].kind.info().shows_image,
         .icon, .min_width, .min_height, .load, .resize, .closing => false,
+        // a picture shows its image, not a text
+        .text => session.controls.items[index].kind != .picture,
         else => true,
     };
 }
@@ -94,6 +97,7 @@ pub fn value(arena: Allocator, session: *const Session, field: Field) Allocator.
     return switch (field) {
         .name => control.name,
         .text => control.text,
+        .image => control.image,
         .pages => std.mem.join(arena, page_separator, control.pages),
         .x => arena.print("{d}", .{control.x}),
         .y => arena.print("{d}", .{control.y}),
@@ -156,6 +160,13 @@ pub fn set(arena: Allocator, session: *Session, field: Field, text: []const u8) 
             return null;
         },
         .text => setText(arena, session, index, text),
+        .image => {
+            session.setImage(index, trimmed) catch |err| return switch (err) {
+                error.OutOfMemory => error.OutOfMemory,
+                error.BadImage => try arena.print("\"{s}\" is not the path of an .ico or .bmp file relative to the form's file, without a quote or a colon.", .{trimmed}),
+            };
+            return null;
+        },
         .pages => if (session.controls.items[index].kind == .tabs) setPages(arena, session, index, trimmed) else null,
         else => null,
     };

@@ -1,5 +1,6 @@
-//! The standard Zig file's resource names, and a form's icon from the
-//! program's resources (`resources.rc` here), on forms made and never shown
+//! The standard Zig file's resource names, and a form's icon and its
+//! pictures' images from the program's resources (`resources.rc` here), on
+//! forms made and never shown
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -26,7 +27,7 @@ fn icon(hwnd: win32.HWND, which: u32) usize {
 /// Makes a form of `desc`, hidden, and gives its window to `check`
 fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerror!void) !void {
     const foreground = win32.GetForegroundWindow();
-    var controls: [1]?win32.HWND = @splat(null);
+    var controls: [3]?win32.HWND = @splat(null);
     var form: Instance = .{ .desc = desc, .controls = &controls };
     try form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
     const hwnd = form.hwnd orelse return error.NoWindow;
@@ -74,4 +75,38 @@ test "a form's icon comes from the resource its path names, at the window's DPI"
 test "a form without an icon, or whose icon has no resource, has none" {
     try withForm(&.{ .title = "none" }, hasNone);
     try withForm(&.{ .title = "missing", .icon = "missing.ico" }, hasNone);
+}
+
+fn image(window: ?win32.HWND, kind: win32.GDI_IMAGE_TYPE) usize {
+    return @bitCast(win32.SendMessageW(window, win32.STM_GETIMAGE, @backingInt(kind), 0));
+}
+
+fn hasPictures(hwnd: win32.HWND) !void {
+    const icon_picture = win32.GetDlgItem(hwnd, 1001);
+    const bitmap_picture = win32.GetDlgItem(hwnd, 1002);
+    const missing = win32.GetDlgItem(hwnd, 1003);
+    try testing.expect(image(icon_picture, win32.IMAGE_ICON) != 0);
+    try testing.expect(image(bitmap_picture, win32.IMAGE_BITMAP) != 0);
+    try testing.expectEqual(0, image(missing, win32.IMAGE_BITMAP));
+    // an icon's picture and a bitmap's, by the image's ending
+    const style: u32 = @bitCast(win32.GetWindowLongW(icon_picture, win32.GWL_STYLE));
+    try testing.expectEqual(@as(u32, @bitCast(win32.SS_ICON)), style & @as(u32, @bitCast(win32.SS_TYPEMASK)));
+    // a DPI change loads them again at the pictures' new sizes
+    const dpi: u32 = 144;
+    var rect: win32.RECT = undefined;
+    _ = win32.GetWindowRect(hwnd, &rect);
+    _ = win32.SendMessageW(hwnd, win32.WM_DPICHANGED, dpi | (dpi << 16), @bitCast(@intFromPtr(&rect)));
+    try testing.expect(image(icon_picture, win32.IMAGE_ICON) != 0);
+    var info: win32.BITMAP = undefined;
+    const handle: ?win32.HGDIOBJ = @ptrFromInt(image(bitmap_picture, win32.IMAGE_BITMAP));
+    try testing.expect(win32.GetObjectW(handle, @sizeOf(win32.BITMAP), &info) != 0);
+    try testing.expectEqual(win32.MulDiv(40, @intCast(dpi), 96), info.bmWidth);
+}
+
+test "a picture shows the image its path names, from the program's resources, at its size" {
+    try withForm(&.{ .title = "pictures", .controls = &.{
+        .{ .kind = .picture, .image = "test.ico", .width = 32, .height = 32 },
+        .{ .kind = .picture, .image = "test.bmp", .x = 40, .width = 40, .height = 20 },
+        .{ .kind = .picture, .image = "missing.bmp", .x = 90, .width = 16, .height = 16 },
+    } }, hasPictures);
 }

@@ -91,6 +91,7 @@ const Writing = struct {
         const init = &layout.row_inits[index];
         if (old.kind != new.kind) try self.set(init, .kind, try self.value(.kind, new));
         if (!std.mem.eql(u8, old.text, new.text)) try self.set(init, .text, try self.value(.text, new));
+        if (!std.mem.eql(u8, old.image, new.image)) try self.set(init, .image, if (new.image.len == 0) null else try self.value(.image, new));
         if (old.x != new.x) try self.set(init, .x, try self.value(.x, new));
         if (old.y != new.y) try self.set(init, .y, try self.value(.y, new));
         if (old.width != new.width) try self.set(init, .width, try self.value(.width, new));
@@ -127,6 +128,7 @@ const Writing = struct {
         (switch (field) {
             .kind => literal.kind(w, language, c.kind),
             .text => literal.string(w, language, c.text),
+            .image => literal.string(w, language, c.image),
             .x => w.print("{d}", .{c.x}),
             .y => w.print("{d}", .{c.y}),
             .width => w.print("{d}", .{c.width}),
@@ -205,9 +207,10 @@ const Writing = struct {
             .c => w.print("[{s}] = {{ ", .{c.name}),
         }) catch return error.OutOfMemory;
         var first = true;
-        for ([_]Field{ .kind, .text, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .pages, .page_count, .tab, .page, .minimum, .maximum, .value, .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character }) |f| {
+        for ([_]Field{ .kind, .text, .image, .x, .y, .width, .height, .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted, .alignment, .anchor, .dock, .pages, .page_count, .tab, .page, .minimum, .maximum, .value, .click, .change, .select, .double_click, .got_focus, .lost_focus, .key_down, .character }) |f| {
             const omitted = switch (f) {
                 .text => c.text.len == 0,
+                .image => c.image.len == 0,
                 inline .disabled, .hidden, .read_only, .password, .multiline, .default_button, .sorted => |flag| !c.flags.contains(@field(kinds.Flag, @tagName(flag))),
                 .alignment => c.alignment == .left,
                 .anchor => c.anchor.isDefault(),

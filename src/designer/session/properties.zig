@@ -39,6 +39,16 @@ pub fn setIcon(session: *Session, path: []const u8) error{ BadIcon, OutOfMemory 
     try session.commitKept();
 }
 
+/// Gives the picture at `index` the image at `path`, relative to the form's
+/// file; empty for none (`Form.resource_paths`)
+pub fn setImage(session: *Session, index: usize, path: []const u8) error{ BadImage, OutOfMemory }!void {
+    const control = &session.controls.items[index];
+    if (std.mem.eql(u8, control.image, path)) return;
+    if (path.len != 0 and (!control.kind.info().shows_image or !Form.resource_paths.isImage(path))) return error.BadImage;
+    control.image = try session.arena.allocator().dupe(u8, path);
+    try session.commitKept();
+}
+
 /// Sets the size of the form's client area
 pub fn resizeForm(session: *Session, width: i32, height: i32) error{OutOfMemory}!void {
     const w = std.math.lossyCast(u16, @max(width, geometry.min_size));
