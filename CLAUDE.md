@@ -42,7 +42,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 
 - `.editorconfig` is authoritative. Zig: four spaces, as `zig fmt` writes them; everything else two.
 - `const sysinfo = @import("builtin");`, never `builtin`. Every `@import` is a `const` near the top of the file. A switch mapping tags to values has one prong per distinct value.
-- Files ideally under 500 lines, never over 1000, one per logical unit; a folder for a unit too complex for one file. Test-only code goes in `_test/` folders. Code several files use goes in one shared file, never copied.
+- Files ideally under 500 lines, never over 1000, one per logical unit; a folder for a unit too complex for one file. Test-only code goes in `_test/` folders. Code several files use goes in one shared file, never copied. The one exception is the standard files (`src/code/standard`: `riptide_form.zig`, `riptide_form.h` and `riptide_form.c`), which a project copies whole and stay one file per language (two in C), so they may pass 1000 lines (emanspeaks, 2026-12-22; #195).
 - Panics only for unrecoverable states; bad input is an error. Exact error sets with plain names; slices, not pointers plus lengths; allocator first; `try`, never `catch @panic("OOM")`.
 - No forced unwrap (`.?`) where the value can be had another way. Where it cannot, the line before says why: `// zwanzig-disable-next-line optional-unwrap -- reason`.
 - Comments sparse and terse, no em dashes (semicolons instead), American English. Don't remove comments or commented-out lines you didn't write.

@@ -231,6 +231,8 @@ A comment belongs to the name, the row or the menu item it stands on or directly
 
 ## The standard files
 
+They are one file per language, two in C, which a project copies whole, however long they grow: they may pass the 1000 lines RIPTIDE keeps its own files under (emanspeaks, 2026-12-22; #195).
+
 `riptide init --lang zig [DIR]` or `riptide init --lang c [DIR]` writes them into a project (into `DIR`, or the current folder). One that is there already is left as it is: the files are the project's own. It writes `app.manifest` there too when the folder has no manifest (no `*.manifest` file; see "Visual styles and DPI").
 
 They give, the same in both languages:
