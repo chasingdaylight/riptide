@@ -2,6 +2,7 @@ const std = @import("std");
 
 const Session = @import("../Session.zig");
 const form_handles = @import("../form_handles.zig");
+const Tied = @import("tied.zig").Tied;
 
 const testing = std.testing;
 
@@ -23,8 +24,10 @@ test "dragging a handle sizes the form on the grid, the edge alone or both" {
 }
 
 test "a drag of the form's handle is one step" {
-    var session: Session = try .init(testing.allocator, &.{ .width = 340, .height = 150 });
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(testing.allocator, .zig, &.{ .width = 340, .height = 150 });
+    defer tied.deinit();
+    const session = &tied.session;
     try session.begin();
     for ([_]i32{ 4, 12, 31 }) |dx| {
         const size = form_handles.drag(.{ .width = 340, .height = 150 }, .se, dx, dx);

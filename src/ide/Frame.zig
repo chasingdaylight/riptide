@@ -226,7 +226,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .queue = .init(gpa),
         .key_map = key_map,
         .documents = .init(gpa),
-        .designs = .init(gpa),
+        .designs = .init(gpa, &self.documents),
         .projects = .init(gpa),
         .debugger = .init(gpa),
         .output = output,
@@ -313,6 +313,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         s.output.clipboard_text = try s.buildArena().dupe(u8, t);
         self.copy_text = null;
     }
+    // the forms whose files changed are read again
+    if (try self.designs.sync()) |why| self.setStatus(why);
     // the files read on threads that are done become documents
     try self.documents.poll();
     const fs = self.font_size;
@@ -400,6 +402,8 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
 pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allocator.Error!void {
     var wrote = false;
     while (self.queue.next()) |c| {
+        // a command acts on the forms as their files are
+        if (try self.designs.sync()) |why| self.setStatus(why);
         // the Files view shows what these write
         wrote = wrote or writes(c.name);
         if (try ui.commands.controls.run(events, arena, c)) continue;
@@ -587,8 +591,8 @@ fn writes(name: []const u8) bool {
 /// Runs a designer command in tab `id`.
 fn runDesignCommand(self: *Frame, kind: design_commands.Kind, id: panels.Panel.Id, path: []const u8, arena: Allocator) Allocator.Error!void {
     switch (kind) {
-        .view_code => try file_tabs.switchView(self, id, .code, arena),
-        .view_designer => try file_tabs.switchView(self, id, .designer, arena),
+        .view_code => try file_tabs.switchView(self, id, .code),
+        .view_designer => try file_tabs.switchView(self, id, .designer),
         .new_form => try file_tabs.newForm(self, path, arena),
         .save_as => if (self.commandDesignTab(id)) |t| try file_tabs.saveAs(self, t, path, arena),
         // in a text tab, the lines are copied as Duplicate Lines copies them (#300)

@@ -26,7 +26,7 @@ test "ide popup: a tab control over a button asks inside the window" {
     const d = f.frame.placements.items[0].design;
     _ = try d.session.add(.button, 20, 20);
     _ = try d.session.add(.tabs, 10, 10);
-    const before = d.session.history.current().form.controls;
+    const before = d.session.recorded().controls;
     try d.session.setPages(1, &.{"General"});
     try d.askPages(before);
     try testing.expectEqual(d, popup.asking(&f.frame));
@@ -44,7 +44,7 @@ test "ide popup: a tab control over a button asks inside the window" {
     try testing.expect(try d.session.undo());
     try d.session.selection.only(testing.allocator, 1);
     try d.session.moveSelected(300, 0);
-    const again = d.session.history.current().form.controls;
+    const again = d.session.recorded().controls;
     try d.session.moveSelected(-300, 0);
     try d.askPages(again);
     try testing.expect(d.pages_asked != null);

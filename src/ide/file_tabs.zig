@@ -12,6 +12,7 @@ const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
 const text_view = @import("text_view.zig");
 const Design = @import("../designer/Design.zig");
+const Steps = @import("../designer/Steps.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -95,51 +96,30 @@ pub fn textPanel(fr: *Frame) *panels.Panel {
 }
 
 /// Shows the form of the designer tab `id` as text (`.code`), or the form's
-/// file of the text tab `id` in the designer, in the same tab. The view
-/// left must have no changes that are not saved, since the other reads the
-/// files; otherwise, or when the file gives no form, the status bar says
-/// why.
-pub fn switchView(fr: *Frame, id: panels.Panel.Id, to: enum { code, designer }, arena: Allocator) Allocator.Error!void {
+/// file of the text tab `id` in the designer, in the same tab, changes not
+/// saved and all, since both views edit the same buffers (#146); when the
+/// file gives no form, the status bar says why.
+pub fn switchView(fr: *Frame, id: panels.Panel.Id, to: enum { code, designer }) Allocator.Error!void {
     const t = fr.tree.tabFromId(id) orelse return;
     if (t.expr.len == 0) return;
     switch (to) {
         .code => {
             if (!std.mem.eql(u8, t.view, designer_view.name)) return;
-            if (fr.designs.find(t.expr)) |e| if (e.design()) |d| {
-                if (d.busy) return;
-                if (d.session.dirty()) return fr.setStatus("Save the form first: its text is read from its files.");
-                // the text read before the form was last saved
-                if (d.where) |w| for (w.paths) |p| if (p.len != 0) fr.documents.forgetSaved(p);
-            };
+            if (fr.designs.find(t.expr)) |e| if (e.design()) |d| if (d.busy) return;
             try fr.tree.setTabView(t, text_view.name);
         },
         .designer => {
             if (fr.textTab(id) == null or !form_files.isFormFile(t.expr)) return;
-            if (fr.documents.find(t.expr)) |doc| if (doc.buf.isModified()) {
-                return fr.setStatus("Save the file first: the designer reads the form from its files.");
+            const io = fr.io orelse return;
+            if (fr.designs.find(t.expr)) |e| fr.designs.retry(e);
+            const e = try fr.designs.open(io, t.expr);
+            if (e.design() == null) return switch (e.opened) {
+                .failed => |why| fr.setStatus(why),
+                .design => {},
             };
-            if (try fr.designs.reload(fr.io orelse return, arena, t.expr)) |why| return fr.setStatus(why);
             try fr.tree.setTabView(t, designer_view.name);
         },
     }
-}
-
-/// The form of `e`, if it has changes not saved or is being dragged.
-pub fn unsavedForm(e: *designs.Entry) ?*Design {
-    const d = e.design() orelse return null;
-    return if (d.busy or d.session.dirty()) d else null;
-}
-
-/// Shows the form of `e` as text in each designer tab that shows it, and
-/// then lets go of it, so that each of its files is a document of its own.
-/// A form with changes not saved (`unsavedForm`) stays as it is.
-pub fn formAsText(fr: *Frame, e: *designs.Entry, arena: Allocator) Allocator.Error!void {
-    if (unsavedForm(e) != null) return;
-    var it: ?*panels.Panel = fr.tree.root;
-    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
-        if (t.expr.len != 0 and std.mem.eql(u8, t.view, designer_view.name) and e.hasFile(t.expr)) try switchView(fr, t.id, .code, arena);
-    };
-    if (shown.designerTabs(fr, e) == 0) fr.designs.release(e);
 }
 
 /// Opens the query for a new form's file in a new designer tab, starting at
@@ -192,11 +172,40 @@ pub fn saveAs(fr: *Frame, t: *panels.Tab, path: []const u8, arena: Allocator) Al
     }
     if (!d.hasFile(path)) {
         if (try existing(fr, arena, path)) |p| return fr.setStatus(try arena.print("{s} exists: give the form another name.", .{p}));
-        if (try d.moveTo(path, arena)) |why| return fr.setStatus(why);
-        try fr.designs.rename(e, path);
+        try moveForm(fr, e, d, path, arena);
         try fr.tree.setTabExpr(t, path);
     }
     if (try form_resources.save(fr, d, io, arena)) |why| fr.setStatus(why);
+}
+
+/// Moves the form of `e` to the files of `path`: new documents with its
+/// text written anew, which it is tied to, its history starting there; the
+/// old files' documents give up the form's changes not saved unless a tab
+/// shows them.
+fn moveForm(fr: *Frame, e: *designs.Entry, d: *Design, path: []const u8, arena: Allocator) Allocator.Error!void {
+    const old = d.where;
+    const texts = switch (try d.moveTo(path, arena)) {
+        .why => |why| return fr.setStatus(why),
+        .texts => |t| t,
+    };
+    const where = d.where orelse return;
+    var buffers: Steps.Buffers = .{ null, null };
+    for (where.paths, texts, &buffers) |p, text, *buf| {
+        if (p.len == 0) continue;
+        if (fr.documents.find(p)) |doc| fr.documents.close(doc);
+        const own = try fr.documents.gpa.dupe(u8, text);
+        const doc = fr.documents.adopt(p, own) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            // UTF-8 the writer wrote
+            else => std.debug.panic("a form written anew is not a text: {t}", .{err}),
+        };
+        buf.* = &doc.buf;
+    }
+    if (try d.tie(buffers)) |why| return fr.setStatus(why);
+    try fr.designs.rename(e, path);
+    if (old) |w| for (w.paths) |p| if (p.len != 0) if (fr.documents.find(p)) |doc| {
+        if (shown.textTabs(fr, doc) == 0) fr.documents.close(doc);
+    };
 }
 
 /// The first of the files of the form whose one is `path` that exists.

@@ -3,9 +3,12 @@
 
 const std = @import("std");
 
+const text = @import("rstd").text;
+
 const Design = @import("../Design.zig");
 const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
+const files = @import("../../code/files.zig");
 const properties = @import("../properties.zig");
 
 const testing = std.testing;
@@ -41,16 +44,16 @@ test "c names: the properties refuse what C would not take" {
     try testing.expectEqual(null, try properties.set(a, &session, .name, "F_FORM_H"));
 }
 
-test "c names: a C design knows its names before and after its first save" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const io = testing.io;
+test "c names: a C design knows its names before and after a change" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const path = try a.print(".zig-cache/tmp/{s}/w.form.c", .{tmp.sub_path});
+    const where = try files.paths(a, "w.form.c");
+    const fresh = try files.new(a, &where);
+    var buffers: [2]text.Buffer = .{ try .initText(testing.allocator, fresh.texts[0]), try .initText(testing.allocator, fresh.texts[1]) };
+    defer for (&buffers) |*b| b.deinit();
 
-    var opened = try Design.open(testing.allocator, io, path);
+    var opened = try Design.open(testing.allocator, "w.form.c", .{ &buffers[0], &buffers[1] });
     var d = switch (opened) {
         .design => |*d| d,
         .failed => return error.TestUnexpectedResult,
@@ -59,7 +62,6 @@ test "c names: a C design knows its names before and after its first save" {
     const before = d.session.c_names orelse return error.TestExpectedNames;
     try testing.expect(has(before.own, "w_form") and has(before.own, "W_FORM_H"));
     _ = try d.session.add(.button, 10, 10);
-    try testing.expectEqual(null, try d.save(io, a));
     const after = d.session.c_names orelse return error.TestExpectedNames;
     try testing.expect(has(after.own, "w_controls"));
     try testing.expectError(error.Clash, d.session.rename(0, "w_controls"));

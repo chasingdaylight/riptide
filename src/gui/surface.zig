@@ -152,7 +152,7 @@ fn endDrag(h: *Host) void {
     const d = h.drag orelse return;
     h.drag = null;
     // the form before the drag is the history's still, as a step records nothing until it ends
-    if (d.part == .body) h.design.askPages(h.design.session.history.current().form.controls) catch h.alert("Out of memory.");
+    if (d.part == .body) h.design.askPages(h.design.session.recorded().controls) catch h.alert("Out of memory.");
     h.design.session.end() catch h.alert("Out of memory.");
     h.on_change(h);
 }

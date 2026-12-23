@@ -135,7 +135,7 @@ fn answered(fr: *Frame, arena: Allocator, got: Answer) Allocator.Error!void {
             error.OutOfMemory => return error.OutOfMemory,
             error.BadParams => &.{},
         };
-        const changed = (try applyEdit(fr, arena, files, "rename")) orelse return;
+        const changed = try applyEdit(fr, arena, files);
         return fr.setStatus(switch (changed) {
             0 => "Nothing was renamed",
             1 => "Renamed in 1 file",
@@ -235,11 +235,10 @@ pub fn symbolRows(fr: *Frame, arena: Allocator, query: []const u8) Allocator.Err
 }
 
 /// Makes `files`' edits, each file's as one step, opening a tab for a file
-/// not open; how many files changed. A form's file is shown as text first,
-/// since the designer reads its form from the files (#225); none changes
-/// while such a form has changes not saved (null, the status bar saying
-/// why, naming `what` makes them). The focus stays where it was.
-pub fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits, what: []const u8) Allocator.Error!?usize {
+/// not open; how many files changed. A form's file takes them as any other,
+/// and its designer reads the form again (#225, #146). The focus stays
+/// where it was.
+pub fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits) Allocator.Error!usize {
     const io = fr.io orelse return 0;
     const panel = fr.tree.focused;
     const tab = panel.selected_tab;
@@ -249,7 +248,6 @@ pub fn applyEdit(fr: *Frame, arena: Allocator, files: []const nav.FileEdits, wha
         const path = (try types.pathFromUri(arena, f.uri)) orelse "";
         p.* = if (path.len != 0) try problems.openPath(fr, arena, path) else "";
     }
-    if (try file_edits.formUnsaved(fr, arena, paths, what)) return null;
     var changed: usize = 0;
     for (files, paths) |f, at| {
         if (at.len == 0) continue;

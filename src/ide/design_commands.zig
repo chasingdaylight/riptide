@@ -98,7 +98,7 @@ pub fn run(d: *Design, kind: Kind) Allocator.Error!void {
     const session = &d.session;
     switch (kind) {
         .duplicate => {
-            const before = session.history.current().form.controls;
+            const before = session.recorded().controls;
             try session.duplicateSelected();
             try d.askPages(before);
         },
@@ -186,7 +186,7 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
                 error.OutOfMemory => return error.OutOfMemory,
                 error.NotAForm => return .{ .took = true, .why = "The clipboard holds no controls: its text is not a form's file." },
             };
-            const before = session.history.current().form.controls;
+            const before = session.recorded().controls;
             try session.paste(controls);
             try d.askPages(before);
             d.changed();
@@ -201,7 +201,7 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
                     d.changed();
                 },
                 .char => if (evt.flags & ef.keep_mark == 0 and session.selection.count() > 0) {
-                    const before = session.history.current().form.controls;
+                    const before = session.recorded().controls;
                     try session.moveSelected(delta.x * geometry.grid, delta.y * geometry.grid);
                     try d.askPages(before);
                     d.changed();
