@@ -55,6 +55,8 @@ pub const Options = struct {
     selected_frame: ?u64 = null,
     /// The rows a collection keeps: those whose names hold its parts.
     filter: []const u8 = "",
+    /// The query's own row is shown, as the hover's (`explicit_root`).
+    explicit_root: bool = false,
 };
 
 /// An edit ended with `text`: of a watch row, or of a value.
@@ -89,8 +91,8 @@ fn rootRowKey() viz.Key {
     return viz.Key.make(viz.Key.root().hash(), 1);
 }
 
-/// The block tree of `query` with its root implicit, and its ranges with
-/// the root's own left out.
+/// The block tree of `query`, its root expanded, and its ranges with the
+/// root's own left out unless the root is explicit.
 pub const Tree = struct { tree: viz.BlockTree, ranges: viz.BlockRangeList, count: u64 };
 
 pub fn treeOf(c: *eval.Ctx, a: Allocator, view: *View, opts: Options) core.Error!Tree {
@@ -98,6 +100,7 @@ pub fn treeOf(c: *eval.Ctx, a: Allocator, view: *View, opts: Options) core.Error
     const root = try eval.bundles.evalFromString(c, opts.query);
     const tree = try eval.viz.blocks.fromEval(c, a, opts.rules, view, opts.filter, root);
     var ranges = try eval.viz.coords.rangeListFromTree(a, a, &tree);
+    if (opts.explicit_root) return .{ .tree = tree, .ranges = ranges, .count = tree.total_row_count };
     if (ranges.items.len != 0) ranges.items = ranges.items[1..];
     return .{ .tree = tree, .ranges = ranges, .count = tree.total_row_count -| 1 };
 }

@@ -35,6 +35,8 @@ const Open = struct {
     children: []?win32.HWND = &.{},
     /// Which children take the focus by Tab, as of the last Tab
     stops: []bool = &.{},
+    /// Which children begin a group of the arrow keys, as of the last arrow
+    groups: []bool = &.{},
     /// Where `WM_SIZE` puts the children (`Plan.layOut`)
     places: []?layout.Rect = &.{},
     font: ?win32.HFONT = null,
@@ -58,6 +60,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
     p.children = try a.alloc(?win32.HWND, p.plan.children.len);
     @memset(p.children, null);
     p.stops = try a.alloc(bool, p.plan.children.len);
+    p.groups = try a.alloc(bool, p.plan.children.len);
     p.places = try a.alloc(?layout.Rect, p.plan.children.len);
     const title = try Host.widen(a, p.plan.title);
     const classes = try a.alloc([:0]const u16, p.plan.children.len);
@@ -116,21 +119,25 @@ pub fn close() void {
     if (p.hwnd) |hwnd| _ = win32.DestroyWindow(hwnd);
 }
 
-/// Takes the keys of a dialog for the preview's controls: Tab by the form's
-/// tab order, and the rest as the dialog manager does. Returns whether it took the message.
+/// Takes the keys of a dialog for the preview's controls as the standard
+/// files do: Tab by the form's tab order or its rows' order, the arrows
+/// within a group by the rows' order, and the rest as the dialog manager
+/// does. Returns whether it took the message.
 pub fn dialogMessage(msg: *win32.MSG) bool {
     const p = open orelse return false;
     const hwnd = p.hwnd orelse return false;
     if (msg.hwnd != hwnd and win32.IsChild(hwnd, msg.hwnd) == 0) return false;
-    if (msg.message == win32.WM_KEYDOWN and msg.wParam == @backingInt(win32.VK_TAB) and p.plan.tab_order.len != 0 and win32.GetKeyState(@backingInt(win32.VK_CONTROL)) >= 0) {
+    if (msg.message == win32.WM_KEYDOWN and msg.wParam == @backingInt(win32.VK_TAB) and win32.GetKeyState(@backingInt(win32.VK_CONTROL)) >= 0) {
         tab(p, win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0);
         return true;
     }
+    if (arrow(p, msg)) return true;
     return win32.IsDialogMessageW(hwnd, msg) != 0;
 }
 
-// moves the focus on a Tab the user pressed, by the form's tab order
-fn tab(p: *const Open, back: bool) void {
+// the place of the child with the focus, and in `p.stops` which children
+// have the styles `also`, visible and enabled
+fn survey(p: *const Open, also: u32) ?usize {
     var from: ?usize = null;
     const focus = win32.GetFocus();
     for (p.children, p.stops, 0..) |child, *stop, i| {
@@ -139,15 +146,53 @@ fn tab(p: *const Open, back: bool) void {
             continue;
         };
         const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
-        stop.* = s & bits(win32.WS_TABSTOP) != 0 and s & bits(win32.WS_VISIBLE) != 0 and s & bits(win32.WS_DISABLED) == 0;
+        stop.* = s & also == also and s & bits(win32.WS_VISIBLE) != 0 and s & bits(win32.WS_DISABLED) == 0;
         if (focus != null and (window == focus or win32.IsChild(window, focus) != 0)) from = i;
     }
+    return from;
+}
+
+// moves the focus on a Tab the user pressed, by the form's tab order
+fn tab(p: *const Open, back: bool) void {
+    const from = survey(p, bits(win32.WS_TABSTOP));
     const next = plans.nextTabStop(p.plan.tab_order, p.stops, from, back) orelse return;
     const window = p.children[next] orelse return;
     _ = win32.SetFocus(window);
     // as a dialog selects the text of the edit control it tabs to
     const code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, 0, 0));
     if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(window, win32.EM_SETSEL, 0, -1);
+}
+
+// on an arrow key in a control that does not take the arrows, moves the
+// focus within its group and checks an automatic radio button it comes to
+fn arrow(p: *const Open, msg: *const win32.MSG) bool {
+    if (msg.message != win32.WM_KEYDOWN) return false;
+    const back = switch (msg.wParam) {
+        @backingInt(win32.VK_LEFT), @backingInt(win32.VK_UP) => true,
+        @backingInt(win32.VK_RIGHT), @backingInt(win32.VK_DOWN) => false,
+        else => return false,
+    };
+    const asked: isize = @bitCast(@intFromPtr(msg));
+    const code: usize = @bitCast(win32.SendMessageW(msg.hwnd, win32.WM_GETDLGCODE, msg.wParam, asked));
+    if (code & (win32.DLGC_WANTARROWS | win32.DLGC_WANTMESSAGE) != 0) return false;
+    const from = survey(p, 0);
+    for (p.children, p.groups) |child, *group| {
+        const window = child orelse {
+            group.* = false;
+            continue;
+        };
+        group.* = @as(u32, @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE))) & bits(win32.WS_GROUP) != 0;
+    }
+    const next = plans.nextGroupItem(p.stops, p.groups, from, back) orelse return true;
+    const window = p.children[next] orelse return true;
+    _ = win32.SetFocus(window);
+    const next_code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, msg.wParam, asked));
+    if (next_code & win32.DLGC_RADIOBUTTON != 0) {
+        const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+        const auto = s & @as(u32, @bitCast(win32.BS_TYPEMASK)) == @as(u32, @bitCast(win32.BS_AUTORADIOBUTTON));
+        if (auto and win32.SendMessageW(window, win32.BM_GETCHECK, 0, 0) != @backingInt(win32.BST_CHECKED)) _ = win32.SendMessageW(window, win32.BM_CLICK, 1, 0);
+    } else if (next_code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(window, win32.EM_SETSEL, 0, -1);
+    return true;
 }
 
 fn bits(flags: win32.WINDOW_STYLE) u32 {

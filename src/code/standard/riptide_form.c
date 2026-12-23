@@ -68,8 +68,8 @@ static const RiptideInfo riptide_infos[] = {
     {DATETIMEPICK_CLASSW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {WC_LISTVIEWW, WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {WC_TREEVIEWW, WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
-    // drawn under the controls on its pages, which it leaves alone
-    {WC_TABCONTROLW, WS_TABSTOP | WS_CLIPSIBLINGS, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    // drawn under the controls on its pages (see riptide_controls)
+    {WC_TABCONTROLW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     // it places itself along the bottom (see riptide_lay_out)
     {STATUSCLASSNAMEW, 0, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
 };
@@ -80,7 +80,8 @@ static int riptide_scale(int value, UINT dpi) {
 
 // The window styles of the control in `row`
 static DWORD riptide_style_of(const RiptideControl *row) {
-    DWORD style = WS_CHILD | riptide_infos[row->kind].style;
+    // overlapping controls are drawn in the order they are stacked
+    DWORD style = WS_CHILD | WS_CLIPSIBLINGS | riptide_infos[row->kind].style;
     // a tab control shows its first page
     if (!row->hidden && row->page <= 1) style |= WS_VISIBLE;
     if (row->disabled) style |= WS_DISABLED;
@@ -186,6 +187,8 @@ static BOOL riptide_controls(RiptideForm *form) {
             SendMessageW(control, TBM_SETPOS, TRUE, (LPARAM)row->value);
         }
     }
+    // the last row on top: each over those before it
+    for (int i = 0; i < form->desc->count; i++) SetWindowPos(form->controls[i], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     for (int tab = 0; tab < form->desc->count; tab++) {
         if (form->desc->controls[tab].kind != RIPTIDE_TABS) continue;
         // a tab control goes under every control on its pages, at any depth
@@ -492,30 +495,90 @@ static HWND riptide_window(const RiptideForm *form, int place) {
     return form->controls[place];
 }
 
+// Whether `window` is visible and enabled and has the styles `also`, by its
+// own styles: IsWindowVisible would also ask that the form be shown
+static BOOL riptide_usable(HWND window, DWORD also) {
+    DWORD style = (DWORD)GetWindowLongW(window, GWL_STYLE);
+    return (style & also) == also && (style & WS_VISIBLE) != 0 && (style & WS_DISABLED) == 0;
+}
+
 HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
-    const int *order = form->desc->tab_order;
-    int n = form->desc->tab_count;
-    if (order == NULL || n <= 0) return GetNextDlgTabItem(form->hwnd, from, back);
+    const int *order = form->desc->tab_count > 0 ? form->desc->tab_order : NULL;
+    int n = order != NULL ? form->desc->tab_count : form->desc->count;
+    if (n <= 0) return NULL;
     int at = back ? 0 : n - 1;
     for (int k = 0; k < n; k++) {
-        HWND window = riptide_window(form, order[k]);
+        HWND window = riptide_window(form, order != NULL ? order[k] : k);
         if (window != NULL && from != NULL && (window == from || IsChild(window, from))) at = k;
     }
     for (int i = 0; i < n; i++) {
         at = back ? (at + n - 1) % n : (at + 1) % n;
-        HWND window = riptide_window(form, order[at]);
-        if (window == NULL) continue;
-        // its own styles: IsWindowVisible would also ask that the form be shown
-        DWORD style = (DWORD)GetWindowLongW(window, GWL_STYLE);
-        if ((style & WS_TABSTOP) != 0 && (style & WS_VISIBLE) != 0 && (style & WS_DISABLED) == 0) return window;
+        HWND window = riptide_window(form, order != NULL ? order[at] : at);
+        if (window != NULL && riptide_usable(window, WS_TABSTOP)) return window;
     }
     return NULL;
 }
 
-// On Tab or Shift+Tab in the form, when it has a tab order of its own,
-// moves the focus by it. Returns whether it took the message.
+// Whether the control at `place` begins a group of the arrow keys
+static BOOL riptide_starts_group(const RiptideForm *form, int place) {
+    HWND window = riptide_window(form, place);
+    return window != NULL && (GetWindowLongW(window, GWL_STYLE) & WS_GROUP) != 0;
+}
+
+HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back) {
+    int n = form->desc->count;
+    if (n <= 0) return NULL;
+    int at = -1;
+    for (int k = 0; k < n; k++) {
+        HWND window = riptide_window(form, k);
+        if (window != NULL && from != NULL && (window == from || IsChild(window, from))) at = k;
+    }
+    int start = at >= 0 ? at : 0;
+    while (start > 0 && !riptide_starts_group(form, start)) start--;
+    int end = start + 1;
+    while (end < n && !riptide_starts_group(form, end)) end++;
+    int len = end - start;
+    int k = at >= 0 ? at : back ? start : end - 1;
+    for (int i = 0; i < len; i++) {
+        k = start + (back ? (k - start + len - 1) % len : (k - start + 1) % len);
+        HWND window = riptide_window(form, k);
+        if (window != NULL && riptide_usable(window, 0)) return window;
+    }
+    return NULL;
+}
+
+// On an arrow key in a control that does not take the arrows, moves the focus
+// within its group by the rows' order, and checks an automatic radio button it
+// comes to, as a dialog does. Returns whether it took the message.
+static BOOL riptide_arrow(RiptideForm *form, const MSG *msg) {
+    if (msg->message != WM_KEYDOWN) return FALSE;
+    BOOL back;
+    if (msg->wParam == VK_LEFT || msg->wParam == VK_UP) {
+        back = TRUE;
+    } else if (msg->wParam == VK_RIGHT || msg->wParam == VK_DOWN) {
+        back = FALSE;
+    } else {
+        return FALSE;
+    }
+    if (form->hwnd == NULL || (msg->hwnd != form->hwnd && !IsChild(form->hwnd, msg->hwnd))) return FALSE;
+    if ((SendMessageW(msg->hwnd, WM_GETDLGCODE, msg->wParam, (LPARAM)msg) & (DLGC_WANTARROWS | DLGC_WANTMESSAGE)) != 0) return FALSE;
+    HWND next = riptide_next_group_item(form, GetFocus(), back);
+    if (next == NULL) return TRUE;
+    SetFocus(next);
+    LRESULT code = SendMessageW(next, WM_GETDLGCODE, msg->wParam, (LPARAM)msg);
+    if ((code & DLGC_RADIOBUTTON) != 0) {
+        BOOL automatic = (GetWindowLongW(next, GWL_STYLE) & BS_TYPEMASK) == BS_AUTORADIOBUTTON;
+        if (automatic && SendMessageW(next, BM_GETCHECK, 0, 0) != BST_CHECKED) SendMessageW(next, BM_CLICK, 1, 0);
+    } else if ((code & DLGC_HASSETSEL) != 0) {
+        SendMessageW(next, EM_SETSEL, 0, -1);
+    }
+    return TRUE;
+}
+
+// On Tab or Shift+Tab in the form, moves the focus by its tab order, or the
+// rows' order. Returns whether it took the message.
 static BOOL riptide_tab(RiptideForm *form, const MSG *msg) {
-    if (form->desc->tab_order == NULL || form->desc->tab_count <= 0 || msg->message != WM_KEYDOWN || msg->wParam != VK_TAB) return FALSE;
+    if (msg->message != WM_KEYDOWN || msg->wParam != VK_TAB) return FALSE;
     if (form->hwnd == NULL || (msg->hwnd != form->hwnd && !IsChild(form->hwnd, msg->hwnd))) return FALSE;
     if (GetKeyState(VK_CONTROL) < 0) return FALSE;
     HWND next = riptide_next_tab_stop(form, GetFocus(), GetKeyState(VK_SHIFT) < 0);
@@ -535,8 +598,6 @@ static RiptideForm *riptide_form_of(HWND hwnd) {
     return (RiptideForm *)GetWindowLongPtrW(root, GWLP_USERDATA);
 }
 
-// Hands a message to the form it is for: a menu item's shortcut, the Tab key
-// and the other keys of a dialog; then to its window
 // Hands a key pressed or a character typed in a control to the handler its
 // row names; returns whether the handler took it
 static BOOL riptide_keyed(RiptideForm *form, const MSG *msg) {
@@ -556,12 +617,17 @@ static BOOL riptide_may_close(RiptideForm *form) {
     return form->desc->closing == NULL || form->desc->closing(form);
 }
 
+// Hands a message to the form it is for: a control's key handlers, a menu
+// item's shortcut, the Tab and arrow keys by the rows' order, which is not the
+// dialog manager's (the last row is on top), and the other keys of a dialog;
+// then to its window
 static void riptide_dispatch(MSG *msg) {
     RiptideForm *form = riptide_form_of(msg->hwnd);
     if (form != NULL) {
         if (riptide_keyed(form, msg)) return;
         if (form->accel != NULL && TranslateAcceleratorW(form->hwnd, form->accel, msg)) return;
         if (riptide_tab(form, msg)) return;
+        if (riptide_arrow(form, msg)) return;
         if (IsDialogMessageW(form->hwnd, msg)) return;
     }
     TranslateMessage(msg);

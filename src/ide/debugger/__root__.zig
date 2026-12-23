@@ -12,6 +12,15 @@ pub const watch = struct {
     pub const table = @import("watch/table.zig");
     pub const views = @import("watch/views.zig");
     pub const Tables = @import("watch/Tables.zig");
+    pub const toggle = @import("watch/toggle.zig");
+};
+pub const hover = struct {
+    pub const Hover = @import("hover/Hover.zig");
+    pub const at = @import("hover/at.zig");
+    pub const expr_range = @import("hover/expr_range.zig");
+    pub const floating = @import("hover/floating.zig");
+    pub const follow = @import("hover/follow.zig");
+    pub const tokens = @import("hover/tokens.zig");
 };
 pub const Debugger = @import("Debugger.zig");
 pub const Engine = @import("Engine.zig");
@@ -27,4 +36,6 @@ test {
     _ = @import("_test/commit_value.zig");
     _ = @import("_test/memory.zig");
     _ = @import("_test/info_tables.zig");
+    _ = @import("_test/hover.zig");
+    _ = @import("_test/value_hover.zig");
 }
