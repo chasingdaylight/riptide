@@ -95,6 +95,9 @@ pub fn pushMatchesFromTypeKey(c: *Ctx, a: Allocator, type_key: core.TypeKey) Err
         if (fits and scan < ts.len) fits = false;
         if (fits) try matches.append(a, .{ .expr = (try bundles.parseFromString(c, node.expr_string)).expr, .wildcard_insts = insts.items });
     }
+    if (matches.items.len == 0) if (map.fallback) |f| if (try f(c, a, type_key)) |s| {
+        try matches.append(a, .{ .expr = (try bundles.parseFromString(c, s)).expr });
+    };
     return matches.items;
 }
 
