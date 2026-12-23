@@ -102,8 +102,9 @@ caps_arena: ?std.heap.ArenaAllocator = null,
 asked: std.ArrayList(EditAsked) = .empty,
 
 /// Starts `argv` in the folder `root`, which is absolute, and asks it to
-/// initialize for that folder, as a server of `language_id`.
-pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, root: []const u8, language_id: []const u8, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!*Server {
+/// initialize for that folder, as a server of `language_id`, with
+/// `init_options` (`initializationOptions`; null for none).
+pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, root: []const u8, language_id: []const u8, init_options: ?Value, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!*Server {
     var o = options;
     o.cwd = root;
     o.input = true;
@@ -122,6 +123,7 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, root: []const u8,
         .rootUri = root_uri,
         .rootPath = root,
         .workspaceFolders = &[_]Folder{.{ .uri = root_uri, .name = Io.Dir.path.basename(root) }},
+        .initializationOptions = init_options,
         .capabilities = .{
             .textDocument = .{
                 .synchronization = .{ .dynamicRegistration = false, .didSave = false },
