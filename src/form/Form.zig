@@ -46,6 +46,9 @@ pub const Control = struct {
     /// Its name in the form's enumeration of its controls
     name: []const u8,
     text: []const u8 = "",
+    /// The image a picture shows, by the path of its `.ico` or `.bmp` file
+    /// relative to the form's file (`resource_paths`); empty for none
+    image: []const u8 = "",
     x: i16 = 0,
     y: i16 = 0,
     width: u16,
@@ -105,6 +108,10 @@ pub const Problem = union(enum) {
     bad_text: []const u8,
     /// An icon that is not a path to an `.ico` file relative to the form's (`resource_paths.isPath`)
     bad_icon,
+    /// An image on a control that shows none
+    no_image: []const u8,
+    /// An image that is not a path to an `.ico` or `.bmp` file relative to the form's
+    bad_image: []const u8,
     too_many_controls,
     /// A tab order that does not name each control once
     bad_tab_order,
@@ -132,6 +139,8 @@ pub const Problem = union(enum) {
             else
                 try writer.print("the text of \"{s}\" is not UTF-8", .{name}),
             .bad_icon => try writer.print("the icon is not the path of an .ico file relative to the form's file, of {d} characters at most, without a quote or a colon", .{resource_paths.max_path}),
+            .no_image => |name| try writer.print("control \"{s}\" shows no image", .{name}),
+            .bad_image => |name| try writer.print("the image of \"{s}\" is not the path of an .ico or .bmp file relative to the form's file, of {d} characters at most, without a quote or a colon", .{ name, resource_paths.max_path }),
             .too_many_controls => try writer.print("more than {d} controls", .{max_controls}),
             .bad_tab_order => try writer.writeAll("the tab order does not name each control once"),
             .c_clash => |c| try c.with.say(writer, c.name),
@@ -309,6 +318,10 @@ pub fn controlProblem(control: *const Control) ?Problem {
     if (!isName(control.name)) return .{ .bad_name = control.name };
     if (!std.unicode.utf8ValidateSlice(control.text)) return .{ .bad_text = control.name };
     const info = control.kind.info();
+    if (control.image.len != 0) {
+        if (!info.shows_image) return .{ .no_image = control.name };
+        if (!resource_paths.isImage(control.image)) return .{ .bad_image = control.name };
+    }
     for (std.enums.values(kinds.Event)) |event| {
         const function = control.handlers.get(event);
         if (function.len == 0) continue;
@@ -402,7 +415,7 @@ pub fn isOrder(controls: []const Control, ids: []const u32) bool {
 /// Whether two controls say the same, whatever their IDs
 pub fn sameControl(a: *const Control, b: *const Control) bool {
     if (a.kind != b.kind or a.x != b.x or a.y != b.y or a.width != b.width or a.height != b.height) return false;
-    if (!std.mem.eql(u8, a.name, b.name) or !std.mem.eql(u8, a.text, b.text)) return false;
+    if (!std.mem.eql(u8, a.name, b.name) or !std.mem.eql(u8, a.text, b.text) or !std.mem.eql(u8, a.image, b.image)) return false;
     if (!a.flags.eql(b.flags) or a.alignment != b.alignment) return false;
     if (!std.meta.eql(a.anchor, b.anchor) or a.dock != b.dock) return false;
     if (!std.mem.eql(u8, a.tab, b.tab) or a.page != b.page or !samePages(a.pages, b.pages)) return false;

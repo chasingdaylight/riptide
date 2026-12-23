@@ -18,6 +18,7 @@ pub const call_stack = @import("call_stack.zig");
 pub const trap_net = @import("trap_net.zig");
 pub const lines = @import("lines.zig");
 pub const resolve = @import("resolve.zig");
+pub const exception_codes = @import("exception_codes.zig");
 
 pub const Handle = types.Handle;
 pub const MsgId = types.MsgId;
@@ -33,6 +34,7 @@ pub const TrapFlags = types.TrapFlags;
 pub const TrapNet = types.TrapNet;
 pub const EventKind = types.EventKind;
 pub const EventCause = types.EventCause;
+pub const ExceptionKind = types.ExceptionKind;
 pub const Event = types.Event;
 pub const Entity = entities.Entity;
 pub const Store = entities.Store;
@@ -43,4 +45,6 @@ test {
     _ = @import("_test/stack.zig");
     _ = @import("_test/paths.zig");
     _ = @import("_test/step.zig");
+    _ = @import("_test/exceptions.zig");
+    _ = @import("_test/symbols.zig");
 }

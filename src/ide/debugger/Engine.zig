@@ -17,6 +17,10 @@ pub const Options = struct {
     converter: []const []const u8,
     /// Where an RDI goes when the folder of its PDB cannot be written.
     rdis_dir: []const u8,
+    /// Where PDBs fetched from symbol servers go; none fetched when empty.
+    symbols_dir: []const u8 = "",
+    /// The user's symbol path and whether it downloads.
+    symbols: debug.info.symbols.Settings = .{},
     /// A job object (a `HANDLE`) that ends what it holds when closed: the
     /// debuggees and the converters go in it.
     job: ?*anyopaque = null,
@@ -36,11 +40,13 @@ pub fn start(gpa: Allocator, io: std.Io, opts: Options) StartError!Engine {
     const di = try DebugInfo.init(gpa, io, .{
         .converter = opts.converter,
         .rdis_dir = opts.rdis_dir,
+        .symbols_dir = opts.symbols_dir,
         .job = opts.job,
         .wake = opts.wake,
         .wake_ctx = opts.wake_ctx,
     });
     errdefer di.deinit();
+    if (di.symbols) |*s| try s.set(opts.symbols);
     const ctrl = try Ctrl.init(gpa, io, di, .{
         .debug_info_wait_us = opts.debug_info_wait_us,
         .wakeup_hook = opts.wake,

@@ -85,3 +85,9 @@ globals
 xterm
 pty
 Zycore
+
+MELPA
+winget
+WinHTTP
+minisign
+npm

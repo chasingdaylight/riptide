@@ -10,6 +10,7 @@ const rstd = @import("rstd");
 const Form = @import("../form/Form.zig");
 const Host = @import("Host.zig");
 const controls = @import("controls.zig");
+const images = @import("images.zig");
 const layout = @import("../form/layout.zig");
 const plans = @import("../designer/preview.zig");
 
@@ -44,8 +45,9 @@ const Open = struct {
 
 var open: ?*Open = null;
 
-/// Shows `form` in a new preview, owned by `owner`, closing the one open
-pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form: *const Form) Allocator.Error!void {
+/// Shows `form`, whose file is `form_path`, in a new preview, owned by
+/// `owner`, closing the one open
+pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form: *const Form, form_path: []const u8) Allocator.Error!void {
     close();
     const p = try gpa.create(Open);
     p.* = .{ .gpa = gpa, .arena = .init(gpa), .plan = undefined };
@@ -90,6 +92,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         const w = window.* orelse continue;
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
         controls.setRange(w, child.kind, child.range);
+        if (child.kind.info().shows_image) images.set(w, child.kind, "", child.image, try images.load(gpa, form_path, child.image, child.kind, child.width, child.height, dpi));
     }
     // a tab control's tabs
     for (p.plan.children, p.children) |child, window| {
@@ -120,9 +123,9 @@ pub fn close() void {
 }
 
 /// Takes the keys of a dialog for the preview's controls as the standard
-/// files do: Tab by the form's tab order or its rows' order, the arrows
-/// within a group by the rows' order, and the rest as the dialog manager
-/// does. Returns whether it took the message.
+/// files do: Tab and a label's & letter by the form's tab order or its rows'
+/// order, the arrows within a group by the rows' order, and the rest as the
+/// dialog manager does. Returns whether it took the message.
 pub fn dialogMessage(msg: *win32.MSG) bool {
     const p = open orelse return false;
     const hwnd = p.hwnd orelse return false;
@@ -132,6 +135,7 @@ pub fn dialogMessage(msg: *win32.MSG) bool {
         return true;
     }
     if (arrow(p, msg)) return true;
+    if (labelKey(p, msg)) return true;
     return win32.IsDialogMessageW(hwnd, msg) != 0;
 }
 
@@ -156,11 +160,33 @@ fn survey(p: *const Open, also: u32) ?usize {
 fn tab(p: *const Open, back: bool) void {
     const from = survey(p, bits(win32.WS_TABSTOP));
     const next = plans.nextTabStop(p.plan.tab_order, p.stops, from, back) orelse return;
-    const window = p.children[next] orelse return;
+    giveFocus(p, next);
+}
+
+// gives the focus to the child at `i`, a tab stop
+fn giveFocus(p: *const Open, i: usize) void {
+    const window = p.children[i] orelse return;
     _ = win32.SetFocus(window);
     // as a dialog selects the text of the edit control it tabs to
     const code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, 0, 0));
     if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(window, win32.EM_SETSEL, 0, -1);
+}
+
+// on a label's & letter, typed with Alt or where the control with the focus
+// takes no characters, moves the focus to the next tab stop after the label
+fn labelKey(p: *const Open, msg: *const win32.MSG) bool {
+    if (msg.message != win32.WM_SYSCHAR and msg.message != win32.WM_CHAR) return false;
+    if (msg.message == win32.WM_CHAR) {
+        const asked: isize = @bitCast(@intFromPtr(msg));
+        const code: usize = @bitCast(win32.SendMessageW(msg.hwnd, win32.WM_GETDLGCODE, msg.wParam, asked));
+        if (code & (win32.DLGC_WANTCHARS | win32.DLGC_WANTMESSAGE) != 0) return false;
+    }
+    _ = survey(p, 0);
+    const label = plans.labelWithLetter(p.plan.children, p.stops, @truncate(msg.wParam)) orelse return false;
+    _ = survey(p, bits(win32.WS_TABSTOP));
+    const next = plans.nextTabStop(p.plan.tab_order, p.stops, label, false) orelse return false;
+    giveFocus(p, next);
+    return true;
 }
 
 // on an arrow key in a control that does not take the arrows, moves the
@@ -327,6 +353,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_NOTIFY => {
             const header: *const win32.NMHDR = @ptrFromInt(@as(usize, @bitCast(lparam)));
             if (header.code == rstd.windows.commctrl.TCN_SELCHANGE) showPages(p);
+        },
+        // the pictures let go of their images before their windows go
+        win32.WM_DESTROY => for (p.plan.children, p.children) |child, window| {
+            if (child.kind.info().shows_image) if (window) |w| images.set(w, child.kind, child.image, child.image, null);
         },
         win32.WM_NCDESTROY => {
             open = null;

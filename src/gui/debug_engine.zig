@@ -1,6 +1,7 @@
 //! The debugger's engine as the window starts it (#250): its debuggees and
 //! converters in a job that ends them when it is closed, `riptide rdi` as
-//! its converter, and frames asked for from its threads.
+//! its converter, PDBs fetched into RIPTIDE's `symbols` folder as the
+//! user's settings say, and frames asked for from its threads.
 // cspell:ignore rdis
 
 const std = @import("std");
@@ -22,9 +23,13 @@ pub fn start(gpa: Allocator, arena: Allocator, io: std.Io, fr: *ide.Frame, job: 
         else => return fr.setStatus("The debugger is not there: the program's path is not known"),
     };
     const converter = try arena.dupe([]const u8, &.{ exe, "rdi" });
+    // beside the RDIs, in RIPTIDE's local folder
+    const symbols_dir = try std.Io.Dir.path.join(arena, &.{ std.Io.Dir.path.dirname(dir) orelse dir, "symbols" });
     fr.debugger.engine = ide.debugger.Engine.start(gpa, io, .{
         .converter = converter,
         .rdis_dir = dir,
+        .symbols_dir = symbols_dir,
+        .symbols = fr.symbols.value,
         .job = j.handle,
         .wake = wake,
     }) catch |err| switch (err) {

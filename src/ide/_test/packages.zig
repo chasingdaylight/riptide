@@ -1,0 +1,157 @@
+//! Tests: the Packages view on an index cached in a temporary folder, with
+//! downloads from files of the test's own: install, update and remove from
+//! its buttons; the `package_index` setting; an installed package's server
+//! for a project that names none, and the status bar's offer of one.
+
+const std = @import("std");
+const rstd = @import("rstd");
+const build_options = @import("build_options");
+const fake_files = @import("../../packages/_test/fake_files.zig");
+const frame_test = @import("frame.zig");
+const packages_view = @import("../packages_view.zig");
+const view_tabs = @import("../view_tabs.zig");
+const Packages = @import("../packages.zig").Packages;
+
+const testing = std.testing;
+const Io = std.Io;
+const Fixture = frame_test.Fixture;
+const Allocator = std.mem.Allocator;
+
+/// Steps until no package job runs, for five seconds at most.
+fn waitJob(f: *Fixture) !void {
+    for (0..500) |_| {
+        try f.step();
+        if (f.frame.packages.job == null) return;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.TestTimedOut;
+}
+
+/// Writes `text` as the cached index's manifest of zls at `version`.
+fn cache(io: Io, dir: Io.Dir, version: []const u8, text: []const u8) !void {
+    var buf: [128]u8 = undefined;
+    try dir.createDirPath(io, "local/index/packages/zls");
+    try dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&buf, "local/index/packages/zls/{s}.riptide_package", .{version}), .data = text });
+}
+
+test "ide packages: the view installs, updates and removes from the cached index" {
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const local = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
+
+    var archive: rstd.zip.Archive = .init(a);
+    try archive.add("zls.exe", "not a program");
+    const zip = try archive.finish();
+    const v2_url = "https://github.com/zigtools/zls/releases/download/0.17.2/zls-x86_64-windows.zip";
+    var files: fake_files.Files = .{ .urls = &.{ .{ fake_files.zls_url, zip }, .{ v2_url, zip } } };
+    try cache(io, tmp.dir, "0.17.1", try fake_files.fakeManifest(a, zip));
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    f.frame.packages.local = try Io.Dir.path.join(a, &.{ local, "local" });
+    f.frame.packages.fetcher = files.fetcher();
+    _ = try view_tabs.show(&f.frame, packages_view.name);
+    try f.step();
+    try f.step();
+    try testing.expectEqual(1, f.frame.packages.index.entries.len);
+    // a cached index is not fetched again on its own
+    try testing.expect(f.frame.packages.job == null);
+
+    try f.click(.left, "###install_package_zls");
+    try waitJob(&f);
+    try testing.expectEqualStrings("ZLS 0.17.1 installed", f.frame.status);
+    try testing.expectEqual(1, f.frame.packages.installed.len);
+    try testing.expect(std.mem.endsWith(u8, (try f.frame.packages.serverFor(a, .zig)) orelse return error.TestUnexpectedResult, "zls\\0.17.1\\zls.exe"));
+
+    // a newer version in the index: Update installs it in the old one's place
+    const v2 = try std.mem.replaceOwned(u8, a, try fake_files.fakeManifest(a, zip), "0.17.1", "0.17.2");
+    try cache(io, tmp.dir, "0.17.2", v2);
+    try f.frame.queue.push("refresh_packages", .{});
+    // no git and no GitHub archive for a file address: the refresh fails, the cache is read again
+    f.frame.packages.address = try testing.allocator.dupe(u8, "file:///nowhere");
+    try waitJob(&f);
+    try testing.expectEqual(2, f.frame.packages.index.entries.len);
+    try f.step();
+    // the narrow panel of the test window shows the Update button past its edge
+    try f.frame.queue.push("update_package", .{ .string = "zls" });
+    try waitJob(&f);
+    try testing.expectEqualStrings("ZLS 0.17.2 installed", f.frame.status);
+    try testing.expectEqual(1, f.frame.packages.installed.len);
+    try testing.expectEqualStrings("0.17.2", f.frame.packages.installed[0].manifest.version_text);
+
+    try f.click(.left, "###remove_package_zls");
+    try waitJob(&f);
+    try testing.expectEqualStrings("zls removed", f.frame.status);
+    try testing.expectEqual(0, f.frame.packages.installed.len);
+}
+
+test "ide packages: the package_index setting is read and written" {
+    var p: Packages = .init(testing.allocator);
+    defer p.deinit();
+    try testing.expectEqualStrings("https://github.com/chasingdaylight/riptide-pkgs", p.indexAddress());
+    const none = try p.write(testing.allocator);
+    defer testing.allocator.free(none);
+    try testing.expectEqualStrings("", none);
+    try p.read("package_index: \"https://github.com/someone/fork\"\n");
+    try testing.expectEqualStrings("https://github.com/someone/fork", p.indexAddress());
+    const text = try p.write(testing.allocator);
+    defer testing.allocator.free(text);
+    var back: Packages = .init(testing.allocator);
+    defer back.deinit();
+    try back.read(text);
+    try testing.expectEqualStrings(p.address, back.address);
+}
+
+test "ide packages: a project with no Zig server uses the installed package's, and is offered one" {
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const base = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const local = try Io.Dir.cwd().realPathFileAlloc(io, base, a);
+    try tmp.dir.createDirPath(io, "project");
+    try tmp.dir.writeFile(io, .{ .sub_path = "project/a.zig", .data = "const a = 1;\n" });
+    try cache(io, tmp.dir, "0.17.1", fake_files.zls);
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    f.frame.packages.local = try Io.Dir.path.join(a, &.{ local, "local" });
+    try f.frame.queue.push("open_project", .{ .string = try a.print("{s}/project", .{base}) });
+    try f.step();
+    try f.frame.openFile(try a.print("{s}/project/a.zig", .{base}));
+    try f.step();
+    try f.step();
+    // none installed: the status bar says the index has one
+    try testing.expect(f.frame.servers.get(.zig) == null);
+    try testing.expect(std.mem.find(u8, f.frame.status, "ZLS") != null);
+    // a Packages tab opened now is filtered to the language
+    const tab = try view_tabs.show(&f.frame, packages_view.name);
+    try f.step();
+    const st = try f.frame.panel_frame.states.get(packages_view.TabState, tab.id);
+    try testing.expectEqualStrings("zig", st.query_buf[0..st.query_len]);
+
+    // the fake server of the tests, as the installed package's program
+    const cwd = try std.process.currentPathAlloc(io, a);
+    const fake = try Io.Dir.cwd().readFileAlloc(io, try Io.Dir.path.resolveAlloc(a, &.{ cwd, build_options.fake_lsp_exe }), a, .unlimited);
+    try tmp.dir.createDirPath(io, "local/packages/zls/0.17.1");
+    try tmp.dir.writeFile(io, .{ .sub_path = "local/packages/zls/0.17.1/package.riptide_package", .data = fake_files.zls });
+    try tmp.dir.writeFile(io, .{ .sub_path = "local/packages/zls/0.17.1/zls.exe", .data = fake });
+    f.frame.packages.stale = true;
+    for (0..500) |_| {
+        try f.step();
+        if (f.frame.servers.get(.zig) != null) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    // stopped before the frame ends, as its program is to be deleted
+    try f.frame.servers.restart();
+}

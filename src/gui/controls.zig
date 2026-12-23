@@ -7,6 +7,7 @@ const std = @import("std");
 
 const Form = @import("../form/Form.zig");
 const Host = @import("Host.zig");
+const images = @import("images.zig");
 const kinds = @import("../form/kinds.zig");
 const win32 = @import("rstd").win32.everything;
 
@@ -20,6 +21,8 @@ pub const Child = struct {
     window: ?win32.HWND,
     /// A copy of the text it shows, allocated with the host's allocator
     text: []u8,
+    /// A picture's: a copy of the path of the image it shows, as `text`
+    image: []u8 = &.{},
     /// A tab control's: what its tabs show, hashed
     pages: u64 = 0,
     /// A progress bar's or slider's range and value, as a new window has them
@@ -118,9 +121,20 @@ fn hashPages(titles: []const []const u8) u64 {
     return hash | 1;
 }
 
+/// Lets go of the pictures' images, before the windows go
+pub fn release(h: *Host) void {
+    for (h.children.items) |child| {
+        const window = child.window orelse continue;
+        if (child.kind.info().shows_image) images.set(window, child.kind, child.image, child.image, null);
+    }
+}
+
 /// Frees the list once the windows are gone
 pub fn deinit(h: *Host) void {
-    for (h.children.items) |child| h.gpa.free(child.text);
+    for (h.children.items) |child| {
+        h.gpa.free(child.text);
+        h.gpa.free(child.image);
+    }
     h.children.deinit(h.gpa);
     h.children = .empty;
 }
@@ -150,9 +164,12 @@ fn take(h: *Host, control: *const Form.Control) ?Child {
     return null;
 }
 
-// the designer shows a hidden control all the same
+// the designer shows a hidden control all the same, and a picture without
+// an image as a frame (SS_ETCHEDFRAME)
 fn styleOf(control: *const Form.Control) u32 {
-    return kinds.style(control.kind, control.flags, control.alignment);
+    const s = kinds.style(control.kind, control.flags, control.alignment, control.image);
+    if (control.kind == .picture and control.image.len == 0) return (s & ~@as(u32, 0x1F)) | 0x12;
+    return s;
 }
 
 fn make(h: *Host, control: *const Form.Control) error{OutOfMemory}!Child {
@@ -169,13 +186,28 @@ fn make(h: *Host, control: *const Form.Control) error{OutOfMemory}!Child {
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(h.font), 1);
         _ = win32.SetWindowSubclass(w, passThrough, 1, 0);
     }
-    return .{ .id = control.id, .kind = control.kind, .style = styleOf(control), .window = window, .text = copy };
+    var child: Child = .{ .id = control.id, .kind = control.kind, .style = styleOf(control), .window = window, .text = copy };
+    try showImage(h, &child, control);
+    return child;
+}
+
+// gives a picture's or a button's window the image of its control, loaded
+// from its file
+fn showImage(h: *Host, child: *Child, control: *const Form.Control) error{OutOfMemory}!void {
+    if (!control.kind.info().shows_image) return;
+    const window = child.window orelse return;
+    const copy = try h.gpa.dupe(u8, control.image);
+    errdefer h.gpa.free(copy);
+    images.set(window, control.kind, child.image, control.image, try images.load(h.gpa, h.design.sourcePath(), control.image, control.kind, h.scale(control.width), h.scale(control.height), h.dpi));
+    h.gpa.free(child.image);
+    child.image = copy;
 }
 
 // moves the window to the control's place and gives it the control's text
 fn update(h: *Host, child: *Child, control: *const Form.Control) error{OutOfMemory}!void {
     const window = child.window orelse return;
     _ = win32.SetWindowPos(window, null, h.scale(control.x), h.scale(control.y), h.scale(control.width), h.scale(control.height), .{ .NOZORDER = 1, .NOACTIVATE = 1 });
+    if (!std.mem.eql(u8, child.image, control.image)) try showImage(h, child, control);
     if (std.mem.eql(u8, child.text, control.text)) return;
     const copy = try h.gpa.dupe(u8, control.text);
     errdefer h.gpa.free(copy);
@@ -205,8 +237,12 @@ fn stack(h: *Host, made: bool) error{OutOfMemory}!void {
 
 fn destroy(h: *Host, list: []const Child) void {
     for (list) |child| {
-        if (child.window) |w| _ = win32.DestroyWindow(w);
+        if (child.window) |w| {
+            if (child.kind.info().shows_image) images.set(w, child.kind, child.image, child.image, null);
+            _ = win32.DestroyWindow(w);
+        }
         h.gpa.free(child.text);
+        h.gpa.free(child.image);
     }
 }
 

@@ -72,6 +72,8 @@ static const RiptideInfo riptide_infos[] = {
     {WC_TABCONTROLW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     // it places itself along the bottom (see riptide_lay_out)
     {STATUSCLASSNAMEW, 0, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    // its image fills it (see riptide_set_images)
+    {L"STATIC", SS_REALSIZECONTROL, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
 };
 
 static int riptide_scale(int value, UINT dpi) {
@@ -79,6 +81,19 @@ static int riptide_scale(int value, UINT dpi) {
 }
 
 // The window styles of the control in `row`
+// Whether `path` names an icon: it ends in .ico, in any case
+static BOOL riptide_is_icon(const WCHAR *path) {
+    static const WCHAR ending[] = L".ico";
+    int n = path == NULL ? 0 : lstrlenW(path);
+    if (n < 4) return FALSE;
+    for (int i = 0; i < 4; i++) {
+        WCHAR c = path[n - 4 + i];
+        if (c >= L'A' && c <= L'Z') c = (WCHAR)(c - L'A' + L'a');
+        if (c != ending[i]) return FALSE;
+    }
+    return TRUE;
+}
+
 static DWORD riptide_style_of(const RiptideControl *row) {
     // overlapping controls are drawn in the order they are stacked
     DWORD style = WS_CHILD | WS_CLIPSIBLINGS | riptide_infos[row->kind].style;
@@ -104,6 +119,9 @@ static DWORD riptide_style_of(const RiptideControl *row) {
         break;
     case RIPTIDE_COMBOBOX:
         if (row->sorted) style |= CBS_SORT;
+        break;
+    case RIPTIDE_PICTURE:
+        style |= riptide_is_icon(row->image) ? SS_ICON : SS_BITMAP;
         break;
     default:
         break;
@@ -345,6 +363,55 @@ static void riptide_set_icons(RiptideForm *form, UINT dpi) {
     }
 }
 
+static void riptide_free_image(BOOL icon, HANDLE image) {
+    if (image == NULL) return;
+    if (icon) {
+        DestroyIcon((HICON)image);
+    } else {
+        DeleteObject((HGDIOBJ)image);
+    }
+}
+
+// The image of the resource `name` for the control `window` of `kind`
+static HANDLE riptide_load_image(HINSTANCE instance, const WCHAR *name, RiptideKind kind, HWND window, BOOL icon, UINT dpi) {
+    UINT type = icon ? IMAGE_ICON : IMAGE_BITMAP;
+    if (kind == RIPTIDE_PICTURE) {
+        RECT rect;
+        GetClientRect(window, &rect);
+        return LoadImageW(instance, name, type, rect.right, rect.bottom, 0);
+    }
+    if (icon) return LoadImageW(instance, name, type, GetSystemMetricsForDpi(SM_CXSMICON, dpi), GetSystemMetricsForDpi(SM_CYSMICON, dpi), 0);
+    HANDLE image = LoadImageW(instance, name, type, 0, 0, 0);
+    BITMAP bitmap;
+    if (image == NULL || dpi == 96 || GetObjectW(image, sizeof bitmap, &bitmap) == 0) return image;
+    return CopyImage(image, type, riptide_scale(bitmap.bmWidth, dpi), riptide_scale(bitmap.bmHeight, dpi), LR_COPYDELETEORG);
+}
+
+// Gives each picture and button the image its row names, from the program's
+// resources, and lets go of the one it had; none when its row names none or
+// its resource is missing, nor with `dpi` 0, as the window goes. A picture's
+// fills it; a button's icon is a small icon, its bitmap its own size scaled
+// to `dpi`, beside its text.
+static void riptide_set_images(RiptideForm *form, UINT dpi) {
+    if (form->hwnd == NULL) return;
+    HINSTANCE instance = (HINSTANCE)GetWindowLongPtrW(form->hwnd, GWLP_HINSTANCE);
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        HWND window = form->controls[i];
+        if ((row->kind != RIPTIDE_PICTURE && row->kind != RIPTIDE_BUTTON) || row->image == NULL || row->image[0] == 0 || window == NULL) continue;
+        BOOL icon = riptide_is_icon(row->image);
+        UINT type = icon ? IMAGE_ICON : IMAGE_BITMAP;
+        UINT set = row->kind == RIPTIDE_PICTURE ? STM_SETIMAGE : BM_SETIMAGE;
+        UINT get = row->kind == RIPTIDE_PICTURE ? STM_GETIMAGE : BM_GETIMAGE;
+        WCHAR name[RIPTIDE_MAX_TEXT];
+        HANDLE image = dpi != 0 && riptide_resource_name(row->image, name, RIPTIDE_MAX_TEXT) ? riptide_load_image(instance, name, row->kind, window, icon, dpi) : NULL;
+        riptide_free_image(icon, (HANDLE)SendMessageW(window, set, type, (LPARAM)image));
+        // a static control shows a copy of a bitmap with alpha, given back by
+        // the next STM_SETIMAGE; the original is ours to let go of
+        if (image != NULL && (HANDLE)SendMessageW(window, get, type, 0) != image) riptide_free_image(icon, image);
+    }
+}
+
 // Keeps the window no smaller than the form's minimum client area
 static void riptide_minimum(const RiptideForm *form, MINMAXINFO *info) {
     const RiptideFormDesc *desc = form->desc;
@@ -538,6 +605,13 @@ static BOOL riptide_usable(HWND window, DWORD also) {
     return (style & also) == also && (style & WS_VISIBLE) != 0 && (style & WS_DISABLED) == 0;
 }
 
+// Gives the focus to the tab stop `window`, and selects its text when it is an
+// edit control, as a dialog does
+static void riptide_focus_tab_stop(HWND window) {
+    SetFocus(window);
+    if ((SendMessageW(window, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL) != 0) SendMessageW(window, EM_SETSEL, 0, -1);
+}
+
 HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
     const int *order = form->desc->tab_count > 0 ? form->desc->tab_order : NULL;
     int n = order != NULL ? form->desc->tab_count : form->desc->count;
@@ -619,9 +693,45 @@ static BOOL riptide_tab(RiptideForm *form, const MSG *msg) {
     if (GetKeyState(VK_CONTROL) < 0) return FALSE;
     HWND next = riptide_next_tab_stop(form, GetFocus(), GetKeyState(VK_SHIFT) < 0);
     if (next == NULL) return TRUE;
-    SetFocus(next);
-    // as a dialog selects the text of the edit control it tabs to
-    if ((SendMessageW(next, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL) != 0) SendMessageW(next, EM_SETSEL, 0, -1);
+    riptide_focus_tab_stop(next);
+    return TRUE;
+}
+
+// Whether the first & letter of `text`, not one of &&, is `letter`, an ASCII
+// letter in either case
+static BOOL riptide_has_letter(const WCHAR *text, WCHAR letter) {
+    if (text == NULL) return FALSE;
+    for (int i = 0; text[i] != 0 && text[i + 1] != 0; i++) {
+        if (text[i] != L'&') continue;
+        if (text[i + 1] == L'&') {
+            i++;
+            continue;
+        }
+        return riptide_lower(text[i + 1]) == riptide_lower(letter);
+    }
+    return FALSE;
+}
+
+HWND riptide_mnemonic(const RiptideForm *form, WCHAR letter) {
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        HWND window = form->controls[i];
+        if (row->kind != RIPTIDE_LABEL || window == NULL || !riptide_has_letter(row->text, letter)) continue;
+        if (riptide_usable(window, 0)) return riptide_next_tab_stop(form, window, FALSE);
+    }
+    return NULL;
+}
+
+// On a label's & letter, typed with Alt or where the control with the focus
+// takes no characters, moves the focus as riptide_mnemonic says. Returns
+// whether it took the message.
+static BOOL riptide_label_key(RiptideForm *form, const MSG *msg) {
+    if (msg->message != WM_SYSCHAR && msg->message != WM_CHAR) return FALSE;
+    if (form->hwnd == NULL || (msg->hwnd != form->hwnd && !IsChild(form->hwnd, msg->hwnd))) return FALSE;
+    if (msg->message == WM_CHAR && (SendMessageW(msg->hwnd, WM_GETDLGCODE, msg->wParam, (LPARAM)msg) & (DLGC_WANTCHARS | DLGC_WANTMESSAGE)) != 0) return FALSE;
+    HWND next = riptide_mnemonic(form, (WCHAR)msg->wParam);
+    if (next == NULL) return FALSE;
+    riptide_focus_tab_stop(next);
     return TRUE;
 }
 
@@ -654,9 +764,9 @@ static BOOL riptide_may_close(RiptideForm *form) {
 }
 
 // Hands a message to the form it is for: a control's key handlers, a menu
-// item's shortcut, the Tab and arrow keys by the rows' order, which is not the
-// dialog manager's (the last row is on top), and the other keys of a dialog;
-// then to its window
+// item's shortcut, the Tab and arrow keys and a label's & letter by the rows'
+// order, which is not the dialog manager's (the last row is on top), and the
+// other keys of a dialog; then to its window
 static void riptide_dispatch(MSG *msg) {
     RiptideForm *form = riptide_form_of(msg->hwnd);
     if (form != NULL) {
@@ -664,6 +774,7 @@ static void riptide_dispatch(MSG *msg) {
         if (form->accel != NULL && TranslateAcceleratorW(form->hwnd, form->accel, msg)) return;
         if (riptide_tab(form, msg)) return;
         if (riptide_arrow(form, msg)) return;
+        if (riptide_label_key(form, msg)) return;
         if (IsDialogMessageW(form->hwnd, msg)) return;
     }
     TranslateMessage(msg);
@@ -696,6 +807,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         riptide_set_icons(form, GetDpiForWindow(hwnd));
         // a window made hidden has no WM_SIZE until it is shown
         riptide_lay_out(form);
+        riptide_set_images(form, GetDpiForWindow(hwnd));
         return 0;
     case WM_COMMAND: {
         // Escape in a modal form, as in a dialog box
@@ -726,6 +838,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_DPICHANGED:
         riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
         riptide_set_icons(form, LOWORD(wparam));
+        riptide_set_images(form, LOWORD(wparam));
         return 0;
     case WM_NOTIFY: {
         RiptideHandler handle = riptide_notified(form, (const NMHDR *)lparam);
@@ -752,6 +865,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         return 0;
     case WM_DESTROY:
         riptide_set_icons(form, 0);
+        riptide_set_images(form, 0);
         if (form->font != NULL) DeleteObject(form->font);
         form->font = NULL;
         if (form->accel != NULL) DestroyAcceleratorTable(form->accel);

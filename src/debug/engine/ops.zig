@@ -13,9 +13,11 @@ const types = @import("types.zig");
 const paths = @import("paths.zig");
 const next_event = @import("next_event.zig");
 const Ctrl = @import("Ctrl.zig");
+const output_pipe = @import("output_pipe.zig");
 
 const Allocator = std.mem.Allocator;
 const demon = rstd.demon;
+const kernel32 = rstd.win32.kernel32;
 const Msg = types.Msg;
 const Handle = types.Handle;
 const EventCause = types.EventCause;
@@ -24,8 +26,19 @@ const EventCause = types.EventCause;
 /// with the next run. The process ID, with the message's ID and entry
 /// points, waits under the root for the process to appear. A program that
 /// cannot be started is an error event with the message's ID, saying so as
-/// `dmn_ctrl_launch` does.
+/// `dmn_ctrl_launch` does. With `capture_output`, its standard output and
+/// error go into a pipe that a reader of its own turns into `output` events.
 pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    const pipe: ?output_pipe.Pipe = if (m.capture_output) output_pipe.Pipe.make() else null;
+    // the program has the write end; the read end is the reader's once it starts
+    defer if (pipe) |p| {
+        _ = kernel32.CloseHandle(p.write);
+    };
+    var reading = false;
+    defer if (pipe) |p| if (!reading) {
+        _ = kernel32.CloseHandle(p.read);
+    };
+    const out: ?*anyopaque = if (pipe) |p| p.write else null;
     const pid = c.dmn.launch(.{
         .cmd_line = m.cmd_line,
         .path = m.path,
@@ -34,6 +47,8 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         .debug_subprocesses = m.debug_subprocesses,
         .no_window = m.no_window,
         .job = m.job,
+        .stdout = out,
+        .stderr = out,
     }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
@@ -51,6 +66,10 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
             return;
         },
     };
+    if (pipe) |p| {
+        try output_pipe.start(c, p.read, m.msg_id);
+        reading = true;
+    }
     c.launch_or_attach_counter += 1;
     const store = c.storeWriteBegin();
     defer c.storeWriteEnd();

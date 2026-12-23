@@ -31,6 +31,7 @@ test {
     _ = @import("_test/menu_bar.zig");
     _ = @import("_test/focus_panel.zig");
     _ = @import("_test/user_file.zig");
+    _ = @import("_test/symbol_settings.zig");
     _ = @import("_test/themes.zig");
     _ = @import("_test/project_theme.zig");
     _ = @import("_test/tab_settings.zig");
@@ -68,6 +69,7 @@ test {
     _ = @import("_test/changes.zig");
     _ = @import("_test/cursors.zig");
     _ = @import("_test/git_view.zig");
+    _ = @import("_test/packages.zig");
     _ = @import("_test/terminal_view.zig");
     _ = @import("terminal/__root__.zig");
     _ = @import("debugger/__root__.zig");

@@ -4,6 +4,7 @@
 const std = @import("std");
 
 const Form = @import("../../form/Form.zig");
+const common = @import("common.zig");
 const files = @import("../files.zig");
 const read = @import("../read.zig");
 const resources = @import("../resources.zig");
@@ -43,7 +44,7 @@ test "resources: the forms' icons, each once, by their files from the script's f
     try testing.expectEqualStrings("app.ico", list[2].file);
     try testing.expectEqualStrings("forms/icons/main.ico", list[1].file);
     try testing.expectEqualStrings(
-        \\// The icons the forms name, written by RIPTIDE (`riptide resources`)
+        \\// The icons and images the forms name, written by RIPTIDE (`riptide resources`)
         \\// whenever a form is saved: it is written again, not edited.
         \\RIPTIDE_APP_ICO ICON "app.ico"
         \\RIPTIDE_ICONS_MAIN_ICO ICON "forms/icons/main.ico"
@@ -89,4 +90,65 @@ test "resources: the script takes in the forms of the project's folders but thos
     try testing.expect(!covers("C:\\p", "C:\\p\\.zig-cache\\tmp\\a.form.zig"));
     try testing.expect(!covers("C:\\p", "C:\\p\\zig-out\\a.form.zig"));
     try testing.expect(!covers("/p", "/q/a.form.zig"));
+}
+
+test "resources: a picture's image reads, is written in both languages, and goes into the script" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "p.form.zig", "p.form.c" }, [_][]const u8{ ".image = \"img/logo.bmp\"", ".image = L\"img/logo.bmp\"" }) |name, written| {
+        const where = try files.paths(a, name);
+        const source = try files.new(a, &where);
+        var form = source.form;
+        const picture: Form.Control = .{ .id = 1, .kind = .picture, .name = if (std.mem.endsWith(u8, name, ".c")) "P_LOGO" else "logo", .image = "img/logo.bmp", .width = 32, .height = 32 };
+        form.controls = &.{picture};
+        const with = try files.update(a, &source, &form);
+        try testing.expectEqualStrings("img/logo.bmp", with.form.controls[0].image);
+        try testing.expect(std.mem.find(u8, with.texts[0], written) != null);
+        var changed = with.form;
+        var row = changed.controls[0];
+        row.image = "";
+        changed.controls = &.{row};
+        const without = try files.update(a, &with, &changed);
+        try testing.expectEqualStrings("", without.form.controls[0].image);
+        try testing.expect(std.mem.find(u8, without.texts[0], ".image") == null);
+    }
+    // only a picture or a button shows an image, and only an .ico or a .bmp file
+    const button: Form.Control = .{ .kind = .button, .name = "b", .image = "a.ico", .width = 1, .height = 1 };
+    try testing.expect(Form.controlProblem(&button) == null);
+    const label: Form.Control = .{ .kind = .label, .name = "l", .image = "a.ico", .width = 1, .height = 1 };
+    try testing.expectEqualStrings("l", (Form.controlProblem(&label) orelse return error.TestUnexpectedResult).no_image);
+    const png: Form.Control = .{ .kind = .picture, .name = "p", .image = "a.png", .width = 1, .height = 1 };
+    try testing.expectEqualStrings("p", (Form.controlProblem(&png) orelse return error.TestUnexpectedResult).bad_image);
+
+    const form: Form = .{ .icon = "app.ico", .controls = &.{
+        .{ .kind = .picture, .name = "a", .image = "logo.bmp", .width = 1, .height = 1 },
+        .{ .kind = .picture, .name = "b", .image = "app.ico", .width = 1, .height = 1 },
+    } };
+    const got = try resources.collect(a, &.{.{ .dir = "", .form = &form }});
+    try testing.expectEqualStrings(
+        \\// The icons and images the forms name, written by RIPTIDE (`riptide resources`)
+        \\// whenever a form is saved: it is written again, not edited.
+        \\RIPTIDE_APP_ICO ICON "app.ico"
+        \\RIPTIDE_LOGO_BMP BITMAP "logo.bmp"
+        \\
+    , try resources.script(a, got.resources));
+}
+
+test "resources: the example's resources.rc is the one RIPTIDE writes of its forms" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var named: std.ArrayList(resources.Named) = .empty;
+    for ([_][]const u8{ "hello/clear.form.c", "hello/clear.form.zig", "hello/hello.form.c", "hello/hello.form.zig" }) |path| {
+        const source = try common.example(a, path);
+        const form = try a.create(Form);
+        form.* = source.form;
+        try named.append(a, .{ .dir = "", .form = form });
+    }
+    const got = try resources.collect(a, named.items);
+    var dir = try std.Io.Dir.cwd().openDir(testing.io, common.examples_dir, .{});
+    defer dir.close(testing.io);
+    const written = try dir.readFileAlloc(testing.io, "hello/resources.rc", a, .limited(1 << 16));
+    try testing.expectEqualStrings(written, try resources.script(a, got.resources));
 }

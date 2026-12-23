@@ -221,7 +221,7 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
             .condition = b.condition,
         });
     }
-    return .{ .targets = dbg.targets.items, .breakpoints = bps.items, .folder = p.root };
+    return .{ .targets = dbg.targets.items, .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters };
 }
 
 /// A frame's work, after the build's: the launch a build waited for, the
@@ -243,10 +243,15 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             .conversion_started => arena.print("Converting the debug info {s}", .{name}),
             .conversion_ended => arena.print("Converted the debug info {s}", .{name}),
             .conversion_failed => arena.print("The debug info {s} could not be had", .{name}),
+            .download_started => arena.print("Downloading the debug info {s}", .{name}),
+            .download_ended => arena.print("Downloaded the debug info {s}", .{name}),
+            .download_failed => arena.print("The debug info {s} could not be downloaded", .{name}),
         });
     };
     for (try d.poll(arena)) |ev| {
         if (try said(d, arena, ev)) |text| fr.setStatus(text);
+        // what the program writes, to the debugger or on its console (#329)
+        if (ev.kind == .debug_string or ev.kind == .output) try fr.output.write(ev.string);
         if (ev.kind == .stopped and ev.cause == .user_breakpoint) countHit(fr, ev.u64_code);
     }
     d.tick(try inputs(fr, arena)) catch |err| switch (err) {
@@ -264,7 +269,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         const pl = s.place orelse return;
         // a Disassembly tab with the focus keeps its panel (`prefer_disasm`)
         if (!d.prefer_disasm or !disasmFocused(fr)) try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ pl.file, pl.line }) });
-        if (!d.place_quiet) fr.setStatus(try arena.print("{s} at {s}:{d}", .{ stopWhy(d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));
+        if (!d.place_quiet) fr.setStatus(try arena.print("{s} at {s}:{d}", .{ try stopWhy(arena, d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));
         d.place_quiet = false;
     }
 }
@@ -299,20 +304,31 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
         .stopped => if (d.processes == 0 and (ev.cause == .finished or ev.cause == .@"error"))
             (if (d.launch_error.items.len != 0) d.launch_error.items else null)
         else
-            stopWhy(ev),
+            try stopWhy(arena, ev),
         .end_proc => try arena.print("The program exited with code {d}", .{ev.u64_code}),
         .@"error" => if (ev.msg_id != 0) ev.string else try arena.print("The debugger: {s}", .{ev.string}),
         else => null,
     };
 }
 
-/// Why the debuggees stopped, as the status bar says it.
-fn stopWhy(ev: ?engine.Event) []const u8 {
+/// Why the debuggees stopped, as the status bar says it; an exception as
+/// the reference explains it (`rd_stop_explanation_fstrs_from_ctrl_event`).
+fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
     const e = ev orelse return "Stopped";
     return switch (e.cause) {
         .user_breakpoint => "Stopped at a breakpoint",
         .entry_point => "Stopped at the entry point",
-        .interrupted_by_exception => "Stopped by an exception",
+        .interrupted_by_exception => switch (e.exception_kind) {
+            .memory_read => arena.print("Stopped by an exception: Access violation reading from address 0x{x}", .{e.vaddr_rng.min}),
+            .memory_write => arena.print("Stopped by an exception: Access violation writing to address 0x{x}", .{e.vaddr_rng.min}),
+            .memory_execute => arena.print("Stopped by an exception: Access violation executing at address 0x{x}", .{e.vaddr_rng.min}),
+            .cpp_throw => arena.print("Stopped by a C++ exception: 0x{x}", .{e.exception_code}),
+            .null => blk: {
+                const name = engine.exception_codes.display(e.exception_code);
+                if (name.len == 0) break :blk arena.print("Stopped by an exception: 0x{x}", .{e.exception_code});
+                break :blk arena.print("Stopped by an exception: 0x{x} ({s})", .{ e.exception_code, name });
+            },
+        },
         .interrupted_by_trap => "Stopped by a trap",
         .interrupted_by_halt => "Halted",
         .@"error" => "Stopped by an error",

@@ -11,7 +11,7 @@ const commctrl = rstd.windows.commctrl;
 const win32 = rstd.win32.everything;
 
 /// The kinds of control a form's table holds
-pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider, datepicker, listview, treeview, tabs, statusbar };
+pub const Kind = enum { label, button, checkbox, radio, groupbox, textbox, listbox, combobox, progressbar, slider, datepicker, listview, treeview, tabs, statusbar, picture };
 
 /// How a label lines up its text
 pub const Alignment = enum { left, center, right };
@@ -49,6 +49,10 @@ pub const CharacterHandler = *const fn (form: *Instance, character: u16) bool;
 pub const Control = struct {
     kind: Kind,
     text: []const u8 = "",
+    /// A picture's or a button's image, by the path of its .ico or .bmp file
+    /// relative to the form's file, which names its resource in the
+    /// project's resources.rc (see `resourceName`); empty for none
+    image: []const u8 = "",
     x: i32 = 0,
     y: i32 = 0,
     width: i32,
@@ -289,11 +293,39 @@ pub const Instance = struct {
         if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
         if (win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0) return false;
         const next = self.nextTabStop(win32.GetFocus(), win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0) orelse return true;
-        _ = win32.SetFocus(next);
-        // as a dialog selects the text of the edit control it tabs to
-        const code: usize = @bitCast(win32.SendMessageW(next, win32.WM_GETDLGCODE, 0, 0));
-        if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(next, win32.EM_SETSEL, 0, -1);
+        focusTabStop(next);
         return true;
+    }
+
+    /// On a label's `&` letter, typed with Alt or where the control with the
+    /// focus takes no characters, moves the focus as `mnemonic` says. Returns
+    /// whether it took the message.
+    fn labelKey(self: *Instance, msg: *const win32.MSG) bool {
+        if (msg.message != win32.WM_SYSCHAR and msg.message != win32.WM_CHAR) return false;
+        const form = self.hwnd orelse return false;
+        if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
+        if (msg.message == win32.WM_CHAR) {
+            const asked: isize = @bitCast(@intFromPtr(msg));
+            const code: usize = @bitCast(win32.SendMessageW(msg.hwnd, win32.WM_GETDLGCODE, msg.wParam, asked));
+            if (code & (win32.DLGC_WANTCHARS | win32.DLGC_WANTMESSAGE) != 0) return false;
+        }
+        const next = self.mnemonic(@truncate(msg.wParam)) orelse return false;
+        focusTabStop(next);
+        return true;
+    }
+
+    /// The control a label's `&` letter `letter` takes the focus to: the
+    /// next tab stop after the first visible, enabled label with that
+    /// letter, by the form's tab order or the rows' order, as a dialog's
+    /// label gives it to the next control in the dialog's own order; null
+    /// for none
+    pub fn mnemonic(self: *const Instance, letter: u16) ?win32.HWND {
+        for (self.desc.controls, 0..) |*row, i| {
+            if (row.kind != .label or !hasLetter(row.text, letter)) continue;
+            const window = self.controlAt(i) orelse continue;
+            if (usable(window, 0)) return self.nextTabStop(window, false);
+        }
+        return null;
     }
 
     /// On an arrow key in a control that does not take the arrows, moves the
@@ -467,6 +499,8 @@ fn info(kind: Kind) Info {
         .tabs => .{ .class = win32.WC_TABCONTROLW, .style = tabstop },
         // it places itself along the bottom (see `layOut`)
         .statusbar => .{ .class = win32.STATUSCLASSNAME, .style = 0 },
+        // its image fills it (see `setImages`)
+        .picture => .{ .class = "STATIC", .style = bits(win32.SS_REALSIZECONTROL) },
     };
 }
 
@@ -499,6 +533,7 @@ fn styleOf(row: *const Control) u32 {
         .combobox => if (row.sorted) {
             style |= bits(win32.CBS_SORT);
         },
+        .picture => style |= if (isIcon(row.image)) bits(win32.SS_ICON) else bits(win32.SS_BITMAP),
         else => {},
     }
     return style;
@@ -509,6 +544,33 @@ fn styleOf(row: *const Control) u32 {
 fn usable(window: win32.HWND, also: u32) bool {
     const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
     return style & also == also and style & bits(win32.WS_VISIBLE) != 0 and style & bits(win32.WS_DISABLED) == 0;
+}
+
+/// Gives the focus to the tab stop `window`, and selects its text when it
+/// is an edit control, as a dialog does
+fn focusTabStop(window: win32.HWND) void {
+    _ = win32.SetFocus(window);
+    const code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, 0, 0));
+    if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(window, win32.EM_SETSEL, 0, -1);
+}
+
+/// Whether the first `&` letter of `text`, not one of `&&`, is `letter`,
+/// an ASCII letter in either case
+fn hasLetter(text: []const u8, letter: u16) bool {
+    var i: usize = 0;
+    while (i + 1 < text.len) : (i += 1) {
+        if (text[i] != '&') continue;
+        if (text[i + 1] == '&') {
+            i += 1;
+            continue;
+        }
+        const len = std.unicode.utf8ByteSequenceLength(text[i + 1]) catch return false;
+        if (i + 1 + len > text.len) return false;
+        const c = std.unicode.utf8Decode(text[i + 1 ..][0..len]) catch return false;
+        if (c < 0x80 and letter < 0x80) return std.ascii.toLower(@intCast(c)) == std.ascii.toLower(@intCast(letter));
+        return c == letter;
+    }
+    return false;
 }
 
 /// The place in the table of the button Enter presses, if a row says one
@@ -645,6 +707,57 @@ fn setIcons(form: *const Instance, dpi: u32) void {
         const old = win32.SendMessageW(hwnd, win32.WM_SETICON, s.which, @bitCast(@intFromPtr(icon)));
         if (old != 0) _ = win32.DestroyIcon(@ptrFromInt(@as(usize, @bitCast(old))));
     }
+}
+
+fn isIcon(path: []const u8) bool {
+    return std.ascii.endsWithIgnoreCase(path, ".ico");
+}
+
+/// Gives each picture and button the image its row names, from the
+/// program's resources, and lets go of the one it had; none when its row
+/// names none or its resource is missing, nor with `dpi` 0, as the window
+/// goes. A picture's fills it; a button's icon is a small icon, its bitmap
+/// its own size scaled to `dpi`, beside its text.
+fn setImages(form: *const Instance, dpi: u32) void {
+    const hwnd = form.hwnd orelse return;
+    const instance: ?win32.HINSTANCE = @ptrFromInt(@as(usize, @bitCast(win32.GetWindowLongPtrW(hwnd, win32.GWLP_HINSTANCE))));
+    for (form.desc.controls, form.controls[0..form.desc.controls.len]) |*row, window| {
+        if (row.image.len == 0 or (row.kind != .picture and row.kind != .button)) continue;
+        const w = window orelse continue;
+        const icon = isIcon(row.image);
+        const kind = if (icon) win32.IMAGE_ICON else win32.IMAGE_BITMAP;
+        var buf: [max_text:0]u16 = undefined;
+        const image = if (dpi == 0) null else if (resourceName(&buf, row.image)) |name| loadImage(instance, name, row.kind, w, icon, dpi) else |_| null;
+        const set: u32, const get: u32 = if (row.kind == .picture) .{ win32.STM_SETIMAGE, win32.STM_GETIMAGE } else .{ win32.BM_SETIMAGE, win32.BM_GETIMAGE };
+        const old = win32.SendMessageW(w, set, @backingInt(kind), @bitCast(@intFromPtr(image)));
+        freeImage(icon, @ptrFromInt(@as(usize, @bitCast(old))));
+        // a static control shows a copy of a bitmap with alpha, given back
+        // by the next STM_SETIMAGE; the original is ours to let go of
+        const shown = win32.SendMessageW(w, get, @backingInt(kind), 0);
+        if (image != null and @as(usize, @bitCast(shown)) != @intFromPtr(image)) freeImage(icon, image);
+    }
+}
+
+/// The image of the resource `name` for the control `window` of `kind`
+fn loadImage(instance: ?win32.HINSTANCE, name: [:0]const u16, kind: Kind, window: win32.HWND, icon: bool, dpi: u32) ?win32.HANDLE {
+    const image_type = if (icon) win32.IMAGE_ICON else win32.IMAGE_BITMAP;
+    if (kind == .picture) {
+        var rect: win32.RECT = undefined;
+        _ = win32.GetClientRect(window, &rect);
+        return win32.LoadImageW(instance, name.ptr, image_type, rect.right, rect.bottom, .{});
+    }
+    if (icon) return win32.LoadImageW(instance, name.ptr, image_type, win32.GetSystemMetricsForDpi(win32.SM_CXSMICON, dpi), win32.GetSystemMetricsForDpi(win32.SM_CYSMICON, dpi), .{});
+    const image = win32.LoadImageW(instance, name.ptr, image_type, 0, 0, .{}) orelse return null;
+    var bitmap: win32.BITMAP = undefined;
+    if (dpi == 96 or win32.GetObjectW(@ptrCast(image), @sizeOf(win32.BITMAP), &bitmap) == 0) return image;
+    return win32.CopyImage(image, image_type, scale(bitmap.bmWidth, dpi), scale(bitmap.bmHeight, dpi), win32.LR_COPYDELETEORG);
+}
+
+fn freeImage(icon: bool, image: ?win32.HANDLE) void {
+    const handle = image orelse return;
+    if (icon) {
+        _ = win32.DestroyIcon(@ptrCast(handle));
+    } else _ = win32.DeleteObject(@ptrCast(handle));
 }
 
 /// Follows a change of the window's DPI: makes the font again, places the
@@ -930,15 +1043,16 @@ fn slid(form: *const Instance, lparam: win32.LPARAM, code: u16) ?Handler {
 }
 
 /// Hands a message to the form it is for: a control's key handlers, a menu
-/// item's shortcut, the Tab and arrow keys by the rows' order, which is not
-/// the dialog manager's (the last row is on top), and the other keys of a
-/// dialog; then to its window
+/// item's shortcut, the Tab and arrow keys and a label's & letter by the
+/// rows' order, which is not the dialog manager's (the last row is on top),
+/// and the other keys of a dialog; then to its window
 fn dispatch(msg: *win32.MSG) void {
     if (formOf(msg.hwnd)) |form| {
         if (form.keyed(msg)) return;
         if (form.accel != null and win32.TranslateAcceleratorW(form.hwnd, form.accel, msg) != 0) return;
         if (form.tab(msg)) return;
         if (form.arrow(msg)) return;
+        if (form.labelKey(msg)) return;
         if (win32.IsDialogMessageW(form.hwnd, msg) != 0) return;
     }
     _ = win32.TranslateMessage(msg);
@@ -976,6 +1090,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             setIcons(form, win32.GetDpiForWindow(hwnd));
             // a window made hidden has no WM_SIZE until it is shown
             layOut(form);
+            setImages(form, win32.GetDpiForWindow(hwnd));
             return 0;
         },
         win32.WM_COMMAND => {
@@ -1007,6 +1122,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_DPICHANGED => {
             rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
             setIcons(form, @as(u16, @truncate(wparam)));
+            setImages(form, @as(u16, @truncate(wparam)));
             return 0;
         },
         win32.WM_NOTIFY => if (notified(form, lparam)) |handle| {
@@ -1029,6 +1145,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         win32.WM_DESTROY => {
             setIcons(form, 0);
+            setImages(form, 0);
             if (form.font) |font| _ = win32.DeleteObject(font);
             form.font = null;
             if (form.accel) |accel| _ = win32.DestroyAcceleratorTable(accel);

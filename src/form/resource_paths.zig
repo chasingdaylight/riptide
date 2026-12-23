@@ -47,3 +47,9 @@ pub fn name(arena: Allocator, path: []const u8) Allocator.Error![]u8 {
     }
     return out.items;
 }
+
+/// Whether `path` can name an image: an icon or a bitmap (`isPath`)
+pub fn isImage(path: []const u8) bool {
+    const kind = kindOf(path) orelse return false;
+    return isPath(path, kind);
+}

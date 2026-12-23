@@ -19,6 +19,8 @@ pub const Child = struct {
     kind: kinds.Kind,
     class: []const u8,
     text: []const u8,
+    /// A picture's image, by its path relative to the form's file
+    image: []const u8,
     style: u32,
     ex_style: u32,
     x: i32,
@@ -60,13 +62,14 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
     const children = try arena.alloc(Child, form.controls.len);
     for (form.controls, children, 0..) |*control, *child, i| {
         const info = control.kind.info();
-        var style = ws_child | kinds.style(control.kind, control.flags, control.alignment);
+        var style = ws_child | kinds.style(control.kind, control.flags, control.alignment, control.image);
         const hidden = control.flags.contains(.hidden);
         if (!hidden and onFirstPages(form, i)) style |= ws_visible;
         child.* = .{
             .kind = control.kind,
             .class = info.class,
             .text = control.text,
+            .image = control.image,
             .style = style,
             .ex_style = info.ex_style,
             .x = geometry.scale(control.x, dpi),
@@ -178,4 +181,33 @@ pub fn nextGroupItem(usable: []const bool, groups: []const bool, from: ?usize, b
         if (usable[k]) return k;
     }
     return null;
+}
+
+/// The first label among `children` that `usable` marks as visible and
+/// enabled whose `&` letter is `letter`, an ASCII letter in either case;
+/// Tab from it is where the letter takes the focus. The standard files'
+/// `mnemonic`.
+pub fn labelWithLetter(children: []const Child, usable: []const bool, letter: u16) ?usize {
+    for (children, usable, 0..) |child, ok, i| {
+        if (child.kind == .label and ok and hasLetter(child.text, letter)) return i;
+    }
+    return null;
+}
+
+// whether the first `&` letter of `text`, not one of `&&`, is `letter`
+fn hasLetter(text: []const u8, letter: u16) bool {
+    var i: usize = 0;
+    while (i + 1 < text.len) : (i += 1) {
+        if (text[i] != '&') continue;
+        if (text[i + 1] == '&') {
+            i += 1;
+            continue;
+        }
+        const len = std.unicode.utf8ByteSequenceLength(text[i + 1]) catch return false;
+        if (i + 1 + len > text.len) return false;
+        const c = std.unicode.utf8Decode(text[i + 1 ..][0..len]) catch return false;
+        if (c < 0x80 and letter < 0x80) return std.ascii.toLower(@intCast(c)) == std.ascii.toLower(@intCast(letter));
+        return c == letter;
+    }
+    return false;
 }

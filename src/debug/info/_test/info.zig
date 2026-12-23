@@ -1,125 +1,20 @@
 //! The debug-info cache on the C test program's PDB (never run), converted
-//! by the converter `zig build test` builds (`debug/_test/converter.zig`),
-//! started without a window in a job that a watchdog ends after
-//! `deadline_ms` and that ends it when closed.
+//! by the converter `zig build test` builds (`harness.zig`).
 // cspell:ignore rdis voff
 
 const std = @import("std");
 const rstd = @import("rstd");
-const bins = @import("rstd_test_bins");
-const build_options = @import("build_options");
 const info = @import("../__root__.zig");
+const harness = @import("harness.zig");
 
 const testing = std.testing;
 const Io = std.Io;
-const DebugInfo = info.DebugInfo;
 const Key = info.Key;
 const artifact = rstd.artifact;
-const job = rstd.windows.job;
-const kernel32 = rstd.win32.kernel32;
-
-/// How long a test may wait for its conversions.
-const deadline_ms = 60_000;
-
-const Harness = struct {
-    arena_state: std.heap.ArenaAllocator,
-    tmp: testing.TmpDir,
-    dir: []const u8,
-    job: job.Job,
-    stop: rstd.win32.foundation.HANDLE,
-    watchdog: std.Thread,
-    timed_out: std.atomic.Value(bool) = .init(false),
-    di: *DebugInfo,
-
-    fn init(h: *Harness) !void {
-        h.arena_state = .init(testing.allocator);
-        errdefer h.arena_state.deinit();
-        h.tmp = testing.tmpDir(.{});
-        errdefer h.tmp.cleanup();
-        h.dir = try h.arena().print(".zig-cache/tmp/{s}", .{h.tmp.sub_path});
-        h.job = try .create();
-        errdefer h.job.close();
-        h.stop = kernel32.CreateEventW(null, 1, 0, null) orelse return error.NoEvent;
-        errdefer _ = kernel32.CloseHandle(h.stop);
-        h.timed_out = .init(false);
-        h.watchdog = try std.Thread.spawn(.{}, watch, .{h});
-        errdefer h.endWatchdog();
-        h.di = try h.newCache();
-    }
-
-    fn newCache(h: *Harness) !*DebugInfo {
-        return DebugInfo.init(testing.allocator, testing.io, .{
-            .converter = &.{build_options.converter_exe},
-            .rdis_dir = try h.path("rdis"),
-            .job = h.job.handle,
-            .cpu_count = 4,
-        });
-    }
-
-    fn watch(h: *Harness) void {
-        if (kernel32.WaitForSingleObject(h.stop, deadline_ms) == .WAIT_TIMEOUT) {
-            h.timed_out.store(true, .release);
-            h.job.terminate(0xdead);
-        }
-    }
-
-    fn endWatchdog(h: *Harness) void {
-        _ = kernel32.SetEvent(h.stop);
-        h.watchdog.join();
-    }
-
-    fn deinit(h: *Harness) void {
-        h.di.deinit();
-        h.endWatchdog();
-        h.job.terminate(1);
-        h.job.close();
-        _ = kernel32.CloseHandle(h.stop);
-        h.tmp.cleanup();
-        h.arena_state.deinit();
-    }
-
-    fn arena(h: *Harness) std.mem.Allocator {
-        return h.arena_state.allocator();
-    }
-
-    fn path(h: *Harness, name: []const u8) ![]const u8 {
-        return Io.Dir.path.join(h.arena(), &.{ h.dir, name });
-    }
-
-    /// The C program's PDB written as `name`; its path and time stamp.
-    fn writePdb(h: *Harness, name: []const u8) !struct { path: []const u8, timestamp: u64 } {
-        try h.tmp.dir.writeFile(testing.io, .{ .sub_path = name, .data = bins.prog_c_pdb });
-        const p = try h.path(name);
-        return .{ .path = p, .timestamp = try mtime(p) };
-    }
-
-    /// The RDI of `key`, waited for until the deadline.
-    fn load(h: *Harness, access: *artifact.Access, key: Key) !*const rstd.rdi.Parsed {
-        const got = try h.di.rdiFromKey(access, key, true, h.di.nowUs() + deadline_ms * 1000);
-        if (h.timed_out.load(.acquire)) std.debug.print("info test: the watchdog ended the conversion after {d} ms\n", .{deadline_ms});
-        return got orelse error.NotLoaded;
-    }
-
-    /// How many events of `kind` came since the last call.
-    fn count(h: *Harness, events: []const info.Event, kind: info.EventKind) usize {
-        _ = h;
-        var n: usize = 0;
-        for (events) |e| {
-            if (e.kind == kind) n += 1;
-        }
-        return n;
-    }
-};
-
-fn mtime(path: []const u8) !u64 {
-    const st = try Io.Dir.cwd().statFile(testing.io, path, .{});
-    return info.timestampOf(st.mtime);
-}
-
-fn expectMain(p: *const rstd.rdi.Parsed) !void {
-    const main = p.procedureFromName("main");
-    try testing.expect(p.firstVoffFromProcedure(main) != 0);
-}
+const Harness = harness.Harness;
+const mtime = harness.mtime;
+const expectMain = harness.expectMain;
+const deadline_ms = harness.deadline_ms;
 
 test "info: a PDB is converted once, loaded, and loaded again without converting" {
     var h: Harness = undefined;
@@ -144,7 +39,7 @@ test "info: a PDB is converted once, loaded, and loaded again without converting
 
     // a fresh cache finds the RDI beside the PDB up to date
     h.di.deinit();
-    h.di = try h.newCache();
+    h.di = try h.newCache("");
     const again = try h.di.keyFromPathTimestamp(pdb.path, pdb.timestamp);
     try testing.expect(again.eql(key));
     try h.di.open(again);
