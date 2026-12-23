@@ -5,7 +5,7 @@
 //! serves the real one under that name. Nothing is downloaded from
 //! elsewhere: the system's modules are asked of the same server, which
 //! has none of them.
-// cspell:ignore debuggee
+// cspell:ignore debuggee vaddr
 
 const std = @import("std");
 const engine = @import("../__root__.zig");

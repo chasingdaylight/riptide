@@ -64,8 +64,8 @@ pub const Server = struct {
     }
 
     fn answer(s: *Server, stream: net.Stream) !void {
-        var rbuf: [4096]u8 = undefined;
-        var reader = stream.reader(io, &rbuf);
+        var read_buf: [4096]u8 = undefined;
+        var reader = stream.reader(io, &read_buf);
         const line = try reader.interface.takeDelimiterExclusive('\n');
         var parts = std.mem.splitScalar(u8, line, ' ');
         _ = parts.next();
@@ -80,8 +80,8 @@ pub const Server = struct {
             const h = try reader.interface.takeDelimiterInclusive('\n');
             if (std.mem.trim(u8, h, "\r\n").len == 0) break;
         }
-        var wbuf: [4096]u8 = undefined;
-        var writer = stream.writer(io, &wbuf);
+        var write_buf: [4096]u8 = undefined;
+        var writer = stream.writer(io, &write_buf);
         const w = &writer.interface;
         if (matches(s.path, path)) {
             try w.print("HTTP/1.1 200 OK\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{s.body.len});
