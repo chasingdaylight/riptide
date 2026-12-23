@@ -101,6 +101,13 @@ fn isIdent(text: []const u8, t: Token, s: []const u8) bool {
 /// expressions from token `first`, with binary operators of precedence up
 /// to `max_prec`; `last_token` is the index after them.
 pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token, first: usize, max_prec: i64, max_chain: u64) core.Error!Parse {
+    return parseTokens(c, a, text, tokens, first, max_prec, max_chain, true);
+}
+
+/// `fromTokens`, with `qualifiers` false in a ternary's middle part
+/// outside brackets, so that `a ? b : c` takes no `b :` qualifier
+/// (emanspeaks, #315; the reference takes one there).
+fn parseTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token, first: usize, max_prec: i64, max_chain: u64, qualifiers: bool) core.Error!Parse {
     var it = first;
     const it_opl = tokens.len;
     var result: Parse = .{ .tokens = tokens };
@@ -124,6 +131,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
         var atom_is_maybe_cast = false;
         var done = false;
         atoms: while (!done and it < it_opl) {
+            var got_prefix = false;
             {
                 const t = token.at(tokens, it);
                 const ts = token.str(text, t);
@@ -169,6 +177,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                 if (prec != 0) {
                     try prefixes.append(a, .{ .kind = kind, .range = t.range, .cast_type_expr = cast_expr });
                     it += 1;
+                    got_prefix = true;
                 }
             }
 
@@ -181,7 +190,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                 var qualifier: []const u8 = "";
                 {
                     var chain_range: core.Range = .{};
-                    while (true) {
+                    while (qualifiers) {
                         const t = token.at(tokens, it);
                         var is_qualifier = false;
                         if (t.kind == .identifier or t.kind == .string_literal) {
@@ -341,7 +350,9 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                     try prefixes.append(a, .{ .kind = .cast, .range = maybe_cast.range, .cast_type_expr = maybe_cast });
                 }
             }
-            done = !atom_is_maybe_cast or atom == nil;
+            // a prefix operator with no atom yet: more may follow (`**pp`;
+            // emanspeaks, #315: the reference stops after one)
+            done = (!atom_is_maybe_cast or atom == nil) and !(atom == nil and got_prefix);
         }
 
         // postfix operators
@@ -412,7 +423,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
             }
             if (isIdent(text, t, "as")) {
                 it += 1;
-                var type_parse = try fromTokens(c, a, text, tokens, it, max_precedence, 1);
+                var type_parse = try parseTokens(c, a, text, tokens, it, max_precedence, 1, qualifiers);
                 result.msgs.concatInPlace(&type_parse.msgs);
                 it = type_parse.last_token;
                 if (type_parse.expr == nil) {
@@ -433,9 +444,13 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
             atom.string = "int";
         }
 
-        // the prefix operators applied, innermost last
+        // the prefix operators applied, the last innermost (#315; the
+        // reference applies the first innermost)
         if (atom != nil) {
-            for (prefixes.items) |p| {
+            var i = prefixes.items.len;
+            while (i > 0) {
+                i -= 1;
+                const p = prefixes.items[i];
                 const rhs = atom;
                 atom = try expr_.push(a, p.kind, p.range);
                 if (p.kind == .cast) expr_.pushChild(atom, p.cast_type_expr);
@@ -463,7 +478,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                     }
                 }
                 if (bin_prec != 0 and bin_prec <= max_prec) {
-                    var rhs_parse = try fromTokens(c, a, text, tokens, it + 1, bin_prec - 1, 1);
+                    var rhs_parse = try parseTokens(c, a, text, tokens, it + 1, bin_prec - 1, 1, qualifiers);
                     result.msgs.concatInPlace(&rhs_parse.msgs);
                     it = rhs_parse.last_token;
                     if (rhs_parse.expr == nil and bin_kind == .mul) {
@@ -483,7 +498,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
             }
             if (isSym(text, t, "?") and 13 <= max_prec) {
                 it += 1;
-                var mid = try fromTokens(c, a, text, tokens, it, max_precedence, 1);
+                var mid = try parseTokens(c, a, text, tokens, it, max_precedence, 1, false);
                 it = mid.last_token;
                 result.msgs.concatInPlace(&mid.msgs);
                 if (mid.expr == nil) try result.msgs.pushPrint(a, .malformed_input, t.range, "Expected expression after `?`.", .{});
@@ -497,7 +512,7 @@ pub fn fromTokens(c: *Ctx, a: Allocator, text: []const u8, tokens: []const Token
                     colon = colon_maybe;
                     it += 1;
                 }
-                var rhs = try fromTokens(c, a, text, tokens, it, max_precedence, 1);
+                var rhs = try parseTokens(c, a, text, tokens, it, max_precedence, 1, qualifiers);
                 if (got_colon) {
                     it = rhs.last_token;
                     result.msgs.concatInPlace(&rhs.msgs);
