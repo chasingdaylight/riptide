@@ -17,10 +17,9 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         while (server.takeEdit()) |asked| {
             var e = asked;
             defer e.deinit();
-            const made = try navigate.applyEdit(fr, arena, e.edits, "language server's command");
+            const made = try navigate.applyEdit(fr, arena, e.edits);
             // no edits at all are made by doing nothing
-            const applied = if (made) |n| n != 0 or e.edits.len == 0 else false;
-            try server.answerEdit(e.id, applied, if (made == null) "a form has changes not saved" else "the edits changed nothing");
+            try server.answerEdit(e.id, made != 0 or e.edits.len == 0, "the edits changed nothing");
         }
     }
 }

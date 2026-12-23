@@ -6,6 +6,7 @@ const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 const menu_editing = @import("../menu_editing.zig");
 const menu_properties = @import("../menu_properties.zig");
+const Tied = @import("tied.zig").Tied;
 
 const testing = std.testing;
 const Item = Form.menus.Item;
@@ -91,29 +92,31 @@ test "menu: in and out" {
 }
 
 test "menu: the properties set an item's fields and the buttons change it, each undone as one" {
-    var session: Session = try .init(testing.allocator, &.{});
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(testing.allocator, .zig, &.{});
+    defer tied.deinit();
+    const session = &tied.session;
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var done = try menu_properties.apply(&session, null, .item);
+    var done = try menu_properties.apply(session, null, .item);
     try testing.expectEqual(0, done.index);
-    try testing.expectEqual(null, try menu_properties.set(a, &session, 0, .text, "File"));
-    try testing.expectEqual(null, try menu_properties.set(a, &session, 0, .letter, "f"));
+    try testing.expectEqual(null, try menu_properties.set(a, session, 0, .text, "File"));
+    try testing.expectEqual(null, try menu_properties.set(a, session, 0, .letter, "f"));
     try testing.expectEqual('f', session.form.menu[0].letter);
-    try testing.expect(try menu_properties.set(a, &session, 0, .letter, "x") != null);
-    done = try menu_properties.apply(&session, 0, .sub_item);
+    try testing.expect(try menu_properties.set(a, session, 0, .letter, "x") != null);
+    done = try menu_properties.apply(session, 0, .sub_item);
     try testing.expectEqual(1, done.index);
-    try testing.expectEqual(null, try menu_properties.set(a, &session, 1, .click, "quit"));
-    try testing.expect(try menu_properties.set(a, &session, 1, .click, "not a name") != null);
+    try testing.expectEqual(null, try menu_properties.set(a, session, 1, .click, "quit"));
+    try testing.expect(try menu_properties.set(a, session, 1, .click, "not a name") != null);
     // an item that opens a submenu shows no handler
-    try testing.expect(!menu_properties.shown(&session, 0, .click));
-    try testing.expect(menu_properties.shown(&session, 1, .click));
+    try testing.expect(!menu_properties.shown(session, 0, .click));
+    try testing.expect(menu_properties.shown(session, 1, .click));
     // a text without the letter drops it
-    try testing.expectEqual(null, try menu_properties.set(a, &session, 0, .text, "Main"));
+    try testing.expectEqual(null, try menu_properties.set(a, session, 0, .text, "Main"));
     try testing.expectEqual(0, session.form.menu[0].letter);
     try expectOutline("0Main 1Item ", session.form.menu);
-    done = try menu_properties.apply(&session, 1, .up);
+    done = try menu_properties.apply(session, 1, .up);
     try testing.expect(done.why != null);
     try testing.expect(try session.undo());
     try testing.expectEqualStrings("File", session.form.menu[0].text);
@@ -123,23 +126,25 @@ test "menu: the properties set an item's fields and the buttons change it, each 
 }
 
 test "menu: the shortcut is set by its text, and no two items share one" {
-    var session: Session = try .init(testing.allocator, &.{});
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(testing.allocator, .zig, &.{});
+    defer tied.deinit();
+    const session = &tied.session;
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    _ = try menu_properties.apply(&session, null, .item);
-    _ = try menu_properties.apply(&session, 0, .item);
-    try testing.expectEqual(null, try menu_properties.set(a, &session, 0, .shortcut, "ctrl+o"));
+    _ = try menu_properties.apply(session, null, .item);
+    _ = try menu_properties.apply(session, 0, .item);
+    try testing.expectEqual(null, try menu_properties.set(a, session, 0, .shortcut, "ctrl+o"));
     try testing.expect(session.form.menu[0].shortcut.eql(.{ .key = .o, .ctrl = true }));
-    try testing.expectEqualStrings("Ctrl+O", try menu_properties.value(a, &session, 0, .shortcut));
+    try testing.expectEqualStrings("Ctrl+O", try menu_properties.value(a, session, 0, .shortcut));
     try testing.expectEqualStrings("Item    Ctrl+O", try menu_properties.rowText(a, &session.form.menu[0]));
-    try testing.expect(try menu_properties.set(a, &session, 1, .shortcut, "Ctrl+O") != null);
-    try testing.expect(try menu_properties.set(a, &session, 1, .shortcut, "Hyper+O") != null);
+    try testing.expect(try menu_properties.set(a, session, 1, .shortcut, "Ctrl+O") != null);
+    try testing.expect(try menu_properties.set(a, session, 1, .shortcut, "Hyper+O") != null);
     // an item with a shortcut is a command, which opens no submenu
-    const done = try menu_properties.apply(&session, 0, .sub_item);
+    const done = try menu_properties.apply(session, 0, .sub_item);
     try testing.expect(done.why != null);
-    try testing.expectEqual(null, try menu_properties.set(a, &session, 0, .shortcut, ""));
+    try testing.expectEqual(null, try menu_properties.set(a, session, 0, .shortcut, ""));
     try testing.expectEqual(.none, session.form.menu[0].shortcut.key);
     try testing.expect(try session.undo());
     try testing.expectEqual(.o, session.form.menu[0].shortcut.key);

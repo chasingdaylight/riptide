@@ -226,7 +226,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .queue = .init(gpa),
         .key_map = key_map,
         .documents = .init(gpa),
-        .designs = .init(gpa),
+        .designs = .init(gpa, &self.documents),
         .projects = .init(gpa),
         .debugger = .init(gpa),
         .output = output,
@@ -247,6 +247,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.panel_frame.bindings = self.listerContext().bindings;
     if (user) |text| try self.projects.readRecent(text);
     if (user) |text| try self.packages.read(text);
+    if (user) |text| try self.terminals.profiles.read(text);
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -312,6 +313,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         s.output.clipboard_text = try s.buildArena().dupe(u8, t);
         self.copy_text = null;
     }
+    // the forms whose files changed are read again
+    if (try self.designs.sync()) |why| self.setStatus(why);
     // the files read on threads that are done become documents
     try self.documents.poll();
     const fs = self.font_size;
@@ -399,6 +402,8 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
 pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allocator.Error!void {
     var wrote = false;
     while (self.queue.next()) |c| {
+        // a command acts on the forms as their files are
+        if (try self.designs.sync()) |why| self.setStatus(why);
         // the Files view shows what these write
         wrote = wrote or writes(c.name);
         if (try ui.commands.controls.run(events, arena, c)) continue;
@@ -463,6 +468,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, "restart_terminal")) {
             try terminal_view.restart(self, c.regs.tab);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, "new_terminal")) {
+            try terminal_view.newTerminal(self, c.regs.string, c.regs.ui_key);
             continue;
         }
         if (std.mem.eql(u8, c.name, undo_tree_view.spec.name)) {
@@ -582,8 +591,8 @@ fn writes(name: []const u8) bool {
 /// Runs a designer command in tab `id`.
 fn runDesignCommand(self: *Frame, kind: design_commands.Kind, id: panels.Panel.Id, path: []const u8, arena: Allocator) Allocator.Error!void {
     switch (kind) {
-        .view_code => try file_tabs.switchView(self, id, .code, arena),
-        .view_designer => try file_tabs.switchView(self, id, .designer, arena),
+        .view_code => try file_tabs.switchView(self, id, .code),
+        .view_designer => try file_tabs.switchView(self, id, .designer),
         .new_form => try file_tabs.newForm(self, path, arena),
         .save_as => if (self.commandDesignTab(id)) |t| try file_tabs.saveAs(self, t, path, arena),
         // in a text tab, the lines are copied as Duplicate Lines copies them (#300)
@@ -658,7 +667,8 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
 }
 
 /// The user file's config text: the layout, the key bindings, the theme,
-/// the fonts, the symbol settings, the recent projects and the package index.
+/// the fonts, the symbol settings, the recent projects, the package index
+/// and the terminal's settings.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -674,7 +684,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(recent);
     const package_index = try self.packages.write(gpa);
     defer gpa.free(package_index);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index });
+    const terminal_settings = try self.terminals.profiles.write(gpa);
+    defer gpa.free(terminal_settings);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings });
 }
 
 /// What the lister and binding buttons read and change.

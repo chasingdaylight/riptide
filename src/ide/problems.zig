@@ -171,7 +171,7 @@ pub fn show(fr: *Frame, path: []const u8, line: u32, column: u32, arena: Allocat
     try file_tabs.openFile(fr, try openPath(fr, arena, path));
     var tab = fr.tree.focused.selected_tab orelse return;
     if (!std.mem.eql(u8, tab.view, text_view.name)) {
-        try file_tabs.switchView(fr, tab.id, .code, arena);
+        try file_tabs.switchView(fr, tab.id, .code);
         tab = fr.textTab(tab.id) orelse return;
     }
     const st = try fr.panel_frame.states.get(text_view.TabState, tab.id);

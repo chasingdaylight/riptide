@@ -81,9 +81,10 @@ var window: Window = undefined;
 /// read from it too. The folder `project` is opened as the project, and
 /// the file `open` is shown in a tab. The debugger keeps its RDIs in
 /// `rdis_dir`, and has none without it; the packages are in `local_dir`
-/// (RIPTIDE's local folder), none without it. `_NT_SYMBOL_PATH`'s value
-/// gives the symbol path where the user file has none.
-pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8, nt_symbol_path: ?[]const u8) !u8 {
+/// (RIPTIDE's local folder), none without it. The terminal's profiles
+/// found installed are `profiles`. `_NT_SYMBOL_PATH`'s value gives the
+/// symbol path where the user file has none.
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8, profiles: []const ide.terminal.Profiles.Profile, nt_symbol_path: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     var user_arena: std.heap.ArenaAllocator = .init(gpa);
@@ -115,6 +116,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     frame_ui.projects.process_options.group = process_group.group;
     frame_ui.terminals.starter = terminal_pty.starter(&io);
     frame_ui.terminals.wake = .{ .func = wake };
+    frame_ui.terminals.profiles.found = profiles;
     // INFINITE: the caret does not blink
     const blink = win32.GetCaretBlinkTime();
     frame_ui.terminals.blink_ms = if (blink == std.math.maxInt(u32)) 0 else blink;

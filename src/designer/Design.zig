@@ -1,32 +1,28 @@
-//! A form being designed, with its files: the session that edits it, the
-//! files it was read from and is saved to, the kind of control the next
-//! click adds, and tab-order mode. Nothing here knows of a window; what
-//! keeps a form from opening or saving is said in words.
+//! A form being designed, with its files: the session that edits it, tied
+//! to the text buffers of the files it was read from, the kind of control
+//! the next click adds, and tab-order mode. Nothing here knows of a window
+//! or of the files on disk, which the window reads and saves; what keeps a
+//! form from opening is said in words.
 
 const std = @import("std");
 
 const Form = @import("../form/Form.zig");
 const Session = @import("Session.zig");
-const Source = @import("../code/Source.zig");
+const Steps = @import("Steps.zig");
 const files = @import("../code/files.zig");
 const kinds = @import("../form/kinds.zig");
 const page_question = @import("page_question.zig");
-const read = @import("../code/read.zig");
 
 const Allocator = std.mem.Allocator;
-const Io = std.Io;
 
 const Design = @This();
 
 gpa: Allocator,
 session: Session,
-/// Holds `where` and `base`
+/// Holds `where`
 file_arena: std.heap.ArenaAllocator,
 /// null until the form has files
 where: ?files.Paths,
-/// The files as last read or written, which the next save edits; null
-/// while the form is new and its files are written anew
-base: ?Source,
 /// The kind of control the next click on the form adds
 tool: ?kinds.Kind = null,
 /// Tab-order mode (`tab_order_mode.zig`): on, and how many places of the
@@ -55,9 +51,9 @@ pub const form_files = "NAME.form.zig, or NAME.form.c with NAME.form.h";
 
 pub const new_form: Form = .{ .title = "Form1" };
 
-/// A new, empty form, with no files until `moveTo`.
+/// A new, empty form, with no files, whose changes cannot be undone.
 pub fn initNew(gpa: Allocator) Allocator.Error!Design {
-    return .{ .gpa = gpa, .session = try .init(gpa, &new_form), .file_arena = .init(gpa), .where = null, .base = null };
+    return .{ .gpa = gpa, .session = try .init(gpa, &new_form), .file_arena = .init(gpa), .where = null };
 }
 
 /// A design, or why the file at `file` gave none.
@@ -67,9 +63,9 @@ pub const Opened = union(enum) {
     failed: []u8,
 };
 
-/// The form in the files of `file`, or a new form when its file is not
-/// there yet; its first save writes the files.
-pub fn open(gpa: Allocator, io: Io, file: []const u8) Allocator.Error!Opened {
+/// The form whose file is `file`, in the texts of its files' buffers
+/// `buffers` (`Layout.Part`'s order), which must stay while it does.
+pub fn open(gpa: Allocator, file: []const u8, buffers: Steps.Buffers) Allocator.Error!Opened {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -80,27 +76,13 @@ pub fn open(gpa: Allocator, io: Io, file: []const u8) Allocator.Error!Opened {
             return .{ .failed = try gpa.print("{s} is not a form's file: " ++ form_files ++ ".", .{file}) };
         },
     };
-    const exists = if (Io.Dir.cwd().access(io, where.paths[0], .{})) true else |_| false;
-    if (!exists) {
-        var session: Session = try .init(gpa, &new_form);
-        errdefer session.deinit();
-        session.c_names = try namesOf(arena, &where, null);
-        return .{ .design = .{ .gpa = gpa, .session = session, .file_arena = arena_state, .where = where, .base = null } };
+    switch (try Session.initTied(gpa, arena, where.language, buffers)) {
+        .session => |session| return .{ .design = .{ .gpa = gpa, .session = session, .file_arena = arena_state, .where = where } },
+        .failed => |why| {
+            defer arena_state.deinit();
+            return .{ .failed = try gpa.print("{s}, line {d}: {s}.", .{ where.paths[@backingInt(why.part)], why.line, why.message }) };
+        },
     }
-    var diagnostic: read.Diagnostic = .{};
-    const source = files.load(arena, io, Io.Dir.cwd(), &where, &diagnostic) catch |err| {
-        const at = where.paths[@backingInt(diagnostic.part)];
-        const message = switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.CannotRead => try gpa.print("{s} could not be read: {s}", .{ at, diagnostic.message }),
-            error.Unreadable => try gpa.print("{s}, line {d}: {s}. The file was left as it is.", .{ at, diagnostic.line, diagnostic.message }),
-        };
-        arena_state.deinit();
-        return .{ .failed = message };
-    };
-    var session: Session = try .init(gpa, &source.form);
-    session.c_names = try namesOf(arena, &where, &source);
-    return .{ .design = .{ .gpa = gpa, .session = session, .file_arena = arena_state, .where = where, .base = source } };
 }
 
 pub fn deinit(self: *Design) void {
@@ -150,71 +132,74 @@ pub fn answerPages(self: *Design, yes: bool) Allocator.Error!void {
     self.changed();
 }
 
-/// Makes `file` the form's file, which the next save writes anew.
-/// Returns null, or why `file` cannot be one, in `arena`.
-pub fn moveTo(self: *Design, file: []const u8, arena: Allocator) Allocator.Error!?[]const u8 {
+/// Whether the form's files have changes not saved.
+pub fn dirty(self: *const Design) bool {
+    return self.session.dirty();
+}
+
+/// Reads the form again when its files' texts changed (`Session.sync`),
+/// for the surface to show it; not while the mouse works on it.
+pub fn sync(self: *Design) Allocator.Error!void {
+    if (self.busy) return;
+    if (try self.session.sync()) self.changed();
+}
+
+/// Why the files' texts give no form, in `arena`; null while they give one.
+pub fn broken(self: *const Design, arena: Allocator) Allocator.Error!?[]const u8 {
+    const link = if (self.session.link) |*l| l else return null;
+    const why = link.broken orelse return null;
+    const where = self.where orelse return why.message;
+    return try arena.print("{s}, line {d}: {s}. Mend the text, or undo.", .{ where.paths[@backingInt(why.part)], why.line, why.message });
+}
+
+/// Makes `file` the form's file: returns the texts of its files, the form
+/// written anew into the template for their names, in `arena`, which the
+/// window puts in buffers for `tie`; or why `file` cannot be the form's.
+pub fn moveTo(self: *Design, file: []const u8, arena: Allocator) Allocator.Error!union(enum) { texts: [2][]const u8, why: []const u8 } {
     var state: std.heap.ArenaAllocator = .init(self.gpa);
     errdefer state.deinit();
     const where = files.paths(state.allocator(), file) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotAFormFile => {
             state.deinit();
-            return try arena.print("{s} is no name of a form's file: " ++ form_files ++ ".", .{file});
+            return .{ .why = try arena.print("{s} is no name of a form's file: " ++ form_files ++ ".", .{file}) };
         },
     };
-    self.session.c_names = try namesOf(state.allocator(), &where, null);
-    self.file_arena.deinit();
-    self.file_arena = state;
-    self.where = where;
-    self.base = null;
-    return null;
-}
-
-/// Writes the form into its files, editing only what changed. Returns
-/// null once it is saved, or why it was not, in `arena`.
-pub fn save(self: *Design, io: Io, arena: Allocator) Allocator.Error!?[]const u8 {
-    const old_where = if (self.where) |*w| w else return try arena.dupe(u8, "The form has no file yet.");
-    var state: std.heap.ArenaAllocator = .init(self.gpa);
-    defer state.deinit();
-    const a = state.allocator();
-    const where = try copyPaths(a, old_where);
+    const fresh = try files.new(arena, &where);
     const form = self.session.current();
-    const base = if (self.base) |*b| b.* else try files.new(a, &where);
-    const clash = if (where.language == .c) form.cClash(base.cNames()) else null;
+    const clash = if (where.language == .c) form.cClash(fresh.cNames()) else null;
     const found = form.problem() orelse if (clash) |c| Form.Problem{ .c_clash = c } else null;
-    if (found) |problem| return try arena.print("The form was not saved: {f}.", .{problem});
-    const written = files.update(a, &base, &form) catch |err| return switch (err) {
-        error.OutOfMemory => error.OutOfMemory,
-        error.CommentInTheWay => try arena.print("The form was not saved: a comment stands between two names, rows or menu items of {s} written on one line, or beside a menu item moved into such a list; put each on a line of its own.", .{where.paths[0]}),
-        error.Unwritable => try arena.print("The form was not saved: what RIPTIDE would write into {s} does not read back as the form. This is a bug of RIPTIDE; the file was left as it is.", .{where.paths[0]}),
+    if (found) |problem| {
+        state.deinit();
+        return .{ .why = try arena.print("The form was not saved: {f}.", .{problem}) };
+    }
+    const written = files.update(arena, &fresh, &form) catch |err| {
+        state.deinit();
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.CommentInTheWay, error.Unwritable => .{ .why = try arena.print("The form was not saved: what RIPTIDE would write into {s} does not read back as the form. This is a bug of RIPTIDE.", .{where.paths[0]}) },
+        };
     };
-    files.store(io, Io.Dir.cwd(), &where, &written, if (self.base) |*b| b else null) catch |err| {
-        return try arena.print("{s} could not be written: {t}", .{ where.paths[0], err });
-    };
-    // the arena now holds the files as they are
     self.file_arena.deinit();
     self.file_arena = state;
-    state = .init(self.gpa);
     self.where = where;
-    self.base = written;
-    self.session.c_names = try namesOf(self.file_arena.allocator(), &where, &written);
-    self.session.markSaved();
-    return null;
+    return .{ .texts = written.texts };
 }
 
-/// C: what the form's controls and handlers may not be named, by the files
-/// read or, without them, the ones the template would write; null for Zig
-fn namesOf(arena: Allocator, where: *const files.Paths, base: ?*const Source) Allocator.Error!?Form.CNames {
-    if (where.language != .c) return null;
-    if (base) |b| return b.cNames();
-    const fresh = try files.new(arena, where);
-    return fresh.cNames();
-}
-
-fn copyPaths(arena: Allocator, where: *const files.Paths) Allocator.Error!files.Paths {
-    var copy = where.*;
-    for (&copy.paths) |*p| p.* = try arena.dupe(u8, p.*);
-    copy.stem = try arena.dupe(u8, where.stem);
-    copy.name = try arena.dupe(u8, where.name);
-    return copy;
+/// Ties the form to the buffers `buffers` of its files after `moveTo`, its
+/// history starting anew there.
+pub fn tie(self: *Design, buffers: Steps.Buffers) Allocator.Error!?[]const u8 {
+    const where = self.where orelse return "The form has no file yet.";
+    var arena: std.heap.ArenaAllocator = .init(self.gpa);
+    defer arena.deinit();
+    switch (try Session.initTied(self.gpa, arena.allocator(), where.language, buffers)) {
+        .session => |session| {
+            self.session.deinit();
+            self.session = session;
+            self.changed();
+            return null;
+        },
+        // the texts were written from the form, and read back
+        .failed => |why| std.debug.panic("a form written anew does not read: {s}", .{why.message}),
+    }
 }

@@ -1,9 +1,10 @@
 //! The designer: a form being edited, apart from any window
 
 pub const Design = @import("Design.zig");
-pub const History = @import("History.zig");
+pub const Link = @import("Link.zig");
 pub const Selection = @import("Selection.zig");
 pub const Session = @import("Session.zig");
+pub const Steps = @import("Steps.zig");
 pub const arrange = @import("arrange.zig");
 pub const form_handles = @import("form_handles.zig");
 pub const geometry = @import("geometry.zig");
@@ -22,7 +23,7 @@ test {
     _ = @import("_test/docking.zig");
     _ = @import("_test/form_handles.zig");
     _ = @import("_test/group.zig");
-    _ = @import("_test/history.zig");
+    _ = @import("_test/linked_undo.zig");
     _ = @import("_test/marks.zig");
     _ = @import("_test/menu.zig");
     _ = @import("_test/order.zig");

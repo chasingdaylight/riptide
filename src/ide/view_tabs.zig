@@ -23,7 +23,20 @@ pub fn show(fr: *Frame, view: []const u8) Allocator.Error!*Tab {
         }
         if (home == null and std.mem.eql(u8, t.view, output_view.name)) home = p;
     };
-    const panel = home orelse fr.tree.focused;
+    return openIn(fr, home orelse fr.tree.focused, view);
+}
+
+/// A new tab of the view `view` in the Output view's panel, or the
+/// focused one if there is none; selected, its panel focused.
+pub fn open(fr: *Frame, view: []const u8) Allocator.Error!*Tab {
+    var it: ?*Panel = fr.tree.root;
+    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
+        if (std.mem.eql(u8, t.view, output_view.name)) return openIn(fr, p, view);
+    };
+    return openIn(fr, fr.tree.focused, view);
+}
+
+fn openIn(fr: *Frame, panel: *Panel, view: []const u8) Allocator.Error!*Tab {
     const t = try fr.tree.openTab(panel, view);
     fr.tree.focusPanel(panel);
     return t;

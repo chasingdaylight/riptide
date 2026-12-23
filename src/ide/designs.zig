@@ -1,9 +1,14 @@
 //! The forms open in `riptide ui`: a design for each form, shared by the
-//! tabs that show it, read when first asked for and written back by save.
-//! A file that gives no form keeps why, so it is not read again each frame.
+//! tabs that show it, tied to the documents of its files (#146), which a
+//! text tab of one of them shows as it is. A file that gives no form keeps
+//! why, so it is not read again each frame.
 
 const std = @import("std");
+const text = @import("rstd").text;
 const Design = @import("../designer/Design.zig");
+const Steps = @import("../designer/Steps.zig");
+const documents = @import("documents.zig");
+const form_files = @import("../code/files.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -34,11 +39,13 @@ pub const Entry = struct {
 pub const Designs = struct {
     gpa: Allocator,
     list: std.ArrayList(*Entry) = .empty,
+    /// The files open, whose buffers the forms are tied to.
+    docs: *documents.Documents,
     /// Called before a form goes, for what shows it to let go of it first.
     on_release: ?*const fn (*Design) void = null,
 
-    pub fn init(gpa: Allocator) Designs {
-        return .{ .gpa = gpa };
+    pub fn init(gpa: Allocator, docs: *documents.Documents) Designs {
+        return .{ .gpa = gpa, .docs = docs };
     }
 
     pub fn deinit(self: *Designs) void {
@@ -62,8 +69,9 @@ pub const Designs = struct {
         return null;
     }
 
-    /// The entry of the form that has the file `path`, read from its files
-    /// if it is not open. `self` must not move while the design is shown.
+    /// The entry of the form that has the file `path`, read from the
+    /// documents of its files if it is not open. `self` must not move
+    /// while the design is shown.
     pub fn open(self: *Designs, io: Io, path: []const u8) Allocator.Error!*Entry {
         if (self.find(path)) |e| return e;
         try self.list.ensureUnusedCapacity(self.gpa, 1);
@@ -71,39 +79,73 @@ pub const Designs = struct {
         errdefer self.gpa.destroy(e);
         const owned = try self.gpa.dupe(u8, path);
         errdefer self.gpa.free(owned);
-        e.* = .{ .path = owned, .opened = try Design.open(self.gpa, io, path) };
+        e.* = .{ .path = owned, .opened = try self.openDesign(io, path) };
         self.list.appendAssumeCapacity(e);
         return e;
     }
 
-    /// Reads the form that has the file `path` again, unless it has changes
-    /// not saved, keeping the place of an entry open so that what shows it
-    /// shows the new form. Returns why the file gives no form, in `arena`,
-    /// leaving an entry open as it was.
-    pub fn reload(self: *Designs, io: Io, arena: Allocator, path: []const u8) Allocator.Error!?[]const u8 {
-        const e = self.find(path) orelse {
-            const new = try self.open(io, path);
-            return switch (new.opened) {
-                .design => null,
-                .failed => |why| try arena.dupe(u8, why),
+    /// The design of the form in the documents of the files of `path`;
+    /// a form whose file is not there is new, its files the template's
+    /// until it is saved.
+    fn openDesign(self: *Designs, io: Io, path: []const u8) Allocator.Error!Design.Opened {
+        var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+        const where = form_files.paths(arena, path) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotAFormFile => return Design.open(self.gpa, path, .{ null, null }),
+        };
+        const first = where.paths[0];
+        const new = self.docs.find(first) == null and if (Io.Dir.cwd().access(io, first, .{})) false else |_| true;
+        const fresh = if (new) try form_files.new(arena, &where) else null;
+        var buffers: Steps.Buffers = .{ null, null };
+        for (where.paths, &buffers, 0..) |p, *buf, i| {
+            if (p.len == 0) continue;
+            const d = if (fresh) |f| try self.adopt(p, f.texts[i]) else self.docs.open(io, p) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return .{ .failed = try self.gpa.print("{s} could not be read: {t}", .{ p, err }) },
             };
-        };
-        const was = e.design() orelse {
-            self.retry(e);
-            return self.reload(io, arena, path);
-        };
-        if (was.session.dirty() or was.busy) return null;
-        var fresh = try Design.open(self.gpa, io, e.path);
-        switch (fresh) {
-            // the surface sees a change
-            .design => |*d| d.changes = was.changes +% 1,
-            .failed => |why| {
-                defer self.gpa.free(why);
-                return try arena.dupe(u8, why);
-            },
+            buf.* = &d.buf;
         }
-        was.deinit();
-        e.opened = fresh;
+        return Design.open(self.gpa, path, buffers);
+    }
+
+    /// The document of `path`, or one of `bytes` when it is not open.
+    fn adopt(self: *Designs, path: []const u8, bytes: []const u8) Allocator.Error!*documents.Document {
+        if (self.docs.find(path)) |d| return d;
+        const own = try self.gpa.dupe(u8, bytes);
+        return self.docs.adopt(path, own) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            // UTF-8 the writer wrote
+            else => std.debug.panic("a form's template is not a text: {t}", .{err}),
+        };
+    }
+
+    /// Reads again each form whose files' texts changed (`Design.sync`);
+    /// returns why a change of one was not made, if one was not since.
+    pub fn sync(self: *Designs) Allocator.Error!?[]const u8 {
+        var why: ?[]const u8 = null;
+        for (self.list.items) |e| if (e.design()) |d| {
+            try d.sync();
+            if (d.session.refused) |r| why = r;
+            d.session.refused = null;
+        };
+        return why;
+    }
+
+    /// Whether a form is tied to `buf`.
+    pub fn uses(self: *const Designs, buf: *const text.Buffer) bool {
+        for (self.list.items) |e| if (e.design()) |d| if (d.session.link) |*l| for (l.buffers) |b| if (b) |x| {
+            if (x == buf) return true;
+        };
+        return false;
+    }
+
+    /// The form tied to `buf`, and which of its files that is.
+    pub fn ofBuffer(self: *const Designs, buf: *const text.Buffer) ?struct { design: *Design, part: usize } {
+        for (self.list.items) |e| if (e.design()) |d| if (d.session.link) |*l| for (l.buffers, 0..) |b, part| if (b) |x| {
+            if (x == buf) return .{ .design = d, .part = part };
+        };
         return null;
     }
 

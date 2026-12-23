@@ -93,7 +93,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             error.BadParams => &.{},
         };
         const uri = (try ask.current(fr, arena, doc) orelse return saveAfter(fr)).uri;
-        if (edits.len != 0) _ = try navigate.applyEdit(fr, arena, &.{nav.FileEdits{ .uri = uri, .edits = edits }}, "formatting");
+        if (edits.len != 0) _ = try navigate.applyEdit(fr, arena, &.{nav.FileEdits{ .uri = uri, .edits = edits }});
         if (f.save_tab == null) fr.setStatus(if (edits.len == 0) "Already formatted" else "Formatted");
     }
     try saveAfter(fr);

@@ -8,6 +8,7 @@ const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 const plans = @import("../preview.zig");
 const properties = @import("../properties.zig");
+const Tied = @import("tied.zig").Tied;
 
 const testing = std.testing;
 
@@ -46,8 +47,10 @@ test "pages: a control put on a tab control goes on the page shown, which alone 
 }
 
 test "pages: a tab control takes the controls on its pages along" {
-    var session: Session = try .init(testing.allocator, &.{ .width = 400, .height = 300 });
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(testing.allocator, .zig, &.{ .width = 400, .height = 300 });
+    defer tied.deinit();
+    const session = &tied.session;
     const tabs = try session.add(.tabs, 0, 0);
     try session.setPages(tabs, &.{ "A", "B" });
     const first = try session.add(.label, 20, 40);
