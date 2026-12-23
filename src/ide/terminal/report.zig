@@ -3,7 +3,6 @@
 //! and moves over the view, and the wheel, written to the shell in place
 //! of selecting and scrolling. Shift held selects and scrolls as without
 //! them, as Windows Terminal.
-// cspell:ignore libghostty
 const std = @import("std");
 const rstd = @import("rstd");
 const ui = @import("../../ui/__root__.zig");

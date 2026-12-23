@@ -46,6 +46,10 @@ pub const TabState = struct {
     /// The thoughts unfolded, by their message's index.
     unfolded: [64]usize = undefined,
     unfolded_len: usize = 0,
+    /// Whether the view had the focus at the last build, and whether the
+    /// prompt is to start editing once it is shown, as focus arrived.
+    was_focused: bool = false,
+    begin_edit: bool = false,
 };
 
 /// What a row's button asks, done after the rows are built.
@@ -132,6 +136,10 @@ pub fn build(ctx: Context) core.Error!void {
     _ = try s.push(.focus_active, .on);
     const focused = s.isFocusActive();
     if (focused) fr.acp.last_tab = ctx.tab.id;
+    // focus arriving starts the prompt, unless a request waits for Return
+    if (focused and !st.was_focused) st.begin_edit = if (conn) |c| c.session.asked.items.len == 0 else true;
+    if (!focused) st.begin_edit = false;
+    st.was_focused = focused;
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
     const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
     _ = s.pop(.focus_active);
@@ -185,6 +193,8 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
                 .cancel => try c.cancel(),
                 .choose => |ch| try c.choose(ch.tool, ch.option),
                 .prompt => {
+                    // the prompt stays the place typed into
+                    st.begin_edit = true;
                     const text = std.mem.trim(u8, st.prompt_buf[0..st.prompt_len], " \t");
                     if (text.len == 0) return;
                     if (try c.prompt(text)) {
@@ -429,7 +439,14 @@ fn prompt(s: *core.State, conn: ?*Connection, st: *TabState, tab: u64) core.Erro
     defer _ = s.pop(.parent);
     _ = try s.setNext(.pref_width, .pct(1, 0));
     const sig = try widgets.lineEdit(s, &st.edit, st.prompt_buf[0..st.prompt_len], try s.buildArena().print("###agent_prompt_{d}", .{tab}));
-    const editing = sig.box.has(flag.clip);
+    var editing = sig.box.has(flag.clip);
+    // a click starts typing, as in a chat's prompt, not only a double click
+    if (!editing and (sig.pressed() or st.begin_edit)) {
+        widgets.beginEdit(s, &st.edit, st.prompt_buf[0..st.prompt_len], sig.box.key);
+        s.is_animating = true;
+        editing = true;
+    }
+    st.begin_edit = false;
     if (editing or sig.committed()) {
         const t = st.edit.text();
         st.prompt_len = @min(t.len, st.prompt_buf.len);
