@@ -70,8 +70,8 @@ pub const Kind = enum {
 /// Their entries, in the reference's order.
 pub const specs = [_]Spec{
     .{ .name = "wm_event", .display_name = "OS Event", .list_in_ui = false },
-    .{ .name = "accept", .display_name = "Accept", .description = "Accepts current changes, or answers prompts in the affirmative." },
-    .{ .name = "cancel", .display_name = "Cancel", .description = "Rejects current changes, exits temporary menus, or answers prompts in the negative." },
+    .{ .name = "accept", .display_name = "Accept", .icon = .check_filled, .description = "Accepts current changes, or answers prompts in the affirmative." },
+    .{ .name = "cancel", .display_name = "Cancel", .icon = .x, .description = "Rejects current changes, exits temporary menus, or answers prompts in the negative." },
     .{ .name = "move_left", .display_name = "Move Left", .description = "Moves the cursor or selection left." },
     .{ .name = "move_right", .display_name = "Move Right", .description = "Moves the cursor or selection right." },
     .{ .name = "move_up", .display_name = "Move Up", .description = "Moves the cursor or selection up." },
@@ -105,9 +105,9 @@ pub const specs = [_]Spec{
     .{ .name = "delete_chunk", .display_name = "Delete Chunk", .description = "Deletes a chunk to the right of the cursor, or the active selection." },
     .{ .name = "backspace_single", .display_name = "Backspace Single", .description = "Deletes a single element to the left of the cursor, or the active selection." },
     .{ .name = "backspace_chunk", .display_name = "Backspace Chunk", .description = "Deletes a chunk to the left of the cursor, or the active selection." },
-    .{ .name = "copy", .display_name = "Copy", .description = "Copies the active selection to the clipboard." },
-    .{ .name = "cut", .display_name = "Cut", .description = "Copies the active selection to the clipboard, then deletes it." },
-    .{ .name = "paste", .display_name = "Paste", .description = "Pastes the current contents of the clipboard." },
+    .{ .name = "copy", .display_name = "Copy", .icon = .clipboard, .description = "Copies the active selection to the clipboard." },
+    .{ .name = "cut", .display_name = "Cut", .icon = .clipboard, .description = "Copies the active selection to the clipboard, then deletes it." },
+    .{ .name = "paste", .display_name = "Paste", .icon = .clipboard, .description = "Pastes the current contents of the clipboard." },
     .{ .name = "insert_text", .display_name = "Insert Text", .description = "Inserts the text that was used to cause this command.", .list_in_ui = false },
     .{ .name = "move_next", .display_name = "Move Next", .description = "Moves the cursor or selection to the next element." },
     .{ .name = "move_prev", .display_name = "Move Previous", .description = "Moves the cursor or selection to the previous element." },

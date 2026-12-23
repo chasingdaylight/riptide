@@ -6,10 +6,12 @@
 //! project's own theme and colors, as the RAD Debugger's project has
 //! (`theme` and `theme_colors` of its project schema), and how its texts
 //! are indented and saved (#282, #291), the build's configurations (#288),
-//! and the debugger's targets and breakpoints, as the reference's project
-//! keeps them (#250). A setting the file does not give keeps its default.
+//! the static analysis's checks (#37), and the debugger's targets and
+//! breakpoints, as the reference's project keeps them (#250). A setting
+//! the file does not give keeps its default.
 
 const std = @import("std");
+const analysis_mod = @import("analysis.zig");
 const configurations_mod = @import("configurations.zig");
 const metadesk = @import("rstd").metadesk;
 const whitespace = @import("rstd").text.whitespace;
@@ -54,6 +56,13 @@ tab_width: u8 = 4,
 trim_trailing_whitespace: bool = true,
 /// Whether saving a text formats it through its language server first.
 format_on_save: bool = false,
+/// The checks of the static analysis that run (#37); all by default.
+analysis: analysis_mod.Enabled = .full,
+/// The step a check build makes: empty for `check`.
+check_step: []const u8 = "",
+/// The clang-tidy that runs C's checks: a path, or empty for `clang-tidy`
+/// on `PATH`.
+clang_tidy_program: []const u8 = "",
 /// The build's configurations, in `gpa`, and the name of the one current.
 configurations: []Configuration = &.{},
 current_configuration: []const u8 = "",
@@ -61,7 +70,7 @@ current_configuration: []const u8 = "",
 debugging: Debugging,
 
 /// The string settings, by name.
-const strings = [_][]const u8{ "zig", "build_step", "run_step", "test_step", "zig_server", "c_server", "current_configuration" };
+const strings = [_][]const u8{ "zig", "build_step", "run_step", "test_step", "zig_server", "c_server", "check_step", "clang_tidy_program", "current_configuration" };
 
 /// The widths of `whitespace.widths` as the setting writes them.
 const width_names = [_][]const u8{ "2", "3", "4", "8" };
@@ -151,6 +160,9 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     }
     if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = !std.mem.eql(u8, v, "0");
     if (try settings_text.value(arena, parsed.root, "format_on_save")) |v| self.format_on_save = !std.mem.eql(u8, v, "0");
+    for (std.enums.values(analysis_mod.Check)) |c| {
+        if (try settings_text.value(arena, parsed.root, @tagName(c))) |v| self.analysis.setPresent(c, !std.mem.eql(u8, v, "0"));
+    }
     self.configurations = try configurations_mod.read(gpa, arena, parsed.root);
     try self.debugging.read(parsed.root);
     return self;
@@ -171,6 +183,7 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
         try settings_text.setting(arena, "trim_trailing_whitespace", if (self.trim_trailing_whitespace) "1" else "0"),
         try settings_text.setting(arena, "format_on_save", if (self.format_on_save) "1" else "0"),
     });
+    for (std.enums.values(analysis_mod.Check)) |c| try parts.append(arena, try settings_text.setting(arena, @tagName(c), if (self.analysis.contains(c)) "1" else "0"));
     // one with nothing set shows what can be
     const listed = if (self.configurations.len != 0) self.configurations else &[_]Configuration{.{ .name = "Default" }};
     for (listed) |c| try parts.append(arena, try configurations_mod.text(arena, c));

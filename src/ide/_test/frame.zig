@@ -22,6 +22,8 @@ pub const Fixture = struct {
         const main = try fonts.open(&self.cache, fonts.segoe);
         const code = try fonts.open(&self.cache, fonts.consolas);
         try self.frame.init(testing.allocator, .{ .main = main, .code = code }, null);
+        // on in its own tests only
+        self.frame.analysis.on = false;
         self.h = .init(&self.cache);
         self.h.theme = self.frame.theme;
     }

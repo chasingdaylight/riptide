@@ -25,12 +25,12 @@ pub const specs = [_]Spec{
     .{ .name = "filter_files", .display_name = "Filter Files", .description = "Shows the files whose names match what is typed, and the folders on their way.", .search_tags = "filter,find,files" },
     .{ .name = "toggle_ignored_files", .display_name = "Show Hidden and Ignored Files", .description = "Shows the files a .gitignore names, and those whose names begin with a dot, grayed; or leaves them out.", .search_tags = "gitignore,hidden,ignored,files" },
     .{ .name = "open_with_default", .display_name = "Open With Default Program", .description = "Opens the file with the program Windows has for its kind.", .search_tags = "open,shell,program,files" },
-    .{ .name = "show_in_explorer", .display_name = "Show in Explorer", .description = "Opens the file's folder in Explorer, with the file selected.", .search_tags = "explorer,reveal,folder,files" },
-    .{ .name = "copy_path", .display_name = "Copy Path", .description = "Copies the file's full path.", .search_tags = "copy,path,clipboard,files" },
+    .{ .name = "show_in_explorer", .display_name = "Show in Explorer", .icon = .folder_closed_filled, .description = "Opens the file's folder in Explorer, with the file selected.", .search_tags = "explorer,reveal,folder,files" },
+    .{ .name = "copy_path", .display_name = "Copy Path", .icon = .clipboard, .description = "Copies the file's full path.", .search_tags = "copy,path,clipboard,files" },
     .{ .name = "rename_file", .display_name = "Rename File", .description = "Renames the file or folder.", .search_tags = "rename,move,files" },
-    .{ .name = "delete_file", .display_name = "Delete File", .description = "Moves the file or folder to the recycle bin.", .search_tags = "delete,remove,recycle,trash,files" },
-    .{ .name = "new_file", .display_name = "New File", .description = "Makes an empty file in the selected folder, or beside the selected file, and opens it.", .search_tags = "new,create,file,files" },
-    .{ .name = "new_folder", .display_name = "New Folder", .description = "Makes a folder in the selected folder, or beside the selected file.", .search_tags = "new,create,folder,directory,files" },
+    .{ .name = "delete_file", .display_name = "Delete File", .icon = .trash, .description = "Moves the file or folder to the recycle bin.", .search_tags = "delete,remove,recycle,trash,files" },
+    .{ .name = "new_file", .display_name = "New File", .icon = .add, .description = "Makes an empty file in the selected folder, or beside the selected file, and opens it.", .search_tags = "new,create,file,files" },
+    .{ .name = "new_folder", .display_name = "New Folder", .icon = .add, .description = "Makes a folder in the selected folder, or beside the selected file.", .search_tags = "new,create,folder,directory,files" },
 };
 
 comptime {

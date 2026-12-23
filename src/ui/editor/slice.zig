@@ -18,6 +18,7 @@ const rstd = @import("rstd");
 const annotations = @import("annotations.zig");
 const core = @import("../core/__root__.zig");
 const debug_margins = @import("debug_margins.zig");
+const fold_mark = @import("fold_mark.zig");
 const margin = @import("margin.zig");
 const mouse = @import("mouse.zig");
 const notes_mod = @import("notes.zig");
@@ -109,7 +110,7 @@ pub const Params = struct {
 };
 
 /// A row's fold: none, one open, or one closed.
-pub const Mark = enum { none, open, closed };
+pub const Mark = fold_mark.Mark;
 
 pub const Signal = struct {
     base: core.Signal,
@@ -200,13 +201,9 @@ pub fn slice(ui: *State, buf: *Buffer, p: *const Params, string: []const u8) fnt
             const box = if (p.partOf(i) != 0 or label == 0) try ui.buildBoxFromKey(0, .zero) else if (label) |n| try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_label_{d}", .{ n, row }) else if (p.marks.len == 0) try ui.buildBoxFromPrint(flag.draw_text, "{d}##line_num", .{row + 1}) else box: {
                 // a mark takes its row's clicks before the text does
                 const mark = p.marks[i];
-                const glyph = switch (mark) {
-                    .none => " ",
-                    .open => "\u{25BC}",
-                    .closed => "\u{25BA}",
-                };
                 const clickable = if (mark == .none) 0 else flag.mouse_clickable;
-                const b = try ui.buildBoxFromPrint(flag.draw_text | clickable, "{[0]d: >[1]} {[2]s}##fold_{[0]d}", .{ row + 1, p.digits, glyph });
+                const b = try ui.buildBoxFromPrint(flag.draw_text | clickable, "##fold_{d}", .{row + 1});
+                try fold_mark.equip(ui, b, p.font, p.font_size, p.digits, row + 1, mark);
                 if (mark != .none and ui.signalFromBox(b).pressed()) fold = row;
                 break :box b;
             };

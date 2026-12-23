@@ -1,8 +1,8 @@
-//! The problems the project's build reported and the diagnostics of its
-//! language servers, as the IDE shows them: notes on the lines of the text
-//! tabs that show their files, the Problems view's list, and going to one,
-//! or to the next or the one before among the errors and warnings, which
-//! opens its file at its line and column.
+//! The problems the project's build reported, the diagnostics of its
+//! language servers and what its analysis found, as the IDE shows them:
+//! notes on the lines of the text tabs that show their files, the Problems
+//! view's list, and going to one, or to the next or the one before among
+//! the errors and warnings, which opens its file at its line and column.
 
 const std = @import("std");
 const file_tabs = @import("file_tabs.zig");
@@ -34,7 +34,7 @@ pub const List = struct {
     /// problems, for the cursor.
     generation: u64 = 0,
 
-    const Key = struct { runs: u64 = 0, found: usize = 0, servers: u64 = 0 };
+    const Key = struct { runs: u64 = 0, found: usize = 0, servers: u64 = 0, analysis: u64 = 0 };
 
     pub fn init(gpa: Allocator) List {
         return .{ .arena = .init(gpa) };
@@ -46,14 +46,14 @@ pub const List = struct {
 };
 
 /// The problems of the project's last build, or of the one going on, then
-/// those of its language servers.
+/// those of its language servers, then those of the analysis.
 pub fn list(fr: *Frame) Allocator.Error![]const Problem {
     const l = &fr.problem_list;
     const build: []const Problem = if (fr.projects.current) |*p| p.build.problemsFound() else &.{};
     const runs = if (fr.projects.current) |*p| p.build.runs else 0;
-    const key: List.Key = .{ .runs = runs, .found = build.len, .servers = fr.servers.version };
+    const key: List.Key = .{ .runs = runs, .found = build.len, .servers = fr.servers.version, .analysis = fr.analysis.version };
     if (std.meta.eql(key, l.key)) return l.items;
-    if (key.runs != l.key.runs or key.servers != l.key.servers or key.found < l.key.found) l.generation += 1;
+    if (key.runs != l.key.runs or key.servers != l.key.servers or key.analysis != l.key.analysis or key.found < l.key.found) l.generation += 1;
     l.key = key;
     _ = l.arena.reset(.retain_capacity);
     const a = l.arena.allocator();
@@ -65,6 +65,7 @@ pub fn list(fr: *Frame) Allocator.Error![]const Problem {
         try out.append(a, copy);
     }
     try fr.servers.appendProblems(a, &out);
+    try fr.analysis.appendProblems(a, &out);
     l.items = out.items;
     return l.items;
 }

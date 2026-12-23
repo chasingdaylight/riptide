@@ -25,11 +25,11 @@ const debugging = project_mod.debugging;
 pub const Kind = enum { add_target, select_target, enable_target, disable_target, remove_target };
 
 pub const specs = [_]Spec{
-    .{ .name = "add_target", .display_name = "Add Target", .description = "Adds a new target.", .search_tags = "application,executable,debug" },
-    .{ .name = "select_target", .display_name = "Select Target", .description = "Selects a target." },
-    .{ .name = "enable_target", .display_name = "Enable Target", .description = "Enables a target, in addition to all targets currently enabled." },
-    .{ .name = "disable_target", .display_name = "Disable Target", .description = "Disables a target." },
-    .{ .name = "remove_target", .display_name = "Remove Target", .description = "Removes a target.", .search_tags = "delete" },
+    .{ .name = "add_target", .display_name = "Add Target", .icon = .target, .description = "Adds a new target.", .search_tags = "application,executable,debug" },
+    .{ .name = "select_target", .display_name = "Select Target", .icon = .target, .description = "Selects a target." },
+    .{ .name = "enable_target", .display_name = "Enable Target", .icon = .check_filled, .description = "Enables a target, in addition to all targets currently enabled." },
+    .{ .name = "disable_target", .display_name = "Disable Target", .icon = .check_hollow, .description = "Disables a target." },
+    .{ .name = "remove_target", .display_name = "Remove Target", .icon = .trash, .description = "Removes a target.", .search_tags = "delete" },
 };
 
 comptime {

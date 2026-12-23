@@ -6,12 +6,14 @@
 //! project or the setting changes. A server that ends is not started again
 //! until then, or until Restart Language Servers. Their diagnostics join
 //! the build's problems (`problems.zig`), and their logs are kept for
-//! their views (`server_log.zig`).
+//! their views (`server_log.zig`). Each is told of the project as its
+//! build reads it (`server_setup.zig`).
 
 const std = @import("std");
 const lsp = @import("../lsp/__root__.zig");
 const project_mod = @import("../project/__root__.zig");
 const server_log = @import("server_log.zig");
+const server_setup = @import("server_setup.zig");
 const syntax = @import("../syntax/__root__.zig");
 const Frame = @import("Frame.zig");
 const Launch = @import("packages.zig").Packages.Launch;
@@ -28,9 +30,11 @@ pub const max_bytes = 16 << 20;
 /// A server, and what it was started with.
 const Running = struct {
     server: *Server,
-    /// The setting and the project's folder.
+    /// The setting, the project's folder and what of its settings the
+    /// server was told (`server_setup.key`).
     command: []u8,
     root: []u8,
+    setup: []u8,
     /// Which start it was, counting from 1 (`Servers.starts`).
     start: u64,
     /// The server's diagnostics version last counted.
@@ -66,22 +70,25 @@ pub const Servers = struct {
         r.server.finish();
         self.gpa.free(r.command);
         self.gpa.free(r.root);
+        self.gpa.free(r.setup);
         slot.* = null;
         self.version += 1;
     }
 
     /// Starts `exe` with `arguments` for `lang`, as the setting `command`
-    /// names it.
-    fn start(self: *Servers, io: Io, lang: Language, command: []const u8, exe: []const u8, arguments: []const []const u8, root: []const u8, options: project_mod.Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
+    /// names it, told the project's settings `setup`.
+    fn start(self: *Servers, io: Io, lang: Language, command: []const u8, exe: []const u8, arguments: []const []const u8, setup: server_setup.Setup, key: []const u8, root: []const u8, options: project_mod.Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
         const own_command = try self.gpa.dupe(u8, command);
         errdefer self.gpa.free(own_command);
         const own_root = try self.gpa.dupe(u8, root);
         errdefer self.gpa.free(own_root);
-        const argv = try std.mem.concat(self.gpa, []const u8, &.{ &.{exe}, arguments });
+        const own_key = try self.gpa.dupe(u8, key);
+        errdefer self.gpa.free(own_key);
+        const argv = try std.mem.concat(self.gpa, []const u8, &.{ &.{exe}, arguments, setup.arguments });
         defer self.gpa.free(argv);
-        const server = try Server.start(self.gpa, io, argv, root, @tagName(lang), options);
+        const server = try Server.start(self.gpa, io, argv, root, @tagName(lang), setup.options, options);
         self.starts += 1;
-        self.running.set(lang, .{ .server = server, .command = own_command, .root = own_root, .start = self.starts });
+        self.running.set(lang, .{ .server = server, .command = own_command, .root = own_root, .setup = own_key, .start = self.starts });
     }
 
     /// The servers' diagnostics as problems, appended to `out` in `arena`.
@@ -140,8 +147,9 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         const setting = p.settings.server(lang);
         const launch: ?Launch = if (setting.len != 0) .{ .program = setting } else try fr.packages.serverFor(arena, lang);
         const command = if (launch) |l| l.program else "";
+        const key = server_setup.key(lang, p);
         if (s.running.get(lang)) |r| {
-            if (!std.mem.eql(u8, r.command, command) or !std.mem.eql(u8, r.root, root)) s.stop(lang);
+            if (!std.mem.eql(u8, r.command, command) or !std.mem.eql(u8, r.root, root) or !std.mem.eql(u8, r.setup, key)) s.stop(lang);
         }
         if (command.len == 0) {
             if (anyOpen(fr, lang)) offer(fr, lang);
@@ -150,7 +158,8 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         if (s.running.get(lang) == null) {
             if (!anyOpen(fr, lang)) continue;
             const arguments = if (launch) |l| l.arguments else &.{};
-            s.start(io, lang, command, try exePath(arena, command, root), arguments, root, fr.projects.process_options) catch |err| switch (err) {
+            const setup = try server_setup.of(arena, lang, p, root);
+            s.start(io, lang, command, try server_setup.programPath(arena, command, root), arguments, setup, key, root, fr.projects.process_options) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
                     fr.setStatus("Language server not started: no thread could be started for it");
@@ -176,13 +185,6 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         }
         try give(fr, arena, io, r.server, lang);
     }
-}
-
-/// The program the setting `command` names: a relative path is from the
-/// project's folder `root`, and a bare name is looked for on `PATH`.
-fn exePath(arena: Allocator, command: []const u8, root: []const u8) Allocator.Error![]const u8 {
-    if (Io.Dir.path.isAbsolute(command) or std.mem.findAny(u8, command, "/\\") == null) return command;
-    return Io.Dir.path.resolveAlloc(arena, &.{ root, command });
 }
 
 /// Says once in the status bar that the index has a server for `lang`,

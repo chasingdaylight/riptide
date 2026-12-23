@@ -30,6 +30,8 @@ pub const setNextFont = widgets.setNextFont;
 pub const label = widgets.label;
 pub const errorLabel = widgets.errorLabel;
 pub const button = widgets.button;
+pub const pushIcon = widgets.pushIcon;
+pub const pushTitleIcon = widgets.pushTitleIcon;
 
 /// The interface core's icons in `font`, as `rd_frame` gives them
 /// (`src/raddbg/raddbg_core.c`, d33d0a49): its arrows are the scroll
