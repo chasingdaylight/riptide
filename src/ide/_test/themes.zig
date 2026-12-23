@@ -1,9 +1,10 @@
 //! Tests: the theme and fonts of `riptide ui`: the User Settings view, a
-//! preset chosen applies at once, theme files, fonts opened as they are
-//! set, and the user file keeps them.
+//! preset chosen applies at once, theme files and theme packages, fonts
+//! opened as they are set, and the user file keeps them.
 
 const std = @import("std");
 const core = @import("../../ui/core/__root__.zig");
+const fake_files = @import("../../packages/_test/fake_files.zig");
 const font_settings = @import("../font_settings.zig");
 const frame_test = @import("frame.zig");
 const Frame = @import("../Frame.zig");
@@ -112,6 +113,34 @@ test "ide themes: colors added, forked and saved as a theme file, which is liste
     try f.frame.queue.push("save_theme", .{ .string = "a/b" });
     try f.step();
     try testing.expect(std.mem.startsWith(u8, f.frame.status, "Not saved"));
+}
+
+test "ide themes: an installed theme package is listed by its title and set" {
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const base = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
+    try tmp.dir.createDirPath(io, "local/packages/dusk/1.0.0");
+    try tmp.dir.writeFile(io, .{ .sub_path = "local/packages/dusk/1.0.0/package.riptide_package", .data = fake_files.theme });
+    try tmp.dir.writeFile(io, .{ .sub_path = "local/packages/dusk/1.0.0/dusk.riptide_theme", .data = "theme_color: {tags: background, value: 0x0000ffff}\n" });
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    f.frame.user_path = try a.print("{s}/default.riptide_user", .{base});
+    f.frame.packages.local = try a.print("{s}/local", .{base});
+    for (0..3) |_| try f.step();
+    try testing.expectEqual(@as(usize, 1), f.frame.packages.installed.len);
+
+    f.frame.lister.openWith("themes", false, .zero);
+    try f.step();
+    try f.typeText("dusk");
+    try f.key(.@"return", 0);
+    try testing.expectEqualStrings("Dusk", f.frame.theme_settings.theme);
+    try testing.expect((try background(f.frame.theme)).b > 0.9);
 }
 
 test "ide themes: fonts named in the settings view open at the next frame" {

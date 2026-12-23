@@ -131,6 +131,23 @@ pub const Packages = struct {
         return .{ .program = program, .arguments = server.arguments };
     }
 
+    /// An installed theme package's theme: its title and its file's path.
+    pub const ThemeFile = struct { title: []const u8, path: []const u8 };
+
+    /// The installed packages' themes, in `arena` (#418); none while a job
+    /// may be changing them.
+    pub fn themes(self: *const Packages, arena: Allocator) Allocator.Error![]const ThemeFile {
+        if (self.job != null) return &.{};
+        const local = self.local orelse return &.{};
+        const root = try Io.Dir.path.join(arena, &.{ local, "packages" });
+        var out: std.ArrayList(ThemeFile) = .empty;
+        for (self.installed) |*p| {
+            const t = p.manifest.theme orelse continue;
+            try out.append(arena, .{ .title = t.title, .path = try Store.filePath(arena, root, p, t.file) });
+        }
+        return out.items;
+    }
+
     /// A package of the index that serves `lang` on this machine, if any.
     pub fn offerFor(self: *const Packages, lang: Language) ?*const Manifest {
         for (self.index.entries) |*e| {
