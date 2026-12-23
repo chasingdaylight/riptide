@@ -7,6 +7,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const Frame = @import("../Frame.zig");
 const editor_tools = @import("editor_tools.zig");
+const ide_diffs = @import("ide_diffs.zig");
 const ide_files = @import("ide_files.zig");
 const ide_selection = @import("ide_selection.zig");
 const problems = @import("../problems.zig");
@@ -86,10 +87,7 @@ pub fn answer(fr: *Frame, arena: Allocator, req: tools.Request) Allocator.Error!
         return diagnostics(fr, arena, want);
     }
     if (try ide_files.answer(fr, arena, req)) |r| return r;
-    // the proposed edits come with #465
-    if (std.mem.eql(u8, name, "openDiff")) return .{ .answer = .{ .text = "DIFF_REJECTED" } };
-    if (std.mem.eql(u8, name, "close_tab")) return .{ .answer = .{ .text = "TAB_CLOSED" } };
-    if (std.mem.eql(u8, name, "closeAllDiffTabs")) return .{ .answer = .{ .text = "CLOSED_0_DIFF_TABS" } };
+    if (try ide_diffs.answer(fr, arena, req)) |r| return r;
     return tools.fail(try arena.print("No tool {s}", .{name}));
 }
 

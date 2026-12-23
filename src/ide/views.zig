@@ -31,6 +31,7 @@ const packages_view = @import("packages_view.zig");
 const disasm_view = @import("debugger/disasm/view.zig");
 const disasm_settings = @import("debugger/disasm/settings.zig");
 const agent_changes_view = @import("agents/changes_view.zig");
+const proposal_view = @import("agents/proposal_view.zig");
 const memory_settings = @import("debugger/memory/settings.zig");
 
 const Rule = ui.panels.View.Rule;
@@ -71,4 +72,5 @@ pub const rules = [_]Rule{
     .{ .name = terminal_view.name, .title = "Terminal", .icon = .terminal, .build = terminal_view.build, .tab_title = terminal_view.title },
     .{ .name = packages_view.name, .title = "Packages", .icon = .package, .build = packages_view.build },
     .{ .name = agent_changes_view.name, .title = "Agent Changes", .icon = .diff, .build = agent_changes_view.build },
+    .{ .name = proposal_view.name, .title = "Proposed Edit", .icon = .diff, .build = proposal_view.build, .tab_title = proposal_view.title },
 };
