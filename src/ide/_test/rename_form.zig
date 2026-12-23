@@ -1,12 +1,11 @@
-//! Tests: a rename that changes a form's file shown in the designer shows
-//! that file as text with the edits, and waits while the form has changes
-//! not saved (#225).
+//! Tests: a rename that changes a form's file shown in the designer goes
+//! into its text, changes not saved and all, and the designer reads the
+//! form again (#225, #146).
 
 const std = @import("std");
 const designer_view = @import("../designer_view.zig");
 const fake_project = @import("fake_project.zig");
 const frame_test = @import("frame.zig");
-const text_view = @import("../text_view.zig");
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
@@ -35,11 +34,7 @@ fn renamed(f: *Fixture) bool {
     return std.mem.startsWith(u8, f.frame.status, "Renamed");
 }
 
-fn refused(f: *Fixture) bool {
-    return std.mem.startsWith(u8, f.frame.status, "Save ");
-}
-
-test "ide rename: a form's file in the designer takes the edits as text" {
+test "ide rename: a form's file in the designer takes the edits in its text" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const io = testing.io;
@@ -62,27 +57,21 @@ test "ide rename: a form's file in the designer takes the edits as text" {
     const entry = f.frame.designs.find(form_path) orelse return error.TestUnexpectedResult;
     const d = entry.design() orelse return error.TestUnexpectedResult;
 
-    // with the form changed, nothing is renamed
+    // the form's changes not saved do not keep the rename from its text
     _ = try d.session.add(.button, 40, 10);
     const doc = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;
     try doc.buf.setSelections(&.{.at(3)}, 0);
     try f.frame.queue.push("rename_symbol", .{ .tab = text_tab.id, .string = "hail" });
-    try waitFor(&f, refused);
-    try testing.expectEqualStrings("Save hello.form.zig first: the rename changes its files.", f.frame.status);
-    try testing.expectEqualStrings(source, try fake_project.textOf(a, &f, path));
-    try testing.expectEqualStrings(designer_view.name, design_tab.view);
-
-    // undone, the rename changes both files, the form's shown as text
-    try f.frame.queue.push("undo", .{ .tab = design_tab.id });
-    try f.step();
-    try f.frame.queue.push("rename_symbol", .{ .tab = text_tab.id, .string = "hail" });
     try waitFor(&f, renamed);
     try testing.expectEqualStrings("Renamed in 2 files", f.frame.status);
     try testing.expectEqualStrings("fn hail() void {}\nfn other() void {\n    hail();\n}\n", try fake_project.textOf(a, &f, path));
-    try testing.expectEqualStrings(text_view.name, design_tab.view);
-    try testing.expect(f.frame.designs.find(form_path) == null);
     const form_text = try fake_project.textOf(a, &f, form_path);
     try testing.expect(std.mem.find(u8, form_text, ".click = handlers.hail }") != null);
+    // the designer stays, and reads the form again with the new name and the button added
+    try f.step();
+    try testing.expectEqualStrings(designer_view.name, design_tab.view);
+    try testing.expectEqualStrings("hail", d.session.handler(0, .click));
+    try testing.expectEqual(2, d.session.controls.items.len);
     // not saved: the file is as it was
     const on_disk = try tmp.dir.readFileAlloc(io, "hello.form.zig", a, .limited(1 << 16));
     try testing.expectEqualStrings(form, on_disk);

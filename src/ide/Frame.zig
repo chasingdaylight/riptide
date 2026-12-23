@@ -29,6 +29,9 @@ const file_actions = @import("file_actions.zig");
 const file_tabs = @import("file_tabs.zig");
 const find_in_files = @import("find_in_files.zig");
 const git_blame = @import("git_blame.zig");
+const git_actions = @import("git_actions.zig");
+const git_commands = @import("git_commands.zig");
+const git_hunks = @import("git_hunks.zig");
 const git_diffs_mod = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
 const form_resources = @import("form_resources.zig");
@@ -40,6 +43,7 @@ const new_project_mod = @import("new_project.zig");
 const packages_mod = @import("packages.zig");
 const tests_view = @import("tests_view.zig");
 const line_commands = @import("line_commands.zig");
+const linked_undo = @import("linked_undo.zig");
 const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
@@ -139,6 +143,8 @@ tests: tests_view.History,
 git: git_status.Git,
 /// The diffs the Git Diff tabs show.
 git_diffs: git_diffs_mod.Diffs,
+/// The Git view's changes to the repository, one at a time.
+git_writes: git_actions.Writes,
 /// The blames the text tabs show.
 git_blames: git_blame.Blames,
 /// The shells of the Terminal tabs.
@@ -151,6 +157,12 @@ last_text_panel: panels.Panel.Id = 0,
 last_text_tab: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
 last_design_tab: panels.Panel.Id = 0,
+/// Whether the Undo Tree view shows the designer's tree: a designer tab
+/// had the focus since the last text tab.
+undo_tree_design: bool = false,
+/// A text tab's undo or redo waiting for whether the other file's half of
+/// its designer step goes too (`linked_undo.zig`).
+link_asked: ?linked_undo.Asked = null,
 /// What the shell does with files (`file_actions.zig`), given by the window.
 shell: ?file_actions.Shell = null,
 /// Text a command put on the clipboard, in the frame's arena, for the build.
@@ -226,7 +238,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .queue = .init(gpa),
         .key_map = key_map,
         .documents = .init(gpa),
-        .designs = .init(gpa),
+        .designs = .init(gpa, &self.documents),
         .projects = .init(gpa),
         .debugger = .init(gpa),
         .output = output,
@@ -238,6 +250,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .tests = .init(gpa),
         .git = .init(gpa),
         .git_diffs = .init(gpa),
+        .git_writes = .init(gpa),
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
         .packages = .init(gpa),
@@ -279,6 +292,7 @@ pub fn deinit(self: *Frame) void {
     self.tests.deinit();
     self.git.deinit();
     self.git_diffs.deinit();
+    self.git_writes.deinit();
     self.git_blames.deinit();
     self.terminals.deinit();
     self.packages.deinit();
@@ -313,6 +327,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
         s.output.clipboard_text = try s.buildArena().dupe(u8, t);
         self.copy_text = null;
     }
+    // the forms whose files changed are read again
+    if (try self.designs.sync()) |why| self.setStatus(why);
     // the files read on threads that are done become documents
     try self.documents.poll();
     const fs = self.font_size;
@@ -333,7 +349,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const bottom_bar: Bounds = .{ .min = .{ .x = window_rect.min.x, .y = window_dim.y - bar }, .max = window_rect.max };
     const content = (Bounds{ .min = .{ .x = window_rect.min.x, .y = top_bar.max.y + edge * 1.5 }, .max = .{ .x = window_rect.max.x, .y = bottom_bar.min.y } }).pad(-edge);
 
-    // the designer's question over everything, first of all
+    // the questions asked over everything, first of all
     try popup.build(self, s, window_rect);
     // first, as the reference builds its floating views, so it takes the events first
     var lister_ctx = self.listerContext();
@@ -345,7 +361,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const settings = try self.panel_frame.buildTabSettings(s, content, window_rect);
     if (settings.editing) self.text_edit_mode = true;
     if (settings.bad_font_size) self.setStatus("A font size is a whole number of points, from 6 to 72.");
-    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open or popup.asking(self) != null;
+    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open or popup.open(self);
     try value_hover.build(self, s, window_rect);
     try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);
@@ -384,6 +400,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try self.assist.poll(self, arena);
     try git_status.poll(self, arena);
     try git_diffs_mod.poll(self);
+    try git_actions.poll(self);
     try git_blame.poll(self, arena);
     _ = try problems.list(self);
     try self.terminals.poll(self.tree);
@@ -400,6 +417,8 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
 pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allocator.Error!void {
     var wrote = false;
     while (self.queue.next()) |c| {
+        // a command acts on the forms as their files are
+        if (try self.designs.sync()) |why| self.setStatus(why);
         // the Files view shows what these write
         wrote = wrote or writes(c.name);
         if (try ui.commands.controls.run(events, arena, c)) continue;
@@ -470,8 +489,12 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try terminal_view.newTerminal(self, c.regs.string, c.regs.ui_key);
             continue;
         }
-        if (std.mem.eql(u8, c.name, undo_tree_view.spec.name)) {
+        if (std.mem.eql(u8, c.name, undo_tree_view.specs[0].name)) {
             try undo_tree_view.goTo(self, c.regs.tab, c.regs.string);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, undo_tree_view.specs[1].name)) {
+            try undo_tree_view.goToDesign(self, c.regs.tab, c.regs.string);
             continue;
         }
         if (std.meta.stringToEnum(packages_mod.Kind, c.name)) |kind| {
@@ -480,6 +503,14 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, "refresh_git")) {
             self.git.refresh = true;
+            continue;
+        }
+        if (std.meta.stringToEnum(git_commands.Kind, c.name)) |kind| {
+            try git_commands.run(self, kind, c.regs.tab, c.regs.string, c.regs.ui_key);
+            continue;
+        }
+        if (std.meta.stringToEnum(git_hunks.Kind, c.name)) |kind| {
+            try git_hunks.run(self, kind, c.regs.tab, c.regs.string);
             continue;
         }
         if (std.meta.stringToEnum(whitespace.Kind, c.name)) |kind| {
@@ -505,7 +536,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .goto_address => "",
                 });
             } else if (std.mem.eql(u8, c.name, "search")) {
                 // a watch table's filter
@@ -548,9 +579,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             },
             // a field being edited has no history of its own; the form is left alone
             .undo, .redo => if (properties_view.fieldEdited(self, c.regs.tab)) {} else if (self.textTab(c.regs.tab)) |t| {
-                const d = self.documents.find(t.expr) orelse continue;
-                const done = if (std.mem.eql(u8, c.name, "undo")) try d.buf.undo() else try d.buf.redo();
-                if (done) (try self.panel_frame.states.get(text_view.TabState, t.id)).ed.contain_cursor = true;
+                try linked_undo.run(self, t, if (std.mem.eql(u8, c.name, "undo")) .undo else .redo);
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 try design_commands.undo(d, if (std.mem.eql(u8, c.name, "undo")) .undo else .redo);
             },
@@ -587,8 +616,8 @@ fn writes(name: []const u8) bool {
 /// Runs a designer command in tab `id`.
 fn runDesignCommand(self: *Frame, kind: design_commands.Kind, id: panels.Panel.Id, path: []const u8, arena: Allocator) Allocator.Error!void {
     switch (kind) {
-        .view_code => try file_tabs.switchView(self, id, .code, arena),
-        .view_designer => try file_tabs.switchView(self, id, .designer, arena),
+        .view_code => try file_tabs.switchView(self, id, .code),
+        .view_designer => try file_tabs.switchView(self, id, .designer),
         .new_form => try file_tabs.newForm(self, path, arena),
         .save_as => if (self.commandDesignTab(id)) |t| try file_tabs.saveAs(self, t, path, arena),
         // in a text tab, the lines are copied as Duplicate Lines copies them (#300)
@@ -604,7 +633,7 @@ pub fn textTab(self: *Frame, id: panels.Panel.Id) ?*panels.Tab {
 }
 
 /// The form of the designer tab `id`, if it is one and shows a form.
-fn designOfTab(self: *Frame, id: panels.Panel.Id) ?*Design {
+pub fn designOfTab(self: *Frame, id: panels.Panel.Id) ?*Design {
     const t = self.tree.tabFromId(id) orelse return null;
     if (!std.mem.eql(u8, t.view, designer_view.name)) return null;
     const entry = self.designs.find(t.expr) orelse return null;

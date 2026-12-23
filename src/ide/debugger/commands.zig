@@ -14,7 +14,11 @@ const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const unsaved = @import("../unsaved.zig");
 const disasm_view = @import("disasm/view.zig");
+const download = @import("download.zig");
+const memory_view = @import("memory/view.zig");
 const Debugger = @import("Debugger.zig");
+const Engine = @import("Engine.zig");
+const place_mod = @import("place.zig");
 const stepping = @import("stepping.zig");
 const target_commands = @import("target_commands.zig");
 const watch_toggle = @import("watch/toggle.zig");
@@ -44,6 +48,8 @@ pub const Kind = enum {
     set_next_statement,
     toggle_watch_expr_at_cursor,
     toggle_watch_expr_at_mouse,
+    goto_address,
+    download_debug_info,
 };
 
 pub const specs = [_]Spec{
@@ -64,6 +70,8 @@ pub const specs = [_]Spec{
     .{ .name = "set_next_statement", .display_name = "Set Next Statement", .description = "Sets the selected thread's instruction pointer to the cursor's position." },
     .{ .name = "toggle_watch_expr_at_cursor", .display_name = "Toggle Watch Expression At Cursor", .description = "Adds or removes the expression that the cursor or selection is currently over to the watches.", .search_tags = "watch" },
     .{ .name = "toggle_watch_expr_at_mouse", .display_name = "Toggle Watch Expression At Mouse", .description = "Adds or removes the expression that the mouse is currently over to the watches.", .search_tags = "watch" },
+    .{ .name = "goto_address", .display_name = "Go To Address", .description = "Jumps to an address in the current memory or disassembly view." },
+    .{ .name = "download_debug_info", .display_name = "Download Debug Info", .description = "Downloads the debug info of the selected frame's module from the symbol servers, though downloads are off.", .search_tags = "symbols,pdb" },
 };
 
 comptime {
@@ -96,6 +104,8 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .set_next_statement => d.stopped != null and !d.running and inTextTab(fr),
         .toggle_breakpoint, .run_to_line, .toggle_watch_expr_at_cursor => inTextTab(fr),
         .toggle_watch_expr_at_mouse => true,
+        .goto_address => addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
+        .download_debug_info => d.stopped != null and !d.running,
     } };
 }
 
@@ -137,7 +147,24 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         .run_to_line => try runTo(fr, regs, arena),
         .toggle_watch_expr_at_cursor => try watch_toggle.atCursor(fr, regs, arena),
         .toggle_watch_expr_at_mouse => try watch_toggle.atMouse(fr, arena),
+        .goto_address => try gotoAddress(fr, regs),
+        .download_debug_info => try download.run(fr, arena),
     }
+}
+
+/// The Disassembly or Memory tab `id`, if it is one.
+fn addressTab(fr: *Frame, id: ui.panels.Panel.Id) ?*ui.panels.Tab {
+    const t = fr.tree.tabFromId(id) orelse return null;
+    return if (std.mem.eql(u8, t.view, disasm_view.name) or std.mem.eql(u8, t.view, memory_view.name)) t else null;
+}
+
+/// Go To Address in tab `regs.tab`: the Disassembly view's row or the
+/// Memory view's address bar, with `regs.string` gone to where there is
+/// one.
+fn gotoAddress(fr: *Frame, regs: ui.commands.Regs) Allocator.Error!void {
+    const t = addressTab(fr, regs.tab) orelse return fr.setStatus("Go To Address goes in a Disassembly or Memory tab");
+    if (std.mem.eql(u8, t.view, disasm_view.name)) return disasm_view.gotoAddress(fr, t.id, regs.string);
+    return memory_view.gotoAddress(fr, t.id, regs.string);
 }
 
 /// Saves what changed and starts the build when the project has one, for
@@ -276,6 +303,24 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         if (!d.place_quiet) fr.setStatus(try arena.print("{s} at {s}:{d}", .{ try stopWhy(arena, d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));
         d.place_quiet = false;
     }
+    if (d.place_none and d.stack.done) {
+        d.place_none = false;
+        if (d.engine) |*e| if (d.stopped) |s| fr.setStatus(try elsewhere(arena, e, d, s));
+    }
+}
+
+/// What the status bar says of a stop at an address without a line (in a
+/// system DLL, say): its module and the nearest frame with a line. Not the
+/// reference's, whose status says the stop alone.
+fn elsewhere(arena: Allocator, e: *Engine, d: *const Debugger, s: Debugger.Stopped) Allocator.Error![]const u8 {
+    const why = try stopWhy(arena, d.last_stop);
+    const in = if (try place_mod.moduleOf(e, arena, s.process, s.vaddr)) |m| try arena.print("{s} in {s}", .{ why, m.name }) else try arena.print("{s} at 0x{x}", .{ why, s.vaddr });
+    for (d.stack.rows, 0..) |r, i| {
+        if (r.place.line == 0) continue;
+        const name = if (r.place.procedure.len != 0) r.place.procedure else "?";
+        return arena.print("{s}; the nearest line is {s}:{d} in {s} (frame {d})", .{ in, std.Io.Dir.path.basename(r.place.file), r.place.line, name, i });
+    }
+    return in;
 }
 
 /// Whether the focused panel shows a Disassembly tab.

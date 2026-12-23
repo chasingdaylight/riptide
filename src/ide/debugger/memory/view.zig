@@ -3,7 +3,8 @@
 //! ASCII text; a cursor and a selection moved by the keyboard and the
 //! mouse; the stack, frames, procedures, globals and locals marked over
 //! their bytes; bytes typed, pasted and deleted written to the process;
-//! the cursor's address edited in the address bar. Ported from
+//! the cursor's address edited in the address bar, which Go To Address
+//! opens. Ported from
 //! `RD_VIEW_UI_FUNCTION_DEF(memory)` (`src/raddbg/raddbg_views.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
 //! its rows in a scroll list, without the reference's rich hover, the
@@ -49,9 +50,24 @@ const TabState = struct {
     contain: bool = false,
     /// The address bar was being edited at the last frame.
     addr_editing: bool = false,
+    /// Go To Address gave the bar its text, to be gone to at the next frame.
+    go: bool = false,
     buf: [256]u8 = undefined,
     edit: widgets.Edit = .{ .buffer = &.{} },
 };
+
+/// Go To Address in Memory tab `id`: its address bar edited, with `expr`
+/// in it gone to at the next frame where there is one.
+pub fn gotoAddress(fr: *Frame, id: ui.panels.Panel.Id, expr: []const u8) Allocator.Error!void {
+    const st = try fr.panel_frame.states.get(TabState, id);
+    var text_buf: [32]u8 = undefined;
+    const text = if (expr.len != 0) expr else std.fmt.bufPrint(&text_buf, "0x{x}", .{st.cur.cursor}) catch unreachable;
+    const n = @min(st.buf.len, text.len);
+    @memcpy(st.buf[0..n], text[0..n]);
+    st.edit = .{ .buffer = &st.buf, .len = n, .cursor = n, .mark = 0 };
+    st.addr_editing = true;
+    st.go = expr.len != 0;
+}
 
 /// The bytes the tab's expression names in `space` (`rd_space_range_from_eval`),
 /// or the whole process without one.
@@ -177,7 +193,8 @@ pub fn build(ctx: Context) core.Error!void {
     var commit_addr = false;
     if (st.addr_editing) {
         fr.text_edit_mode = true;
-        if (s.slotPress(.accept)) commit_addr = true;
+        if (s.slotPress(.accept) or st.go) commit_addr = true;
+        st.go = false;
         if (s.slotPress(.cancel)) st.addr_editing = false;
     }
     const addr_sig = try bars.address(s, d, &st.edit, st.addr_editing, cursor_text);

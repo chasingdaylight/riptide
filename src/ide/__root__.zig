@@ -65,10 +65,12 @@ test {
     _ = @import("_test/line_commands.zig");
     _ = @import("_test/cursor_commands.zig");
     _ = @import("_test/undo_tree.zig");
+    _ = @import("_test/linked_undo.zig");
     _ = @import("_test/whitespace.zig");
     _ = @import("_test/changes.zig");
     _ = @import("_test/cursors.zig");
     _ = @import("_test/git_view.zig");
+    _ = @import("_test/git_writes.zig");
     _ = @import("_test/packages.zig");
     _ = @import("_test/terminal_view.zig");
     _ = @import("terminal/__root__.zig");

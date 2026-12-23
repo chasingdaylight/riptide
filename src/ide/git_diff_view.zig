@@ -2,11 +2,13 @@
 //! (`git_diffs.zig`), a row per line with its numbers on the old and the
 //! new side, added lines in the theme's `good` color and removed ones in
 //! `bad`; a click on a line, or Return on the selected one, opens the file
-//! at it. Rows as the Find Results view's.
+//! at it. Rows as the Find Results view's. A hunk's heading has buttons that
+//! stage, unstage or discard it (`git_hunks.zig`; #384).
 
 const std = @import("std");
 const rstd = @import("rstd");
 const git_diffs = @import("git_diffs.zig");
+const git_rows = @import("git_rows.zig");
 const git_status = @import("git_status.zig");
 const project_mod = @import("../project/__root__.zig");
 const text_view = @import("text_view.zig");
@@ -27,6 +29,28 @@ pub const TabState = struct {
     scroll_pt: core.ScrollPt = .{},
     cursor: ui.widgets.ScrollListPoint = .{ 0, 0 },
 };
+
+/// The diff of the Git Diff tab `tab`, or of the first one shown, and the line
+/// its cursor is on, from 0.
+pub const At = struct { entry: *git_diffs.Entry, line: ?usize };
+
+pub fn at(fr: *Frame, tab: u64) Allocator.Error!?At {
+    const t = tabOf(fr, tab) orelse return null;
+    const e = (try fr.git_diffs.get(t.expr)) orelse return null;
+    const st = fr.panel_frame.states.find(TabState, t.id);
+    const line: ?usize = if (st) |x| (if (x.cursor[1] >= 1) @intCast(x.cursor[1] - 1) else null) else null;
+    return .{ .entry = e, .line = line };
+}
+
+fn tabOf(fr: *Frame, tab: u64) ?*Tab {
+    if (fr.tree.tabFromId(tab)) |t| if (std.mem.eql(u8, t.view, name)) return t;
+    // one shown in its panel
+    var it: ?*ui.panels.Panel = fr.tree.root;
+    while (it) |p| : (it = p.nextPre(fr.tree.root)) if (p.selected_tab) |t| {
+        if (std.mem.eql(u8, t.view, name)) return t;
+    };
+    return null;
+}
 
 /// `Diff NAME`, and where it is staged, `(staged)` after it.
 pub fn title(arena: Allocator, tab: *const Tab, _: ?*anyopaque) Allocator.Error![]const u8 {
@@ -73,7 +97,7 @@ pub fn build(ctx: Context) core.Error!void {
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
         const index: usize = @intCast(i);
-        const sig = try row(s, fr, e.lines[index], i + 1 == st.cursor[1], ctx.tab.id, i);
+        const sig = try row(s, fr, e, index, i + 1 == st.cursor[1], ctx.tab.id);
         pressed = pressed or sig.pressed();
         if (sig.clicked()) chosen = index;
     }
@@ -88,7 +112,8 @@ pub fn build(ctx: Context) core.Error!void {
     try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}", .{ path, l.at }) });
 }
 
-fn row(s: *core.State, fr: *Frame, l: diff.Line, selected: bool, tab_id: ui.panels.Panel.Id, i: i64) core.Error!core.Signal {
+fn row(s: *core.State, fr: *Frame, e: *const git_diffs.Entry, i: usize, selected: bool, tab_id: ui.panels.Panel.Id) core.Error!core.Signal {
+    const l = e.lines[i];
     const fs = s.top(.font_size);
     const arena = s.buildArena();
     if (selected) _ = try s.setNextTag("pop");
@@ -126,5 +151,6 @@ fn row(s: *core.State, fr: *Frame, l: diff.Line, selected: bool, tab_id: ui.pane
     var list: draw.FStrList = .empty;
     try list.push(arena, .{ .string = try std.mem.concat(arena, u8, &.{ mark, shown }), .params = .{ .font = fr.fonts.code, .raster_flags = text.text_raster_flags, .color = color, .size = text.font_size } });
     try s.equipDisplayFstrs(text, &list);
+    if (l.kind == .hunk) try git_rows.hunkButtons(fr, s, e.file.group, tab_id, i);
     return s.signalFromBox(box);
 }

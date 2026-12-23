@@ -7,6 +7,8 @@ const Job = @import("../Job.zig");
 const Allocator = std.mem.Allocator;
 
 pub const zls = @embedFile("manifests/zls.riptide_package");
+/// A theme package's manifest, titled Dusk.
+pub const theme = @embedFile("manifests/theme.riptide_package");
 /// The URL of `zls`'s download for x86_64.
 pub const zls_url = "https://github.com/zigtools/zls/releases/download/0.17.1/zls-x86_64-windows.zip";
 

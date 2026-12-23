@@ -1,17 +1,18 @@
-//! A form being edited: its controls, which of them are selected, and the
-//! history of its changes, which undoes them and says whether it has any
-//! that are not saved. The window shows it and calls it; nothing here
-//! knows of a window.
+//! A form being edited: its controls, which of them are selected, and,
+//! tied to its files' text buffers (`Link.zig`), the history of its
+//! changes, which undoes them. The window shows it and calls it; nothing
+//! here knows of a window.
 
 const std = @import("std");
 
 const Form = @import("../form/Form.zig");
-const History = @import("History.zig");
+const Link = @import("Link.zig");
 const Selection = @import("Selection.zig");
 const adding = @import("session/adding.zig");
 const arranging = @import("session/arranging.zig");
 const geometry = @import("geometry.zig");
 const kinds = @import("../form/kinds.zig");
+const linking = @import("session/linking.zig");
 const menu_editing = @import("menu_editing.zig");
 const ordering = @import("session/ordering.zig");
 const pages = @import("session/pages.zig");
@@ -25,7 +26,14 @@ arena: std.heap.ArenaAllocator,
 form: Form,
 controls: std.ArrayList(Form.Control) = .empty,
 selection: Selection = .{},
-history: History = .{},
+/// The form as last recorded: as its files hold it, or as it was made
+/// when it has none; it and its strings are in the arena, and stay
+recorded_form: Form,
+/// The form's files, which its changes are written into; null for none,
+/// when its changes cannot be undone
+link: ?Link = null,
+/// Why the last change was not made, for the window to say; null when it was
+refused: ?[]const u8 = null,
 /// How many steps are open (`begin`); their changes are recorded when the outermost closes
 open: u32 = 0,
 /// What was selected before the change being made: taken when the
@@ -88,13 +96,36 @@ pub const shown = pages.shown;
 pub const setPages = pages.setPages;
 pub const tabOf = pages.tabOf;
 pub const stacking = pages.stacking;
+pub const initTied = linking.initTied;
+pub const dirty = linking.dirty;
+pub const sync = linking.sync;
+pub const canUndo = linking.canUndo;
+pub const canRedo = linking.canRedo;
+pub const undo = linking.undo;
+pub const redo = linking.redo;
+pub const goToStep = linking.goToStep;
 
 /// A session on a copy of `form`, which is taken as its file holds it. Its
 /// controls and menu items keep their IDs, which a new one's never repeat.
 pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Session {
-    var session: Session = .{ .gpa = gpa, .arena = .init(gpa), .form = form.* };
+    var session: Session = .{ .gpa = gpa, .arena = .init(gpa), .form = form.*, .recorded_form = form.* };
     errdefer session.deinit();
+    try session.copyIn(form);
+    return session;
+}
+
+/// Makes `form` the session's, as its files hold it now: the controls
+/// selected stay as far as there are as many.
+pub fn reload(session: *Session, form: *const Form) error{OutOfMemory}!void {
+    session.controls.clearRetainingCapacity();
+    try session.copyIn(form);
+    session.selection.limit(session.controls.items.len);
+}
+
+/// Takes copies of `form` and its strings, and records it.
+fn copyIn(session: *Session, form: *const Form) error{OutOfMemory}!void {
     const arena = session.arena.allocator();
+    session.form = form.*;
     session.form.title = try arena.dupe(u8, form.title);
     session.form.icon = try arena.dupe(u8, form.icon);
     session.form.prefix = try arena.dupe(u8, form.prefix);
@@ -113,9 +144,8 @@ pub fn init(gpa: std.mem.Allocator, form: *const Form) error{OutOfMemory}!Sessio
         try session.controls.append(arena, copy);
         session.next_id = @max(session.next_id, control.id + 1);
     }
-    arranging.keepPlaced(&session);
-    session.history = try .init(gpa, &session.current());
-    return session;
+    arranging.keepPlaced(session);
+    try session.keepRecorded();
 }
 
 /// Copies of `strings` and of the list, in `arena`
@@ -129,18 +159,8 @@ pub fn deinit(session: *Session) void {
     session.shown_pages.deinit(session.gpa);
     session.before.deinit(session.gpa);
     session.selection.deinit(session.gpa);
-    session.history.deinit(session.gpa);
+    if (session.link) |*link| link.deinit(session.gpa);
     session.arena.deinit();
-}
-
-/// Whether the form differs from its file
-pub fn dirty(session: *const Session) bool {
-    return session.history.dirty() or !session.recorded();
-}
-
-/// Notes that the form was written to its file
-pub fn markSaved(session: *Session) void {
-    session.history.markSaved();
 }
 
 /// Opens a step: the changes made until the matching `end` are undone as
@@ -158,47 +178,11 @@ pub fn end(session: *Session) error{OutOfMemory}!void {
     try session.commit();
 }
 
-pub fn canUndo(session: *const Session) bool {
-    return session.open == 0 and session.history.canUndo();
-}
-
-pub fn canRedo(session: *const Session) bool {
-    return session.open == 0 and session.history.canRedo();
-}
-
-/// Takes the form back to before its last change. Returns false when
-/// there is none, or while a step is open.
-pub fn undo(session: *Session) error{OutOfMemory}!bool {
-    if (session.open > 0) return false;
-    const target = session.history.undo() orelse return false;
-    session.restore(target) catch |err| {
-        _ = session.history.redo();
-        return err;
-    };
-    return true;
-}
-
-/// Makes again the change last undone. Returns false when there is none,
-/// or while a step is open.
-pub fn redo(session: *Session) error{OutOfMemory}!bool {
-    if (session.open > 0) return false;
-    const target = session.history.redo() orelse return false;
-    session.restore(target) catch |err| {
-        _ = session.history.undo();
-        return err;
-    };
-    return true;
-}
-
-fn restore(session: *Session, target: History.Target) error{OutOfMemory}!void {
-    try session.controls.ensureTotalCapacity(session.arena.allocator(), target.form.controls.len);
-    try session.selection.items.ensureTotalCapacity(session.gpa, target.selection.len);
-    session.form = target.form.*;
-    session.form.controls = &.{};
-    session.controls.clearRetainingCapacity();
-    session.controls.appendSliceAssumeCapacity(target.form.controls);
+/// Selects the controls at `indices`, the primary last, as far as there are.
+pub fn select(session: *Session, indices: []const usize) error{OutOfMemory}!void {
+    try session.selection.items.ensureTotalCapacity(session.gpa, indices.len);
     session.selection.clear();
-    session.selection.items.appendSliceAssumeCapacity(target.selection);
+    session.selection.items.appendSliceAssumeCapacity(indices);
     session.selection.limit(session.controls.items.len);
 }
 
@@ -210,12 +194,35 @@ pub fn mark(session: *Session) error{OutOfMemory}!void {
     try session.before.appendSlice(session.gpa, session.selection.items.items);
 }
 
-/// Records the form as a step, unless a step is open or nothing changed
+/// Records the form as a step, written into its files, unless a step is
+/// open or nothing changed. A change the files cannot take is not made:
+/// the form goes back to what they hold, and `refused` says why.
 pub fn commit(session: *Session) error{OutOfMemory}!void {
     arranging.keepPlaced(session);
-    if (session.open > 0 or session.recorded()) return;
-    const form = session.current();
-    try session.history.record(session.gpa, &form, session.before.items, session.selection.items.items);
+    if (session.open > 0 or session.unchanged()) return;
+    if (try linking.write(session)) |why| {
+        session.refused = why;
+        const then = session.recorded_form;
+        try session.controls.ensureTotalCapacity(session.arena.allocator(), then.controls.len);
+        session.form = then;
+        session.form.controls = &.{};
+        session.controls.clearRetainingCapacity();
+        session.controls.appendSliceAssumeCapacity(then.controls);
+        return session.select(session.before.items);
+    }
+    try session.keepRecorded();
+}
+
+/// The form as last recorded, before the change being made; it stays
+/// while the session does
+pub fn recorded(session: *const Session) Form {
+    return session.recorded_form;
+}
+
+fn keepRecorded(session: *Session) error{OutOfMemory}!void {
+    const controls = try session.arena.allocator().dupe(Form.Control, session.controls.items);
+    session.recorded_form = session.current();
+    session.recorded_form.controls = controls;
 }
 
 /// Gives the form the menu `items`, whose strings are the session's (made
@@ -232,10 +239,10 @@ pub fn commitKept(session: *Session) error{OutOfMemory}!void {
     try session.commit();
 }
 
-/// Whether the form is as the history's current state has it. Strings
-/// are compared by address: a change always makes a new one.
-fn recorded(session: *const Session) bool {
-    var then = session.history.current().form;
+/// Whether the form is as last recorded. Strings are compared by
+/// address: a change always makes a new one.
+fn unchanged(session: *const Session) bool {
+    var then = session.recorded();
     const now = session.form;
     if (then.controls.len != session.controls.items.len) return false;
     for (then.controls, session.controls.items) |a, b| {

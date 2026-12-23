@@ -88,6 +88,7 @@ pub fn build(ctx: Context) core.Error!void {
             fr.text_edit_multiline = !q.open or q.contents_focused;
             fr.last_text_panel = ctx.tab.panel.id;
             fr.last_text_tab = ctx.tab.id;
+            fr.undo_tree_design = false;
             // steps go by lines again (`prefer_disasm`)
             fr.debugger.prefer_disasm = false;
         }
@@ -203,7 +204,7 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 q.close();
             },
             // a designer tab's, and the Files view's
-            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude => q.close(),
+            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .goto_address => q.close(),
         },
     }
 }

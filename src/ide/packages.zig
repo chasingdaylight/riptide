@@ -116,15 +116,36 @@ pub const Packages = struct {
         return self.index.newest(name, packages.platform.current, riptide_version);
     }
 
+    /// A language server's program and the arguments after it.
+    pub const Launch = struct { program: []const u8, arguments: []const []const u8 = &.{} };
+
     /// The program of the installed package that serves `lang`, absolute,
-    /// in `arena`; null when none is installed, and while a job may be
-    /// changing them.
-    pub fn serverFor(self: *const Packages, arena: Allocator, lang: Language) Allocator.Error!?[]const u8 {
+    /// in `arena`, and its manifest's arguments (#417); null when none is
+    /// installed, and while a job may be changing them.
+    pub fn serverFor(self: *const Packages, arena: Allocator, lang: Language) Allocator.Error!?Launch {
         if (self.job != null) return null;
         const local = self.local orelse return null;
         const p = Store.serverFor(self.installed, @tagName(lang)) orelse return null;
         const server = p.manifest.language_server orelse return null;
-        return try Store.filePath(arena, try Io.Dir.path.join(arena, &.{ local, "packages" }), p, server.command);
+        const program = try Store.filePath(arena, try Io.Dir.path.join(arena, &.{ local, "packages" }), p, server.command);
+        return .{ .program = program, .arguments = server.arguments };
+    }
+
+    /// An installed theme package's theme: its title and its file's path.
+    pub const ThemeFile = struct { title: []const u8, path: []const u8 };
+
+    /// The installed packages' themes, in `arena` (#418); none while a job
+    /// may be changing them.
+    pub fn themes(self: *const Packages, arena: Allocator) Allocator.Error![]const ThemeFile {
+        if (self.job != null) return &.{};
+        const local = self.local orelse return &.{};
+        const root = try Io.Dir.path.join(arena, &.{ local, "packages" });
+        var out: std.ArrayList(ThemeFile) = .empty;
+        for (self.installed) |*p| {
+            const t = p.manifest.theme orelse continue;
+            try out.append(arena, .{ .title = t.title, .path = try Store.filePath(arena, root, p, t.file) });
+        }
+        return out.items;
     }
 
     /// A package of the index that serves `lang` on this machine, if any.

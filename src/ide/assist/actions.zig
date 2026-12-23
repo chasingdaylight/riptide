@@ -146,7 +146,7 @@ pub fn build(fr: *Frame, s: *core.State, doc: *Document, at: core.PointF32, wind
 /// after edits that were not made.
 fn take(fr: *Frame, arena: Allocator, a: code_actions.Action) Allocator.Error!void {
     if (a.edits.len != 0) {
-        const changed = (try navigate.applyEdit(fr, arena, a.edits, "code action")) orelse return;
+        const changed = try navigate.applyEdit(fr, arena, a.edits);
         if (changed == 0) return fr.setStatus("The code action changed nothing");
     }
     const c = a.command orelse return;

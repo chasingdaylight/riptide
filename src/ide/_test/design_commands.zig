@@ -128,36 +128,32 @@ test "ide design commands: the editing keys select, nudge, copy, delete and past
     try testing.expect(o.d.tool == null);
 }
 
-test "ide design commands: a saved form switches to its text and back" {
+test "ide design commands: a form switches to its text and back, its changes not saved and all" {
     var o: Opened = undefined;
     try o.init("v.form.zig");
     defer o.deinit();
     _ = try o.d.session.add(.button, 40, 20);
     try o.run("view_code");
-    try testing.expectEqualStrings(designer_view.name, o.tab.view);
-    try testing.expect(std.mem.startsWith(u8, o.f.frame.status, "Save the form first"));
-    try o.run("save");
-    try o.run("view_code");
     try testing.expectEqualStrings(text_view.name, o.tab.view);
     for (0..2) |_| try o.f.step();
-    // the form no tab shows is let go
-    try testing.expect(o.f.frame.designs.find(o.path) == null);
+    // the text tab shows the form's buffer, with the change; the form stays for it
+    try testing.expect(o.f.frame.designs.find(o.path) != null);
     const doc = o.f.frame.documents.find(o.path) orelse return error.TestUnexpectedResult;
+    try testing.expect(doc.buf.isModified());
     const text = try doc.buf.slice(o.arena.allocator(), .{ .min = 0, .max = doc.buf.len() });
 
-    // a change to the text, saved, is in the form the designer shows
+    // a change to the text is in the form the designer shows
     const at = std.mem.find(u8, text, "button1") orelse return error.TestUnexpectedResult;
     try doc.buf.replace(.{ .min = at, .max = at + "button1".len }, "go");
-    try o.run("view_designer");
-    try testing.expectEqualStrings(text_view.name, o.tab.view);
-    try o.run("save");
     try o.run("view_designer");
     try testing.expectEqualStrings(designer_view.name, o.tab.view);
     try o.f.step();
     const d = o.f.frame.targetDesign() orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("go", d.session.controls.items[0].name);
-    // and the text no tab shows
-    try testing.expect(o.f.frame.documents.find(o.path) == null);
+    // the designer's undo takes the button away, and the typing after it along
+    try o.run("undo");
+    try testing.expectEqual(0, d.session.controls.items.len);
+    try testing.expect(!doc.buf.isModified());
 }
 
 test "ide design commands: the Edit menu's select all selects the controls of the designer focused" {

@@ -27,6 +27,10 @@ pub const Target = struct {
     entry_point: []const u8 = "",
     /// RIPTIDE's (#329): where the program's console goes.
     console: Console = .output,
+    /// `stdin_path`: the file the program reads as its standard input,
+    /// from the working directory; none for its own. Not with `console:
+    /// new`, whose window is its input.
+    stdin_path: []const u8 = "",
     /// Launched by `run` with the other enabled ones; with none enabled, the
     /// only target is.
     enabled: bool = false,
@@ -83,6 +87,7 @@ pub const Debugging = struct {
                     .working_directory = try field(a, n, "working_directory"),
                     .entry_point = try field(a, n, "entry_point"),
                     .console = std.meta.stringToEnum(Console, try field(a, n, "console")) orelse .output,
+                    .stdin_path = try field(a, n, "stdin_path"),
                     .enabled = flag(try field(a, n, "enabled"), false),
                 });
             } else if (std.mem.eql(u8, n.string, "breakpoint")) {
@@ -116,6 +121,7 @@ pub const Debugging = struct {
             try put(arena, n, "working_directory", t.working_directory);
             try put(arena, n, "entry_point", t.entry_point);
             if (t.console != .output) try put(arena, n, "console", @tagName(t.console));
+            try put(arena, n, "stdin_path", t.stdin_path);
             try put(arena, n, "enabled", if (t.enabled) "1" else "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -249,6 +255,8 @@ pub const Debugging = struct {
                     &t.working_directory
                 else if (eql(u8, name, "entry_point"))
                     &t.entry_point
+                else if (eql(u8, name, "stdin_path"))
+                    &t.stdin_path
                 else if (eql(u8, name, "console")) {
                     t.console = std.meta.stringToEnum(Console, std.mem.trim(u8, text, " \t")) orelse return false;
                     return true;

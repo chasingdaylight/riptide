@@ -67,7 +67,7 @@ test "ide packages: the view installs, updates and removes from the cached index
     try waitJob(&f);
     try testing.expectEqualStrings("ZLS 0.17.1 installed", f.frame.status);
     try testing.expectEqual(1, f.frame.packages.installed.len);
-    try testing.expect(std.mem.endsWith(u8, (try f.frame.packages.serverFor(a, .zig)) orelse return error.TestUnexpectedResult, "zls\\0.17.1\\zls.exe"));
+    try testing.expect(std.mem.endsWith(u8, ((try f.frame.packages.serverFor(a, .zig)) orelse return error.TestUnexpectedResult).program, "zls\\0.17.1\\zls.exe"));
 
     // a newer version in the index: Update installs it in the old one's place
     const v2 = try std.mem.replaceOwned(u8, a, try fake_files.fakeManifest(a, zip), "0.17.1", "0.17.2");
@@ -144,7 +144,9 @@ test "ide packages: a project with no Zig server uses the installed package's, a
     const cwd = try std.process.currentPathAlloc(io, a);
     const fake = try Io.Dir.cwd().readFileAlloc(io, try Io.Dir.path.resolveAlloc(a, &.{ cwd, build_options.fake_lsp_exe }), a, .unlimited);
     try tmp.dir.createDirPath(io, "local/packages/zls/0.17.1");
-    try tmp.dir.writeFile(io, .{ .sub_path = "local/packages/zls/0.17.1/package.riptide_package", .data = fake_files.zls });
+    // with arguments after the program (#417)
+    const with_args = try std.mem.replaceOwned(u8, a, fake_files.zls, "command: \"zls.exe\"", "command: \"zls.exe\"\n    arguments: { \"--enable-debug-log\" }");
+    try tmp.dir.writeFile(io, .{ .sub_path = "local/packages/zls/0.17.1/package.riptide_package", .data = with_args });
     try tmp.dir.writeFile(io, .{ .sub_path = "local/packages/zls/0.17.1/zls.exe", .data = fake });
     f.frame.packages.stale = true;
     for (0..500) |_| {
@@ -152,6 +154,11 @@ test "ide packages: a project with no Zig server uses the installed package's, a
         if (f.frame.servers.get(.zig) != null) break;
         try testing.io.sleep(.fromMilliseconds(10), .awake);
     } else return error.TestTimedOut;
+    const launch = (try f.frame.packages.serverFor(a, .zig)) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(usize, 1), launch.arguments.len);
+    try testing.expectEqualStrings("--enable-debug-log", launch.arguments[0]);
+    const process = (f.frame.servers.get(.zig) orelse return error.TestUnexpectedResult).process;
+    try testing.expectEqualStrings("--enable-debug-log", process.argv[1]);
     // stopped before the frame ends, as its program is to be deleted
     try f.frame.servers.restart();
 }

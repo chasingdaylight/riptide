@@ -3,6 +3,7 @@ const std = @import("std");
 const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 const arrange = @import("../arrange.zig");
+const Tied = @import("tied.zig").Tied;
 
 const gpa = std.testing.allocator;
 
@@ -35,21 +36,23 @@ fn expectUndone(session: *Session, selection: []const usize) !void {
 }
 
 test "a rubber band selects what it touches, the topmost as the primary" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     try session.selectTouching(.{ .x = 100, .y = 30, .width = 30, .height = 80 }, false);
-    try expectSelection(&session, &.{ 1, 2 });
+    try expectSelection(session, &.{ 1, 2 });
     try std.testing.expectEqual(2, session.primary());
     // a new band replaces the selection, unless it adds to it
     try session.selectTouching(.{ .x = 0, .y = 0, .width = 10, .height = 10 }, false);
-    try expectSelection(&session, &.{0});
+    try expectSelection(session, &.{0});
     try session.selectTouching(.{ .x = 100, .y = 30, .width = 30, .height = 80 }, true);
-    try expectSelection(&session, &.{ 0, 1, 2 });
+    try expectSelection(session, &.{ 0, 1, 2 });
     // a band over nothing selects nothing
     try session.selectTouching(.{ .x = 300, .y = 300, .width = 10, .height = 10 }, false);
-    try expectSelection(&session, &.{});
+    try expectSelection(session, &.{});
     try session.selectAll();
-    try expectSelection(&session, &.{ 0, 1, 2 });
+    try expectSelection(session, &.{ 0, 1, 2 });
     session.selectNone();
     try std.testing.expectEqual(null, session.primary());
     // selecting is no change of the form
@@ -57,15 +60,17 @@ test "a rubber band selects what it touches, the topmost as the primary" {
 }
 
 test "the selected controls move together, and a drag is one step" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(0, false);
     _ = try session.click(2, true);
     try session.moveSelected(4, -4);
-    try expectPlace(&session, 0, 12, 4);
-    try expectPlace(&session, 1, 120, 40);
-    try expectPlace(&session, 2, 64, 96);
-    try expectUndone(&session, &.{ 0, 2 });
+    try expectPlace(session, 0, 12, 4);
+    try expectPlace(session, 1, 120, 40);
+    try expectPlace(session, 2, 64, 96);
+    try expectUndone(session, &.{ 0, 2 });
     try std.testing.expect(try session.undo());
 
     // a drag: one move per move of the mouse
@@ -73,31 +78,35 @@ test "the selected controls move together, and a drag is one step" {
     var step: i32 = 0;
     while (step < 5) : (step += 1) try session.moveSelected(4, 0);
     try session.end();
-    try expectPlace(&session, 0, 28, 8);
-    try expectPlace(&session, 2, 80, 100);
-    try expectUndone(&session, &.{ 0, 2 });
+    try expectPlace(session, 0, 28, 8);
+    try expectPlace(session, 2, 80, 100);
+    try expectUndone(session, &.{ 0, 2 });
 }
 
 test "removing takes every selected control, and undo brings them back selected" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(2, false);
     _ = try session.click(0, true);
     try session.removeSelected();
     try std.testing.expectEqual(1, session.controls.items.len);
     try std.testing.expectEqualStrings("b", session.controls.items[0].name);
-    try expectSelection(&session, &.{});
+    try expectSelection(session, &.{});
     try std.testing.expect(try session.undo());
     try std.testing.expectEqual(3, session.controls.items.len);
     // the whole selection, with its primary
-    try expectSelection(&session, &.{ 2, 0 });
+    try expectSelection(session, &.{ 2, 0 });
     try std.testing.expect(try session.redo());
-    try expectSelection(&session, &.{});
+    try expectSelection(session, &.{});
 }
 
 test "alignment needs two, follows the primary, and is one step" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(1, false);
     try std.testing.expect(!session.canAlign());
     try session.alignSelected(.lefts);
@@ -118,15 +127,17 @@ test "alignment needs two, follows the primary, and is one step" {
     };
     for (expected) |e| {
         try session.alignSelected(e.edge);
-        for (0..3) |i| try expectPlace(&session, i, e.x[i], e.y[i]);
-        try expectUndone(&session, &.{ 0, 2, 1 });
+        for (0..3) |i| try expectPlace(session, i, e.x[i], e.y[i]);
+        try expectUndone(session, &.{ 0, 2, 1 });
         try std.testing.expect(try session.undo());
     }
 }
 
 test "spacing needs three, and is one step" {
-    var session: Session = try .init(gpa, &three);
-    defer session.deinit();
+    var tied: Tied = undefined;
+    try tied.init(gpa, .zig, &three);
+    defer tied.deinit();
+    const session = &tied.session;
     _ = try session.click(0, false);
     _ = try session.click(1, true);
     try std.testing.expect(session.canAlign());
@@ -138,17 +149,17 @@ test "spacing needs three, and is one step" {
     try std.testing.expect(session.canSpace());
     // across: a at 8 to b's right at 160, 180 of controls; the gaps are -14 each
     try session.spaceSelected(.across);
-    try expectPlace(&session, 0, 8, 8);
-    try expectPlace(&session, 2, 74, 100);
-    try expectPlace(&session, 1, 120, 40);
-    try expectUndone(&session, &.{ 0, 1, 2 });
+    try expectPlace(session, 0, 8, 8);
+    try expectPlace(session, 2, 74, 100);
+    try expectPlace(session, 1, 120, 40);
+    try expectUndone(session, &.{ 0, 1, 2 });
     try std.testing.expect(try session.undo());
 
     // down: a at 8 to c's bottom at 120, 76 of controls; gaps of 18
     try session.selectAll();
     try session.spaceSelected(.down);
-    try expectPlace(&session, 0, 8, 8);
-    try expectPlace(&session, 1, 120, 50);
-    try expectPlace(&session, 2, 60, 100);
-    try expectUndone(&session, &.{ 0, 1, 2 });
+    try expectPlace(session, 0, 8, 8);
+    try expectPlace(session, 1, 120, 50);
+    try expectPlace(session, 2, 60, 100);
+    try expectUndone(session, &.{ 0, 1, 2 });
 }

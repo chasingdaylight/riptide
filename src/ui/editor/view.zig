@@ -58,6 +58,9 @@ pub const Params = struct {
     /// Columns between tab stops.
     tab_width: u64 = 4,
     line_numbers: bool = true,
+    /// The number each line shows in place of its own, by line from 0, 0
+    /// for none (the Disassembly view's source lines); its own where empty.
+    line_labels: []const u32 = &.{},
     highlighter: ?highlight.Highlighter = null,
     indenter: ?highlight.Indenter = null,
     folder: ?folds_mod.Folder = null,
@@ -263,7 +266,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const range_x: RangeI64 = .{ .min = 0, .max = line_size_x - @as(i64, @intFromFloat(area.x)) };
     const range_y: RangeI64 = .{ .min = 0, .max = total_rows - 1 };
     if (wrap_columns != 0) st.scroll.x = .{};
-    const digits = std.math.log10_int(if (wrap_columns != 0) buf.lineCount() else rows[count - 1] + 1);
+    const digits = if (params.line_labels.len != 0) std.math.log10_int(@max(1, std.mem.max(u32, params.line_labels))) else std.math.log10_int(if (wrap_columns != 0) buf.lineCount() else rows[count - 1] + 1);
     const line_num_width = numWidth(params, big_glyph, digits);
     const gutter = line_num_width + 2 * debug_w + notes_w;
 
@@ -296,6 +299,7 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
             .margin = margins,
             .occurrence = try occurrence(arena, buf),
             .digits = digits + 1,
+            .line_labels = params.line_labels,
             .lines = lines,
             .ranges = ranges,
             .fstrs = fstrs,
