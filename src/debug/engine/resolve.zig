@@ -54,11 +54,7 @@ pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, p
     const base = module.vaddr_range.min;
     for (bps, 0..) |bp, idx| {
         if (bp.file_path.len != 0) {
-            const src_id = try sourceFileIdx(arena, p, module, bp.file_path);
-            if (src_id == 0) continue;
-            const src = p.element(.source_files, src_id);
-            const map = p.sourceLineMap(p.sourceLineMapFromSourceFile(src));
-            const voffs = rdi.lines.lineVoffsFromNum(map, bp.line);
+            const voffs = try lineVoffs(arena, p, module, bp.file_path, bp.line);
             for (0..@intCast(voffs.len)) |i| {
                 try out.append(arena, .{ .process = process, .vaddr = voffs.get(i) + base, .id = userTrapId(idx) });
             }
@@ -111,13 +107,39 @@ pub fn vaddrFromFileLine(c: *Ctrl, arena: Allocator, process: Handle, file_path:
         const key = try c.dbgiKeyFromModule(m);
         if (key.isZero()) continue;
         const r = try c.di.rdiFromKey(&access, key, true, 0) orelse continue;
-        const src_id = try sourceFileIdx(arena, r, m, file_path);
-        if (src_id == 0) continue;
-        const map = r.sourceLineMap(r.sourceLineMapFromSourceFile(r.element(.source_files, src_id)));
-        const voffs = rdi.lines.lineVoffsFromNum(map, line);
+        const voffs = try lineVoffs(arena, r, m, file_path, line);
         if (voffs.len != 0) return m.vaddr_range.min + voffs.get(0);
     }
     return null;
+}
+
+/// The addresses of line `line` of `file_path` (or of the next line with
+/// code) in the module of `process` at `vaddr`, whose debug info is
+/// loaded; none where it is not. For the Disassembly view's margin.
+pub fn lineAddresses(c: *Ctrl, arena: Allocator, process: Handle, vaddr: u64, file_path: []const u8, line: u32) Allocator.Error![]const u64 {
+    var access: artifact.Access = .init(c.gpa);
+    defer access.close(c.io);
+    const store = c.lockEntities();
+    defer c.unlockEntities();
+    const p = store.fromHandle(process) orelse return &.{};
+    const m = p.moduleFromVaddr(vaddr) orelse return &.{};
+    const key = try c.dbgiKeyFromModule(m);
+    if (key.isZero()) return &.{};
+    const r = try c.di.rdiFromKey(&access, key, true, 0) orelse return &.{};
+    const voffs = try lineVoffs(arena, r, m, file_path, line);
+    const out = try arena.alloc(u64, @intCast(voffs.len));
+    for (out, 0..) |*o, i| o.* = m.vaddr_range.min + voffs.get(i);
+    return out;
+}
+
+/// The offsets of line `line` of `file_path` in `module`, whose debug
+/// info is `p`, or of the next line with code; none where it has no such
+/// file.
+fn lineVoffs(arena: Allocator, p: *const rdi.Parsed, module: *const Entity, file_path: []const u8, line: u32) Allocator.Error!rdi.View(u64) {
+    const src_id = try sourceFileIdx(arena, p, module, file_path);
+    if (src_id == 0) return .{};
+    const map = p.sourceLineMap(p.sourceLineMapFromSourceFile(p.element(.source_files, src_id)));
+    return rdi.lines.lineVoffsFromNum(map, line);
 }
 
 /// `d_ctrl_thread__append_resolved_process_user_bp_traps`: breakpoints

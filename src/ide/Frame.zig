@@ -29,6 +29,9 @@ const file_actions = @import("file_actions.zig");
 const file_tabs = @import("file_tabs.zig");
 const find_in_files = @import("find_in_files.zig");
 const git_blame = @import("git_blame.zig");
+const git_actions = @import("git_actions.zig");
+const git_commands = @import("git_commands.zig");
+const git_hunks = @import("git_hunks.zig");
 const git_diffs_mod = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
 const form_resources = @import("form_resources.zig");
@@ -140,6 +143,8 @@ tests: tests_view.History,
 git: git_status.Git,
 /// The diffs the Git Diff tabs show.
 git_diffs: git_diffs_mod.Diffs,
+/// The Git view's changes to the repository, one at a time.
+git_writes: git_actions.Writes,
 /// The blames the text tabs show.
 git_blames: git_blame.Blames,
 /// The shells of the Terminal tabs.
@@ -245,6 +250,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .tests = .init(gpa),
         .git = .init(gpa),
         .git_diffs = .init(gpa),
+        .git_writes = .init(gpa),
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
         .packages = .init(gpa),
@@ -286,6 +292,7 @@ pub fn deinit(self: *Frame) void {
     self.tests.deinit();
     self.git.deinit();
     self.git_diffs.deinit();
+    self.git_writes.deinit();
     self.git_blames.deinit();
     self.terminals.deinit();
     self.packages.deinit();
@@ -342,9 +349,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const bottom_bar: Bounds = .{ .min = .{ .x = window_rect.min.x, .y = window_dim.y - bar }, .max = window_rect.max };
     const content = (Bounds{ .min = .{ .x = window_rect.min.x, .y = top_bar.max.y + edge * 1.5 }, .max = .{ .x = window_rect.max.x, .y = bottom_bar.min.y } }).pad(-edge);
 
-    // the designer's question over everything, first of all
+    // the questions asked over everything, first of all
     try popup.build(self, s, window_rect);
-    try linked_undo.build(self, s, window_rect);
     // first, as the reference builds its floating views, so it takes the events first
     var lister_ctx = self.listerContext();
     lister_ctx.items = try palette_items.of(self, s.buildArena());
@@ -394,6 +400,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try self.assist.poll(self, arena);
     try git_status.poll(self, arena);
     try git_diffs_mod.poll(self);
+    try git_actions.poll(self);
     try git_blame.poll(self, arena);
     _ = try problems.list(self);
     try self.terminals.poll(self.tree);
@@ -498,6 +505,14 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             self.git.refresh = true;
             continue;
         }
+        if (std.meta.stringToEnum(git_commands.Kind, c.name)) |kind| {
+            try git_commands.run(self, kind, c.regs.tab, c.regs.string, c.regs.ui_key);
+            continue;
+        }
+        if (std.meta.stringToEnum(git_hunks.Kind, c.name)) |kind| {
+            try git_hunks.run(self, kind, c.regs.tab, c.regs.string);
+            continue;
+        }
         if (std.meta.stringToEnum(whitespace.Kind, c.name)) |kind| {
             try whitespace.run(self, kind, c.regs.tab);
             continue;
@@ -521,7 +536,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .goto_address => "",
                 });
             } else if (std.mem.eql(u8, c.name, "search")) {
                 // a watch table's filter

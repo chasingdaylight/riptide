@@ -46,13 +46,15 @@ pub const LineFlags = packed struct(u32) {
 };
 
 /// `DASM_Line`: the code offset it is at, the address its instruction
-/// jumps to, and its range in the text.
+/// jumps to, and its range in the text; and, not the reference's, the
+/// number of the source line it shows, 0 for none.
 pub const Line = struct {
     code_off: u32 = 0,
     flags: LineFlags = .{},
     addr: u64 = 0,
     text_min: usize = 0,
     text_max: usize = 0,
+    src_line: u32 = 0,
 };
 
 /// A source line's text, as the caller can give it.
@@ -118,10 +120,14 @@ const Builder = struct {
     lines: std.ArrayList(Line) = .empty,
 
     fn push(b: *Builder, off: usize, flags: LineFlags, addr: u64, s: []const u8) Allocator.Error!void {
+        return b.pushLine(off, flags, addr, 0, s);
+    }
+
+    fn pushLine(b: *Builder, off: usize, flags: LineFlags, addr: u64, src_line: u32, s: []const u8) Allocator.Error!void {
         if (b.lines.items.len != 0) try b.text.append(b.gpa, '\n');
         const min = b.text.items.len;
         try b.text.appendSlice(b.gpa, s);
-        try b.lines.append(b.gpa, .{ .code_off = std.math.lossyCast(u32, off), .flags = flags, .addr = addr, .text_min = min, .text_max = b.text.items.len });
+        try b.lines.append(b.gpa, .{ .code_off = std.math.lossyCast(u32, off), .flags = flags, .addr = addr, .text_min = min, .text_max = b.text.items.len, .src_line = src_line });
     }
 };
 
@@ -171,7 +177,7 @@ pub fn fromCode(gpa: Allocator, params: Params, data: []const u8, sources: Sourc
                         .pending => stale = true,
                         .text => |t| {
                             const trimmed = std.mem.trim(u8, t, " \t\r\n");
-                            if (trimmed.len != 0) try b.push(off, .{ .decorative = true }, 0, try scratch.print("> {s}", .{trimmed}));
+                            if (trimmed.len != 0) try b.pushLine(off, .{ .decorative = true }, 0, line.line_num, try scratch.print("> {s}", .{trimmed}));
                         },
                     };
                     last_line = .{ .unit = unit_idx, .idx = line_idx };

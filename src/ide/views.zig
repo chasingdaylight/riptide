@@ -64,7 +64,7 @@ pub const rules = [_]Rule{
     .{ .name = watch_views.types_name, .title = "Types", .build = watch_views.buildTypes },
     .{ .name = watch_views.procedures_name, .title = "Procedures", .build = watch_views.buildProcedures },
     .{ .name = user_settings_view.name, .title = "User Settings", .build = user_settings_view.build },
-    .{ .name = user_settings_view.project_name, .title = "Project Theme", .build = user_settings_view.buildProject },
+    .{ .name = user_settings_view.project_name, .title = "Project Settings", .build = user_settings_view.buildProject },
     .{ .name = terminal_view.name, .title = "Terminal", .build = terminal_view.build, .tab_title = terminal_view.title },
     .{ .name = packages_view.name, .title = "Packages", .build = packages_view.build },
 };

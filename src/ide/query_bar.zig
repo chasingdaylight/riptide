@@ -39,6 +39,7 @@ pub const Kind = enum {
     new_project,
     new_minimal_project,
     add_target,
+    goto_address,
 
     pub fn displayName(self: Kind) []const u8 {
         return switch (self) {
@@ -60,6 +61,7 @@ pub const Kind = enum {
             .new_project => "New Project",
             .new_minimal_project => "New Minimal Project",
             .add_target => "Add Target",
+            .goto_address => "Go To Address",
         };
     }
 
@@ -70,7 +72,7 @@ pub const Kind = enum {
     pub fn isPath(self: Kind) bool {
         return switch (self) {
             .open, .open_project, .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target => true,
-            .search, .search_backwards, .goto_line, .replace, .rename, .find_in_files, .replace_in_files => false,
+            .search, .search_backwards, .goto_line, .replace, .rename, .find_in_files, .replace_in_files, .goto_address => false,
         };
     }
 };

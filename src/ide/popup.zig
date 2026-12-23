@@ -1,7 +1,8 @@
 //! A question asked over the whole window, answered Yes or No, inside the
 //! window rather than in a message box: the designer's question of a tab
-//! control put over controls (emanspeaks, 2026-12-22; #392), and a text
-//! tab's of a linked step (#146).
+//! control put over controls (emanspeaks, 2026-12-22; #392), the Git
+//! view's before it discards or deletes (#384), and a text tab's of a
+//! linked step (#146).
 //!
 //! After the popup of `rd_window_frame` and its accept and cancel commands
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -11,6 +12,8 @@
 const std = @import("std");
 const Design = @import("../designer/Design.zig");
 const Frame = @import("Frame.zig");
+const git_actions = @import("git_actions.zig");
+const linked_undo = @import("linked_undo.zig");
 const ui = @import("../ui/__root__.zig");
 
 const Bounds = core.Bounds;
@@ -22,6 +25,7 @@ const widgets = ui.widgets;
 pub const Answer = enum { yes, no };
 
 const detail = "On a page, a control is drawn over the tab control and moves with it.";
+const git_detail = "What is given up cannot be got back from git.";
 
 /// The form whose question is asked, if one is: the first with one.
 pub fn asking(fr: *const Frame) ?*Design {
@@ -29,17 +33,21 @@ pub fn asking(fr: *const Frame) ?*Design {
     return null;
 }
 
-/// Whether a question is asked over the window: the designer's, or a text
-/// tab's of a linked step (`linked_undo.zig`).
+/// Whether a question is asked.
 pub fn open(fr: *const Frame) bool {
-    return asking(fr) != null or fr.link_asked != null;
+    return asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null;
 }
 
-/// Asks the question of the form `asking` gives, if any, over `window`,
-/// first in the frame so that it takes the events first; an answer given
-/// goes to the form.
+/// Asks the question of the form `asking` gives, if any, else the Git
+/// view's, else a text tab's (`linked_undo.zig`), over `window`, first in
+/// the frame so that it takes the events first; an answer given goes to
+/// the form, to git or to the files.
 pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
-    const d = asking(fr) orelse return;
+    const d = asking(fr) orelse {
+        if (fr.git_writes.asking == null) return linked_undo.build(fr, s, window);
+        const answer = try ask(s, fr.git_writes.question, git_detail, window) orelse return;
+        return git_actions.answer(fr, answer == .yes);
+    };
     const title = try d.pagesQuestion(s.buildArena()) orelse return d.answerPages(false);
     const answer = try ask(s, title, detail, window) orelse return;
     try d.answerPages(answer == .yes);

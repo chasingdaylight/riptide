@@ -204,7 +204,7 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 q.close();
             },
             // a designer tab's, and the Files view's
-            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude => q.close(),
+            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .goto_address => q.close(),
         },
     }
 }

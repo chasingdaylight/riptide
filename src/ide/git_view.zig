@@ -3,12 +3,18 @@
 //! changed, untracked), each with its kind of change, as `git status`
 //! gives them (`git_status.zig`); a click on a file, or Return on the
 //! selected one, opens its diff (`git_diff_view.zig`). Rows as the
-//! Problems view's.
+//! Problems view's. It changes the repository too (#384;
+//! `git_commands.zig`): buttons on each file and group stage, unstage and
+//! discard, a row of buttons commits, switches branches, pushes, pulls
+//! and stashes, and line edits hold the commit's message and a new
+//! branch's name.
 
 const std = @import("std");
+const git_commands = @import("git_commands.zig");
 const git_diffs = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
 const project_mod = @import("../project/__root__.zig");
+const git_rows = @import("git_rows.zig");
 const text_view = @import("text_view.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -28,14 +34,48 @@ pub const specs = [_]Spec{
 pub const TabState = struct {
     scroll_pt: core.ScrollPt = .{},
     cursor: ui.widgets.ScrollListPoint = .{ 0, 0 },
+    /// The file of the row the cursor is on, at the last build.
+    selected: ?usize = null,
+    /// The field being edited, one at a time
+    edit_buf: [512]u8 = undefined,
+    edit: ui.widgets.Edit = .{ .buffer = &.{} },
+    message_buf: [512]u8 = undefined,
+    message_len: usize = 0,
+    branch_buf: [128]u8 = undefined,
+    branch_len: usize = 0,
+    /// The commits and branches seen made, so that their fields empty.
+    commits: u64 = 0,
+    branches_made: u64 = 0,
 };
 
-/// A row: the branch's, a group's heading, or a file's.
+/// A row: the branch's, the buttons', the message's, the new branch's, a
+/// group's heading, or a file's.
 const Row = union(enum) {
     branch,
+    buttons,
+    message,
+    new_branch,
     group: status.Group,
     file: usize,
 };
+
+/// The rows before the first group.
+const head_rows = 4;
+
+/// What the Git tab `tab` holds for its commands, or the first Git tab's.
+pub fn selection(fr: *Frame, tab: u64) git_commands.Selection {
+    const st = stateOf(fr, tab) orelse return .{};
+    return .{ .file = st.selected, .message = st.message_buf[0..st.message_len], .branch = st.branch_buf[0..st.branch_len] };
+}
+
+fn stateOf(fr: *Frame, tab: u64) ?*TabState {
+    if (fr.tree.tabFromId(tab)) |t| if (std.mem.eql(u8, t.view, name)) return fr.panel_frame.states.find(TabState, tab);
+    var it: ?*ui.panels.Panel = fr.tree.root;
+    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
+        if (std.mem.eql(u8, t.view, name)) return fr.panel_frame.states.find(TabState, t.id);
+    };
+    return null;
+}
 
 pub fn build(ctx: Context) core.Error!void {
     const s = ctx.ui;
@@ -53,23 +93,36 @@ pub fn build(ctx: Context) core.Error!void {
     }
     const arena = s.buildArena();
     var rows: std.ArrayList(Row) = .empty;
-    try rows.append(arena, .branch);
+    try rows.appendSlice(arena, &.{ .branch, .buttons, .message, .new_branch });
     for (std.enums.values(status.Group)) |grp| {
         if (g.status.count(grp) == 0) continue;
         try rows.append(arena, .{ .group = grp });
         for (g.status.files, 0..) |f, i| if (f.group == grp) try rows.append(arena, .{ .file = i });
     }
     const st = try ctx.state(TabState);
+    st.edit.buffer = &st.edit_buf;
+    if (st.commits != fr.git_writes.commits) {
+        st.commits = fr.git_writes.commits;
+        st.message_len = 0;
+    }
+    if (st.branches_made != fr.git_writes.branches_made) {
+        st.branches_made = fr.git_writes.branches_made;
+        st.branch_len = 0;
+    }
     const row_h = @floor(s.top(.font_size) * 2.2);
     const n: i64 = @intCast(rows.items.len);
     const params: ui.widgets.ScrollListParams = .{
         .flags = .{ .nav = true, .snap = true },
         .dim_px = ctx.rect.size(),
         .row_height_px = row_h,
-        .cursor_range = .{ .{}, .{ .min = 1, .max = n } },
+        .cursor_range = .{ .{}, .{ .min = head_rows + 1, .max = n } },
         .item_range = .{ .max = n },
     };
     if (st.cursor[1] > n) st.cursor[1] = n;
+    st.selected = if (st.cursor[1] >= 1 and st.cursor[1] <= n) switch (rows.items[@intCast(st.cursor[1] - 1)]) {
+        .file => |x| x,
+        else => null,
+    } else null;
     _ = try s.push(.focus_active, .on);
     const focused = s.isFocusActive();
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
@@ -80,7 +133,17 @@ pub fn build(ctx: Context) core.Error!void {
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
         const index: usize = @intCast(i);
-        const sig = try row(s, g, rows.items[index], i + 1 == st.cursor[1], ctx.tab.id, i);
+        const r = rows.items[index];
+        switch (r) {
+            .buttons, .message, .new_branch => {
+                const out = try git_rows.build(fr, s, st, r, ctx.tab.id);
+                if (out.editing) fr.text_edit_mode = true;
+                pressed = pressed or out.pressed;
+                continue;
+            },
+            else => {},
+        }
+        const sig = try row(fr, s, g, r, i + 1 == st.cursor[1], ctx.tab.id, i);
         pressed = pressed or sig.pressed();
         if (sig.clicked()) chosen = index;
     }
@@ -109,7 +172,7 @@ fn branchLine(arena: std.mem.Allocator, st: status.Status) std.mem.Allocator.Err
     return arena.print("{s}{s}, tracking {s}: {s}", .{ head, first, st.upstream, ab });
 }
 
-fn row(s: *core.State, g: *const git_status.Git, r: Row, selected: bool, tab_id: ui.panels.Panel.Id, i: i64) core.Error!core.Signal {
+fn row(fr: *Frame, s: *core.State, g: *const git_status.Git, r: Row, selected: bool, tab_id: ui.panels.Panel.Id, i: i64) core.Error!core.Signal {
     const fs = s.top(.font_size);
     const arena = s.buildArena();
     if (selected) _ = try s.setNextTag("pop");
@@ -131,6 +194,7 @@ fn row(s: *core.State, g: *const git_status.Git, r: Row, selected: bool, tab_id:
                 _ = try ui.widgets.label(s, "nothing changed");
             }
         },
+        .buttons, .message, .new_branch => {},
         .group => |grp| {
             _ = try s.setNextTag("weak");
             const title = switch (grp) {
@@ -140,6 +204,7 @@ fn row(s: *core.State, g: *const git_status.Git, r: Row, selected: bool, tab_id:
                 .untracked => "Untracked",
             };
             _ = try ui.widgets.label(s, try arena.print("{s} ({d})", .{ title, g.status.count(grp) }));
+            try git_rows.groupButtons(fr, s, grp, tab_id);
         },
         .file => |fi| {
             const f = g.status.files[fi];
@@ -155,6 +220,7 @@ fn row(s: *core.State, g: *const git_status.Git, r: Row, selected: bool, tab_id:
                 _ = try s.setNextTag("weak");
                 _ = try ui.widgets.label(s, try arena.print("from {s}", .{f.from}));
             }
+            try git_rows.fileButtons(fr, s, f, tab_id);
         },
     }
     return s.signalFromBox(box);

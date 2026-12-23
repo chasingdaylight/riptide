@@ -32,11 +32,10 @@ pub fn run(fr: *Frame, t: *panels.Tab, which: Which) Allocator.Error!void {
     try step(fr, t, which, false);
 }
 
-/// Asks the question `run` left, if any and no other is asked, over
-/// `window`; an answer given makes the step.
+/// Asks the question `run` left, if any, over `window` (from `popup.build`,
+/// when no other is asked); an answer given makes the step.
 pub fn build(fr: *Frame, s: *core.State, window: core.Bounds) core.Error!void {
     const asked = fr.link_asked orelse return;
-    if (popup.asking(fr) != null) return;
     const t = fr.textTab(asked.tab) orelse {
         fr.link_asked = null;
         return;
