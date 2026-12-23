@@ -557,7 +557,7 @@ So RIPTIDE's default shell, MSYS2's, needs layers 1 and 2 nearly whole.
 - **Every question is read from the screen:** the cursor (`rstd.vt.Screen`), the cells through grid references. A cell's colors come back as the nearest of the console's 16.
 - **The console's buffer is the window**, with no history above it, as a pseudo console's is: buffer size, window size and largest window are one.
 - **Text of a program that has not turned VT processing on** must not be read as VT: its control characters are written as the signs they stand for, and a line feed returns the carriage.
-- **What `rstd.vt` lacks:** whether the parser is between two sequences (libghostty-vt has it, `GHOSTTY_TERMINAL_DATA_VT_GROUND`), so that a call's own VT is not put into the middle of a program's; the cursor waiting at the right edge, its shape and the current style (it has these too); setting one row of cells aside for a call that reads a rectangle needs nothing new.
+- **What `rstd.vt` lacked** (now `src/vt/host.zig`): whether the parser is between two sequences (libghostty-vt has it, `GHOSTTY_TERMINAL_DATA_VT_GROUND`), so that a call's own VT is not put into the middle of a program's; the cursor waiting at the right edge, its shape and the current style (it has these too); setting one row of cells aside for a call that reads a rectangle needs nothing new.
 - **A further screen buffer** is a screen of its own; making it active is the alternate screen, redrawn, as Microsoft's host does (`Writer::WriteScreenInfo`).
 
 **One screen, shared** (emanspeaks, 2026-12-23; #574): the caller gives `rstd.pty` its screen and a lock, the server writes into it and answers from it, and the view draws from it under the lock. For this host `rstd.pty` is then used so:
@@ -591,6 +591,18 @@ Ctrl+C is the server's to find: with `ENABLE_PROCESSED_INPUT` set, the key is no
 - **The protocol:** the sizes and offsets of the structures, as tests.
 - **The comparison** (rstd N379): one hidden test program goes through the calls, on Microsoft's packaged host and on ours, and reports each answer; the answers and the screens are compared, and a difference fails unless it is listed with its reason. The width samples of `vt conpty` run on it as a third host.
 - **Safety:** a test starts only its own hidden program, in a job that ends with the test. Real shells and programs are a step of their own, on emanspeaks's word (#575).
+
+#### Where it stands
+
+Done, each compared with Microsoft's packaged host where a call has an answer to compare (rstd N375 to N385; `_test/compare.zig` lists every difference with its reason): the server and its programs, output, modes, code pages and titles; input records, reads, Ctrl+C and Ctrl+Break by process group; the line editor; cells read, written, filled and moved; sizes and the calls about a window; command history and aliases. What was settled on the way:
+
+- **The terminal has the say over the size.** A program that asks for another size that could be is told yes, as by a terminal that does not resize itself, and finds the size as it was.
+- **There is one font**, the one Microsoft's host reports for a terminal; setting another succeeds and changes nothing.
+- **`GetConsoleWindow` gets a hidden window** that is never shown, made on a thread of its own once a program asks, as Microsoft's host does for a pseudo console; it has no owner.
+- **Cells written past VT** (`WriteConsoleOutput` and its kin) show control characters as their glyphs, and both halves of a wide character have one look.
+- **Attributes with no meaning in a terminal** (the grid lines) are not kept.
+
+To come: further screen buffers (N386), clients of lower integrity and 32-bit clients (N387), the host in `rstd.pty` (N388), then the Terminal view (#576).
 
 #### Risks
 
