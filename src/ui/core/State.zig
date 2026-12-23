@@ -167,6 +167,7 @@ pub const equipDisplayFstrs = box_build.equipDisplayFstrs;
 pub const equipFuzzyMatchRanges = box_build.equipFuzzyMatchRanges;
 pub const equipDrawBucket = box_build.equipDrawBucket;
 pub const equipCustomDraw = box_build.equipCustomDraw;
+pub const equipCustomUnderdraw = box_build.equipCustomUnderdraw;
 pub const textPosition = box_build.textPosition;
 pub const charPosFromXy = box_build.charPosFromXy;
 pub const spacer = box_build.spacer;

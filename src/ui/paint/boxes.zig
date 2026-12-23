@@ -1,7 +1,7 @@
 //! Drawing a built interface: the window's background and border, then
 //! every box of the last build into a bucket, from what its flags ask:
 //! drop shadows, blur, backgrounds with their hot and active effects,
-//! text, clips, draw buckets and custom drawing, then on the way back up
+//! what is drawn under its text (not in the reference), text, clips, draw buckets and custom drawing, then on the way back up
 //! borders, scroll fades, sides, focus and the disabled overlay.
 //!
 //! After the "draw UI" part of `rd_window_frame`
@@ -135,6 +135,7 @@ fn drawBox(ctx: Ctx, box: *Box) fnt.Error!void {
     if (ctx.settings.opaque_backgrounds and box.has(flag.floating) and box.has(flag.draw_drop_shadow)) background.a = 1;
 
     if (box.has(flag.draw_background)) try drawBackground(ctx, box, background, t, corner_radii);
+    if (box.custom_underdraw) |cd| try cd.func(box, ctx.bucket, ctx.arena, cd.user_data);
 
     if (box.has(flag.draw_text)) if (ui.font_cache) |cache| {
         const p = ui.textPosition(box);
