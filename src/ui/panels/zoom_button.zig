@@ -3,23 +3,17 @@
 //!
 //! After "build zoom button" in the "panel leaf UI" part of
 //! `rd_window_frame` (`src/raddbg/raddbg_core.c`), commit d33d0a49 of
-//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. Its icons
-//! are the main font's characters here, at the font's size rather than the
-//! icon font's 65 percent, as they are smaller in it.
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const cmds = @import("../commands/__root__.zig");
 const core = @import("../core/__root__.zig");
+const icons = @import("../icons/__root__.zig");
 const leaf = @import("leaf.zig");
 const Frame = @import("Frame.zig");
 const Panel = @import("Panel.zig");
 
 const State = core.State;
 const flag = core.box_flag;
-
-/// The reference's `Window` icon, shown while the panel is not zoomed.
-pub const zoom_icon = "\u{25A1}";
-/// Its `WindowRestore` icon, shown while it is.
-pub const restore_icon = "\u{25A0}";
 
 pub fn build(frame: *Frame, ui: *State, panel: *const Panel, r: leaf.Rects) core.Error!void {
     const vh = r.tab_height;
@@ -43,9 +37,13 @@ pub fn build(frame: *Frame, ui: *State, panel: *const Panel, r: leaf.Rects) core
     _ = try ui.push(.visual_margin_y, vh / 5);
     _ = try ui.pushTag("implicit");
     _ = try ui.pushTag("weak");
+    try icons.pushFont(ui);
+    _ = try ui.push(.font_size, ui.top(.font_size) * 0.65);
     const zoomed = if (frame.tree.zoom_root) |z| z == panel else false;
     const box = try ui.buildBoxFromPrint(flag.draw_text | flag.draw_border | flag.draw_background | flag.draw_hot_effects |
-        flag.draw_active_effects | flag.clickable | flag.disable_text_trunc, "{s}##zoom_panel_button_{d}", .{ if (zoomed) restore_icon else zoom_icon, panel.id });
+        flag.draw_active_effects | flag.clickable | flag.disable_text_trunc, "{s}##zoom_panel_button_{d}", .{ icons.text(if (zoomed) .window_restore else .window), panel.id });
+    _ = ui.pop(.font_size);
+    icons.popFont(ui);
     _ = ui.popTag();
     _ = ui.popTag();
     _ = ui.pop(.visual_margin_y);
