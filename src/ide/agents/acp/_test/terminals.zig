@@ -96,15 +96,15 @@ test "ide agents acp: an agent's commands asked about, run in tabs of their own,
     try until(&f, asked);
     try f.step();
     const q = f.frame.acp.question.asked orelse return error.NotAsked;
-    try testing.expectEqualStrings("Let the agent run cmd.exe?", q.title);
-    try testing.expectEqualStrings(try a.print("cmd.exe /c echo hi\nin {s}\nwith FAKE_AGENT=1", .{root}), q.detail);
+    try testing.expectEqualStrings("Let the agent run this command?", q.title);
+    try testing.expectEqualStrings(try a.print("cmd.exe /c echo hi\nby Command Prompt\nin {s}\nwith FAKE_AGENT=1", .{root}), q.detail);
     try f.popupKey(.@"return");
     for (0..500) |_| {
         try f.step();
         if (pty.starts == 1) break;
         try testing.io.sleep(.fromMilliseconds(10), .awake);
     } else return error.TestTimedOut;
-    try testing.expectEqualStrings("cmd.exe /c echo hi", pty.command);
+    try testing.expectEqualStrings("\"cmd.exe\" /s /c \"cmd.exe /c echo hi\"", pty.command);
     try testing.expectEqualStrings(root, pty.cwd);
     try testing.expectEqualStrings("FAKE_AGENT", pty.env[0].name);
     const c = conn(&f) orelse return error.NoAgent;
@@ -143,26 +143,48 @@ test "ide agents acp: an agent's commands asked about, run in tabs of their own,
     try testing.expectEqualStrings("The command was refused.", lastText(&f));
     try testing.expectEqual(2, pty.starts);
 
+    // allowed for the session by the third button, the next runs unasked
+    const again = conn(&f) orelse return error.NoAgent;
+    try testing.expect(try again.prompt("kill cmd.exe /c pause"));
+    try until(&f, asked);
+    try f.step();
+    const more = try f.center("###popup_more");
+    try f.h.moveMouse(more.x, more.y);
+    // the popup takes no answer in its first moments
+    for (0..60) |_| try f.step();
+    try f.h.press(.left);
+    try f.h.release(.left);
+    try until(&f, ready);
+    try testing.expect(again.commands_allowed);
+    try testing.expectEqual(3, pty.starts);
+    try testing.expect(try again.prompt("kill cmd.exe /c pause"));
+    try until(&f, ready);
+    try testing.expectEqual(4, pty.starts);
+    try testing.expect(f.frame.acp.asked() == null);
+
+    // the user's setting allows them in any session
+    again.commands_allowed = false;
+    f.frame.acp.profiles.allow_commands = true;
+
     // one running when its Agent tab is closed ends with it
-    try run(&f, "run cmd.exe /c pause", .@"return");
+    try testing.expect(try again.prompt("run cmd.exe /c pause"));
     for (0..500) |_| {
         try f.step();
-        if (pty.starts == 3) break;
+        if (pty.starts == 5) break;
         try testing.io.sleep(.fromMilliseconds(10), .awake);
     } else return error.TestTimedOut;
     f.frame.tree.closeTab(f.frame.tree.tabFromId(agent_tab) orelse return error.NoTab);
     try f.step();
-    try testing.expectEqual(2, pty.kills);
+    try testing.expectEqual(4, pty.kills);
 }
 
-test "ide agents acp: a command's line, its question and its output" {
+test "ide agents acp: a command's question and its output" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();
-    try testing.expectEqualStrings("\"C:\\Program Files\\x.exe\" \"a b\" \"say \\\"hi\\\"\"", try terminals.commandLine(a, "C:\\Program Files\\x.exe", &.{ "a b", "say \"hi\"" }));
-    try testing.expectEqualStrings("\"npm\"\nin C:\\p\\sub", try terminals.detail(a, "\"npm\"", "C:\\p\\sub", "C:\\p", &.{}));
-    try testing.expectEqualStrings("\"npm\"\nin C:\\P\\", try terminals.detail(a, "\"npm\"", "C:\\P\\", "C:\\p", &.{}));
-    try testing.expectEqualStrings("\"npm\"\nin D:\\q, outside the project's folder\nwith A=1, B=2", try terminals.detail(a, "\"npm\"", "D:\\q", "C:\\p", &.{ .{ .name = "A", .value = "1" }, .{ .name = "B", .value = "2" } }));
+    try testing.expectEqualStrings("npm\nby Bash\nin C:\\p\\sub", try terminals.detail(a, "npm", "Bash", "C:\\p\\sub", "C:\\p", &.{}));
+    try testing.expectEqualStrings("npm\nby Bash\nin C:\\P\\", try terminals.detail(a, "npm", "Bash", "C:\\P\\", "C:\\p", &.{}));
+    try testing.expectEqualStrings("npm\nby Bash\nin D:\\q, outside the project's folder\nwith A=1, B=2", try terminals.detail(a, "npm", "Bash", "D:\\q", "C:\\p", &.{ .{ .name = "A", .value = "1" }, .{ .name = "B", .value = "2" } }));
     try testing.expectEqualStrings("a b\\u{a}c\\u{202e}", try terminals.plain(a, "a b\nc\u{202e}"));
     const gone = try terminals.output(a, null, null);
     try testing.expectEqualStrings("", gone.text);

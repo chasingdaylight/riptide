@@ -5,15 +5,16 @@
 //! `edit PATH` reads the file through the client, asks to add a line to it
 //! with the change as a diff, and writes it through the client if
 //! allowed; `read PATH` says the file's first line; `wait` asks about a
-//! command and waits until canceled; `run COMMAND ARGS...` runs the command in a terminal of the client's,
-//! waits for it, says how it ended and its output, and releases it, and
-//! `kill COMMAND ARGS...` kills it first; `servers` says the MCP servers
-//! it was given; `mode` changes its mode by itself; a prompt with blocks other than text is answered with a
-//! line for each of those (its type, name and URI); anything else with a
-//! message in Markdown, a thought and a plan. Its session has three
-//! options (a mode, a model, of which one is refused, and a boolean), or
-//! with `--modes` modes only. It logs to its standard
-//! error.
+//! command and waits until canceled; `run COMMAND ARGS...` runs the
+//! command in a terminal of the client's, waits for it, says how it ended
+//! and its output, and releases it, `shell LINE` does so with a whole line
+//! as the command, and `kill COMMAND ARGS...` kills it first; `servers`
+//! says the MCP servers it was given; `mode` changes its mode by itself; a
+//! prompt with blocks other than text is answered with a line for each of
+//! those (its type, name and URI); anything else with a message in
+//! Markdown, a thought and a plan. Its session has three options (a mode, a
+//! model, of which one is refused, and a boolean), or with `--modes` modes
+//! only. It logs to its standard error.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -214,6 +215,10 @@ const Agent = struct {
                 .{ .optionId = "always", .name = "Always Allow", .kind = "allow_always" },
                 .{ .optionId = "reject", .name = "Reject", .kind = "reject_once" },
             } });
+        }
+        if (std.mem.eql(u8, first, "shell")) {
+            self.kill_first = false;
+            return self.ask(.term_create, "terminal/create", .{ .sessionId = "fake-session", .command = rest });
         }
         if (std.mem.eql(u8, first, "run") or std.mem.eql(u8, first, "kill")) {
             self.kill_first = std.mem.eql(u8, first, "kill");

@@ -184,9 +184,9 @@ pub fn asked(self: *const Agents) ?*const Question.Asked {
     return self.question.shown();
 }
 
-/// The user's Yes or No to the question shown.
-pub fn answerAsked(self: *Agents, yes: bool) void {
-    self.question.answer(yes);
+/// The user's answer to the question shown.
+pub fn answerAsked(self: *Agents, choice: Question.Choice) void {
+    self.question.pick(choice);
 }
 
 /// Whether a permission request waits in any tab.

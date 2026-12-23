@@ -67,7 +67,9 @@ const Row = union(enum) {
     terminal_profile: usize,
     terminal_add,
     agents_control,
+    agents_commands,
     project_agents_control,
+    project_agents_commands,
     opencode_mcp,
     color: usize,
     color_buttons,
@@ -106,7 +108,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
             try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
-            try rows.appendSlice(arena, &.{ .{ .heading = "Agents" }, .agents_control });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Agents" }, .agents_control, .agents_commands });
             if (try hasOpencode(fr, arena)) try rows.append(arena, .opencode_mcp);
         },
         .project => try rows.appendSlice(arena, &.{ .{ .heading = "Theme" }, .theme }),
@@ -120,7 +122,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
         for (std.enums.values(Check)) |c| try rows.append(arena, .{ .analysis = c });
         try rows.append(arena, .{ .heading = "Break on Win32 exceptions" });
         for (0..exception_codes.kinds.len) |i| try rows.append(arena, .{ .exception = i });
-        try rows.appendSlice(arena, &.{ .{ .heading = "Agents" }, .project_agents_control });
+        try rows.appendSlice(arena, &.{ .{ .heading = "Agents" }, .project_agents_control, .project_agents_commands });
     }
 
     // the line edits' navigating parent
@@ -282,7 +284,15 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             if (sig.pressed()) fr.mcp.allow_control = !on;
             return .{ .pressed = sig.pressed() };
         },
-        .project_agents_control => return projectAgentsRow(fr, s),
+        .agents_commands => {
+            try nameCell(s, "Agents Run Commands");
+            const on = fr.acp.profiles.allow_commands;
+            const sig = try widgets.toggleSwitch(s, on, "###agents_run_commands");
+            if (sig.pressed()) fr.acp.profiles.allow_commands = !on;
+            return .{ .pressed = sig.pressed() };
+        },
+        .project_agents_control => return projectAgentsRow(fr, s, "Agents Control the Debugger", "agents_control_debugger"),
+        .project_agents_commands => return projectAgentsRow(fr, s, "Agents Run Commands", "agents_run_commands"),
         .opencode_mcp => {
             try nameCell(s, "opencode's MCP Entry");
             const entry = try launch.opencodeEntry(arena, fr.mcp.exe);
@@ -377,15 +387,15 @@ fn exceptionRow(fr: *Frame, s: *core.State, i: usize) core.Error!Outcome {
     return .{ .pressed = sig.pressed() };
 }
 
-/// Whether the project lets the agents control the debugger without asking
-/// (#463); a change is written to the project's settings.
-fn projectAgentsRow(fr: *Frame, s: *core.State) core.Error!Outcome {
+/// Whether the project lets the agents do something without asking, by its
+/// setting `field`: control the debugger (#463), run commands (#554); a change is written to the project's settings.
+fn projectAgentsRow(fr: *Frame, s: *core.State, label: []const u8, comptime field: []const u8) core.Error!Outcome {
     const p = if (fr.projects.current) |*p| p else return .{};
-    try nameCell(s, "Agents Control the Debugger");
-    const on = p.settings.agents_control_debugger;
-    const sig = try widgets.toggleSwitch(s, on, "###project_agents_control_debugger");
+    try nameCell(s, label);
+    const on = @field(p.settings, field);
+    const sig = try widgets.toggleSwitch(s, on, "###project_" ++ field);
     if (sig.pressed()) {
-        p.settings.agents_control_debugger = !on;
+        @field(p.settings, field) = !on;
         if (fr.io) |io| p.saveSettings(io) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),
