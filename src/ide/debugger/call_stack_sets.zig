@@ -65,14 +65,21 @@ fn frameOf(c: *eval.Ctx, tree: *const IrTreeAndType) Error!?Evaluator.Frame {
 }
 
 /// `E_TYPE_ACCESS_FUNCTION_DEF(call_stack_frame)`: `.address` and
-/// `.module`.
+/// `.module`. A debug adapter's frame's `.address` is its name.
 fn frameAccess(c: *eval.Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *core.Expr, lhs: *const IrTreeAndType) Error!IrTreeAndType {
     _ = overridden;
     var result: IrTreeAndType = .{};
     if (expr.kind != .member_access) return result;
     const f = try frameOf(c, lhs) orelse return result;
     const name = expr.first.next.string;
-    if (std.mem.eql(u8, name, "address")) {
+    // a debug adapter's frame is named by it, not found at its address
+    const by_adapter = if (Evaluator.fromCtx(c)) |ev| ev.input.dap != null else false;
+    if (by_adapter and std.mem.eql(u8, name, "address")) {
+        const text = if (f.procedure.len != 0) f.procedure else try a.print("0x{x}", .{f.ip});
+        result.root = try build.setSpace(a, .make(Evaluator.space_kind.meta_call_stack), try build.stringLiteral(a, text));
+        result.type_key = try keys.consArray(c, keys.basic(.uchar8), text.len, 0);
+        result.mode = .value;
+    } else if (std.mem.eql(u8, name, "address")) {
         result.root = try build.setSpace(a, c.base.thread_process_space, try build.constU(a, f.ip));
         result.type_key = try keys.cons(c, .{ .arch = c.base.thread_arch, .kind = .ptr, .direct_key = keys.basic(.function), .count = 1, .depth = f.inline_depth });
         result.mode = .value;
