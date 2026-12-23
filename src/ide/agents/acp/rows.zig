@@ -26,6 +26,8 @@ pub const Row = union(enum) {
     log: []const u8,
     /// A login method of the agent's, by index.
     login: usize,
+    /// The tab's last session (#536), to continue, by its title.
+    again: []const u8,
     /// A Start button for an agent, by its name.
     start: []const u8,
     gap,
@@ -81,6 +83,8 @@ pub const Terminal = struct {
 pub const Shown = struct {
     /// The agents a tab without one may start.
     agents: []const []const u8 = &.{},
+    /// The title of the tab's last session, where it has one to continue.
+    last: ?[]const u8 = null,
     /// Why the agent could not start.
     failed: []const u8 = "",
     show_log: bool = false,
@@ -102,6 +106,7 @@ pub fn build(arena: Allocator, c: ?*Connection, diffs: *Diffs, wrap: Wrap, shown
     try out.append(arena, .heading);
     if (shown.failed.len != 0) try out.append(arena, .{ .notice = shown.failed });
     const conn = c orelse {
+        if (shown.last) |t| try out.append(arena, .{ .again = t });
         for (shown.agents) |a| try out.append(arena, .{ .start = a });
         return out.items;
     };
@@ -123,6 +128,7 @@ pub fn build(arena: Allocator, c: ?*Connection, diffs: *Diffs, wrap: Wrap, shown
     };
     for (s.plans.items, 0..) |*p, i| try planRows(arena, &out, p.value, i, wrap);
     if (s.running or s.last_stop != null) try out.append(arena, .turn);
+    if (conn.state == .ended) if (shown.last) |t| try out.append(arena, .{ .again = t });
     try out.append(arena, .gap);
     for (0..shown.attachments) |i| try out.append(arena, .{ .attachment = i });
     if (conn.state == .ready) for (try slash.matches(arena, s.commands, shown.prompt)) |i| try out.append(arena, .{ .command = i });

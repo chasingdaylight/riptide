@@ -6,6 +6,7 @@ pub const Connection = @import("Connection.zig");
 pub const Profiles = @import("Profiles.zig");
 pub const Diffs = @import("Diffs.zig");
 pub const commands = @import("commands.zig");
+pub const again = @import("again.zig");
 pub const attach = @import("attach.zig");
 pub const attachments = @import("attachments.zig");
 pub const options = @import("options.zig");
@@ -20,6 +21,7 @@ test {
     _ = Agents;
     _ = Connection;
     _ = Diffs;
+    _ = again;
     _ = attach;
     _ = attachments;
     _ = files;

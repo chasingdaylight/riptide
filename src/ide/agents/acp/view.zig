@@ -21,6 +21,7 @@ const Diffs = @import("Diffs.zig");
 const files = @import("files.zig");
 const rows_mod = @import("rows.zig");
 const slash = @import("slash.zig");
+const again = @import("again.zig");
 const attach = @import("attach.zig");
 const attachments = @import("attachments.zig");
 const options = @import("options.zig");
@@ -96,6 +97,7 @@ pub fn build(ctx: Context) core.Error!void {
     const terms = if (conn) |c| try terminals.shown(arena, fr, c) else &.{};
     const rows = try rows_mod.build(arena, conn, diffs, .{ .ctx = &wrap_ctx, .func = wrapLine }, .{
         .agents = names.items,
+        .last = if (again.last(fr, ctx.tab)) |l| l.title else null,
         .failed = if (t) |x| x.failed else "",
         .show_log = st.show_log,
         .unfolded = st.unfolded[0..st.unfolded_len],
@@ -173,8 +175,9 @@ fn acceptOn(arena: Allocator, c: *Connection, r: Row) Allocator.Error!?Action {
 
 fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action, arena: Allocator) Allocator.Error!void {
     switch (a) {
-        .start => |n| try fr.acp.start(fr, tab.id, n),
-        .restart => try fr.acp.start(fr, tab.id, tab.expr),
+        .start => |n| try fr.acp.start(fr, tab.id, n, ""),
+        .restart => try fr.acp.start(fr, tab.id, tab.expr, ""),
+        .again => if (again.last(fr, tab)) |l| try fr.acp.start(fr, tab.id, tab.expr, l.id),
         .toggle_log => st.show_log = !st.show_log,
         .unfold => |m| if (st.unfolded_len < st.unfolded.len) {
             st.unfolded[st.unfolded_len] = m;
@@ -275,6 +278,10 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
                 try fill(s, if (method.description.len != 0) try arena.print("{s}: {s}", .{ method.name, method.description }) else method.name);
                 if (try button(s, "Log In", "agent_login", tab, m)) out.action = .{ .login = m };
             }
+        },
+        .again => |t| {
+            try fill(s, if (t.len != 0) try arena.print("The last session here: {s}", .{try terminals.plain(arena, t)}) else "This tab had a session before.");
+            if (try button(s, "Continue", "agent_again", tab, 0)) out.action = .again;
         },
         .start => |n| {
             try fill(s, try arena.print("{s} is not running.", .{n}));
