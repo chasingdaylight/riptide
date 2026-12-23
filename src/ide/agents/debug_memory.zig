@@ -1,7 +1,7 @@
 //! The debugger's tools that read the stopped program's memory (#462):
 //! bytes as hexadecimal lines, and instructions with their source lines,
 //! read from the engine's caches without waiting.
-// cspell:ignore vaddr
+// cspell:ignore vaddr voff
 const std = @import("std");
 const rstd = @import("rstd");
 const debug = @import("../../debug/__root__.zig");
