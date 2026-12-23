@@ -481,7 +481,7 @@ The package is a stopgap, and the fallback: rstd is to get a console server of i
 
 ### The console server
 
-<!-- cspell:ignore CONDRV CONIN conmsgl libuv srvinit winconpty -->
+<!-- cspell:ignore CONIN conmsgl libuv srvinit -->
 
 **Decided** (emanspeaks, 2026-12-23; #572): rstd gets a console server of its own for Windows, a fresh implementation in Zig of what a pseudo terminal needs of Microsoft's console host, so that RIPTIDE stays one executable and ships none of Microsoft's files in the end. libghostty-vt's screen (`rstd.vt`) is its buffer; it lives in rstd's `src/_os/windows/conserver` and is reached through `rstd.pty`; a job watches the upstream files that define the driver's protocol; it is tested against Microsoft's own build. The packaged host above is the stopgap and the fallback.
 
@@ -560,7 +560,16 @@ So RIPTIDE's default shell, MSYS2's, needs layers 1 and 2 nearly whole.
 - **What `rstd.vt` lacks:** whether the parser is between two sequences (libghostty-vt has it, `GHOSTTY_TERMINAL_DATA_VT_GROUND`), so that a call's own VT is not put into the middle of a program's; the cursor waiting at the right edge, its shape and the current style (it has these too); setting one row of cells aside for a call that reads a rectangle needs nothing new.
 - **A further screen buffer** is a screen of its own; making it active is the alternate screen, redrawn, as Microsoft's host does (`Writer::WriteScreenInfo`).
 
-Whether the server's screen is the Terminal view's own or a second one that reads the same bytes is emanspeaks's to answer (#574). The server takes a screen and a lock from whoever starts it, and stands under either answer.
+**One screen, shared** (emanspeaks, 2026-12-23; #574): the caller gives `rstd.pty` its screen and a lock, the server writes into it and answers from it, and the view draws from it under the lock. For this host `rstd.pty` is then used so:
+
+- **Opening** takes the screen and the lock, which stay where they are until the terminal is closed. The console is as large as the screen's rows in use; the history above them is the view's own, and no program sees it.
+- **Output is not read:** there are no bytes. The server calls the caller's "something changed", from its own thread and without the lock; once per redraw at most, as a flag the view clears when it draws keeps further calls away. The same call says that the last program has left.
+- **Drawing** holds the lock only while the screen's state is copied out, so that a busy program waits for a copy and not for a frame.
+- **A resize** changes the screen and tells the programs in one step under the lock, so no text is laid out for a size the screen does not have. No host asks a terminal for its cursor afterward, as Microsoft's must.
+- **What the screen answers** (a program's `CSI 6 n`, a request for colors) goes into the server's input; the view sends nothing back for it.
+- **Keys, paste and the mouse** are written to `rstd.pty` as for any host.
+
+The other hosts (Microsoft's, Windows' own, POSIX) keep the byte way: the caller reads bytes and feeds its screen. The Terminal view draws from the same `rstd.vt` screen in both, and only the thread that fills it differs.
 
 #### Input
 
@@ -614,7 +623,7 @@ Each lands with its tests; the packaged and the built-in host stay the defaults 
 | Command history and aliases | N385 |
 | Further screen buffers | N386 |
 | Clients of lower integrity and of 32 bits | N387 |
-| `rstd.pty`'s third host | N388 (after #574) |
+| `rstd.pty`'s third host | N388 |
 
 Then in RIPTIDE: real programs traced and compared (#575), and the setting, with rstd's own server the default once emanspeaks says so (#576). The whole is estimated at 4,000 to 5,000 lines of Zig without tests, of which the first two steps are about a tenth.
 
