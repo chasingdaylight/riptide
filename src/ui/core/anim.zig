@@ -100,8 +100,8 @@ pub fn animateFrame(self: *State) void {
         var cur = n.current_rgba.toArray();
         const tgt = n.target_rgba.toArray();
         for (&cur, tgt) |*c, t| {
-            c.* += (t - c.*) * slow_rate;
-            self.is_animating = self.is_animating or @abs(t - c.*) > 0.001;
+            toward(c, t, slow_rate, 0.001);
+            self.is_animating = self.is_animating or c.* != t;
         }
         n.current_rgba = .fromArray(cur);
     }
@@ -117,9 +117,8 @@ pub fn animateFrame(self: *State) void {
 /// A menu's or tooltip's openness toward open or shut.
 fn approach(self: *State, t: *f32, open: bool, rate: f32) void {
     const target: f32 = if (open) 1 else 0;
-    t.* += (target - t.*) * rate;
-    self.is_animating = self.is_animating or @abs(target - t.*) > 0.01;
-    if (t.* >= 0.99 and open) t.* = 1;
+    toward(t, target, rate, 0.01);
+    self.is_animating = self.is_animating or t.* != target;
 }
 
 fn animateBox(self: *State, box: *Box, fast_rate: f32, slow_rate: f32) void {
@@ -146,12 +145,12 @@ fn animateBox(self: *State, box: *Box, fast_rate: f32, slow_rate: f32) void {
     if (box.has(flag.animate_pos_y)) moving = moving or @abs(box.fixed_position_animated.y - box.fixed_position.y) > 0.5;
     self.is_animating = self.is_animating or moving;
 
-    box.hot_t += info.hot_animation_rate * (f(is_hot) - box.hot_t);
-    box.active_t = if (is_active) 1 else box.active_t + info.active_animation_rate * (f(is_active) - box.active_t);
-    box.disabled_t += slow_rate * (f(is_disabled) - box.disabled_t);
-    box.focus_hot_t += info.focus_animation_rate * (f(is_focus_hot) - box.focus_hot_t);
-    box.focus_active_t += info.focus_animation_rate * (f(is_focus_active) - box.focus_active_t);
-    box.focus_active_disabled_t += info.focus_animation_rate * (f(is_focus_active_disabled) - box.focus_active_disabled_t);
+    toward(&box.hot_t, f(is_hot), info.hot_animation_rate, 0.01);
+    if (is_active) box.active_t = 1 else toward(&box.active_t, 0, info.active_animation_rate, 0.01);
+    toward(&box.disabled_t, f(is_disabled), slow_rate, 0.01);
+    toward(&box.focus_hot_t, f(is_focus_hot), info.focus_animation_rate, 0.01);
+    toward(&box.focus_active_t, f(is_focus_active), info.focus_animation_rate, 0.01);
+    toward(&box.focus_active_disabled_t, f(is_focus_active_disabled), info.focus_animation_rate, 0.01);
 
     const pa = &box.fixed_position_animated;
     const pf = box.fixed_position;
@@ -178,6 +177,14 @@ pub fn clampView(box: *Box) void {
     const max_y = @max(0, box.view_bounds.y - box.fixed_size.y);
     if (box.has(flag.view_clamp_x)) box.view_off_target.x = base.clamp(0, box.view_off_target.x, max_x);
     if (box.has(flag.view_clamp_y)) box.view_off_target.y = base.clamp(0, box.view_off_target.y, max_y);
+}
+
+/// `t` a frame on toward `target`, and at it once within `settled`, where
+/// the reference goes on moving it by amounts too small to see: a value at
+/// rest stays the same, so that a frame of it draws nothing new.
+fn toward(t: *f32, target: f32, rate: f32, settled: f32) void {
+    t.* += rate * (target - t.*);
+    if (@abs(target - t.*) <= settled) t.* = target;
 }
 
 fn f(b: bool) f32 {
