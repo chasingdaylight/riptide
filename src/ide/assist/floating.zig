@@ -81,7 +81,8 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
         }
     } else if (as.call.shown != null and s.slotPress(.cancel)) try as.closeCall(fr);
 
-    if (as.hoverShown()) {
+    // the debugger's value hover in its place while it shows
+    if (as.hoverShown() and !fr.debugger.tables.hover.shown) {
         as.hover.over = try editor.hover_box.build(s, .{ .notes = as.hover.notes, .text = as.hover.text }, as.hover.anchor, window, fr.fonts.code);
     } else as.hover.over = false;
 }

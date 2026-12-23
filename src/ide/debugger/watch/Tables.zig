@@ -1,10 +1,11 @@
-//! What the watch tables keep between frames: the evaluator, and each
-//! tab's expansion state (`EV_View`), which a tab's state cannot hold since
-//! it owns memory.
+//! What the watch tables keep between frames: the evaluator, each tab's
+//! expansion state (`EV_View`), which a tab's state cannot hold since it
+//! owns memory, and the value hover's.
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const Evaluator = @import("../Evaluator.zig");
+const Hover = @import("../hover/Hover.zig");
 
 const Allocator = std.mem.Allocator;
 const View = eval.viz.View;
@@ -15,9 +16,11 @@ gpa: Allocator,
 evaluator: Evaluator,
 /// Each table's expansions, by its tab's ID.
 views: std.AutoHashMapUnmanaged(u64, *View) = .empty,
+/// The value hover (#258).
+hover: Hover,
 
 pub fn init(gpa: Allocator) Tables {
-    return .{ .gpa = gpa, .evaluator = .init(gpa) };
+    return .{ .gpa = gpa, .evaluator = .init(gpa), .hover = .init(gpa) };
 }
 
 pub fn deinit(self: *Tables) void {
@@ -27,6 +30,7 @@ pub fn deinit(self: *Tables) void {
         self.gpa.destroy(v.*);
     }
     self.views.deinit(self.gpa);
+    self.hover.deinit();
     self.evaluator.deinit();
 }
 
@@ -40,4 +44,11 @@ pub fn view(self: *Tables, id: u64) Allocator.Error!*View {
         got.value_ptr.* = v;
     }
     return got.value_ptr.*;
+}
+
+/// The expansions of tab `id` made empty.
+pub fn resetView(self: *Tables, id: u64) void {
+    const kv = self.views.fetchRemove(id) orelse return;
+    kv.value.deinit();
+    self.gpa.destroy(kv.value);
 }
