@@ -50,7 +50,7 @@ pub const Plan = struct {
     children: []const Child,
     /// The places of the children from the topmost down, as the standard files stack them
     stacking: []const usize,
-    /// The places of the children in the order Tab takes them; empty for the table's order
+    /// The places of the children in the order Tab takes them: the tab order, or the table's
     tab_order: []const usize,
     menu: []const Form.menus.Item,
 };
@@ -89,7 +89,7 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
         .min_width = geometry.scale(form.min_width, dpi),
         .min_height = geometry.scale(form.min_height, dpi),
         .children = children,
-        .stacking = try Form.pages.stack(arena, form.controls, .first),
+        .stacking = try Form.pages.stack(arena, form.controls),
         .tab_order = try tabOrder(arena, form),
         .menu = form.menu,
     };
@@ -124,9 +124,14 @@ fn onFirstPages(form: *const Form, i: usize) bool {
     return false;
 }
 
-// the places in the table of the controls the tab order names, in its order
+// the places in the table of the controls the tab order names, in its
+// order, or the rows' order when the form has none
 fn tabOrder(arena: Allocator, form: *const Form) Allocator.Error![]const usize {
-    const ids = form.tab_order orelse return &.{};
+    const ids = form.tab_order orelse {
+        const places = try arena.alloc(usize, form.controls.len);
+        for (places, 0..) |*p, i| p.* = i;
+        return places;
+    };
     var places: std.ArrayList(usize) = try .initCapacity(arena, ids.len);
     for (ids) |id| {
         for (form.controls, 0..) |*control, i| {
@@ -150,6 +155,27 @@ pub fn nextTabStop(order: []const usize, stops: []const bool, from: ?usize, back
     for (0..order.len) |_| {
         at = if (back) (at + order.len - 1) % order.len else (at + 1) % order.len;
         if (order[at] < stops.len and stops[order[at]]) return order[at];
+    }
+    return null;
+}
+
+/// The child an arrow key takes the focus to from the child at `from`: the
+/// next, or the one before when `back`, that `usable` marks as visible and
+/// enabled, among the children of its group (from one that `groups` marks
+/// as beginning one to the next, the first beginning one), going round its
+/// ends; from none, in the first group. The standard files' `nextGroupItem`.
+pub fn nextGroupItem(usable: []const bool, groups: []const bool, from: ?usize, back: bool) ?usize {
+    const n = usable.len;
+    if (n == 0) return null;
+    var start = if (from) |f| @min(f, n - 1) else 0;
+    while (start > 0 and !groups[start]) start -= 1;
+    var end = start + 1;
+    while (end < n and !groups[end]) end += 1;
+    const len = end - start;
+    var k = if (from) |f| @min(f, n - 1) else if (back) start else end - 1;
+    for (0..len) |_| {
+        k = start + if (back) (k - start + len - 1) % len else (k - start + 1) % len;
+        if (usable[k]) return k;
     }
     return null;
 }

@@ -202,7 +202,8 @@ const ws_ex_clientedge = 0x00000200;
 /// The window styles of a control of `kind` with `flags` and `alignment`,
 /// besides WS_CHILD and WS_VISIBLE, as the standard files give them
 pub fn style(kind: Kind, flags: Flags, alignment: Alignment) u32 {
-    var s = kind.info().style;
+    // every control clips its siblings, drawn in the order they are stacked
+    var s = kind.info().style | ws_clipsiblings;
     if (flags.contains(.disabled)) s |= ws_disabled;
     switch (kind) {
         .label => s |= @backingInt(alignment),
@@ -256,8 +257,8 @@ const table = [_]Info{
     .{ .label = "List view", .caption = false, .class = "SysListView32", .style = ws_tabstop | 0x0001 | 0x0004 | 0x0008, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click }, .width = 240, .height = 120 },
     // WC_TREEVIEW: TVS_HASBUTTONS, TVS_HASLINES, TVS_LINESATROOT, TVS_SHOWSELALWAYS
     .{ .label = "Tree view", .caption = false, .class = "SysTreeView32", .style = ws_tabstop | 0x0001 | 0x0002 | 0x0004 | 0x0020, .ex_style = ws_ex_clientedge, .events = &.{ .select, .double_click }, .width = 160, .height = 160 },
-    // WC_TABCONTROL; the controls on its pages are drawn over it, which it leaves alone
-    .{ .label = "Tab control", .caption = false, .class = "SysTabControl32", .style = ws_tabstop | ws_clipsiblings, .events = &.{.select}, .width = 320, .height = 200 },
+    // WC_TABCONTROL; the controls on its pages are drawn over it
+    .{ .label = "Tab control", .caption = false, .class = "SysTabControl32", .style = ws_tabstop, .events = &.{.select}, .width = 320, .height = 200 },
     // STATUSCLASSNAME
     .{ .label = "Status bar", .class = "msctls_statusbar32", .style = 0, .bottom = true, .width = 200, .height = 22 },
 };

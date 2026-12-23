@@ -487,6 +487,63 @@ test "Tab goes by the tab order, past what takes no focus" {
     _ = try made.done();
 }
 
+// overlapping controls with no tab order: radio buttons, a text box, and
+// controls that take no focus
+const rows_desc: riptide_form.Form = .{
+    .title = "rows",
+    .width = 300,
+    .height = 200,
+    .controls = &.{
+        .{ .kind = .groupbox, .text = "group", .x = 8, .y = 8, .width = 200, .height = 120 },
+        .{ .kind = .radio, .text = "one", .x = 20, .y = 30, .width = 100, .height = 20 },
+        .{ .kind = .radio, .text = "two", .x = 20, .y = 55, .width = 100, .height = 20, .disabled = true },
+        .{ .kind = .radio, .text = "three", .x = 20, .y = 80, .width = 100, .height = 20 },
+        .{ .kind = .label, .text = "note", .x = 20, .y = 140, .width = 80, .height = 20, .hidden = true },
+        .{ .kind = .textbox, .x = 20, .y = 160, .width = 120, .height = 23 },
+    },
+};
+
+test "the last row is on top, and every control clips its siblings" {
+    var made: Made = undefined;
+    try made.make(&rows_desc);
+    try testing.expectEqual(made.controls[5], win32.GetWindow(made.form.hwnd, win32.GW_CHILD));
+    for (1..rows_desc.controls.len) |i| try testing.expectEqual(made.controls[i - 1], win32.GetWindow(made.controls[i], win32.GW_HWNDNEXT));
+    for (made.controls[0..rows_desc.controls.len]) |c| {
+        const style: u32 = @bitCast(win32.GetWindowLongW(c, win32.GWL_STYLE));
+        try testing.expect(style & @as(u32, @bitCast(win32.WS_CLIPSIBLINGS)) != 0);
+    }
+    _ = try made.done();
+}
+
+test "Tab and the arrows go by the rows' order without a tab order" {
+    var made: Made = undefined;
+    try made.make(&rows_desc);
+    const f = &made.form;
+    const c = made.controls;
+    // the group box and the label are no tab stops, the second radio button disabled
+    try testing.expectEqual(c[1], f.nextTabStop(null, false));
+    try testing.expectEqual(c[3], f.nextTabStop(c[1], false));
+    try testing.expectEqual(c[5], f.nextTabStop(c[3], false));
+    try testing.expectEqual(c[1], f.nextTabStop(c[5], false));
+    try testing.expectEqual(c[3], f.nextTabStop(c[5], true));
+    try testing.expectEqual(c[5], f.nextTabStop(null, true));
+    // one group: the arrows take what is visible and enabled, the group box too, going round
+    try testing.expectEqual(c[3], f.nextGroupItem(c[1], false));
+    try testing.expectEqual(c[5], f.nextGroupItem(c[3], false));
+    try testing.expectEqual(c[0], f.nextGroupItem(c[5], false));
+    try testing.expectEqual(c[1], f.nextGroupItem(c[3], true));
+    try testing.expectEqual(c[5], f.nextGroupItem(c[0], true));
+    try testing.expectEqual(c[0], f.nextGroupItem(null, false));
+    // a control with WS_GROUP begins a group of its own
+    _ = win32.SetWindowLongW(c[3], win32.GWL_STYLE, win32.GetWindowLongW(c[3], win32.GWL_STYLE) | @as(i32, @bitCast(win32.WS_GROUP)));
+    try testing.expectEqual(c[0], f.nextGroupItem(c[1], false));
+    try testing.expectEqual(c[5], f.nextGroupItem(c[3], false));
+    try testing.expectEqual(c[3], f.nextGroupItem(c[5], false));
+    try testing.expectEqual(c[5], f.nextGroupItem(c[3], true));
+    try testing.expectEqual(c[1], f.nextGroupItem(c[0], true));
+    _ = try made.done();
+}
+
 const keys_desc: riptide_form.Form = .{
     .title = "keys",
     .width = 200,
@@ -559,8 +616,9 @@ test "a tab control shows the controls of the page chosen, and is under them" {
     const tab, const first, const second = .{ made.controls[0], made.controls[1], made.controls[2] };
     try testing.expectEqual(2, win32.SendMessageW(tab, win32.TCM_GETITEMCOUNT, 0, 0));
     try testing.expect(visible(first) and !visible(second));
-    try testing.expectEqual(tab, win32.GetWindow(second, win32.GW_HWNDNEXT));
-    try testing.expectEqual(second, win32.GetWindow(first, win32.GW_HWNDNEXT));
+    // the last row on top, the tab control under the controls on its pages
+    try testing.expectEqual(first, win32.GetWindow(second, win32.GW_HWNDNEXT));
+    try testing.expectEqual(tab, win32.GetWindow(first, win32.GW_HWNDNEXT));
     // the user chooses the second tab
     _ = win32.SendMessageW(tab, win32.TCM_SETCURSEL, 1, 0);
     var header: win32.NMHDR = .{ .hwndFrom = tab, .idFrom = @intCast(win32.GetDlgCtrlID(tab)), .code = rstd.windows.commctrl.TCN_SELCHANGE };

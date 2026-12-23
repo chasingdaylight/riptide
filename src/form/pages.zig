@@ -10,9 +10,6 @@ const Form = @import("Form.zig");
 const Control = Form.Control;
 const Allocator = std.mem.Allocator;
 
-/// Which row is stacked on top where controls overlap, tab controls aside
-pub const Top = enum { first, last };
-
 /// The index of the tab control whose page the control at `index` is on, if
 /// it is on one of a tab control's
 pub fn tabOf(controls: []const Control, index: usize) ?usize {
@@ -42,48 +39,47 @@ pub fn looped(controls: []const Control, index: usize) bool {
     return within(controls, index, index);
 }
 
-/// Whether the control at `a` is stacked over the one at `b`: by their rows
-/// as `top` says, but each tab control just under the lowest of the controls
-/// on its pages that would be under it, as the standard files stack them
-pub fn over(controls: []const Control, top: Top, a: usize, b: usize) bool {
-    const ka = key(controls, top, a);
-    const kb = key(controls, top, b);
-    if (ka != kb) return if (top == .last) ka > kb else ka < kb;
+/// Whether the control at `a` is stacked over the one at `b`: the later row
+/// over the earlier, but each tab control just under the lowest of the
+/// controls on its pages that would be under it, as the standard files stack them
+pub fn over(controls: []const Control, a: usize, b: usize) bool {
+    const ka = key(controls, a);
+    const kb = key(controls, b);
+    if (ka != kb) return ka > kb;
     // a tab control and the control it went just under: the deeper is over
     return depth(controls, a) > depth(controls, b);
 }
 
 /// The indices of `controls` from the topmost down (see `over`)
-pub fn stack(gpa: Allocator, controls: []const Control, top: Top) Allocator.Error![]usize {
+pub fn stack(gpa: Allocator, controls: []const Control) Allocator.Error![]usize {
     const order = try gpa.alloc(usize, controls.len);
     errdefer gpa.free(order);
     const keys = try gpa.alloc([2]usize, controls.len);
     defer gpa.free(keys);
     for (order, keys, 0..) |*o, *k, i| {
         o.* = i;
-        k.* = .{ key(controls, top, i), depth(controls, i) };
+        k.* = .{ key(controls, i), depth(controls, i) };
     }
     const Context = struct {
         keys: []const [2]usize,
-        top: Top,
         fn lessThan(c: @This(), a: usize, b: usize) bool {
             const ka = c.keys[a];
             const kb = c.keys[b];
-            if (ka[0] != kb[0]) return if (c.top == .last) ka[0] > kb[0] else ka[0] < kb[0];
+            if (ka[0] != kb[0]) return ka[0] > kb[0];
             return ka[1] > kb[1];
         }
     };
-    std.mem.sort(usize, order, Context{ .keys = keys, .top = top }, Context.lessThan);
+    std.mem.sort(usize, order, Context{ .keys = keys }, Context.lessThan);
     return order;
 }
 
 // the row a control stacks by: its own, or a tab control's lowest of its
 // own and those of the controls on its pages
-fn key(controls: []const Control, top: Top, index: usize) usize {
+fn key(controls: []const Control, index: usize) usize {
     var k = index;
     if (controls[index].kind != .tabs) return k;
     for (0..controls.len) |i| {
-        if (within(controls, i, index)) k = if (top == .last) @min(k, i) else @max(k, i);
+        if (within(controls, i, index)) k = @min(k, i);
     }
     return k;
 }
