@@ -9,6 +9,7 @@ pub const launch = @import("launch.zig");
 pub const tools = @import("tools.zig");
 pub const editor_tools = @import("editor_tools.zig");
 pub const debug_tools = @import("debug_tools.zig");
+pub const control_tools = @import("control_tools.zig");
 
 test {
     _ = reference;
@@ -16,4 +17,5 @@ test {
     _ = launch;
     _ = editor_tools;
     _ = debug_tools;
+    _ = control_tools;
 }

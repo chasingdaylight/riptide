@@ -29,7 +29,7 @@ const not_stopped = "Nothing is stopped.";
 
 /// The address `expr` evaluates to in the selected frame; null where it
 /// does not.
-fn addressOf(fr: *Frame, expr: []const u8) Allocator.Error!?u64 {
+pub fn addressOf(fr: *Frame, expr: []const u8) Allocator.Error!?u64 {
     const in = debug_tools.inputAt(fr, null) orelse return null;
     const ev = &fr.debugger.tables.agent;
     try ev.begin(in);

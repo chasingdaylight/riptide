@@ -2,7 +2,8 @@
 //! window rather than in a message box: the designer's question of a tab
 //! control put over controls (emanspeaks, 2026-12-22; #392), the Git
 //! view's before it discards or deletes (#384), and a text tab's of a
-//! linked step (#146), and a text tab's of its file changed on disk (#443).
+//! linked step (#146), a text tab's of its file changed on disk (#443), and
+//! an agent's before it controls the debugger (#463).
 //!
 //! After the popup of `rd_window_frame` and its accept and cancel commands
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -36,18 +37,22 @@ pub fn asking(fr: *const Frame) ?*Design {
 
 /// Whether a question is asked.
 pub fn open(fr: *const Frame) bool {
-    return asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null or fr.disk_asked != null;
+    return asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null or fr.disk_asked != null or fr.mcp.asked() != null;
 }
 
 /// Asks the question of the form `asking` gives, if any, else the Git
-/// view's, else a text tab's (`linked_undo.zig`, then `disk_changes.zig`), over `window`, first in
+/// view's, else a text tab's (`linked_undo.zig`, then `disk_changes.zig`),
+/// else an agent's call's (`agents/Question.zig`), over `window`, first in
 /// the frame so that it takes the events first; an answer given goes to
-/// the form, to git or to the files.
+/// the form, to git, to the files or to the call.
 pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
     const d = asking(fr) orelse {
         if (fr.git_writes.asking == null) {
             if (fr.link_asked != null) return linked_undo.build(fr, s, window);
-            return disk_changes.build(fr, s, window);
+            if (fr.disk_asked != null) return disk_changes.build(fr, s, window);
+            const q = fr.mcp.asked() orelse return;
+            const answer = try ask(s, q.title, q.detail, window) orelse return;
+            return fr.mcp.answerAsked(answer == .yes);
         }
         const answer = try ask(s, fr.git_writes.question, git_detail, window) orelse return;
         return git_actions.answer(fr, answer == .yes);
