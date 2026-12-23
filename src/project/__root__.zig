@@ -26,7 +26,7 @@ test {
     _ = @import("_test/problems.zig");
     _ = @import("_test/analysis.zig");
     _ = @import("_test/locations.zig");
-    _ = @import("_test/build.zig");
+    _ = @import("_test/building.zig");
     _ = @import("_test/tree.zig");
     _ = @import("_test/debugging.zig");
     _ = @import("_test/configurations.zig");
