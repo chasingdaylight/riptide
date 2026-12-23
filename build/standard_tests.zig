@@ -5,13 +5,15 @@ const std = @import("std");
 
 const rstd = @import("rstd");
 
+const CompileCommands = @import("compile_commands.zig");
+
 const standard_dir = "src/code/standard";
 const c_flags: []const []const u8 = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror", "-DUNICODE", "-D_UNICODE" };
 const c_libraries = [_][]const u8{ "user32", "gdi32", "comctl32" };
 
 /// Adds to `step` the tests of the standard Zig file, with `rstd_mod` for
 /// its Win32, and the program that tests the standard C files, on a Windows `target`
-pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, rstd_mod: rstd.buildutils.DepModule) void {
+pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, rstd_mod: rstd.buildutils.DepModule, commands: CompileCommands) void {
     if (target.result.os.tag != .windows) return;
 
     const form_mod = b.createModule(.{ .root_source_file = b.path(standard_dir ++ "/riptide_form.zig"), .target = target, .optimize = optimize });
@@ -40,6 +42,7 @@ pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarge
         .flags = c_flags,
     });
     for (c_libraries) |library| c_mod.linkSystemLibrary(library, .{ .use_pkg_config = .no });
+    commands.addModule(c_mod);
     const c_tests = b.addExecutable(.{ .name = "standard-c-test", .root_module = c_mod });
     const run_c = b.addRunArtifact(c_tests);
     run_c.expectExitCode(0);
@@ -47,6 +50,7 @@ pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarge
 
     const c_images_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
     c_images_mod.addCSourceFiles(.{ .root = b.path(standard_dir), .files = &.{ "_test/images.c", "riptide_form.c" }, .flags = c_flags });
+    commands.addModule(c_images_mod);
     c_images_mod.addWin32ResourceFile(resources);
     for (c_libraries) |library| c_images_mod.linkSystemLibrary(library, .{ .use_pkg_config = .no });
     const run_c_images = b.addRunArtifact(b.addExecutable(.{ .name = "standard-c-images-test", .root_module = c_images_mod, .win32_manifest = b.path(standard_dir ++ "/app.manifest") }));

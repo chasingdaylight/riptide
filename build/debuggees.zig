@@ -5,6 +5,8 @@
 
 const std = @import("std");
 
+const CompileCommands = @import("compile_commands.zig");
+
 const Program = struct { name: []const u8, src: []const u8 };
 
 const programs = [_]Program{
@@ -14,7 +16,7 @@ const programs = [_]Program{
 };
 
 /// Adds `<name>_exe` and `<name>_src` to the tests' options.
-pub fn add(b: *std.Build, options: *std.Build.Step.Options) void {
+pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCommands) void {
     const target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu });
     for (programs) |p| {
         const is_zig = std.mem.endsWith(u8, p.src, ".zig");
@@ -25,6 +27,7 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options) void {
             .link_libc = if (is_zig) null else true,
         });
         if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" } });
+        commands.addModule(mod);
         const exe = b.addExecutable(.{ .name = p.name, .root_module = mod, .use_llvm = true, .use_lld = true });
         options.addOptionPath(b.fmt("{s}_exe", .{p.name}), exe.getEmittedBin());
         options.addOptionPath(b.fmt("{s}_src", .{p.name}), b.path(p.src));

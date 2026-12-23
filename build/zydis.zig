@@ -5,6 +5,8 @@
 
 const std = @import("std");
 
+const CompileCommands = @import("compile_commands.zig");
+
 const c_flags: []const []const u8 = &.{"-std=c11"};
 
 /// Zydis's sources the decoder and the formatter need, as its
@@ -25,7 +27,7 @@ const macros = [_][2][]const u8{
 
 /// The module "zydis": Zig's translation of Zydis's API (build/zydis.h),
 /// with the library linked.
-pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
+pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize, commands: CompileCommands) *std.Build.Module {
     const zydis = b.dependency("zydis", .{});
     const zycore = b.dependency("zycore", .{});
     const lib_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
@@ -34,12 +36,14 @@ pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
     lib_mod.addIncludePath(zydis.path("src"));
     lib_mod.addIncludePath(zycore.path("include"));
     for (macros) |m| lib_mod.addCMacro(m[0], m[1]);
+    commands.addModule(lib_mod);
     const lib = b.addLibrary(.{ .name = "zydis", .root_module = lib_mod });
 
     const api = b.addTranslateC(.{ .root_source_file = b.path("build/zydis.h"), .target = target, .optimize = optimize });
     api.addIncludePath(zydis.path("include"));
     api.addIncludePath(zycore.path("include"));
     for (macros) |m| api.defineCMacro(m[0], m[1]);
+    commands.add(.{ .files = &.{api.source}, .flags = c_flags, .macros = lib_mod.c_macros.items, .include_dirs = api.include_dirs.items });
     const mod = api.createModule();
     mod.linkLibrary(lib);
     return mod;
