@@ -6,7 +6,7 @@
 //! MIT, Copyright (c) Epic Games Tools), then the workspace's symbols
 //! matching what is typed. `open_recent_project` lists the recent projects
 //! alone, `select_configuration` the build configurations, `goto_symbol`
-//! the symbols, `new_terminal` the terminal profiles, `new_agent_terminal` the agents', `git_switch_branch` the branches, the target commands the targets, and the places a language server gave
+//! the symbols, `new_terminal` the terminal profiles, `new_agent_terminal` the agents', `new_agent_session` the agents of the Agent Client Protocol, `git_switch_branch` the branches, the target commands the targets, and the places a language server gave
 //! (`navigate.zig`) their own list; the themes' list has the theme files
 //! after the presets.
 
@@ -16,6 +16,7 @@ const palette_settings = @import("palette_settings.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const git_commands = @import("git_commands.zig");
 const terminal_view = @import("terminal_view.zig");
+const agents = @import("agents/__root__.zig");
 const theme_commands = @import("theme_commands.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -42,6 +43,7 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         if (std.mem.eql(u8, l.filter_tag, configurations)) return configurationItems(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, terminal_view.profiles_tag)) return terminal_view.items(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, terminal_view.agents_tag)) return terminal_view.agentItems(fr, arena);
+        if (std.mem.eql(u8, l.filter_tag, agents.acp.commands.agents_tag)) return agents.acp.commands.items(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, git_commands.branches_tag)) return git_commands.branchItems(fr, arena);
         if (std.mem.startsWith(u8, l.filter_tag, target_commands.tag_prefix)) return target_commands.items(fr, arena, l.filter_tag);
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};

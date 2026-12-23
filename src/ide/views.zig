@@ -4,8 +4,8 @@
 //! the project's git status and a file's diff, the debugger's watch,
 //! locals, call stack, registers, memory and disassembly, the debug
 //! info's globals, thread locals, types and procedures, a terminal, the
-//! user's settings, the project's theme, the packages and what the
-//! agents changed.
+//! user's settings, the project's theme, the packages, what the agents
+//! changed, a proposed edit and an agent's session.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
@@ -32,6 +32,7 @@ const disasm_view = @import("debugger/disasm/view.zig");
 const disasm_settings = @import("debugger/disasm/settings.zig");
 const agent_changes_view = @import("agents/changes_view.zig");
 const proposal_view = @import("agents/proposal_view.zig");
+const agent_view = @import("agents/acp/view.zig");
 const memory_settings = @import("debugger/memory/settings.zig");
 
 const Rule = ui.panels.View.Rule;
@@ -73,4 +74,5 @@ pub const rules = [_]Rule{
     .{ .name = packages_view.name, .title = "Packages", .icon = .package, .build = packages_view.build },
     .{ .name = agent_changes_view.name, .title = "Agent Changes", .icon = .diff, .build = agent_changes_view.build },
     .{ .name = proposal_view.name, .title = "Proposed Edit", .icon = .diff, .build = proposal_view.build, .tab_title = proposal_view.title },
+    .{ .name = agent_view.name, .title = "Agent", .icon = .terminal, .build = agent_view.build, .tab_title = agent_view.title },
 };

@@ -133,6 +133,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     frame_ui.terminals.starter = terminal_pty.starter(&pty_base);
     frame_ui.terminals.wake = .{ .func = wake };
     frame_ui.terminals.profiles.found = profiles;
+    // the agents of the Agent Client Protocol on `PATH`, for the Agent tabs
+    frame_ui.acp.profiles.found = try ide.agents.acp.Profiles.detectAll(user_arena.allocator(), environ, .onDisk(&io));
     // RIPTIDE's MCP server, its endpoint made with the first agent's tab
     const pipe_base: agent_pipe.Base = .{ .io = io };
     frame_ui.mcp.starter = agent_pipe.starter(&pipe_base);

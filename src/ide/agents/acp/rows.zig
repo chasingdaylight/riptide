@@ -1,0 +1,187 @@
+//! The Agent view's rows (#467), made from an agent's session: the
+//! heading, what the agent said of itself, its log, the login, the
+//! transcript (the user's prompts, the agent's messages and thoughts as
+//! wrapped lines, each tool call with its content, locations, diff and
+//! permission request), the plan, the turn's state and the prompt. Until
+//! emanspeaks answers #524, Markdown is shown as the hover box shows a
+//! language server's: plain lines, a fenced block in the code font with
+//! its fences left out.
+
+const std = @import("std");
+const rstd = @import("rstd");
+const Connection = @import("Connection.zig");
+const Diffs = @import("Diffs.zig");
+
+const Allocator = std.mem.Allocator;
+const Session = rstd.acp.Session;
+const types = rstd.acp.types;
+
+pub const Row = union(enum) {
+    heading,
+    notice: []const u8,
+    log: []const u8,
+    /// A login method of the agent's, by index.
+    login: usize,
+    /// A Start button for an agent, by its name.
+    start: []const u8,
+    gap,
+    /// A line of a message; `fold` on a folded thought's line, which a
+    /// click unfolds.
+    text: struct { role: Session.Role, line: []const u8, code: bool = false, message: usize, fold: bool = false },
+    tool: usize,
+    tool_text: struct { tool: usize, line: []const u8 },
+    location: struct { tool: usize, index: usize },
+    /// A diff's first row, with its file and Accept and Reject.
+    diff_top: struct { tool: usize, content: usize },
+    diff_line: struct { tool: usize, content: usize, line: usize },
+    /// The permission request's buttons.
+    options: usize,
+    plan_heading,
+    plan: usize,
+    /// The turn's state at the end: working, canceling, or how it ended.
+    turn,
+    prompt,
+};
+
+/// Breaks a line to the view's width, in the code font where `code`.
+pub const Wrap = struct {
+    ctx: ?*anyopaque = null,
+    func: *const fn (ctx: ?*anyopaque, arena: Allocator, line: []const u8, code: bool) Allocator.Error![]const []const u8,
+
+    fn lines(self: Wrap, arena: Allocator, line: []const u8, code: bool) Allocator.Error![]const []const u8 {
+        return self.func(self.ctx, arena, line, code);
+    }
+};
+
+/// What the rows show besides the session.
+pub const Shown = struct {
+    /// The agents a tab without one may start.
+    agents: []const []const u8 = &.{},
+    /// Why the agent could not start.
+    failed: []const u8 = "",
+    show_log: bool = false,
+    /// The thoughts unfolded, by their message's index.
+    unfolded: []const usize = &.{},
+};
+
+/// The most lines of the log shown.
+pub const log_lines = 200;
+
+/// The rows of `c` (null before an agent starts), in `arena`.
+pub fn build(arena: Allocator, c: ?*Connection, diffs: *Diffs, wrap: Wrap, shown: Shown) Allocator.Error![]const Row {
+    var out: std.ArrayList(Row) = .empty;
+    try out.append(arena, .heading);
+    if (shown.failed.len != 0) try out.append(arena, .{ .notice = shown.failed });
+    const conn = c orelse {
+        for (shown.agents) |a| try out.append(arena, .{ .start = a });
+        return out.items;
+    };
+    if (conn.notice.len != 0) try out.append(arena, .{ .notice = conn.notice });
+    if (shown.show_log) try logRows(arena, &out, conn.log.items);
+    if (conn.state == .logging_in) for (conn.agent.auth_methods, 0..) |_, i| try out.append(arena, .{ .login = i });
+    const s = &conn.session;
+    for (s.entries.items) |e| switch (e) {
+        .message => |i| try messageRows(arena, &out, s, i, wrap, contains(shown.unfolded, i)),
+        .tool => |i| try toolRows(arena, &out, s, i, diffs, wrap),
+    };
+    if (s.plan.len != 0) {
+        try out.append(arena, .gap);
+        try out.append(arena, .plan_heading);
+        for (0..s.plan.len) |i| try out.append(arena, .{ .plan = i });
+    }
+    if (s.running or s.last_stop != null) try out.append(arena, .turn);
+    try out.append(arena, .gap);
+    try out.append(arena, .prompt);
+    return out.items;
+}
+
+fn contains(list: []const usize, x: usize) bool {
+    for (list) |y| if (y == x) return true;
+    return false;
+}
+
+fn logRows(arena: Allocator, out: *std.ArrayList(Row), log: []const u8) Allocator.Error!void {
+    var all: std.ArrayList([]const u8) = .empty;
+    var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, log, "\r\n"), '\n');
+    while (it.next()) |l| try all.append(arena, std.mem.trimEnd(u8, l, "\r"));
+    if (log.len == 0) return out.append(arena, .{ .log = "The agent wrote nothing to its standard error." });
+    const from = all.items.len -| log_lines;
+    for (all.items[from..]) |l| try out.append(arena, .{ .log = l });
+}
+
+/// A message's lines, a fenced block's in the code font; a thought folded
+/// to its first line unless `unfolded`.
+fn messageRows(arena: Allocator, out: *std.ArrayList(Row), s: *const Session, i: usize, wrap: Wrap, unfolded: bool) Allocator.Error!void {
+    const m = &s.messages.items[i];
+    try out.append(arena, .gap);
+    var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, m.text.items, "\r\n"), '\n');
+    var code = false;
+    var first = true;
+    while (it.next()) |raw| {
+        const line = std.mem.trimEnd(u8, raw, "\r");
+        if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " "), "```")) {
+            code = !code;
+            continue;
+        }
+        if (m.role == .thought and !unfolded and !first) {
+            // its first line stands for it, a click unfolding it
+            switch (out.items[out.items.len - 1]) {
+                .text => |*t| t.fold = true,
+                else => {},
+            }
+            return;
+        }
+        for (try wrap.lines(arena, line, code)) |w| try out.append(arena, .{ .text = .{ .role = m.role, .line = w, .code = code, .message = i } });
+        first = false;
+    }
+}
+
+fn toolRows(arena: Allocator, out: *std.ArrayList(Row), s: *const Session, i: usize, diffs: *Diffs, wrap: Wrap) Allocator.Error!void {
+    const t = &s.tools.items[i];
+    try out.append(arena, .gap);
+    try out.append(arena, .{ .tool = i });
+    for (t.locations, 0..) |_, l| try out.append(arena, .{ .location = .{ .tool = i, .index = l } });
+    for (t.content, 0..) |c, ci| switch (c) {
+        .content => |b| {
+            const text = switch (b) {
+                .text => |x| x,
+                .resource_link => |l| l.name,
+                .resource => |r| r.text orelse r.uri,
+                .image => "[image]",
+                .audio => "[audio]",
+                .other => continue,
+            };
+            var it = std.mem.splitScalar(u8, std.mem.trimEnd(u8, text, "\r\n"), '\n');
+            while (it.next()) |line| for (try wrap.lines(arena, std.mem.trimEnd(u8, line, "\r"), true)) |w| try out.append(arena, .{ .tool_text = .{ .tool = i, .line = w } });
+        },
+        .diff => |d| {
+            try out.append(arena, .{ .diff_top = .{ .tool = i, .content = ci } });
+            const lines = try diffs.get(t.id, ci, d);
+            for (0..lines.len) |l| try out.append(arena, .{ .diff_line = .{ .tool = i, .content = ci, .line = l } });
+        },
+        .terminal => |id| try out.append(arena, .{ .tool_text = .{ .tool = i, .line = try arena.print("Terminal {s}", .{id}) } }),
+        .other => {},
+    };
+    if (s.askedAbout(t.id) != null) try out.append(arena, .{ .options = i });
+}
+
+/// The diff in tool call `tool`'s content `index`, if it is one.
+pub fn diffOf(s: *const Session, tool: usize, index: usize) ?types.Diff {
+    if (tool >= s.tools.items.len) return null;
+    const t = &s.tools.items[tool];
+    if (index >= t.content.len) return null;
+    return switch (t.content[index]) {
+        .diff => |d| d,
+        else => null,
+    };
+}
+
+/// The first option of `kinds` that the request offers.
+pub fn firstOf(options: []const types.PermissionOption, kinds: []const types.PermissionKind) ?types.PermissionOption {
+    for (kinds) |k| for (options) |o| if (o.kind == k) return o;
+    return null;
+}
+
+test {
+    _ = @import("_test/rows.zig");
+}
