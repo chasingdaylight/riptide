@@ -12,6 +12,7 @@ const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
 const Profiles = @import("Profiles.zig");
 const files = @import("files.zig");
+const attachments = @import("attachments.zig");
 const split = @import("../../../project/CompileCommands.zig").split;
 
 const Allocator = std.mem.Allocator;
@@ -29,6 +30,8 @@ pub const Tab = struct {
     failed: []u8 = "",
     /// The diffs its view shows.
     diffs: Diffs,
+    /// What its next prompt carries besides its text (#539).
+    attachments: attachments.List,
 };
 
 gpa: Allocator,
@@ -48,6 +51,7 @@ pub fn deinit(self: *Agents) void {
     for (self.tabs.items) |*t| {
         self.freeTab(t);
         t.diffs.deinit();
+        t.attachments.deinit();
     }
     self.tabs.deinit(self.gpa);
     self.profiles.deinit();
@@ -69,6 +73,13 @@ pub fn of(self: *const Agents, tab: u64) ?*Tab {
     return null;
 }
 
+/// The agent of the Agent tab `tab`, made if there is none yet.
+pub fn entry(self: *Agents, tab: u64) Allocator.Error!*Tab {
+    if (self.of(tab)) |t| return t;
+    try self.tabs.append(self.gpa, .{ .tab = tab, .diffs = .init(self.gpa), .attachments = .init(self.gpa) });
+    return &self.tabs.items[self.tabs.items.len - 1];
+}
+
 /// The connection of the Agent tab `tab`.
 pub fn connection(self: *const Agents, tab: u64) ?*Connection {
     const t = self.of(tab) orelse return null;
@@ -80,10 +91,7 @@ pub fn start(self: *Agents, fr: *Frame, tab: u64, name: []const u8) Allocator.Er
     var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const t = self.of(tab) orelse blk: {
-        try self.tabs.append(self.gpa, .{ .tab = tab, .diffs = .init(self.gpa) });
-        break :blk &self.tabs.items[self.tabs.items.len - 1];
-    };
+    const t = try self.entry(tab);
     self.freeTab(t);
     const why = try self.startIn(fr, arena, t, name) orelse return;
     t.failed = try self.gpa.dupe(u8, why);
@@ -126,6 +134,7 @@ pub fn poll(self: *Agents, fr: *Frame, arena: Allocator) Allocator.Error!bool {
         if (fr.tree.tabFromId(t.tab) == null) {
             self.freeTab(t);
             t.diffs.deinit();
+            t.attachments.deinit();
             _ = self.tabs.swapRemove(i);
             changed = true;
             continue;

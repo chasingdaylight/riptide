@@ -172,6 +172,9 @@ last_text_panel: panels.Panel.Id = 0,
 last_text_tab: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
 last_design_tab: panels.Panel.Id = 0,
+/// The agent's tab, a terminal's or an Agent tab, that last had the focus
+/// or was last opened, by ID (#539).
+last_agent_tab: panels.Panel.Id = 0,
 /// Whether the Undo Tree view shows the designer's tree: a designer tab
 /// had the focus since the last text tab.
 undo_tree_design: bool = false,
