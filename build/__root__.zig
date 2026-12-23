@@ -15,9 +15,11 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    // rstd (vendor/rstd): rgl draws the interface; no Vulkan back end yet;
-    // Unicode's data for the terminal's character widths (rstd.vt)
-    const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none, .unicode_data = true });
+    // rstd (vendor/rstd): rgl draws the interface, on Vulkan where it can
+    // (#494), which brings vulkan-zig and Vulkan-Headers, pinned by rstd's
+    // hashes (approved by emanspeaks, 2026-12-23); Unicode's data for the
+    // terminal's character widths (rstd.vt)
+    const rstd_mod = try rstdbuild.addRstd(b, target, null, true, .{ .optimize = optimize, .blas_cores = .none, .unicode_data = true });
 
     // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
     // and disassembles the debuggees' code (src/debug/disasm)
