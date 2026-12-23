@@ -1,15 +1,15 @@
 //! The Terminal view (#297): a shell (the profile the tab's expression
 //! names, or its command line, or the default profile's; #382) in the
-//! project's folder on a pseudo console,
-//! its screen drawn as a grid of cells in the code font, with its colors;
-//! the keys go to the shell while the tab has the focus
-//! (`terminal/input.zig`), pasting writes the clipboard's text to it, the
-//! mouse selects text (`terminal/select.zig`), which Ctrl+Shift+C (or
-//! Ctrl+C) copies, a line that wrapped as one, and the wheel
-//! scrolls through the lines above the screen, which stay in view as more
-//! come. The cursor takes the shape the program asks for, and blinks if it
-//! asks. Return starts a shell that ended again. New Terminal opens a tab
-//! of a profile, from their list.
+//! project's folder on a pseudo console, its screen drawn as a grid of
+//! cells in the code font, with its colors; the keys go to the shell while
+//! the tab has the focus (`terminal/input.zig`), pasting writes the
+//! clipboard's text to it, the mouse selects text (`terminal/select.zig`),
+//! which Ctrl+Shift+C (or Ctrl+C) copies, a line that wrapped as one, and
+//! the wheel scrolls through the lines above the screen, which stay in
+//! view as more come; a program that asks for the mouse is told of it
+//! instead (`terminal/report.zig`). The cursor takes the shape the program
+//! asks for, and blinks if it asks. Return starts a shell that ended
+//! again. New Terminal opens a tab of a profile, from their list.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -20,6 +20,7 @@ const Frame = @import("Frame.zig");
 const Pty = @import("terminal/Pty.zig");
 const Terminals = @import("terminal/Terminals.zig");
 const RowDraw = @import("terminal/RowDraw.zig");
+const report = @import("terminal/report.zig");
 const select = @import("terminal/select.zig");
 const view_tabs = @import("view_tabs.zig");
 
@@ -110,7 +111,9 @@ pub fn build(ctx: Context) core.Error!void {
     const rows_top = area.rect.min.y + pad;
     if (select.dragScroll(session, sig, s.mouse.y, rows_top, rows_top + @as(f32, @floatFromInt(screen.rows)) * line_h, line_h, s.input.now_us)) |us| fr.redrawIn(us);
     const above = screen.history.count;
-    if (sig.scroll.y != 0) {
+    // the program's, if it asked for the mouse
+    const reporting = session.scroll == 0 and report.wanted(session, sig);
+    if (sig.scroll.y != 0 and !reporting) {
         const step: i64 = @as(i64, sig.scroll.y) * 3;
         session.scroll = @intCast(std.math.clamp(@as(i64, @intCast(session.scroll)) - step, 0, @as(i64, @intCast(above))));
     }
@@ -125,7 +128,10 @@ pub fn build(ctx: Context) core.Error!void {
     // the cells of points, in the rows as they were laid out
     const grid_at: select.GridAt = .{ .origin = area.rect.min, .pad = pad, .char_w = char_w, .line_h = line_h, .first = first + rows[0], .rows = rows[1] - rows[0], .columns = screen.columns };
     // where the press was, though the mouse may have moved on in the same frame
-    select.mouse(session, sig, grid_at.cell(s.dragStartMouse()), grid_at.cell(s.mouse));
+    if (reporting) {
+        const here = grid_at.cell(s.mouse);
+        try report.send(session, sig, here.column, @intCast(@min(here.line -| above, screen.rows - 1)), sig.event_flags);
+    } else select.mouse(session, sig, grid_at.cell(s.dragStartMouse()), grid_at.cell(s.mouse));
     if (focused) {
         if (fr.window_focused and !fr.menu_open and !fr.lister.open) fr.terminals.keys_tab = ctx.tab.id;
         try editEvents(s, session);

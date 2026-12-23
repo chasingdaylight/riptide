@@ -31,6 +31,10 @@ pub const Session = struct {
     selecting: bool = false,
     /// What the press selected and a drag grows it by.
     unit: vt.Selection.Unit = .cell,
+    /// The cell the mouse was last reported at, and the button held, for
+    /// a program that asked for the mouse.
+    mouse_cell: ?[2]u16 = null,
+    mouse_held: ?vt.mouse.Button = null,
     /// When a drag past the view last scrolled it.
     drag_scroll_us: u64 = 0,
     /// When the cursor's blinking began, the last key or output.
