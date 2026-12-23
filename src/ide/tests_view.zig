@@ -9,8 +9,6 @@
 //! is what Run Selected Test runs again, and the failed tests what Run
 //! Failed Tests does (#341).
 
-// cspell:ignore Wyhash
-
 const std = @import("std");
 const project_mod = @import("../project/__root__.zig");
 const ui = @import("../ui/__root__.zig");

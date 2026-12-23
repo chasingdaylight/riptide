@@ -1,7 +1,6 @@
 //! Tests: a target that cannot be started says so in the status bar and
 //! leaves nothing running; the working folder's project resolves its paths
 //! against that folder (#352).
-// cspell:ignore rdis
 
 const std = @import("std");
 const build_options = @import("build_options");

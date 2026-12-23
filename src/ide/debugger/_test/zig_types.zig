@@ -1,6 +1,5 @@
 //! Tests: Zig's slices, optionals, error unions and tagged unions in the
 //! Locals view of the Zig test program stopped at a breakpoint (#257).
-// cspell:ignore debuggee rdis
 const std = @import("std");
 const build_options = @import("build_options");
 const rstd = @import("rstd");

@@ -6,8 +6,6 @@ const launch = @import("../launch.zig");
 
 const testing = std.testing;
 
-// cspell:ignore opencode
-
 test "ide agent launch: the server's JSON for each agent" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

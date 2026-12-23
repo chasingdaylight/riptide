@@ -1,8 +1,6 @@
 //! Tests: zooming a panel, without a window: the commands, the focus kept
 //! within the zoomed panel, splits and closes, and the layout's text.
 
-// cspell:ignore unzoom unzooms -- the reference's command name
-
 const std = @import("std");
 const commands = @import("../commands.zig");
 const config = @import("../config.zig");

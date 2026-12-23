@@ -6,7 +6,6 @@
 //! and the disassembly's parts of `rd_code_view_build`
 //! (`src/raddbg/raddbg_views.c`), commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

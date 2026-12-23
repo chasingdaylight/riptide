@@ -2,7 +2,6 @@
 //! test` builds: its debug strings and its standard output through a
 //! pipe, an exception it handles not stopping it unless its code's filter
 //! is on, and a read through a null pointer stopping it at its line.
-// cspell:ignore vaddr debuggee
 const std = @import("std");
 const rstd = @import("rstd");
 const build_options = @import("build_options");

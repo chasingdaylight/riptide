@@ -7,7 +7,6 @@
 //! The message handling follows `w32_wm_wnd_proc`
 //! (`src/win32/window_manager/win32_window_manager.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-// cspell:ignore rdis
 
 const std = @import("std");
 const sysinfo = @import("builtin");

@@ -3,7 +3,6 @@
 //! block counts once) and of visual rows (vnums). Ported from the RAD
 //! Debugger's `eval_visualization/eval_visualization_core.c` ("Block
 //! Coordinate Spaces") at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore vnum vnums vidx
 
 const std = @import("std");
 const core = @import("../core.zig");

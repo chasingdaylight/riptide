@@ -2,7 +2,6 @@
 //! range, the row count of a huge array without its rows built, the
 //! expansion state of a view, and value strings (a pointer followed,
 //! numbers in hex, enums, strings, symbols), over the made-up process.
-// cspell:ignore vnum
 
 const std = @import("std");
 const bins = @import("rstd_test_bins");

@@ -3,7 +3,6 @@
 //! symbol cache, though downloads are off or a server lacked it before,
 //! and opened as the module's. Not the reference's, whose
 //! `load_debug_info` opens a file the user names.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

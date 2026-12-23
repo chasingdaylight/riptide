@@ -2,7 +2,6 @@
 //! headers it includes, at the commit Zydis's own wrap file names), built
 //! from its C sources without its encoder; its own build scripts are not
 //! used (emanspeaks, #230).
-// cspell:ignore zycore
 
 const std = @import("std");
 

@@ -4,7 +4,6 @@
 //! the entity table of `dbg_engine.mdesk` at d33d0a49 (MIT; Epic Games
 //! Tools), without remote servers or crash dumps, so a handle is the
 //! demon's.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

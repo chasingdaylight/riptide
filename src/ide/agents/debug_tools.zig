@@ -5,7 +5,6 @@
 //! memory or debug info is not there yet is asked again at the next frame
 //! (`Outcome.later`) until the server's last try, which answers with what
 //! there is, marked `incomplete`.
-// cspell:ignore vaddr
 const std = @import("std");
 const rstd = @import("rstd");
 const debug = @import("../../debug/__root__.zig");

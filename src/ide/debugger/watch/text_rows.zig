@@ -1,7 +1,6 @@
 //! A watch table's rows as text, every row of its tree as the table writes
 //! them: for the tests, and for the agents' tools (#462), which open rows
 //! down to a depth asked for.
-// cspell:ignore irtree
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

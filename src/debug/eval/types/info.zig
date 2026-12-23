@@ -1,7 +1,6 @@
 //! A type unpacked from its key: basic, constructed, from RDI, or a
 //! register's. Ported from the RAD Debugger's `eval/eval_types.c`
 //! (`e_push_type_from_key`) at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irext lref rref udts
 
 const std = @import("std");
 const rstd = @import("rstd");

@@ -1,7 +1,5 @@
 # RIPTIDE
 
-<!-- cspell:ignore pkgs opencode -->
-
 Randy's Interface Prototyping Toolkit IDE: a native IDE for Windows with a visual GUI designer. Controls are dragged onto a form as in Visual Studio's Windows Forms designer, and RIPTIDE writes the form as plain Win32 calls in the language of the project, C or Zig, with nothing to link besides Windows itself.
 
 RIPTIDE is at its beginning. [The design](docs/design.md) says where it is going: an editor with tree-sitter highlighting and language servers, code completion and static analysis, a debugger after the model of the RAD Debugger, the designer, and packages (more language servers, themes) installed at run time from an index kept in git ([riptide-pkgs](https://github.com/chasingdaylight/riptide-pkgs)). What works today:

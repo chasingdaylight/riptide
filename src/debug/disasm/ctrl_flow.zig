@@ -4,7 +4,6 @@
 //! `DASM_CtrlFlowInfo`) and `disasm/disasm.c`
 //! (`dasm_ctrl_flow_info_from_arch_vaddr_code`) at d33d0a49 (MIT; Epic
 //! Games Tools).
-// cspell:ignore vaddr dasm
 
 const std = @import("std");
 const rstd = @import("rstd");

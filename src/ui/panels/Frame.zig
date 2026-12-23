@@ -6,8 +6,6 @@
 //! "animate panels", "panel leaf UI"; `src/raddbg/raddbg_core.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
-// cspell:ignore unzoom unzooms -- the reference's command name
-
 const std = @import("std");
 const boundaries = @import("boundaries.zig");
 const cmds = @import("../commands/__root__.zig");

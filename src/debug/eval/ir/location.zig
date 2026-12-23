@@ -1,7 +1,6 @@
 //! An RDI location as evaluation ops. Ported from the RAD Debugger's
 //! `eval/eval_core.c` (`e_oplist_from_location`) at d33d0a49 (MIT; Epic
 //! Games Tools).
-// cspell:ignore oplist memread sconst uconst voff
 
 const std = @import("std");
 const rstd = @import("rstd");

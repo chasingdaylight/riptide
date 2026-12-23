@@ -4,7 +4,6 @@
 //! C debuggee run to a breakpoint through the window's frame, its line
 //! marked, its call stack found, its frames' locals read (#251) and edited
 //! (#351), then killed (#250).
-// cspell:ignore debuggee debuggees vaddr rdis
 
 const std = @import("std");
 const build_options = @import("build_options");

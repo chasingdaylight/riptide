@@ -3,7 +3,6 @@
 //! `eval/eval_core.c` (`e_debug_log_from_expr_string`) at d33d0a49 (MIT;
 //! Epic Games Tools). Ops are named by their Zig tags (`mem_read`), not
 //! the reference's (`MemRead`).
-// cspell:ignore irtree irnode
 
 const std = @import("std");
 const core = @import("core.zig");

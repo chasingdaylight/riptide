@@ -9,8 +9,6 @@
 //! runs a coding agent (#457) names its kind:
 //! `terminal_profile: {name: "Claude Code", command: "claude", agent: "claude"}`.
 
-// cspell:ignore msys opencode
-
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
 const settings_text = @import("../settings_text.zig");

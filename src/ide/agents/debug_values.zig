@@ -1,7 +1,6 @@
 //! The debugger's tools that give values (#462): a stopped thread's call
 //! stack, and a frame's locals and registers, the project's watches and an
 //! expression, as the watch tables' rows with their members to a depth.
-// cspell:ignore vaddr
 const std = @import("std");
 const eval = @import("../../debug/eval/__root__.zig");
 const collections = @import("../debugger/collections.zig");

@@ -6,7 +6,6 @@
 //! control thread, the parameter hash that halts a run to refresh it, the
 //! top-level commands and the messages sent, a halt first while a run goes
 //! on) at d33d0a49 (MIT; Epic Games Tools), for the commands RIPTIDE has.
-// cspell:ignore vaddr Wyhash
 
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");

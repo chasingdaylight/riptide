@@ -5,7 +5,6 @@
 //! `d_call_stack_frame_from_unwind_and_inline_depth`,
 //! `d_call_stack_artifact_create`, `d_call_stack_artifact_destroy`,
 //! `d_call_stack_from_thread`) at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore vaddr voff dbgi
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");

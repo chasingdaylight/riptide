@@ -3,7 +3,6 @@
 //! bar, as its project's filters say, with the module and the nearest
 //! line of a stop in a system module, through the window's frame (#259,
 //! #427).
-// cspell:ignore debuggee rdis
 const std = @import("std");
 const build_options = @import("build_options");
 const rstd = @import("rstd");

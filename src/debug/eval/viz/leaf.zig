@@ -3,7 +3,6 @@
 //! `eval_visualization/eval_visualization_core.c` ("leaf
 //! stringification") and `str8_from_u64`, `str8_from_s64` of
 //! `base/base_strings.c` at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irtree lref rref
 
 const std = @import("std");
 const core = @import("../core.zig");

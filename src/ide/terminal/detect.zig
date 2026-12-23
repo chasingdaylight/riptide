@@ -5,8 +5,6 @@
 //! place, found from the environment's folders as Windows Terminal finds
 //! its own; then the coding agents whose programs are on `PATH` (#457).
 
-// cspell:ignore msys opencode
-
 const std = @import("std");
 const Profiles = @import("Profiles.zig");
 

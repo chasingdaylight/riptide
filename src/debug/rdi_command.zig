@@ -2,7 +2,6 @@
 //! dump. The converting half of the RAD Debugger's `radbin/radbin.c` at
 //! d33d0a49 (MIT; Epic Games Tools), the options `dbg_info` runs it with,
 //! on rstd's converter (`rstd.rdi.frompdb`).
-// cspell:ignore frompdb
 
 const std = @import("std");
 const rstd = @import("rstd");

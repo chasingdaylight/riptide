@@ -5,8 +5,6 @@
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools, with the
 //! members RIPTIDE keeps. A member's number is its index here, from 1.
 
-// cspell:ignore vaddr
-
 const std = @import("std");
 
 /// What a member's value is: the schema's type names.

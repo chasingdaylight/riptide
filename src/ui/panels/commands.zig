@@ -8,8 +8,6 @@
 //! tab cases of `rd_frame` (`src/raddbg/raddbg_core.c`), commit d33d0a49
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
-// cspell:ignore unzoom unzooms -- the reference's command name
-
 const std = @import("std");
 const cmds = @import("../commands/__root__.zig");
 const core = @import("../core/__root__.zig");

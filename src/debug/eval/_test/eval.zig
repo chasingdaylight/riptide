@@ -2,7 +2,6 @@
 //! members, elements, pointers and registers of rstd's C and Zig test
 //! programs, stopped in a process whose memory and registers are bytes
 //! the tests supply.
-// cspell:ignore voff rbp irtree vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");
