@@ -48,7 +48,7 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 | Project model | `src/project` | a folder opened as the project: its tree, its files and forms, its build's steps, its compilation database, RIPTIDE's settings for it |
 | Build runner | `src/project` (`Build.zig`, `problems.zig`), `src/ide` | the project's build run without a console and without holding up the interface, its output in the Output view as it comes, its errors and warnings in the Problems view and on their lines, gone to by F8 and Shift+F8 |
 | Debugger | rstd (the formats, process control), `src/debug`, `src/ide` | planned: the RAD Debugger's engine ported (see "The debugger") |
-| Packages | `src/packages`, `src/ide`; the index `chasingdaylight/riptide-pkgs` | the manifests and the index read (`riptide package check`); fetching, installing and the view planned (see "Packages") |
+| Packages | `src/packages`, `src/ide`; the index `chasingdaylight/riptide-pkgs` | the manifests read (`riptide package check`), the index fetched and packages installed and removed (`riptide package fetch`, `install`, `remove`, `list`); the view planned (see "Packages") |
 
 Each part that can be tested without a window is: the form model, the reader and writer of forms and the designer core have unit tests, the examples' forms are compiled as C and as Zig by `zig build examples`, and `riptide check` reads them as the designer does. The standard files' window procedures are tested by `zig build test`, in each language, on forms the tests make and never show (`src/code/standard/_test`): the events (the keys and the closing handler among them), the DPI change, the minimum size, the drawing order, the tab order and the arrow keys' groups, and closing, with the foreground window checked unchanged.
 
@@ -398,12 +398,14 @@ In `%LOCALAPPDATA%\riptide\packages\NAME\VERSION\`, beside the debugger's `rdis`
 
 On a thread of its own, the window drawing on, the view and the status bar showing the progress:
 
-1. The file is downloaded over HTTPS (WinHTTP, through rstd; the redirects GitHub's release pages make are followed, never from `https` to `http`) into `%LOCALAPPDATA%\riptide\downloads`, at most the manifest's `size`, and its SHA-256 is computed as it comes.
+1. The file is downloaded over HTTPS (WinHTTP, through rstd; the redirects GitHub's release pages make are followed, never from `https` to `http`) into `%LOCALAPPDATA%\riptide\downloads`, at most the manifest's `size`; its size and SHA-256 are then checked.
 2. A file whose size or hash is not the manifest's is deleted, and nothing is installed; the view says which.
 3. A `zip` is unpacked into `NAME\VERSION.partial` (Zig's `std.zip`, which refuses names that leave the folder), a `file` copied there; what the manifest names in it (the server's program, the theme's file) must be there.
-4. The folder is renamed `NAME\VERSION`, and the manifest written into it. Any failure removes the partial folder and the download: a package is installed whole or not at all.
+4. The manifest is written into it, the folder renamed `NAME\VERSION`, and the package's other versions removed. Any failure removes the partial folder and the download: a package is installed whole or not at all.
 
 **Removing** deletes the package's folder; a server of it that is running is stopped first.
+
+The command line does the same, each operation a job run to its end (`src/packages/Job.zig`): `riptide package fetch [--index ADDRESS]` fetches the index, `install NAME` installs the newest version the index has for the machine, `remove NAME` and `list` are the installed packages; `--local FOLDER` names another folder than `%LOCALAPPDATA%\riptide`.
 
 ### At first use
 

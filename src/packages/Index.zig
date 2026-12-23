@@ -19,6 +19,8 @@ pub const Entry = struct {
     /// `NAME/VERSION.riptide_package`, from the index's folder.
     path: []const u8,
     result: Manifest.Result,
+    /// The manifest's text; empty when it could not be read.
+    text: []const u8 = "",
 };
 
 /// By path.
@@ -39,14 +41,16 @@ pub fn readDir(arena: Allocator, io: Io, dir: Io.Dir) ReadError!Index {
         while (try files.next(io)) |f| {
             if (f.kind != .file or !std.mem.endsWith(u8, f.name, Manifest.file_ending)) continue;
             const path = try std.mem.join(arena, "/", &.{ e.name, f.name });
-            const result: Manifest.Result = if (sub.readFileAlloc(io, f.name, arena, .limited(max_manifest_bytes))) |text|
-                try readText(arena, path, text)
-            else |err| switch (err) {
+            var text: []const u8 = "";
+            const result: Manifest.Result = if (sub.readFileAlloc(io, f.name, arena, .limited(max_manifest_bytes))) |t| r: {
+                text = t;
+                break :r try readText(arena, path, t);
+            } else |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.StreamTooLong => .{ .bad = .{ .message = try arena.print("longer than {d} bytes", .{max_manifest_bytes}) } },
                 else => .{ .bad = .{ .message = try arena.print("cannot be read: {t}", .{err}) } },
             };
-            try out.append(arena, .{ .path = path, .result = result });
+            try out.append(arena, .{ .path = path, .result = result, .text = text });
         }
     }
     std.mem.sort(Entry, out.items, {}, byPath);
@@ -91,6 +95,15 @@ pub fn newest(self: *const Index, name: []const u8, platform: []const u8, riptid
         best = m;
     }
     return best;
+}
+
+/// The text of `m`, a manifest of this index.
+pub fn textOf(self: *const Index, m: *const Manifest) []const u8 {
+    for (self.entries) |*e| switch (e.result) {
+        .ok => |*ok| if (ok == m) return e.text,
+        .bad => {},
+    };
+    return "";
 }
 
 /// The packages' names, each once, in order.
