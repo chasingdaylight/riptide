@@ -38,7 +38,7 @@ pub const Kind = enum {
 };
 
 pub const specs = [_]Spec{
-    .{ .name = "duplicate", .display_name = "Duplicate", .description = "Adds copies of the selected controls beside them.", .search_tags = "designer,copy,clone" },
+    .{ .name = "duplicate", .display_name = "Duplicate", .description = "Adds copies of the selected controls beside them; in text, copies the selected lines below themselves.", .search_tags = "designer,copy,clone,lines" },
     .{ .name = "align_lefts", .display_name = "Align Lefts", .description = "Aligns the left edges of the selected controls with the first one's.", .search_tags = "designer,format" },
     .{ .name = "align_centers", .display_name = "Align Centers", .description = "Aligns the centers of the selected controls across with the first one's.", .search_tags = "designer,format" },
     .{ .name = "align_rights", .display_name = "Align Rights", .description = "Aligns the right edges of the selected controls with the first one's.", .search_tags = "designer,format" },

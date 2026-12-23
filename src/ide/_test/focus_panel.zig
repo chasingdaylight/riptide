@@ -1,5 +1,6 @@
-//! Tests: Ctrl+Alt with the arrows focuses the panel that way in the
-//! default layout, and none past the window's edge.
+//! Tests: Ctrl+Alt with Left and Right, and the directional focus commands,
+//! focus the panel that way in the default layout, and none past the
+//! window's edge; Ctrl+Alt with Up and Down add cursors instead (#308).
 
 const std = @import("std");
 const core = @import("../../ui/core/__root__.zig");
@@ -20,7 +21,13 @@ fn go(f: *Fixture, k: core.wm.Key, expected: []const u8) !void {
     try testing.expectEqualStrings(expected, focusedView(f));
 }
 
-test "ide: Ctrl+Alt and the arrows focus the panel that way in the default layout" {
+fn run(f: *Fixture, name: []const u8, expected: []const u8) !void {
+    try f.frame.queue.push(name, .{});
+    try f.step();
+    try testing.expectEqualStrings(expected, focusedView(f));
+}
+
+test "ide: the directional focus commands focus the panel that way in the default layout" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
@@ -29,26 +36,23 @@ test "ide: Ctrl+Alt and the arrows focus the panel that way in the default layou
     // the code panel's middle right is beside the properties
     try go(&f, .right, "properties");
     try go(&f, .right, "properties");
-    try go(&f, .up, "files");
-    try go(&f, .up, "files");
-    try go(&f, .down, "properties");
-    try go(&f, .down, "symbols");
-    try go(&f, .down, "symbols");
+    try run(&f, "focus_panel_up", "files");
+    try run(&f, "focus_panel_up", "files");
+    try run(&f, "focus_panel_down", "properties");
+    try run(&f, "focus_panel_down", "symbols");
+    try run(&f, "focus_panel_down", "symbols");
     try go(&f, .left, "code");
     try go(&f, .left, "code");
-    try go(&f, .up, "code");
-    try go(&f, .down, "code");
+    try run(&f, "focus_panel_up", "code");
+    try run(&f, "focus_panel_down", "code");
 }
 
-test "ide: the directional focus commands run from the queue, as the palette and menus run them" {
+test "ide: Ctrl+Alt+Up and Down leave the focus where it is" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
     try f.step();
-    try f.frame.queue.push("focus_panel_right", .{});
-    try f.step();
-    try testing.expectEqualStrings("properties", focusedView(&f));
-    try f.frame.queue.push("focus_panel_up", .{});
-    try f.step();
-    try testing.expectEqualStrings("files", focusedView(&f));
+    try go(&f, .right, "properties");
+    try go(&f, .up, "properties");
+    try go(&f, .down, "properties");
 }
