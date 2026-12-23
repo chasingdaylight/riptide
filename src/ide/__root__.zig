@@ -58,6 +58,7 @@ test {
     _ = @import("_test/tests_view.zig");
     _ = @import("_test/language_servers.zig");
     _ = @import("_test/server_setup.zig");
+    _ = @import("_test/analysis.zig");
     _ = @import("_test/assist.zig");
     _ = @import("_test/navigate.zig");
     _ = @import("_test/rename_form.zig");
@@ -66,6 +67,7 @@ test {
     _ = @import("_test/line_commands.zig");
     _ = @import("_test/cursor_commands.zig");
     _ = @import("_test/undo_tree.zig");
+    _ = @import("_test/disk_changes.zig");
     _ = @import("_test/linked_undo.zig");
     _ = @import("_test/whitespace.zig");
     _ = @import("_test/changes.zig");

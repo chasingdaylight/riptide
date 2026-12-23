@@ -39,11 +39,13 @@ const font_settings_mod = @import("font_settings.zig");
 const symbol_settings = @import("symbol_settings.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
+const analysis_mod = @import("analysis.zig");
 const new_project_mod = @import("new_project.zig");
 const packages_mod = @import("packages.zig");
 const tests_view = @import("tests_view.zig");
 const line_commands = @import("line_commands.zig");
 const linked_undo = @import("linked_undo.zig");
+const disk_changes = @import("disk_changes.zig");
 const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const output_mod = @import("output.zig");
@@ -125,6 +127,8 @@ debugger: Debugger,
 output: output_mod.Output,
 /// The language servers of the project.
 servers: language_servers.Servers,
+/// The static analysis of the project, in the background (#37).
+analysis: analysis_mod.Analysis,
 /// The build's problems and the servers', and the one gone to last.
 problem_list: problems.List,
 problem_cursor: problems.Cursor = .{},
@@ -163,6 +167,11 @@ undo_tree_design: bool = false,
 /// A text tab's undo or redo waiting for whether the other file's half of
 /// its designer step goes too (`linked_undo.zig`).
 link_asked: ?linked_undo.Asked = null,
+/// A text tab's document whose file changed on disk while it has changes
+/// not saved, waiting for which to keep (`disk_changes.zig`).
+disk_asked: ?*documents_mod.Document = null,
+/// The project's stale count when the documents' files were last looked at.
+disk_checked: u64 = 0,
 /// What the shell does with files (`file_actions.zig`), given by the window.
 shell: ?file_actions.Shell = null,
 /// Text a command put on the clipboard, in the frame's arena, for the build.
@@ -243,6 +252,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .debugger = .init(gpa),
         .output = output,
         .servers = .init(gpa),
+        .analysis = .init(gpa),
         .problem_list = .init(gpa),
         .history = .init(gpa),
         .assist = .init(gpa),
@@ -298,6 +308,7 @@ pub fn deinit(self: *Frame) void {
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
+    self.analysis.deinit();
     self.servers.deinit();
     self.projects.deinit();
     self.placements.deinit(gpa);
@@ -322,15 +333,19 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     if (self.fonts_changed) try self.openFonts(s);
     if (debugger_commands.animating(self)) s.is_animating = true;
     self.redraw_in_us = null;
+    // a check that waits for the text to rest
+    if (self.analysis.redraw_in_us) |us| self.redrawIn(us);
     self.terminals.now_us = s.input.now_us;
     if (self.copy_text) |t| {
         s.output.clipboard_text = try s.buildArena().dupe(u8, t);
         self.copy_text = null;
     }
+    // the files read on threads that are done become documents
+    try self.documents.poll(self.io);
+    // the files written meanwhile by other programs are read again
+    try disk_changes.check(self);
     // the forms whose files changed are read again
     if (try self.designs.sync()) |why| self.setStatus(why);
-    // the files read on threads that are done become documents
-    try self.documents.poll();
     const fs = self.font_size;
     self.placements.clearRetainingCapacity();
     _ = try s.push(.font, self.fonts.main);
@@ -397,6 +412,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try new_project_mod.poll(self, arena);
     try packages_mod.poll(self);
     try language_servers.poll(self, arena);
+    try analysis_mod.poll(self, arena);
     try self.assist.poll(self, arena);
     try git_status.poll(self, arena);
     try git_diffs_mod.poll(self);

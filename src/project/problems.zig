@@ -22,6 +22,9 @@ pub const Problem = struct {
     end_column: u32 = 0,
     severity: Severity,
     message: []const u8,
+    /// The check that found it (`analysis.sourceName`); empty for the
+    /// build's and the servers'.
+    source: []const u8 = "",
 };
 
 const markers = [_]struct { text: []const u8, severity: Severity }{
