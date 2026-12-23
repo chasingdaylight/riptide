@@ -12,8 +12,8 @@
 //!
 //! The rows after the indentation and expander of `rd_cell`
 //! (`src/raddbg/raddbg_widgets.c`), commit d33d0a49 of EpicGames/raddebugger;
-//! MIT, Copyright (c) Epic Games Tools; the expander's icon is the fold
-//! mark of the editor, as there is no icon font.
+//! MIT, Copyright (c) Epic Games Tools; each name after the icon of
+//! `rd_title_fstrs_from_file_path`.
 
 const std = @import("std");
 const file_actions = @import("file_actions.zig");
@@ -239,8 +239,14 @@ fn row(s: *core.State, r: Tree.Row, mark: ?[]const u8, is_selected: bool, tab_id
     _ = try s.setNext(.pref_width, s.em(1.5, 1));
     _ = try s.setNext(.text_alignment, .center);
     _ = try s.setNext(.flags, flag.draw_side_left);
-    _ = try ui.widgets.label(s, if (!r.node.is_dir) "" else if (r.expanded) "\u{25BC}" else "\u{25BA}");
-    _ = try s.setNext(.text_padding, fs * 0.5);
+    if (r.node.is_dir) {
+        _ = try ui.icons.label(s, if (r.expanded) .down_caret else .right_caret);
+    } else _ = try ui.widgets.label(s, "");
+    // the icon of `rd_title_fstrs_from_file_path`
+    _ = try s.setNextTag("weak");
+    _ = try s.setNext(.pref_width, s.em(1.5, 1));
+    _ = try s.setNext(.text_alignment, .center);
+    _ = try ui.icons.label(s, if (r.node.is_dir) .folder_closed_filled else .file_outline);
     _ = try s.setNext(.pref_width, .textDim(1, 1));
     _ = try ui.widgets.label(s, try s.buildArena().print("{s}{s}", .{ r.node.name, if (r.node.is_dir) "/" else "" }));
     return s.signalFromBox(box);

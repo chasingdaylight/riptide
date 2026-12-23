@@ -30,8 +30,9 @@ const State = core.State;
 const Tab = Panel.Tab;
 const flag = core.box_flag;
 
-/// A tab to build, with its title and its width this frame (`TabTask`).
-const TabTask = struct { tab: *Tab, title: []const u8, width: f32 };
+/// A tab to build, with its title and its view's icon, and its width this
+/// frame (`TabTask`).
+const TabTask = struct { tab: *Tab, title: []const u8, icon: ?icons.Kind, width: f32 };
 
 /// Builds `panel`'s tab bar in `r.tab_bar`.
 pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, catchall: Key, changing: bool) core.Error!void {
@@ -99,27 +100,37 @@ fn tabTasks(frame: *Frame, ui: *State, panel: *Panel, changing: bool, close_widt
     const tasks = try arena.alloc(TabTask, panel.tabs.items.len);
     const reset = frame.resetting(changing);
     for (panel.tabs.items, tasks) |t, *task| {
-        const title = if (View.ruleFromName(frame.rules, t.view)) |rule|
-            (if (rule.tab_title) |f| try f(arena, t, frame.user) else rule.title)
+        const rule = View.ruleFromName(frame.rules, t.view);
+        const title = if (rule) |r|
+            (if (r.tab_title) |f| try f(arena, t, frame.user) else r.title)
         else
             t.view;
+        const icon = if (rule) |r| r.icon else null;
         const buttons: f32 = if (hasSettingsButton(frame, panel, t)) 2 else 1;
-        const target = @min(fs * 20, try textWidth(ui, title) + close_width * buttons + fs);
+        const target = @min(fs * 20, try textWidth(ui, title, icon) + close_width * buttons + fs);
         const key = try core.Key.fromPrint(arena, .zero, "tab_width_{d}", .{t.id});
         const w = try ui.animate(key, target, .{ .initial = if (reset) target else 0, .rate = ui.animation_info.menu_animation_rate });
-        task.* = .{ .tab = t, .title = title, .width = @floor(w) };
+        task.* = .{ .tab = t, .title = title, .icon = icon, .width = @floor(w) };
     }
     return tasks;
 }
 
-/// `string`'s width in the font on the stacks (`dr_dim_from_fstrs`).
-fn textWidth(ui: *State, string: []const u8) core.Error!f32 {
+/// The title's width in the font on the stacks (`dr_dim_from_fstrs`).
+fn textWidth(ui: *State, title: []const u8, icon: ?icons.Kind) core.Error!f32 {
     const cache = ui.font_cache orelse return 0;
-    const f = ui.top(.font) orelse return 0;
-    const arena = ui.buildArena();
+    const list = (try titleFstrs(ui, title, icon)) orelse return 0;
+    return (try draw.dimFromFstrs(ui.buildArena(), cache, ui.top(.tab_size), &list)).x;
+}
+
+/// A tab's title after its view's icon, in the font and color on the
+/// stacks, as `rd_title_fstrs_from_cfg` gives a tab's; null without a font.
+fn titleFstrs(ui: *State, title: []const u8, icon: ?icons.Kind) core.Error!?draw.FStrList {
+    const f = ui.top(.font) orelse return null;
+    const params: draw.FStrParams = .{ .font = f, .raster_flags = ui.top(.text_raster_flags), .color = try ui.colorFromName("text"), .size = ui.top(.font_size) };
     var list: draw.FStrList = .empty;
-    try list.push(arena, .{ .string = string, .params = .{ .font = f, .raster_flags = ui.top(.text_raster_flags), .color = .blank, .size = ui.top(.font_size) } });
-    return (try draw.dimFromFstrs(arena, cache, ui.top(.tab_size), &list)).x;
+    if (icon) |kind| try icons.pushTitleIcon(ui, &list, kind, params, "  ");
+    try list.push(ui.buildArena(), .{ .string = title, .params = params });
+    return list;
 }
 
 /// A tab: a column as wide as the tab, holding the tab's box with its
@@ -151,7 +162,9 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
             _ = try ui.spacer(ui.em(0.5, 1));
             _ = try ui.setNext(.pref_width, .textDim(10, 0));
             const name = try ui.buildBoxFromKey(flag.draw_text, .zero);
-            try ui.equipDisplayString(name, t.title);
+            if (try titleFstrs(ui, t.title, t.icon)) |list| {
+                try ui.equipDisplayFstrs(name, &list);
+            } else try ui.equipDisplayString(name, t.title);
             _ = ui.rowEnd();
             if (hasSettingsButton(frame, panel, t.tab)) {
                 const sig = try tabButton(ui, r, try ui.buildArena().print("{s}###edit_view_{d}", .{ icons.text(.gear), t.tab.id }), close_width, fs);

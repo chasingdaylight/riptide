@@ -1,5 +1,5 @@
-//! A lister's row: a command's display name and description, with the
-//! parts of what was typed highlighted, and its bindings at the right.
+//! A lister's row: a command's icon, display name and description, with
+//! the parts of what was typed highlighted, and its bindings at the right.
 //!
 //! After the parts of `rd_cell` that build a row's name and description
 //! and its bindings (`src/raddbg/raddbg_widgets.c`), and the description
@@ -10,6 +10,7 @@
 const std = @import("std");
 const binding_buttons = @import("binding_buttons.zig");
 const core = @import("../core/__root__.zig");
+const icons = @import("../icons/__root__.zig");
 const widgets = @import("../widgets/__root__.zig");
 const Availability = @import("Availability.zig");
 const Item = @import("Item.zig");
@@ -55,10 +56,16 @@ pub fn row(ui: *State, ctx: Context, spec: *const Spec, needle: []const u8, sele
 
     // the name and description
     _ = try ui.spacer(ui.em(1, 1));
-    if (ctx.status.checked) |on| {
+    // the icon, or the check of a command that can be on
+    if (ctx.status.checked != null or spec.icon != null) {
         _ = try ui.setNext(.pref_width, ui.em(2, 1));
         _ = try ui.setNext(.text_alignment, .center);
-        _ = try widgets.label(ui, if (on) Availability.check_mark else "");
+        if (ctx.status.checked) |on| {
+            if (on) _ = try icons.label(ui, Availability.check_icon) else _ = try widgets.label(ui, "");
+        } else if (spec.icon) |kind| {
+            _ = try ui.setNextTag("weak");
+            _ = try icons.label(ui, kind);
+        }
     }
     _ = try ui.setNext(.pref_width, .pct(1, 0));
     _ = try ui.setNext(.child_layout_axis, .y);

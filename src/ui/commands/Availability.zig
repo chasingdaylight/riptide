@@ -5,10 +5,12 @@
 //! `src/raddbg/raddbg_core.c`, commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools), and is not run from there.
 
+const icons = @import("../icons/__root__.zig");
+
 const Availability = @This();
 
-/// The mark of a command that is on, where the reference has its icon.
-pub const check_mark = "\u{25CF}";
+/// The icon of a command that is on, in the place of its own icon.
+pub const check_icon: icons.Kind = .check;
 
 pub const Status = struct {
     enabled: bool = true,

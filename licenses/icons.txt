@@ -127,12 +127,28 @@ license of the set it comes from, given with the set.
    License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
    Homepage: https://github.com/microsoft/vscode-codicons
    Glyphs:
-     U+0058 x_split: U+EB56 (split-horizontal, standing in for the reference's own horizontal_split), provisional
-     U+0059 y_split: U+EB57 (split-vertical, standing in for the reference's own vertical_split), provisional
-     U+0053 close_panel: U+EAC1 (close-all, standing in for the reference's own close_panel), provisional
-     U+0054 step_into: U+EAD4 (debug-step-into, standing in for the reference's own stepinto), provisional
-     U+005A step_over: U+EAD6 (debug-step-over, standing in for the reference's own stepover), provisional
-     U+0064 step_out: U+EAD5 (debug-step-out, standing in for the reference's own stepout), provisional
+     U+0054 step_into: U+EAD4 (debug-step-into, in place of the reference's own stepinto)
+     U+005A step_over: U+EAD6 (debug-step-over, in place of the reference's own stepover)
+     U+0064 step_out: U+EAD5 (debug-step-out, in place of the reference's own stepout)
+     U+0074 tools: U+EB6D (tools, for the Toolbox)
+     U+0051 property: U+EB65 (symbol-property, for Properties)
+     U+0040 symbol: U+EB5B (symbol-class, for Symbols)
+     U+007E history: U+EA82 (history, for the Undo Tree)
+     U+0032 beaker: U+EA79 (beaker, for Tests)
+     U+005B source_control: U+EA68 (source-control, for Git)
+     U+005D diff: U+EAE1 (diff, for Git Diff)
+     U+003D package: U+EB29 (package, for Packages)
+     U+0024 terminal: U+EA85 (terminal, for the Terminal)
+
+## Fluent System Icons (Regular) 1.1.348
+
+   Copyright: Copyright (c) 2020 Microsoft Corporation
+   License: MIT (https://opensource.org/license/mit)
+   Homepage: https://github.com/microsoft/fluentui-system-icons
+   Glyphs:
+     U+0058 x_split: U+EB61 (split_vertical_24, in place of the reference's own horizontal_split)
+     U+0059 y_split: U+EB5A (split_horizontal_24, in place of the reference's own vertical_split)
+     U+0053 close_panel: U+F01A7 (panel_left_text_dismiss_24, in place of the reference's own close_panel)
 
 
 ==== font-awesome-4/OFL.txt ====
@@ -1348,3 +1364,28 @@ Creative Commons may be contacted at creativecommons.org.
 ---
 
 Git Logo by [Jason Long](https://bsky.app/profile/jasonlong.me) is licensed under the [Creative Commons Attribution 3.0 Unported License](https://creativecommons.org/licenses/by/3.0/).
+
+
+==== fluent-system-icons/LICENSE ====
+
+MIT License
+
+Copyright (c) 2020 Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

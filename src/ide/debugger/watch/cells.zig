@@ -184,6 +184,8 @@ pub const Text = struct {
     is_error: bool = false,
     /// Drawn faint: a settings entry that is disabled.
     weak: bool = false,
+    /// Before `value`: a title's icons.
+    icons: []const titles.Icon = &.{},
 };
 
 /// The title of an entity's or settings entry's own row.
@@ -191,11 +193,11 @@ fn title(c: *eval.Ctx, a: Allocator, e: core.Eval) Error!Text {
     const ev = Evaluator.fromCtx(c) orelse return .{};
     if (e.space.kind == Evaluator.space_kind.meta_ctrl_entity) {
         const x = snapshot.entityOf(ev.entities, snapshot.handleOfSpace(e.space)) orelse return .{};
-        return .{ .value = try titles.entityPlain(a, ev, x) };
+        return .{ .value = try titles.entityPlain(a, ev, x), .icons = try titles.entityIcons(a, ev, x) };
     }
     const ref = snapshot.cfgOfSpace(e.space) orelse return .{};
     const cfg = snapshot.cfgOf(ev.cfgs, ref.schema, ref.index) orelse return .{};
-    return .{ .value = try titles.cfgPlain(a, cfg, ev.input.stop_breakpoint), .weak = titles.disabled(cfg) };
+    return .{ .value = try titles.cfgPlain(a, cfg), .weak = titles.disabled(cfg), .icons = try titles.cfgIcons(a, cfg, ev.input.stop_breakpoint) };
 }
 
 /// A switch's state: the boolean's value.

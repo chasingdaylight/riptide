@@ -40,7 +40,7 @@ test "lsp server: life, changes and diagnostics" {
     const path = try Io.Dir.path.join(gpa, &.{ root, "a b.zig" });
     defer gpa.free(path);
 
-    const server = try Server.start(gpa, io, &.{build_options.fake_lsp_exe}, root, "zig", .{});
+    const server = try Server.start(gpa, io, &.{build_options.fake_lsp_exe}, root, "zig", null, .{});
     defer server.finish();
     try waitFor(server, {}, running);
     try testing.expectEqual(.incremental, server.sync_kind);
@@ -129,7 +129,7 @@ test "lsp server: requests and their answers" {
     const path = try Io.Dir.path.join(gpa, &.{ root, "f.zig" });
     defer gpa.free(path);
 
-    const server = try Server.start(gpa, io, &.{build_options.fake_lsp_exe}, root, "zig", .{});
+    const server = try Server.start(gpa, io, &.{build_options.fake_lsp_exe}, root, "zig", null, .{});
     defer server.finish();
     try waitFor(server, {}, running);
     // what it offers
@@ -225,7 +225,7 @@ test "lsp server: a server that cannot start" {
     const io = testing.io;
     const root = try std.process.currentPathAlloc(io, gpa);
     defer gpa.free(root);
-    const server = try Server.start(gpa, io, &.{"riptide-no-such-server"}, root, "zig", .{});
+    const server = try Server.start(gpa, io, &.{"riptide-no-such-server"}, root, "zig", null, .{});
     defer server.finish();
     try waitFor(server, {}, ended);
     const end = server.end orelse return error.TestExpectedEnd;
