@@ -31,6 +31,10 @@ pub const entries = [_]Entry{
     e("prev_panel", .comma, ctrl | shift),
     e("focus_panel_right", .right, ctrl | alt),
     e("focus_panel_left", .left, ctrl | alt),
+    // emanspeaks's (#385): up and down on Page Up and Page Down, as Ctrl+Alt+Up
+    // and Down add cursors
+    e("focus_panel_up", .page_up, ctrl | alt),
+    e("focus_panel_down", .page_down, ctrl | alt),
     // panel removal
     e("close_panel", .p, ctrl | shift | alt),
     // panel tab
@@ -150,7 +154,7 @@ pub const entries = [_]Entry{
     e("upper_case", .u, ctrl | shift),
     e("lower_case", .u, ctrl),
     // emanspeaks's (#300, #308): VS Code's, in place of the reference's focus_panel_up
-    // and focus_panel_down (Ctrl+Alt+Up, Down), tab_bar_top and tab_bar_bottom
+    // and focus_panel_down (Ctrl+Alt+Up, Down; now on Page Up and Down), tab_bar_top and tab_bar_bottom
     // (Ctrl+Shift+Alt+Up, Down) and search_backwards's Ctrl+/
     e("toggle_comment", .slash, ctrl),
     e("add_cursor_above", .up, ctrl | alt),

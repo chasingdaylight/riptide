@@ -1,6 +1,7 @@
-//! Tests: Ctrl+Alt with Left and Right, and the directional focus commands,
-//! focus the panel that way in the default layout, and none past the
-//! window's edge; Ctrl+Alt with Up and Down add cursors instead (#308).
+//! Tests: Ctrl+Alt with Left, Right, Page Up and Page Down, and the
+//! directional focus commands, focus the panel that way in the default
+//! layout, and none past the window's edge; Ctrl+Alt with Up and Down add
+//! cursors instead (#308, #385).
 
 const std = @import("std");
 const core = @import("../../ui/core/__root__.zig");
@@ -36,14 +37,14 @@ test "ide: the directional focus commands focus the panel that way in the defaul
     // the code panel's middle right is beside the properties
     try go(&f, .right, "properties");
     try go(&f, .right, "properties");
-    try run(&f, "focus_panel_up", "files");
-    try run(&f, "focus_panel_up", "files");
-    try run(&f, "focus_panel_down", "properties");
-    try run(&f, "focus_panel_down", "symbols");
+    try go(&f, .page_up, "files");
+    try go(&f, .page_up, "files");
+    try go(&f, .page_down, "properties");
+    try go(&f, .page_down, "symbols");
     try run(&f, "focus_panel_down", "symbols");
     try go(&f, .left, "code");
     try go(&f, .left, "code");
-    try run(&f, "focus_panel_up", "code");
+    try go(&f, .page_up, "code");
     try run(&f, "focus_panel_down", "code");
 }
 
