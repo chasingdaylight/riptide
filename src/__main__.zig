@@ -8,6 +8,7 @@ const check = @import("commands/check.zig");
 const files = @import("code/files.zig");
 const ide = @import("ide/__root__.zig");
 const init_command = @import("commands/init.zig");
+const mcp_command = @import("commands/mcp.zig");
 const package_command = @import("commands/package.zig");
 const package_fetch = @import("gui/package_fetch.zig");
 const packages = @import("packages/__root__.zig");
@@ -35,6 +36,7 @@ const usage =
     \\       riptide package check FOLDER | FILE.riptide_package...
     \\       riptide package fetch [--index ADDRESS] [--local FOLDER]
     \\       riptide package list | install NAME | remove NAME [--local FOLDER]
+    \\       riptide mcp
     \\       riptide version | help
     \\
     \\Without a command, riptide opens its window, on the project of FOLDER if one
@@ -53,6 +55,9 @@ const usage =
     \\RIPTIDE's) into FOLDER, by default %LOCALAPPDATA%\riptide, or fetches it
     \\again; "install" downloads the newest version of a package the index has,
     \\checks it and unpacks it there; "list" and "remove" are the installed ones.
+    \\"mcp" is the relay that a coding agent in a terminal tab of RIPTIDE starts
+    \\to reach the window's MCP server, on standard input and output; outside
+    \\such a tab it offers no tools.
     \\
 ;
 
@@ -93,9 +98,10 @@ pub fn main(init: std.process.Init) !u8 {
         }
         const user = user_path orelse try ide.user_file.defaultPath(arena, init.environ_map);
         const profiles = try ide.terminal.detect.profiles(arena, init.environ_map, .onDisk(&io));
-        return ui_window.run(init.gpa, io, out, user, folder, form, try DebugInfo.defaultRdisDir(arena, init.environ_map), try packages.local.folder(arena, init.environ_map), profiles, init.environ_map.get("_NT_SYMBOL_PATH"));
+        return ui_window.run(init.gpa, io, out, user, folder, form, try DebugInfo.defaultRdisDir(arena, init.environ_map), try packages.local.folder(arena, init.environ_map), profiles, init.environ_map, init.environ_map.get("_NT_SYMBOL_PATH"));
     }
     const command = args[0];
+    if (std.mem.eql(u8, command, "mcp")) return mcp_command.run(init.gpa, io, init.environ_map);
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "init")) return init_command.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "resources")) return resources_command.run(arena, io, args[1..], out);

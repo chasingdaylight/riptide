@@ -15,6 +15,7 @@ pub const project_commands = @import("project_commands.zig");
 pub const problems = @import("problems.zig");
 pub const projects = @import("projects.zig");
 pub const terminal = @import("terminal/__root__.zig");
+pub const agents = @import("agents/__root__.zig");
 pub const unsaved = @import("unsaved.zig");
 pub const user_file = @import("user_file.zig");
 
@@ -77,6 +78,8 @@ test {
     _ = @import("_test/git_writes.zig");
     _ = @import("_test/packages.zig");
     _ = @import("_test/terminal_view.zig");
+    _ = @import("_test/agent_reference.zig");
     _ = @import("terminal/__root__.zig");
     _ = @import("debugger/__root__.zig");
+    _ = @import("agents/__root__.zig");
 }

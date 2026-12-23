@@ -9,6 +9,8 @@ const frame_test = @import("frame.zig");
 const harness = @import("../../ui/core/_test/harness.zig");
 const rstd = @import("rstd");
 const terminal_view = @import("../terminal_view.zig");
+const availability = @import("../availability.zig");
+const Availability = @import("../../ui/__root__.zig").commands.Availability;
 const view_tabs = @import("../view_tabs.zig");
 const Process = @import("../../project/Process.zig");
 const Pty = @import("../terminal/Pty.zig");
@@ -18,62 +20,7 @@ const Terminals = @import("../terminal/Terminals.zig");
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const Fixture = frame_test.Fixture;
-
-const Fake = struct {
-    starts: usize = 0,
-    command: []const u8 = "",
-    cwd: []const u8 = "",
-    size: Pty.Size = .{ .columns = 0, .rows = 0 },
-    output: std.ArrayList(u8) = .empty,
-    written: std.ArrayList(u8) = .empty,
-    exit: ?u32 = null,
-    closed: usize = 0,
-
-    fn deinit(self: *Fake) void {
-        self.output.deinit(testing.allocator);
-        self.written.deinit(testing.allocator);
-    }
-
-    fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, size: Pty.Size, wake: ?Process.Wake) Pty.StartError!Pty {
-        _ = gpa;
-        _ = wake;
-        const self: *Fake = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
-        self.starts += 1;
-        self.command = command_line;
-        self.cwd = cwd;
-        self.size = size;
-        self.exit = null;
-        return .{ .ctx = self, .vtable = &vtable };
-    }
-
-    const vtable: Pty.VTable = .{ .take = take, .write = write, .resize = resize, .exitCode = exitCode, .close = close };
-
-    fn of(ctx: *anyopaque) *Fake {
-        return @ptrCast(@alignCast(ctx));
-    }
-
-    fn take(ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void {
-        const self = of(ctx);
-        try out.appendSlice(gpa, self.output.items);
-        self.output.clearRetainingCapacity();
-    }
-
-    fn write(ctx: *anyopaque, bytes: []const u8) Allocator.Error!void {
-        try of(ctx).written.appendSlice(testing.allocator, bytes);
-    }
-
-    fn resize(ctx: *anyopaque, size: Pty.Size) void {
-        of(ctx).size = size;
-    }
-
-    fn exitCode(ctx: *anyopaque) ?u32 {
-        return of(ctx).exit;
-    }
-
-    fn close(ctx: *anyopaque) void {
-        of(ctx).closed += 1;
-    }
-};
+const Fake = @import("fake_pty.zig").Fake;
 
 /// Row `r` of the terminal's screen, trailing blanks cut, in `buf`.
 fn rowText(buf: []u8, f: *Fixture, r: u16) ![]const u8 {
@@ -341,4 +288,41 @@ test "ide terminal view: a program that asks for the mouse is told of presses an
     try f.step();
     try testing.expectEqualStrings("", fake.fake.written.items);
     try testing.expect(session.selecting);
+}
+
+test "ide terminal view: New Agent Terminal opens the one agent's tab, which is kept as the agent's" {
+    var fake: Fake = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.terminals.starter = .{ .ctx = &fake, .start = Fake.start };
+    const shells = [_]Profiles.Profile{.{ .name = "Shell", .command = "shell.exe" }};
+    f.frame.terminals.profiles.found = &shells;
+    try testing.expect(!agentTerminalEnabled(&f));
+    const found = [_]Profiles.Profile{ shells[0], .{ .name = "Claude Code", .command = "C:\\bin\\claude.exe", .agent = .claude } };
+    f.frame.terminals.profiles.found = &found;
+    try testing.expect(agentTerminalEnabled(&f));
+    try f.frame.queue.push("new_agent_terminal", .{});
+    try f.step();
+    try f.step();
+    try testing.expectEqualStrings("C:\\bin\\claude.exe", fake.command);
+    const s = f.frame.terminals.list.items[0];
+    try testing.expectEqual(@as(?Profiles.Agent, .claude), s.agent);
+    const tab = f.frame.tree.tabFromId(s.tab) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("Claude Code", try terminal_view.title(testing.allocator, tab, &f.frame));
+    try f.step();
+    try testing.expectEqual(s.tab, f.frame.terminals.agent_tab);
+    try testing.expect(f.frame.terminals.lastAgent() == s);
+    // with two agents, the list of them
+    try f.frame.terminals.profiles.addProfile("opencode", "opencode.exe");
+    f.frame.terminals.profiles.own.items[0].agent = .opencode;
+    try f.frame.queue.push("new_agent_terminal", .{});
+    try f.step();
+    try testing.expect(f.frame.lister.open);
+    try testing.expectEqualStrings(terminal_view.agents_tag, f.frame.lister.filter_tag);
+}
+
+fn agentTerminalEnabled(f: *Fixture) bool {
+    return Availability.of(availability.of(&f.frame), "new_agent_terminal").enabled;
 }

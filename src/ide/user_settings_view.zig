@@ -1,6 +1,7 @@
 //! The User Settings view: the user's theme and fonts, the package index's
 //! address (`package_index`), the terminal's default profile, scrollback
-//! and the user's own profiles (#382), the window's
+//! and the user's own profiles (#382), opencode's entry for RIPTIDE's MCP
+//! server to copy into its configuration (#460), the window's
 //! `use_project_theme`, and the theme's colors of the user's own, a row
 //! each as the RAD Debugger's settings rows; and the Project Theme view,
 //! the project's theme and colors (the user's, project's and window's
@@ -21,6 +22,7 @@ const theme_commands = @import("theme_commands.zig");
 const exception_codes = @import("../debug/__root__.zig").engine.exception_codes;
 const Check = @import("../project/__root__.zig").analysis.Check;
 const ui = @import("../ui/__root__.zig");
+const launch = @import("agents/launch.zig");
 const Frame = @import("Frame.zig");
 
 const core = ui.core;
@@ -33,6 +35,8 @@ pub const name = "user_settings";
 pub const project_name = "project_theme";
 
 const Target = theme_commands.Target;
+
+// cspell:ignore opencode
 
 pub const TabState = struct {
     scroll_pt: core.ScrollPt = .{},
@@ -62,6 +66,7 @@ const Row = union(enum) {
     terminal_scrollback,
     terminal_profile: usize,
     terminal_add,
+    opencode_mcp,
     color: usize,
     color_buttons,
     save_name,
@@ -99,6 +104,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
             try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
+            if (try hasOpencode(fr, arena)) try rows.append(arena, .opencode_mcp);
         },
         .project => try rows.appendSlice(arena, &.{ .{ .heading = "Theme" }, .theme }),
     }
@@ -265,6 +271,16 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             if (sig.clicked()) try fr.terminals.profiles.addProfile("New Profile", "cmd.exe");
             return .{ .pressed = sig.pressed() };
         },
+        .opencode_mcp => {
+            try nameCell(s, "opencode's MCP Entry");
+            const entry = try launch.opencodeEntry(arena, fr.mcp.exe);
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            _ = try widgets.label(s, entry);
+            _ = try s.setNext(.pref_width, s.em(6, 1));
+            const sig = try widgets.button(s, "Copy###opencode_mcp_copy");
+            if (sig.clicked()) s.output.clipboard_text = entry;
+            return .{ .pressed = sig.pressed() };
+        },
         .color => |i| return colorRow(fr, s, st, target, i),
         .color_buttons => return buttons(fr, s, tab, &.{ themes.commands.add_theme_color, themes.commands.fork_theme }, ""),
         .save_name => {
@@ -417,4 +433,12 @@ fn nameCell(s: *core.State, string: []const u8) core.Error!void {
     _ = try s.setNext(.pref_width, s.em(17, 1));
     _ = try s.setNextTag("weak");
     _ = try widgets.label(s, string);
+}
+
+/// Whether a profile runs opencode, whose configuration takes RIPTIDE's MCP
+/// server from an entry the user adds.
+fn hasOpencode(fr: *Frame, arena: std.mem.Allocator) std.mem.Allocator.Error!bool {
+    if (fr.mcp.exe.len == 0) return false;
+    for (try fr.terminals.profiles.agents(arena)) |p| if (p.agent == .opencode) return true;
+    return false;
 }

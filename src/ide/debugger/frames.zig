@@ -83,7 +83,7 @@ pub const Stack = struct {
         }
         self.tries += 1;
         _ = self.arena.reset(.retain_capacity);
-        const got = try rows(e, self.arena.allocator(), process, thread);
+        const got = try rowsOf(e, self.arena.allocator(), process, thread, true);
         self.rows = got.rows;
         self.reg_gen = gen;
         // the control thread ends each batch by moving the generation on
@@ -92,15 +92,16 @@ pub const Stack = struct {
     }
 };
 
-const Got = struct { rows: []const Row, complete: bool };
+/// `stale` where the stack itself is still coming.
+pub const Got = struct { rows: []const Row, complete: bool, stale: bool };
 
 /// The frames of `thread`'s call stack, in `arena`; not complete while the
 /// stack, a fresh one, or a module's debug info is still coming.
-fn rows(e: *Engine, arena: Allocator, process: Handle, thread: Handle) Allocator.Error!Got {
+pub fn rowsOf(e: *Engine, arena: Allocator, process: Handle, thread: Handle, high_priority: bool) Allocator.Error!Got {
     var access: rstd.artifact.Access = .init(e.ctrl.gpa);
     defer access.close(e.ctrl.io);
-    const cs = try call_stack.fromThread(e.ctrl, &access, thread, true, false, 0);
-    if (cs.frames.len == 0) return .{ .rows = &.{}, .complete = false };
+    const cs = try call_stack.fromThread(e.ctrl, &access, thread, high_priority, false, 0);
+    if (cs.frames.len == 0) return .{ .rows = &.{}, .complete = false, .stale = cs.stale };
     const out = try arena.alloc(Row, cs.frames.len);
     var complete = !cs.stale;
     // the inlined frames of an unwound frame, counted from the first
@@ -125,5 +126,5 @@ fn rows(e: *Engine, arena: Allocator, process: Handle, thread: Handle) Allocator
         };
         r.* = .{ .place = found, .vaddr = rip, .regs = f.regs.*, .inline_depth = f.inline_depth, .unwind_count = f.unwind_count, .cfa = f.cfa };
     }
-    return .{ .rows = out, .complete = complete };
+    return .{ .rows = out, .complete = complete, .stale = cs.stale };
 }

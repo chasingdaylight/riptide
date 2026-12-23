@@ -6,7 +6,7 @@
 //! MIT, Copyright (c) Epic Games Tools), then the workspace's symbols
 //! matching what is typed. `open_recent_project` lists the recent projects
 //! alone, `select_configuration` the build configurations, `goto_symbol`
-//! the symbols, `new_terminal` the terminal profiles, `git_switch_branch` the branches, the target commands the targets, and the places a language server gave
+//! the symbols, `new_terminal` the terminal profiles, `new_agent_terminal` the agents', `git_switch_branch` the branches, the target commands the targets, and the places a language server gave
 //! (`navigate.zig`) their own list; the themes' list has the theme files
 //! after the presets.
 
@@ -41,6 +41,7 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         if (std.mem.eql(u8, l.filter_tag, ui.themes.commands.themes)) return theme_commands.items(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, configurations)) return configurationItems(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, terminal_view.profiles_tag)) return terminal_view.items(fr, arena);
+        if (std.mem.eql(u8, l.filter_tag, terminal_view.agents_tag)) return terminal_view.agentItems(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, git_commands.branches_tag)) return git_commands.branchItems(fr, arena);
         if (std.mem.startsWith(u8, l.filter_tag, target_commands.tag_prefix)) return target_commands.items(fr, arena, l.filter_tag);
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};

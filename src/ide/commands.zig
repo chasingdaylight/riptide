@@ -25,6 +25,7 @@ const packages = @import("packages.zig");
 const git_commands = @import("git_commands.zig");
 const git_hunks = @import("git_hunks.zig");
 const terminal_view = @import("terminal_view.zig");
+const agents = @import("agents/__root__.zig");
 const undo_tree_view = @import("undo_tree_view.zig");
 
 const Spec = ui.commands.Spec;
@@ -98,7 +99,7 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ target_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ cursor_commands.specs ++ whitespace.specs ++ git_view.specs ++ git_commands.specs ++ git_hunks.specs ++ packages.specs ++ git_blame.specs ++ terminal_view.specs ++ undo_tree_view.specs ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ target_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ cursor_commands.specs ++ whitespace.specs ++ git_view.specs ++ git_commands.specs ++ git_hunks.specs ++ packages.specs ++ git_blame.specs ++ terminal_view.specs ++ [_]Spec{agents.reference.spec} ++ undo_tree_view.specs ++ view_specs;
 
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "new_project", "open_project", "open_recent_project", "project_settings", "", "exit" };
@@ -108,7 +109,7 @@ pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", 
 pub const view_menu = names: {
     var out: [views.rules.len][]const u8 = undefined;
     for (views.rules, &out) |r, *n| n.* = r.name;
-    break :names out ++ [_][]const u8{ "", "view_code", "view_designer", "", "new_terminal" };
+    break :names out ++ [_][]const u8{ "", "view_code", "view_designer", "", "new_terminal", "new_agent_terminal" };
 };
 
 /// The Window menu's commands.
@@ -119,7 +120,7 @@ pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_
 pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'w', 'p', 'r', 't', 0, 'x' };
 
 /// The letters of the View menu's commands.
-pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 0, 'o', 'r', 'i', 's', 0, 0, 'z', 'l', 'w', 'a', 'k', 0, 'h', 'q', 'm', 'n', 'x', 'v', 0, 0, 0, 0, 0, 'u', 'e', 0, 0, 0, 'c', 'd', 0, 'j' };
+pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 0, 'o', 'r', 'i', 's', 0, 0, 'z', 'l', 'w', 'a', 'k', 0, 'h', 'q', 'm', 'n', 'x', 'v', 0, 0, 0, 0, 0, 'u', 'e', 0, 0, 0, 'c', 'd', 0, 'j', 0 };
 
 /// The letters of the Window menu's commands.
 pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };

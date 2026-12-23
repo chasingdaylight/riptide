@@ -19,8 +19,9 @@ fn waitFor(p: Pty, out: *std.ArrayList(u8), want: []const u8) !bool {
 }
 
 test "terminal pty: a shell's output, then its exit code once it ended" {
-    const st = terminal_pty.starter(&testing.io);
-    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c echo riptide-term & exit 3", "", .{ .columns = 40, .rows = 5 }, null);
+    const base: terminal_pty.Base = .{ .io = testing.io };
+    const st = terminal_pty.starter(&base);
+    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c echo riptide-term & exit 3", "", &.{}, .{ .columns = 40, .rows = 5 }, null);
     defer p.close();
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -34,8 +35,9 @@ test "terminal pty: a shell's output, then its exit code once it ended" {
 }
 
 test "terminal pty: a line written reaches the shell; closing ends one that still runs" {
-    const st = terminal_pty.starter(&testing.io);
-    const p = try st.start(st.ctx, gpa, "cmd.exe /d /v:on /c set /p x=? & echo got-!x! & set /p y=?", "", .{ .columns = 40, .rows = 5 }, null);
+    const base: terminal_pty.Base = .{ .io = testing.io };
+    const st = terminal_pty.starter(&base);
+    const p = try st.start(st.ctx, gpa, "cmd.exe /d /v:on /c set /p x=? & echo got-!x! & set /p y=?", "", &.{}, .{ .columns = 40, .rows = 5 }, null);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     p.resize(.{ .columns = 60, .rows = 10 });
@@ -47,9 +49,10 @@ test "terminal pty: a line written reaches the shell; closing ends one that stil
 }
 
 test "terminal pty: a large write to a shell that does not read holds up neither the writer nor closing" {
-    const st = terminal_pty.starter(&testing.io);
+    const base: terminal_pty.Base = .{ .io = testing.io };
+    const st = terminal_pty.starter(&base);
     // ends by itself after half a minute should the test fail to end it
-    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c ping -n 30 127.0.0.1", "", .{ .columns = 40, .rows = 5 }, null);
+    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c ping -n 30 127.0.0.1", "", &.{}, .{ .columns = 40, .rows = 5 }, null);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     const big = try gpa.alloc(u8, 8 << 20);
@@ -62,4 +65,16 @@ test "terminal pty: a large write to a shell that does not read holds up neither
     p.close();
     const ms = t0.durationTo(std.Io.Clock.awake.now(testing.io)).toMilliseconds();
     try testing.expect(ms < 10_000);
+}
+
+test "terminal pty: a shell sees the variables added to the environment" {
+    var environ = try testing.environ.createMap(gpa);
+    defer environ.deinit();
+    const base: terminal_pty.Base = .{ .io = testing.io, .environ = &environ };
+    const st = terminal_pty.starter(&base);
+    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c echo got-%RIPTIDE_TERM_TEST%", "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "added" }}, .{ .columns = 40, .rows = 5 }, null);
+    defer p.close();
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    try testing.expect(try waitFor(p, &out, "got-added"));
 }

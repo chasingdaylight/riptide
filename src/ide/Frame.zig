@@ -61,6 +61,7 @@ const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
 const terminal = @import("terminal/__root__.zig");
 const terminal_view = @import("terminal_view.zig");
+const agents = @import("agents/__root__.zig");
 const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
 const toolbox_view = @import("toolbox_view.zig");
@@ -153,6 +154,8 @@ git_writes: git_actions.Writes,
 git_blames: git_blame.Blames,
 /// The shells of the Terminal tabs.
 terminals: terminal.Terminals,
+/// RIPTIDE's MCP server, for the agents of the terminal tabs.
+mcp: agents.Mcp,
 /// The package index cached, the packages installed, and the job on them.
 packages: packages_mod.Packages,
 /// The panel that last showed a text or designer tab with the focus, by ID.
@@ -263,6 +266,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .git_writes = .init(gpa),
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
+        .mcp = .{ .gpa = gpa },
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -305,6 +309,8 @@ pub fn deinit(self: *Frame) void {
     self.git_writes.deinit();
     self.git_blames.deinit();
     self.terminals.deinit();
+    // after the agents' tabs
+    self.mcp.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
@@ -420,6 +426,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try git_blame.poll(self, arena);
     _ = try problems.list(self);
     try self.terminals.poll(self.tree);
+    try agents.Mcp.poll(self, arena);
     try self.terminals.takeKeys(&raw, arena);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
@@ -503,6 +510,14 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, "new_terminal")) {
             try terminal_view.newTerminal(self, c.regs.string, c.regs.ui_key);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, agents.reference.spec.name)) {
+            try agents.reference.send(self, c.regs.tab, arena);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, "new_agent_terminal")) {
+            try terminal_view.newAgentTerminal(self, c.regs.string, c.regs.ui_key, arena);
             continue;
         }
         if (std.mem.eql(u8, c.name, undo_tree_view.specs[0].name)) {

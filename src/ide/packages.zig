@@ -2,8 +2,8 @@
 //! cached in RIPTIDE's local folder and the packages installed there, read
 //! again after each job; one job at a time (`packages.Job`) to fetch the
 //! index, install, update or remove; the user's `package_index` setting;
-//! and the installed package's server for a language no project names one
-//! for.
+//! and the server for a language no project names one for: an installed
+//! package's, else the one the release archive carries (#402).
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -44,6 +44,10 @@ pub const Packages = struct {
     /// RIPTIDE's local folder, given by the window; none in tests that do
     /// not name one, and without `LOCALAPPDATA`.
     local: ?[]const u8 = null,
+    /// The `packages` folder beside RIPTIDE's program, a store of the
+    /// servers the release archive carries (#402); none in the tests that
+    /// name none.
+    carried: ?[]const u8 = null,
     /// What downloads, given by the window; none, nothing downloads.
     fetcher: ?Job.Fetcher = null,
     wake: ?Job.Wake = null,
@@ -56,6 +60,7 @@ pub const Packages = struct {
     arena: std.heap.ArenaAllocator,
     index: Index = .{ .entries = &.{} },
     installed: []const Store.Installed = &.{},
+    carried_installed: []const Store.Installed = &.{},
     /// Set when they are to be read again.
     stale: bool = true,
     /// Set while a Packages tab is shown: the index is fetched once when
@@ -119,16 +124,15 @@ pub const Packages = struct {
     /// A language server's program and the arguments after it.
     pub const Launch = struct { program: []const u8, arguments: []const []const u8 = &.{} };
 
-    /// The program of the installed package that serves `lang`, absolute,
-    /// in `arena`, and its manifest's arguments (#417); null when none is
-    /// installed, and while a job may be changing them.
+    /// The program of the installed package that serves `lang`, else of the
+    /// one carried, absolute, in `arena`, and its manifest's arguments
+    /// (#417); null when there is none, and while a job may be changing them.
     pub fn serverFor(self: *const Packages, arena: Allocator, lang: Language) Allocator.Error!?Launch {
         if (self.job != null) return null;
-        const local = self.local orelse return null;
-        const p = Store.serverFor(self.installed, @tagName(lang)) orelse return null;
-        const server = p.manifest.language_server orelse return null;
-        const program = try Store.filePath(arena, try Io.Dir.path.join(arena, &.{ local, "packages" }), p, server.command);
-        return .{ .program = program, .arguments = server.arguments };
+        if (self.local) |local| {
+            if (try launchOf(arena, try Io.Dir.path.join(arena, &.{ local, "packages" }), self.installed, lang)) |l| return l;
+        }
+        return launchOf(arena, self.carried orelse return null, self.carried_installed, lang);
     }
 
     /// An installed theme package's theme: its title and its file's path.
@@ -162,13 +166,19 @@ pub const Packages = struct {
     }
 };
 
+/// The server of `lang` among `list`, the store at `root`.
+fn launchOf(arena: Allocator, root: []const u8, list: []const Store.Installed, lang: Language) Allocator.Error!?Packages.Launch {
+    const p = Store.serverFor(list, @tagName(lang)) orelse return null;
+    const server = p.manifest.language_server orelse return null;
+    return .{ .program = try Store.filePath(arena, root, p, server.command), .arguments = server.arguments };
+}
+
 /// Takes the job that ended, reads the index and the store again where
 /// they changed, and fetches the index when a Packages tab wants it and
 /// none is cached.
 pub fn poll(fr: *Frame) Allocator.Error!void {
     const pk = &fr.packages;
     const io = fr.io orelse return;
-    const local = pk.local orelse return;
     if (pk.job) |j| {
         const outcome = j.poll() orelse return;
         switch (outcome) {
@@ -181,27 +191,35 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     }
     if (pk.stale) {
         pk.stale = false;
-        try reread(pk, io, local);
+        try reread(pk, io);
     }
+    if (pk.local == null) return;
     const wanted = pk.wanted;
     pk.wanted = false;
     if (wanted and !pk.fetched and pk.index.entries.len == 0) try start(fr, .refresh, "Fetching the package index");
 }
 
-fn reread(pk: *Packages, io: Io, local: []const u8) Allocator.Error!void {
+fn reread(pk: *Packages, io: Io) Allocator.Error!void {
     _ = pk.arena.reset(.retain_capacity);
     const a = pk.arena.allocator();
     pk.index = .{ .entries = &.{} };
+    pk.carried_installed = if (pk.carried) |c| try storeList(a, io, Io.Dir.cwd(), c) else &.{};
     pk.installed = &.{};
+    const local = pk.local orelse return;
     var dir = Io.Dir.cwd().openDir(io, local, .{}) catch return;
     defer dir.close(io);
     pk.index = Cache.read(a, io, dir) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => .{ .entries = &.{} },
     };
-    var root = dir.openDir(io, "packages", .{ .iterate = true }) catch return;
+    pk.installed = try storeList(a, io, dir, "packages");
+}
+
+/// The packages of the store `sub_path` of `dir`; none where it cannot be read.
+fn storeList(a: Allocator, io: Io, dir: Io.Dir, sub_path: []const u8) Allocator.Error![]const Store.Installed {
+    var root = dir.openDir(io, sub_path, .{ .iterate = true }) catch return &.{};
     defer root.close(io);
-    pk.installed = Store.list(a, io, root) catch |err| switch (err) {
+    return Store.list(a, io, root) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => &.{},
     };

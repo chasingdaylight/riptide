@@ -1,7 +1,8 @@
 //! The titles of entity and settings rows, as text: a thread's name with
 //! its process where there are several and the functions of its call stack,
-//! a process's name and ID, a module's file; a breakpoint's label, place,
-//! condition, state and hits; a target's label, program and arguments.
+//! a process's name and ID, a module's file and how its debug info stands;
+//! a breakpoint's label, place, condition, state and hits; a target's
+//! label, program and arguments.
 //! Ported from the RAD Debugger's `src/raddbg/raddbg_widgets.c`
 //! (`rd_title_fstrs_from_ctrl_entity`, `rd_title_fstrs_from_cfg`) and
 //! `rd_name_from_ctrl_entity` (`src/raddbg/raddbg_core.c`), commit d33d0a49
@@ -74,7 +75,7 @@ pub fn entityIcons(a: Allocator, ev: ?*const Evaluator, e: *const Entity) Alloca
 }
 
 /// `rd_title_fstrs_from_ctrl_entity` with its extras, as text.
-pub fn entityPlain(a: Allocator, ev: ?*const Evaluator, e: *const Entity) Allocator.Error![]const u8 {
+pub fn entityPlain(a: Allocator, ev: ?*Evaluator, e: *const Entity) Allocator.Error![]const u8 {
     const list = if (ev) |v| v.entities else &.{};
     var out: std.ArrayList(u8) = .empty;
     if (e.schema == .thread or e.schema == .module) {
@@ -86,8 +87,19 @@ pub fn entityPlain(a: Allocator, ev: ?*const Evaluator, e: *const Entity) Alloca
     }
     try out.appendSlice(a, entityName(e));
     if (e.schema == .process and e.os_id != 0) try out.print(a, "  (PID: {d})", .{e.os_id});
-    if (e.schema == .thread) if (ev) |v| if (e.handle.eql(v.input.thread)) try callStackExtras(a, &out, list, e, v.call_stack);
+    if (e.schema == .thread) if (ev) |v| try callStackExtras(a, &out, list, e, try v.stackOf(e.handle, e.process));
+    if (e.schema == .module) try debugInfoExtras(a, &out, e);
     return out.items;
+}
+
+/// A module's debug info state; its file's name where that is not the
+/// module's own.
+fn debugInfoExtras(a: Allocator, out: *std.ArrayList(u8), m: *const Entity) Allocator.Error!void {
+    switch (m.dbg_state) {
+        .loading => try out.appendSlice(a, "  Loading debug info"),
+        .closed, .missing => try out.appendSlice(a, "  Debug info not found"),
+        .loaded => if (!std.mem.eql(u8, m.dbg_path, m.name)) try out.print(a, "  {s}", .{basename(m.dbg_path)}),
+    }
 }
 
 /// A thread's call stack's functions, outermost first, from the first in
@@ -96,6 +108,7 @@ fn callStackExtras(a: Allocator, out: *std.ArrayList(u8), list: []const Entity, 
     const first_module = for (list) |*m| {
         if (m.schema == .module and m.process.eql(thread.process)) break m;
     } else null;
+    if (stack.len == 0) return;
     try out.append(a, ' ');
     const limit = 10;
     var in_main = false;

@@ -29,6 +29,7 @@ const memory_view = @import("debugger/memory/view.zig");
 const packages_view = @import("packages_view.zig");
 const disasm_view = @import("debugger/disasm/view.zig");
 const disasm_settings = @import("debugger/disasm/settings.zig");
+const memory_settings = @import("debugger/memory/settings.zig");
 
 const Rule = ui.panels.View.Rule;
 
@@ -57,7 +58,7 @@ pub const rules = [_]Rule{
     .{ .name = watch_views.modules_name, .title = "Modules", .icon = .module, .build = watch_views.buildModules },
     .{ .name = watch_views.breakpoints_name, .title = "Breakpoints", .icon = .circle_filled, .build = watch_views.buildBreakpoints },
     .{ .name = watch_views.targets_name, .title = "Targets", .icon = .target, .build = watch_views.buildTargets },
-    .{ .name = memory_view.name, .title = "Memory", .icon = .grid, .build = memory_view.build },
+    .{ .name = memory_view.name, .title = "Memory", .icon = .grid, .build = memory_view.build, .settings = memory_settings.rows },
     .{ .name = disasm_view.name, .title = "Disassembly", .icon = .glasses, .build = disasm_view.build, .settings = disasm_settings.settings },
     .{ .name = watch_views.globals_name, .title = "Globals", .icon = .binoculars, .build = watch_views.buildGlobals },
     .{ .name = watch_views.thread_locals_name, .title = "Thread Locals", .icon = .binoculars, .build = watch_views.buildThreadLocals },

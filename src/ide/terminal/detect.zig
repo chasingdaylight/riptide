@@ -3,9 +3,9 @@
 //! settings start it), then Command Prompt, Windows PowerShell,
 //! PowerShell 7, Git Bash and WSL, each where its program is in its usual
 //! place, found from the environment's folders as Windows Terminal finds
-//! its own.
+//! its own; then the coding agents whose programs are on `PATH` (#457).
 
-// cspell:ignore msys
+// cspell:ignore msys opencode
 
 const std = @import("std");
 const Profiles = @import("Profiles.zig");
@@ -60,7 +60,26 @@ pub fn profiles(arena: Allocator, environ: *const Environ.Map, exists: Exists) A
 
     const wsl = try path.join(arena, &.{ root, "System32", "wsl.exe" });
     if (exists.has(wsl)) try out.append(arena, .{ .name = "WSL", .command = try withArgs(arena, wsl, "") });
+
+    // the coding agents (#457), each where its program is on `PATH`
+    for (agents) |a| if (try onPath(arena, environ, a.program, exists)) |p| try out.append(arena, .{ .name = a.name, .command = try withArgs(arena, p, ""), .agent = a.agent });
     return out.items;
+}
+
+const agents = [_]struct { name: []const u8, program: []const u8, agent: Profiles.Agent }{
+    .{ .name = "Claude Code", .program = "claude.exe", .agent = .claude },
+    .{ .name = "opencode", .program = "opencode.exe", .agent = .opencode },
+};
+
+/// The first `program` in the folders of `PATH`.
+fn onPath(arena: Allocator, environ: *const Environ.Map, program: []const u8, exists: Exists) Allocator.Error!?[]const u8 {
+    const dirs = environ.get("PATH") orelse return null;
+    var it = std.mem.tokenizeScalar(u8, dirs, ';');
+    while (it.next()) |dir| {
+        const file = try path.join(arena, &.{ std.mem.trimEnd(u8, dir, "\\/"), program });
+        if (exists.has(file)) return file;
+    }
+    return null;
 }
 
 /// Git for Windows' `bin\bash.exe`: in the Program Files folder, else

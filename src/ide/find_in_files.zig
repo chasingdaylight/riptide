@@ -93,6 +93,12 @@ pub const Find = struct {
         list.clearRetainingCapacity();
         try list.appendSlice(self.gpa, value);
     }
+
+    /// Whether the exclusions name `rel`, a path from the project's folder
+    /// with `/` between names, or a folder it is in.
+    pub fn excludes(self: *const Find, arena: Allocator, rel: []const u8) Allocator.Error!bool {
+        return listed(try patterns(arena, self.exclude.items), rel);
+    }
 };
 
 /// Searches the project's files again for the needle; the status bar says
