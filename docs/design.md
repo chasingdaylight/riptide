@@ -1,5 +1,7 @@
 # The design of RIPTIDE
 
+<!-- cspell:ignore pkgs -->
+
 Where RIPTIDE is going and why. It is a first draft, written with the first code (emanspeaks asked for the project on 2026-12-21); the parts marked **Open** are questions for emanspeaks, each with an issue, and what stands there until he answers is the choice the code makes today. A change to the design is a pull request that changes this file.
 
 ## What it is
@@ -46,6 +48,7 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 | Project model | `src/project` | a folder opened as the project: its tree, its files and forms, its build's steps, its compilation database, RIPTIDE's settings for it |
 | Build runner | `src/project` (`Build.zig`, `problems.zig`), `src/ide` | the project's build run without a console and without holding up the interface, its output in the Output view as it comes, its errors and warnings in the Problems view and on their lines, gone to by F8 and Shift+F8 |
 | Debugger | rstd (the formats, process control), `src/debug`, `src/ide` | planned: the RAD Debugger's engine ported (see "The debugger") |
+| Packages | `src/packages`, `src/ide`; the index `chasingdaylight/riptide-pkgs` | planned: language servers and themes fetched at run time (see "Packages") |
 
 Each part that can be tested without a window is: the form model, the reader and writer of forms and the designer core have unit tests, the examples' forms are compiled as C and as Zig by `zig build examples`, and `riptide check` reads them as the designer does. The standard files' window procedures are tested by `zig build test`, in each language, on forms the tests make and never show (`src/code/standard/_test`): the events (the keys and the closing handler among them), the DPI change, the minimum size, the tab order and closing, with the foreground window checked unchanged.
 
@@ -185,7 +188,7 @@ VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interfac
 - **The query** (`src/ide/query_bar.zig`): commands that take input open a row above a text tab's text, as that program's views take their commands' input: `search` (Ctrl+F or `/`) and `search_backwards` (Ctrl+R) mark the matches as the text is typed and select the next one, or the one before, at each Return, ASCII case ignored and going round the ends; `find_next` (F3) and `find_prev` (Shift+F3) find the text last searched for again; `goto_line` (Ctrl+G) takes a line number; `replace` (Ctrl+H) replaces the match the selection holds with what it takes and selects the next, and `replace_all` replaces every match in one step; `open` (Ctrl+O) takes a path, starting at the project's folder, and opens it in a new text tab, or in the tab when that shows no file; `open_project` (Ctrl+Shift+O) takes a folder and opens it as the project. Escape closes the row, and a click moves the keyboard between it and the text. The search and replace rows stay open after Return; the others close.
 - **Find in files** (#286; `src/ide/find_in_files.zig`, `find_view.zig`, on rstd's `text.search`, N310): `find_in_files` (Ctrl+Shift+F, as Visual Studio binds it) opens the query row of a Find Results tab, made in the Output view's panel, and searches the project's files for what it takes, a file open in a tab in its text as edited, not as saved; files larger than 4 MB, or with a zero byte in their first 8000, are passed over, and at most 10,000 matches are shown. Find: Match Case, Find: Whole Words and Find: Pattern (the palette; checked while on) set how it matches, a pattern being rstd's small matcher (`text.pattern`: sets, classes, repeats, the ends of lines; no groups or alternatives). Files to Include and Files to Exclude take patterns as a `.gitignore`'s lines, between commas; the exclusions are `zig-out/, .zig-cache/` at first, and entries beginning with a dot are never searched. The view has a row for each file with its count and one for each match with its line, column and line, the match marked; Return or a click goes there (`find_code_location`), and a file's row opens it. `replace_in_files` (Ctrl+Shift+H) takes the replacement and shows it beside each match; `replace_match` replaces the match selected in the view, or a file's row's matches, and `replace_all_in_files` every match, each file's replacements one step of its history, a file not open opened in a tab with its changes not saved, as renaming does (`file_edits.zig`); the matches are found again in each file's text as it is then, and the search is run again after. The results are what was found when the search ran.
 - **tree-sitter:** the C runtime built by `zig cc` as part of `zig build`, with the grammars of C and Zig, and Cesium's (`cesiumlang/grammar`) when Cesium is added. Highlighting, folding, indentation and selection by syntax node come from each grammar's queries, parsed again incrementally on every edit. A text of 1 MB or more is parsed on a thread of its own (`src/syntax/Job.zig`; #156), from a copy of the text and a copy of the old tree, with a parser nothing else uses meanwhile: the interface's thread keeps the tree it shows, given each edit as it is made, and takes the new tree when the parse is over, given the edits made since, then parses again if there were any; the window draws on meanwhile, the text in its last colors. `src/syntax` (#29) keeps a document's tree, given the buffer's changes before each parse, and runs the queries the packages carry, as they are (`build/tree_sitter.zig` embeds them): tree-sitter-c has highlights only, tree-sitter-zig highlights, folds and indents. Where a grammar has no query RIPTIDE needs, RIPTIDE keeps its own beside the grammar's, in `src/syntax/queries/GRAMMAR/` and embedded the same way: C's folds (`tree_sitter_c/folds.scm`, written for tree-sitter-c v0.24.1; emanspeaks, 2026-12-21; #169) fold function and other blocks, struct, union and enum bodies, brace initializers, `extern "C"` blocks, parameter lists and cases over several lines, block comments, `#if` and `#ifdef` blocks and their branches, and macros continued over several lines. Their text predicates (`#eq?`, `#any-of?`, `#match?`, `#lua-match?`) are evaluated here, the patterns by rstd's `text.pattern`. Capture names map to the theme's code colors (`src/ide/code_colors.zig`): keywords, types, functions and labels as symbols, numbers and constants, strings, comments, operators and punctuation, parameters as locals, the rest the default color; for a node captured more than once, C's queries, written for tree-sitter, keep the first capture and Zig's, written for Neovim, the last. In Zig a new line is indented one level inside the node an `@indent.begin` capture holds; in C it keeps the line's indentation. A foldable line has a mark beside its number (▼ open, ► closed); a click on it closes the fold, hiding its other lines from the rows and from scrolling, or opens it again, and a fold opens when a cursor moves into it; closed folds follow the lines added or removed above them, and an edit whose place is not known (an undo, several cursors) opens them all.
-- **Language servers:** an LSP client that starts a server per language and project. RIPTIDE comes with a server for Zig (ZLS) and one for C by default (emanspeaks, 2026-12-21; #5); zfls for Fortran should it be wanted, Cesium's server later. Semantic tokens refine tree-sitter's colors where a server has them. Which servers it carries and how they come in is #206; until then the project's settings name them (`zig_server`, `c_server`: a path, from the project's folder when relative, or a name looked for on `PATH`).
+- **Language servers:** an LSP client that starts a server per language and project. RIPTIDE comes with a server for Zig (ZLS) and one for C by default (emanspeaks, 2026-12-21; #5); zfls for Fortran should it be wanted, Cesium's server later. Semantic tokens refine tree-sitter's colors where a server has them. The servers for C and Zig, and in the end Cesium's, are to come in the release archives, pinned by version and checksum (emanspeaks, 2026-12-22; #206, #402), and other servers as packages (see "Packages"); until then the project's settings name them (`zig_server`, `c_server`: a path, from the project's folder when relative, or a name looked for on `PATH`).
 - **The LSP client** (#34): the base protocol and JSON-RPC are rstd's (`rstd.lsp`, N282 and N283): framing by `Content-Length`, requests, responses and notifications, and the protocol's types, positions counted in UTF-16 code units. A server (`src/lsp/Server.zig`) is a child process run as the build is (`Process.zig`), without a console window, its standard input written and its output read on threads of their own, so that the interface never waits on it; what it writes to standard error, and the messages it logs, are kept apart, and shown in the Zig Server Log and C Server Log views (`src/ide/server_log.zig`; #211), copied as they come, each server's after the one before it, in a read-only editor that follows the text as the Output view does. Its life is the protocol's: `initialize` with the project's folder, `initialized` at the answer, and `shutdown` and `exit` when it is let go (two seconds at most, then it is ended). The open files of its language are opened on it (`didOpen`), and each change of a file is sent as one replacement, the text between what is the same at the start and at the end of the old and the new text (`src/lsp/sync.zig`), or as the whole text when the server asks for that (`didChange`); a file no longer open is closed on it (`didClose`). The servers start when a file of their language is first open in the project (`src/ide/language_servers.zig`), stop when the project or the setting changes, and are not started again after they end until then, the status bar saying how they ended, or until Restart Language Servers (Code menu) stops them all, for each to start again with a file of its language open; what was asked of the servers stopped (semantic tokens, the outline) is asked of the new ones. A server's requests are answered: an empty configuration, and null for progress and the registration of capabilities. RIPTIDE's own requests (`request`) are answered by ID, each answer kept in an arena of its own until it is taken (`Requests.zig`); one no longer wanted is canceled (`$/cancelRequest`). The server's capabilities are kept from its answer to `initialize`, and the protocol's completion, hover, signature help, semantic tokens and navigation results are read by rstd (`rstd.lsp.features`, `rstd.lsp.tokens`, `rstd.lsp.navigation`). Its diagnostics join the build's problems, in the Problems view and on their lines, an error or warning as the build's are, information and hints as notes, the column turned from UTF-16 code units to bytes in the text the server was sent. The tests run a small server written in Zig, built by `zig build test` (`src/lsp/_test/fake_server.zig`), which reports a diagnostic for each line holding `bad` or `odd`, so that a change sent wrong shows in what it reports, and answers completion, hover, signature help and semantic tokens from the text it was sent (`fake_features.zig`), and definitions, references, renames and symbols from the names declared with `fn`, `const` and `var` (`fake_navigation.zig`).
 
 ## Code completion and analysis
@@ -326,6 +329,96 @@ RIPTIDE opens a folder. What it knows of the project comes from the project's ow
 - **Terminal** (#297; `src/ide/terminal/`, `terminal_view.zig`, `src/gui/terminal_pty.zig`; `rstd.windows.pseudoconsole` and `rstd.vt`): the Terminal view (the View menu, the palette) runs a shell (`cmd.exe` for now, or the command line of the tab's expression; which shell, how many lines are kept and how much of xterm's language are emanspeaks's question, #354) in the project's folder on a Windows pseudo console of the tab's size, in a job that ends it and what it started when the tab is closed, and draws its screen as a grid of cells in the code font with the colors it asks for (the theme's text and background for the default ones, xterm's palette for the rest; where the basic 16 come from is emanspeaks's question, #358) and the cursor, in the shape the program asks for (`CSI Ps SP q`: a block, an underline or a bar), blinking at Windows' caret rate while the tab has the keyboard if it asks; the wheel scrolls through the 2000 lines kept above the screen, and while scrolled up the lines in view stay as output comes. A drag selects text across the lines, by words after a double click and by lines after a triple, Shift and a click extends it (from the cursor if nothing is selected), and a drag past the top or the bottom of the view scrolls it (#359); Ctrl+Shift+C, or Ctrl+C while there is a selection (as Windows Terminal), or Edit, Copy copies it (`rstd.vt.Selection`), a line that wrapped at the screen's edge as one line; output moves it with its lines, and a key or a copy lets go of it. What the view gives the shell is written on a thread of its own, so a large paste into a shell that does not read holds up nothing. While the tab has the focus its keys go to the shell as xterm sends them, before they can run commands, except presses with Ctrl and Shift together or Alt alone (the palette and the menus) and the paste keys, whose text goes to the shell (in bracketed-paste marks if it asked for them); Return starts a shell that ended again, as does Restart Terminal (`restart_terminal`). Every character takes one cell for now. Tests give the view a pty of their own and start no program; the window's pty is tested with `cmd.exe /c` commands that print and end or wait for a line.
 
 **Recent projects** are kept in the user file as the reference keeps its own, a `recent_project` with its `path` and `name` for each folder opened by name, the latest first and 32 at most.
+
+## Packages
+
+What RIPTIDE does not carry can be added at run time, somewhat as VS Code adds extensions (emanspeaks, 2026-12-22; #206, #380): a **package** is installed beforehand from the Packages view, or at first use, when a file wants what it gives. The language servers for C, Zig and in the end Cesium are not packages: they come in RIPTIDE's release archives (#206). Open VSX's extensions are not read: they are JavaScript against the `vscode` API, which RIPTIDE does not offer; whether it ever reads their declarative parts (grammars, themes) is not decided, and nothing is built for it.
+
+**The index is a git repository**, `chasingdaylight/riptide-pkgs`, as Zed's extensions, Sublime Text's Package Control channel, MELPA's recipes and winget's manifests are kept, and not a service (emanspeaks, 2026-12-22): one manifest per package and version, saying where its file is, its hash, and what it gives, added and changed by pull requests into the repository's `dev`, and reaching users when `dev` is merged into `main`, which RIPTIDE reads. The files themselves stay where their authors publish them, on their release pages. There is no server and no API of ours: RIPTIDE reads the manifests and fetches what it is asked for, checked by its hash.
+
+### What a package is
+
+A name, a version, the files it is made of (a download per platform) and what it gives, each a kind RIPTIDE knows. The first version knows two kinds:
+
+- **A language server** for a language: the language, its file endings, and how the server is started, a program in the package's folder with its arguments. It is started as the servers a project's settings name are (see "Language servers"): a child process with no console window, in the window's job. The first version starts the servers of the languages RIPTIDE has (C and Zig); a server for a language RIPTIDE does not know yet is listed and can be installed, and starts once the client takes its languages from the packages (named for later).
+- **A theme**: a theme file, a file of `theme_color`s as the user's theme files are (see "Themes and fonts"), listed with them by its title.
+
+Named for later, each its own issue when it is wanted: **a tree-sitter grammar** with its queries, which is native code that RIPTIDE would load into its own process, so it waits for a way that keeps the rule below (a grammar compiled to WebAssembly and run by tree-sitter's WebAssembly runtime, a dependency to ask for; or queries alone, for a grammar RIPTIDE carries); **a debug adapter** for the Debug Adapter Protocol, once that path is there (#260, #261), started as a language server is; snippets and file templates.
+
+### The manifest
+
+Config text, the notation RIPTIDE reads its user file, layouts and projects in (`rstd.metadesk`), one file per package and version: `packages/NAME/VERSION.riptide_package` in the index, its folder the package's name and its file name the version, as winget's folders are its package's identifier and version.
+
+```text
+package:
+{
+  name: "zls"
+  version: "0.17.1"
+  title: "ZLS"
+  description: "The Zig language server, for Zig 0.17.x"
+  homepage: "https://github.com/zigtools/zls"
+  license: "MIT"
+  riptide: "0.1.0"
+  download:
+  {
+    platform: "x86_64-windows"
+    url: "https://github.com/zigtools/zls/releases/download/0.17.1/zls-x86_64-windows.zip"
+    sha256: "4944ca5a49d77f9728ed3e30eb052e91e102daab4f70c8a2399e12fabe86533f"
+    size: 4884740
+    format: "zip"
+  }
+  language_server:
+  {
+    language: "zig"
+    file_endings: { "zig" "zon" }
+    command: "zls.exe"
+  }
+}
+```
+
+- `name`: lowercase ASCII letters, digits and `-`, beginning with a letter, at most 64; one name is one package for good. `version`: a semantic version (`MAJOR.MINOR.PATCH`, a pre-release after `-`), ordered as such; the package's own, as its author numbers its releases. `title`, `description`, `homepage` and `license` (an SPDX expression) are what the view shows.
+- `riptide`: the oldest RIPTIDE that reads the manifest, as Package Control's releases name the versions of Sublime Text they are for; an older one lists the package as wanting a newer RIPTIDE and does not install it.
+- `download`, one per platform (Zig's names: `x86_64-windows`, `aarch64-windows`), as winget's installers are one per architecture: `url` (`https://` only), `sha256` (64 hexadecimal digits, of the file as downloaded), `size` (in bytes), and `format`, `zip` (unpacked into the package's folder) or `file` (kept as it is, under the last part of its URL's path). A package with no download for the machine is listed as not for it.
+- Then one node per kind it gives: `language_server` (`language`, `file_endings`, `command`, a path in the package's folder, and `arguments`, optional) or `theme` (`title` and `file`, a path in the package's folder).
+
+A manifest that cannot be read, or that lacks a required field, is listed in the view with why, and is not installed; a field RIPTIDE does not know is passed over, so that an older RIPTIDE reads a newer manifest's fields that it knows.
+
+### The index on the user's machine
+
+**Open** (#400): how the manifests reach the machine; the repository's archive of `main`, unpacked, or one index file that the repository keeps made from its manifests. Either way the cache is a folder of manifests laid out as the repository's `packages` folder, which RIPTIDE reads as it reads the repository's: `%LOCALAPPDATA%\riptide\index`, with the time it was fetched. Until #400 is answered, RIPTIDE reads that folder, or the folder that the user's `package_index` setting names (a checkout of `riptide-pkgs`, as a channel of one's own can be added to Package Control), and nothing fetches it. Once it can be fetched, the index is fetched when the Packages view is opened with none cached, and by Refresh; never in the background otherwise.
+
+### Where packages are kept
+
+In `%LOCALAPPDATA%\riptide\packages\NAME\VERSION\`, beside the debugger's `rdis`: programs are the machine's, not the roaming user's. The folder holds what the download gave and `package.riptide_package`, the manifest it was installed from, so that what is installed is the folders there and nothing else, read without the index. The first version keeps one version of a package: an update installs the new version beside the old and then removes the old. Which version a project uses, where more than one would be wanted (a ZLS for each Zig), is named for later.
+
+### Installing
+
+On a thread of its own, the window drawing on, the view and the status bar showing the progress:
+
+1. The file is downloaded over HTTPS (WinHTTP, through rstd; the redirects GitHub's release pages make are followed, never from `https` to `http`) into `%LOCALAPPDATA%\riptide\downloads`, at most the manifest's `size`, and its SHA-256 is computed as it comes.
+2. A file whose size or hash is not the manifest's is deleted, and nothing is installed; the view says which.
+3. A `zip` is unpacked into `NAME\VERSION.partial` (Zig's `std.zip`, which refuses names that leave the folder), a `file` copied there; what the manifest names in it (the server's program, the theme's file) must be there.
+4. The folder is renamed `NAME\VERSION`, and the manifest written into it. Any failure removes the partial folder and the download: a package is installed whole or not at all.
+
+**Removing** deletes the package's folder; a server of it that is running is stopped first.
+
+### At first use
+
+When a file of a language is opened and its project names no server for it (`zig_server`, `c_server`), the server is an installed package's for that language, else the one RIPTIDE carries, else none. With none, and a package for the language in the index, the status bar says so, and Packages, filtered to the language, is a command away; nothing is fetched until it is chosen and installed.
+
+### The Packages view
+
+A view as the others (`packages`, in the View menu and the palette), after the RAD Debugger's lists: a query row that filters by name, title, description and language as the palette matches; a row per package, its title, its newest version in the index for the machine, its kind and description, and for an installed one its version, marked when a newer one is in the index; Install, Update and Remove as the row's buttons and as commands (`install_package`, `update_package`, `remove_package`), and Refresh (`refresh_packages`). A row of a manifest that cannot be read, or wants a newer RIPTIDE, says why.
+
+### What never happens
+
+- No code of a package runs in RIPTIDE's process: a server or an adapter is a child process, a theme is data. Nothing a package carries is run when it is installed: an archive is unpacked, never an installer.
+- Nothing is fetched without the user having asked for it or agreed to it, and only what a manifest names, checked by its hash.
+- The index is trusted as GitHub's HTTPS serves it and as its pull requests are reviewed; a signature over the manifests (as ZLS signs its archives with minisign) is named for later.
+
+### The index repository
+
+`riptide-pkgs` has `main` and `dev`, as RIPTIDE has: a manifest is added by a pull request into `dev`, and `main`, which RIPTIDE reads, takes `dev` through the standing pull request that emanspeaks merges. Its CI checks each pull request with RIPTIDE's own reader, built from a pinned commit of RIPTIDE (`riptide package check packages`): every file reads, its folder and name agree with its fields, and its fields are well formed. Its readme says how a manifest is added.
 
 ## Dependencies and licenses
 
