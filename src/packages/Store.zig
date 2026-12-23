@@ -150,12 +150,13 @@ fn urlPath(url: []const u8) []const u8 {
     return url[0..end];
 }
 
-/// Whether what `m` names (its server's program, its theme's file) is
+/// Whether what `m` names (its server's program, its theme's or font's file) is
 /// missing from `dir`.
 fn missing(arena: Allocator, io: Io, dir: Io.Dir, m: *const Manifest) Allocator.Error!bool {
     var names: std.ArrayList([]const u8) = .empty;
     if (m.language_server) |ls| try names.append(arena, ls.command);
     if (m.theme) |t| try names.append(arena, t.file);
+    if (m.font) |f| try names.append(arena, f.file);
     for (names.items) |n| {
         const st = dir.statFile(io, n, .{}) catch return true;
         if (st.kind != .file) return true;

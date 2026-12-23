@@ -13,7 +13,8 @@
 //! exception settings, each by its kind's name, its analysis's checks
 //! (#37) and whether its agents control the debugger without asking. The
 //! theme's row lists the presets and the theme files; a font is a file's
-//! path or a font's name, opened again when it is set; a
+//! path or a font's name, opened again when it is set, and the fallback
+//! fonts are several, or font packages, separated by `;`; a
 //! color is its tags and its value, a hexadecimal number with red in the
 //! high byte (`0xff8000ff`). A line edit is edited after a double click
 //! or Return, and Return sets it.
@@ -49,7 +50,7 @@ pub const TabState = struct {
     save_len: usize = 0,
 };
 
-const FontField = enum { main_font, code_font, font };
+const FontField = enum { main_font, code_font, font, fallback_fonts };
 
 const Row = union(enum) {
     heading: []const u8,
@@ -105,6 +106,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
             if (fonts.use_alternative_font_for_ui orelse true) {
                 try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
             } else try rows.append(arena, .{ .font = .font });
+            try rows.append(arena, .{ .font = .fallback_fonts });
             try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
@@ -208,6 +210,7 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
                 .main_font => "UI Font",
                 .code_font => "Code Font",
                 .font => "Font",
+                .fallback_fonts => "Fallback Fonts",
             });
             const field = switch (f) {
                 inline else => |t| &@field(fr.font_settings, @tagName(t)),

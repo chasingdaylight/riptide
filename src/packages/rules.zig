@@ -12,8 +12,12 @@ pub fn isName(s: []const u8) bool {
     return true;
 }
 
-/// `ARCH-OS`, each part letters, digits and `_`: `x86_64-windows`.
+/// The platform of a file for every machine: a font, a theme.
+pub const any_platform = "any";
+
+/// `ARCH-OS`, each part letters, digits and `_`: `x86_64-windows`; or `any`.
 pub fn isPlatform(s: []const u8) bool {
+    if (std.mem.eql(u8, s, any_platform)) return true;
     const dash = std.mem.findScalar(u8, s, '-') orelse return false;
     return isWord(s[0..dash]) and isWord(s[dash + 1 ..]);
 }

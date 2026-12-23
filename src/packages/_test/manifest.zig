@@ -64,6 +64,16 @@ test "a theme's manifest, bare values and a field not known" {
     try testing.expectEqualStrings("", m.homepage);
 }
 
+test "a font's manifest, its one download for any machine" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const m = try readOk(arena_state.allocator(), @embedFile("manifests/font.riptide_package"));
+    const f = m.font orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("NotoSansJP-Regular.otf", f.file);
+    try testing.expectEqualStrings("font", m.kindName());
+    for ([_][]const u8{ "x86_64-windows", "aarch64-macos" }) |p| try testing.expect(m.download(p) != null);
+}
+
 /// The language server's manifest with `from` replaced by `to`.
 fn changed(arena: std.mem.Allocator, from: []const u8, to: []const u8) ![]const u8 {
     const text = @embedFile("manifests/zls.riptide_package");
@@ -87,7 +97,7 @@ test "what keeps a manifest from being read" {
         .{ "size: 4884740", "size: big", "is not a number" },
         .{ "format: \"zip\"", "format: \"tar\"", "neither zip nor file" },
         .{ "platform: \"aarch64-windows\"", "platform: \"x86_64-windows\"", "a second download for x86_64-windows" },
-        .{ "platform: \"x86_64-windows\"", "platform: \"windows\"", "is not ARCH-OS" },
+        .{ "platform: \"x86_64-windows\"", "platform: \"windows\"", "is neither ARCH-OS" },
         .{ "command: \"zls.exe\"", "command: \"..\\\\zls.exe\"", "not a path inside" },
         .{ "command: \"zls.exe\"", "command: \"C:/zls.exe\"", "not a path inside" },
         .{ "file_endings: { \"zig\" \"zon\" }", "file_endings: { \".zig\" }", "the file ending \".zig\"" },

@@ -152,6 +152,23 @@ pub const Packages = struct {
         return out.items;
     }
 
+    /// An installed font package's font: the package's name and the file's path.
+    pub const FontFile = struct { name: []const u8, path: []const u8 };
+
+    /// The installed packages' fonts, by name, in `arena` (#565); none
+    /// while a job may be changing them.
+    pub fn fonts(self: *const Packages, arena: Allocator) Allocator.Error![]const FontFile {
+        if (self.job != null) return &.{};
+        const local = self.local orelse return &.{};
+        const root = try Io.Dir.path.join(arena, &.{ local, "packages" });
+        var out: std.ArrayList(FontFile) = .empty;
+        for (self.installed) |*p| {
+            const f = p.manifest.font orelse continue;
+            try out.append(arena, .{ .name = p.manifest.name, .path = try Store.filePath(arena, root, p, f.file) });
+        }
+        return out.items;
+    }
+
     /// A package of the index that serves `lang` on this machine, if any.
     pub fn offerFor(self: *const Packages, lang: Language) ?*const Manifest {
         for (self.index.entries) |*e| {
@@ -192,6 +209,8 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     if (pk.stale) {
         pk.stale = false;
         try reread(pk, io);
+        // a font package may have come or gone
+        fr.fonts_changed = true;
     }
     if (pk.local == null) return;
     const wanted = pk.wanted;

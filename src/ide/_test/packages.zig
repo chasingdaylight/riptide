@@ -7,6 +7,8 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const build_options = @import("build_options");
+const fnt = rstd.rgl.font.cache;
+const icons = @import("../../ui/icons/__root__.zig");
 const fake_files = @import("../../packages/_test/fake_files.zig");
 const frame_test = @import("frame.zig");
 const packages_view = @import("../packages_view.zig");
@@ -90,6 +92,42 @@ test "ide packages: the view installs, updates and removes from the cached index
     try waitJob(&f);
     try testing.expectEqualStrings("zls removed", f.frame.status);
     try testing.expectEqual(0, f.frame.packages.installed.len);
+}
+
+test "ide packages: a font package's font is a fallback font once installed, until removed" {
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const local = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
+    // any font does for the download
+    var files: fake_files.Files = .{ .urls = &.{.{ fake_files.font_url, icons.font_data }} };
+    try tmp.dir.createDirPath(io, "local/index/packages/noto-sans-jp");
+    try tmp.dir.writeFile(io, .{ .sub_path = "local/index/packages/noto-sans-jp/2.4.0.riptide_package", .data = try fake_files.withDownload(a, fake_files.font, icons.font_data) });
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    f.frame.packages.local = try Io.Dir.path.join(a, &.{ local, "local" });
+    f.frame.packages.fetcher = files.fetcher();
+    try f.step();
+    try f.step();
+    // the two RIPTIDE carries
+    try testing.expectEqual(2, f.cache.fallbacks.items.len);
+    try f.frame.queue.push("install_package", .{ .string = "noto-sans-jp" });
+    try waitJob(&f);
+    try f.step();
+    try testing.expectEqualStrings("Noto Sans JP 2.4.0 installed", f.frame.status);
+    try testing.expectEqual(3, f.cache.fallbacks.items.len);
+    const first: fnt.Tag = f.cache.fallbacks.items[0];
+    try testing.expect(std.mem.endsWith(u8, f.cache.pathFromTag(first), "noto-sans-jp\\2.4.0\\NotoSansJP-Regular.otf"));
+    try f.frame.queue.push("remove_package", .{ .string = "noto-sans-jp" });
+    try waitJob(&f);
+    try f.step();
+    try testing.expectEqual(2, f.cache.fallbacks.items.len);
 }
 
 test "ide packages: the package_index setting is read and written" {

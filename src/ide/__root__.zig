@@ -7,6 +7,7 @@ pub const debugger = @import("debugger/__root__.zig");
 pub const default_bindings = @import("default_bindings.zig");
 pub const default_layout = @import("default_layout.zig");
 pub const views = @import("views.zig");
+pub const fallback_fonts = @import("fallback_fonts.zig");
 pub const font_settings = @import("font_settings.zig");
 pub const language_servers = @import("language_servers.zig");
 pub const Frame = @import("Frame.zig");
