@@ -31,4 +31,4 @@ The program is `zig-out/bin/riptide.exe`. Its terminal runs on the console host 
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE). The licenses of what RIPTIDE is built from are in [`licenses`](licenses); Microsoft's for the shipped `conpty.dll` and `OpenConsole.exe` (MIT, from [microsoft/terminal](https://github.com/microsoft/terminal)) is installed beside them.
+MIT, see [`LICENSE`](LICENSE). The licenses of what RIPTIDE is built from are in [`licenses`](licenses); Microsoft's for the shipped `conpty.dll` and `OpenConsole.exe` (MIT, from [microsoft/terminal](https://github.com/microsoft/terminal)) is installed beside them. It carries two fonts, Droid Sans Fallback ([Apache 2.0](licenses/droid-sans-fallback.txt)) and Noto Color Emoji ([SIL OFL 1.1](licenses/noto-color-emoji.txt)), from [chasingdaylight/fonts](https://github.com/chasingdaylight/fonts).
