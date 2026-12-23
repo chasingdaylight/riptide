@@ -3,10 +3,10 @@
 //!
 //! After the "build toggle-switch" part of `rd_cell`
 //! (`src/raddbg/raddbg_widgets.c`), commit d33d0a49 of
-//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools; without its
-//! check icon, as RIPTIDE has no icon font yet.
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const core = @import("../core/__root__.zig");
+const icons = @import("../icons/__root__.zig");
 const fnt = @import("rstd").rgl.font.cache;
 
 const Key = core.Key;
@@ -43,7 +43,11 @@ pub fn toggleSwitch(ui: *State, on: bool, string: []const u8) fnt.Error!Signal {
     {
         _ = try ui.push(.parent, track);
         defer _ = ui.pop(.parent);
-        _ = try ui.spacer(.pct(t, 0));
+        // the check, shown as the knob slides over
+        try icons.setNextFont(ui);
+        _ = try ui.setNext(.pref_width, .pct(t, 0));
+        _ = try ui.setNext(.transparency, 1 - t);
+        _ = try ui.buildBoxFromString(flag.disable_text_trunc | (if (t > 0.001) flag.draw_text else 0), icons.text(.check));
         const inset = @floor(fs * 0.35);
         const knob = @ceil(height - inset * 2) - 1;
         _ = try ui.setNext(.pref_width, .px(height, 1));

@@ -5,13 +5,13 @@
 //!
 //! After `rd_cmd_binding_buttons` (`src/raddbg/raddbg_widgets.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-//! The reference's icons (delete, add, warning) are text here, as there
-//! is no icon font yet, and a reserved binding clicked does nothing where
-//! the reference logs an error.
+//! A reserved binding clicked does nothing where the reference logs an
+//! error.
 
 const std = @import("std");
 const fuzzy = @import("rstd").rgl.drawlist.fuzzy;
 const core = @import("../core/__root__.zig");
+const icons = @import("../icons/__root__.zig");
 const widgets = @import("../widgets/__root__.zig");
 const KeyMap = @import("KeyMap.zig");
 const Rebind = @import("Rebind.zig");
@@ -78,7 +78,7 @@ pub fn bindingButtons(ui: *State, ctx: Context, name: []const u8, filter: []cons
         if (sig.hovering() and has_conflicts) {
             try ui.tooltipBegin();
             _ = try ui.setNext(.pref_width, .childrenSum(1));
-            _ = try widgets.label(ui, "This binding conflicts with those for:");
+            _ = try icons.errorLabel(ui, "This binding conflicts with those for:");
             for (ctx.key_map.entries.items) |e| {
                 if (!e.binding.eql(binding) or std.mem.eql(u8, e.name, name)) continue;
                 _ = try widgets.label(ui, if (Spec.fromName(ctx.specs, e.name)) |s| s.display_name else e.name);
@@ -92,10 +92,7 @@ pub fn bindingButtons(ui: *State, ctx: Context, name: []const u8, filter: []cons
             _ = try ui.pushTag("bad_pop");
             defer _ = ui.popTag();
             _ = try ui.setNext(.group_key, .zero);
-            _ = try ui.setNext(.text_alignment, .center);
-            const del = try ui.buildBoxFromString(flag.clickable | flag.draw_text | flag.draw_border | flag.draw_background |
-                flag.draw_hot_effects | flag.draw_active_effects, "\u{d7}###delete_binding");
-            if (ui.signalFromBox(del).clicked()) {
+            if ((try icons.button(ui, .x, "###delete_binding")).clicked()) {
                 ctx.key_map.removeAt(index);
                 ctx.rebind.active = false;
                 // the indices after it moved
@@ -111,8 +108,9 @@ pub fn bindingButtons(ui: *State, ctx: Context, name: []const u8, filter: []cons
         _ = try ui.setNext(.text_alignment, .center);
         _ = try ui.setNext(.group_key, .zero);
         _ = try ui.setNext(.pref_width, .textDim(ui.top(.font_size) * 1.5, 1));
-        const box = try ui.buildBoxFromString(flag.draw_text | flag.clickable | flag.draw_active_effects | flag.draw_hot_effects |
-            flag.draw_border | flag.draw_background, "+###add_binding");
+        try icons.setNextFont(ui);
+        const box = try ui.buildBoxFromPrint(flag.draw_text | flag.clickable | flag.draw_active_effects | flag.draw_hot_effects |
+            flag.draw_border | flag.draw_background, "{s}###add_binding", .{icons.text(.add)});
         const sig = ui.signalFromBox(box);
         if (sig.hovering()) {
             try ui.tooltipBegin();
