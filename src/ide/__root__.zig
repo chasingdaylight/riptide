@@ -20,6 +20,7 @@ pub const user_file = @import("user_file.zig");
 
 test {
     _ = @import("_test/frame.zig");
+    _ = @import("_test/frame_bench.zig");
     _ = @import("_test/design_commands.zig");
     _ = @import("_test/designer.zig");
     _ = @import("_test/popup.zig");

@@ -60,6 +60,14 @@ pub fn build(b: *std.Build) !void {
     test_step.dependOn(&run_tests.step);
     standard_tests.add(b, test_step, target, optimize, rstd_mod);
 
+    // the window's frames timed off screen (`src/ide/_test/frame_bench.zig`)
+    const bench = b.addTest(.{ .name = "riptide-bench", .root_module = test_mod, .filters = &.{"frame bench"} });
+    const run_bench = b.addRunArtifact(bench);
+    run_bench.has_side_effects = true;
+    run_bench.setEnvironmentVariable("RIPTIDE_BENCH", "1");
+    if (b.option(u32, "bench-frames", "Frames a scene of the bench draws")) |n| run_bench.setEnvironmentVariable("RIPTIDE_BENCH_FRAMES", b.fmt("{d}", .{n}));
+    b.step("bench", "Time the window's frames on the software surface into .zig-cache/tmp/frame-bench.txt (with -Doptimize=fast)").dependOn(&run_bench.step);
+
     try examples.add(b, optimize);
 }
 
