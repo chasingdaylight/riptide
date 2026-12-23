@@ -150,8 +150,10 @@ fn launch(fr: *Frame, arena: Allocator, into: bool) Allocator.Error!void {
         .args = args.items,
         .cwd = if (wd.len != 0) try project.debugging.absolute(arena, root, wd) else root,
         .stop_on_entry = into,
+        .extra = t.launch_arguments,
     }, fr.projects.process_options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
+        error.BadExtraArguments => return fr.setStatus("Not started: the target's launch_arguments are not a JSON object"),
         else => return fr.setStatus("The debug adapter was not started: no thread could be started for it"),
     };
 }
@@ -243,7 +245,7 @@ fn listEntities(d: *Debugger, s: *const Session) Allocator.Error!void {
     const a = d.dap.arena.allocator();
     const p = Session.process_handle;
     var out: std.ArrayList(snapshot.Entity) = .empty;
-    try out.append(a, .{ .schema = .process, .handle = p, .process = p, .name = std.Io.Dir.path.basename(s.launch.program) });
+    try out.append(a, .{ .schema = .process, .handle = p, .process = p, .name = std.Io.Dir.path.basename(s.program) });
     for (s.threads) |t| try out.append(a, .{ .schema = .thread, .handle = Session.threadHandle(t.id), .process = p, .os_id = @bitCast(t.id), .name = t.name });
     for (s.modules.items, 0..) |m, i| try out.append(a, .{
         .schema = .module,
