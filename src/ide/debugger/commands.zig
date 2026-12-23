@@ -14,6 +14,7 @@ const ui = @import("../../ui/__root__.zig");
 const unsaved = @import("../unsaved.zig");
 const disasm_view = @import("disasm/view.zig");
 const download = @import("download.zig");
+const go_to_memory = @import("memory/go_to.zig");
 const memory_view = @import("memory/view.zig");
 const Debugger = @import("Debugger.zig");
 const Engine = @import("Engine.zig");
@@ -48,6 +49,7 @@ pub const Kind = enum {
     toggle_watch_expr_at_cursor,
     toggle_watch_expr_at_mouse,
     goto_address,
+    go_to_memory,
     download_debug_info,
 };
 
@@ -70,6 +72,7 @@ pub const specs = [_]Spec{
     .{ .name = "toggle_watch_expr_at_cursor", .display_name = "Toggle Watch Expression At Cursor", .icon = .binoculars, .description = "Adds or removes the expression that the cursor or selection is currently over to the watches.", .search_tags = "watch" },
     .{ .name = "toggle_watch_expr_at_mouse", .display_name = "Toggle Watch Expression At Mouse", .icon = .binoculars, .description = "Adds or removes the expression that the mouse is currently over to the watches.", .search_tags = "watch" },
     .{ .name = "goto_address", .display_name = "Go To Address", .description = "Jumps to an address in the current memory or disassembly view." },
+    .{ .name = "go_to_memory", .display_name = "Go To Memory", .icon = .grid, .description = "Finds the specified expression in the memory view. Opens the memory view if necessary.", .filter_tags = "{memory_eval_commands}" },
     .{ .name = "download_debug_info", .display_name = "Download Debug Info", .description = "Downloads the debug info of the selected frame's module from the symbol servers, though downloads are off.", .search_tags = "symbols,pdb" },
 };
 
@@ -104,6 +107,7 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .toggle_breakpoint, .run_to_line, .toggle_watch_expr_at_cursor => inTextTab(fr),
         .toggle_watch_expr_at_mouse => true,
         .goto_address => addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
+        .go_to_memory => d.stopped != null and !d.running,
         .download_debug_info => d.stopped != null and !d.running,
     } };
 }
@@ -147,6 +151,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         .toggle_watch_expr_at_cursor => try watch_toggle.atCursor(fr, regs, arena),
         .toggle_watch_expr_at_mouse => try watch_toggle.atMouse(fr, arena),
         .goto_address => try gotoAddress(fr, regs),
+        .go_to_memory => try go_to_memory.run(fr, regs),
         .download_debug_info => try download.run(fr, arena),
     }
 }
