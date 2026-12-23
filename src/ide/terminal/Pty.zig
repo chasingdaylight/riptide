@@ -11,12 +11,16 @@ pub const Size = struct { columns: u16, rows: u16 };
 
 pub const StartError = Allocator.Error || error{CannotStart};
 
-/// Starts `command_line` in the folder `cwd` (the working folder if empty)
+/// A variable of a shell's environment.
+pub const Var = @import("rstd").windows.environment.Var;
+
+/// Starts `command_line` in the folder `cwd` (the working folder if empty),
+/// with `env` added to the window's environment or replacing its variables,
 /// on a console of `size`; `wake` is called from another thread when
 /// there is output to take or the shell ended.
 pub const Starter = struct {
     ctx: ?*anyopaque = null,
-    start: *const fn (ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, size: Size, wake: ?Process.Wake) StartError!Pty,
+    start: *const fn (ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Var, size: Size, wake: ?Process.Wake) StartError!Pty,
 };
 
 pub const VTable = struct {

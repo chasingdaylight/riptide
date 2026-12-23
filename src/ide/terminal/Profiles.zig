@@ -5,9 +5,11 @@
 //! default's name and the lines:
 //! `terminal_profile: {name: "Zsh", command: "C:/msys64/usr/bin/zsh.exe -l"}`,
 //! `terminal_default_profile: "Git Bash"`, `terminal_scrollback: 5000`.
-//! A user's profile named as a found one takes its place.
+//! A user's profile named as a found one takes its place. A profile that
+//! runs a coding agent (#457) names its kind:
+//! `terminal_profile: {name: "Claude Code", command: "claude", agent: "claude"}`.
 
-// cspell:ignore msys
+// cspell:ignore msys opencode
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -17,7 +19,16 @@ const Allocator = std.mem.Allocator;
 const Node = metadesk.Node;
 const Profiles = @This();
 
-pub const Profile = struct { name: []const u8, command: []const u8 };
+/// The coding agents a profile may run, whose tabs are given what they
+/// need to find the window.
+pub const Agent = enum { claude, opencode };
+
+pub const Profile = struct {
+    name: []const u8,
+    command: []const u8,
+    /// The agent it runs; null for a shell.
+    agent: ?Agent = null,
+};
 
 /// The lines kept where the user's file sets none.
 pub const default_scrollback = 2000;
@@ -92,6 +103,32 @@ pub fn commandOf(self: *const Profiles, expr: []const u8) []const u8 {
     return expr;
 }
 
+/// The agent a Terminal tab's expression runs: its profile's.
+pub fn agentOf(self: *const Profiles, expr: []const u8) ?Agent {
+    if (expr.len == 0) return self.default().agent;
+    const p = self.find(expr) orelse return null;
+    return p.agent;
+}
+
+/// Whether a profile runs an agent.
+pub fn hasAgent(self: *const Profiles) bool {
+    for (self.own.items) |p| if (p.agent != null) return true;
+    outer: for (self.found) |p| {
+        if (p.agent == null) continue;
+        // a user's profile of its name takes its place
+        for (self.own.items) |o| if (std.mem.eql(u8, o.name, p.name)) continue :outer;
+        return true;
+    }
+    return false;
+}
+
+/// The profiles that run agents, as `all` gives them.
+pub fn agents(self: *const Profiles, arena: Allocator) Allocator.Error![]const Profile {
+    var out: std.ArrayList(Profile) = .empty;
+    for (try self.all(arena)) |p| if (p.agent != null) try out.append(arena, p);
+    return out.items;
+}
+
 /// The profile's name a Terminal tab shows for its expression; null for a
 /// command line of its own.
 pub fn nameOf(self: *const Profiles, expr: []const u8) ?[]const u8 {
@@ -106,7 +143,8 @@ pub fn addProfile(self: *Profiles, name: []const u8, command: []const u8) Alloca
 }
 
 pub fn setProfile(self: *Profiles, i: usize, name: []const u8, command: []const u8) Allocator.Error!void {
-    const p = try self.dupe(name, command);
+    var p = try self.dupe(name, command);
+    p.agent = self.own.items[i].agent;
     self.free(self.own.items[i]);
     self.own.items[i] = p;
 }
@@ -152,6 +190,8 @@ pub fn read(self: *Profiles, text: []const u8) Allocator.Error!void {
         if (!std.mem.eql(u8, c.string, "terminal_profile")) continue;
         const name = try settings_text.value(arena, c, "name") orelse continue;
         try self.addProfile(name, try settings_text.value(arena, c, "command") orelse "");
+        const kind = try settings_text.value(arena, c, "agent") orelse "";
+        self.own.items[self.own.items.len - 1].agent = std.meta.stringToEnum(Agent, kind);
     }
 }
 
@@ -167,6 +207,7 @@ pub fn write(self: *const Profiles, gpa: Allocator) Allocator.Error![]u8 {
         const n = try Node.new(arena, null, "terminal_profile");
         _ = try Node.new(arena, try Node.new(arena, n, "name"), p.name);
         _ = try Node.new(arena, try Node.new(arena, n, "command"), p.command);
+        if (p.agent) |a| _ = try Node.new(arena, try Node.new(arena, n, "agent"), @tagName(a));
         try parts.append(arena, try metadesk.text(arena, n));
     }
     return std.mem.concat(gpa, u8, parts.items);

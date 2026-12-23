@@ -505,6 +505,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try terminal_view.newTerminal(self, c.regs.string, c.regs.ui_key);
             continue;
         }
+        if (std.mem.eql(u8, c.name, "new_agent_terminal")) {
+            try terminal_view.newAgentTerminal(self, c.regs.string, c.regs.ui_key, arena);
+            continue;
+        }
         if (std.mem.eql(u8, c.name, undo_tree_view.specs[0].name)) {
             try undo_tree_view.goTo(self, c.regs.tab, c.regs.string);
             continue;
