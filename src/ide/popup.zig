@@ -4,7 +4,8 @@
 //! view's before it discards or deletes (#384), and a text tab's of a
 //! linked step (#146), a text tab's of its file changed on disk (#443), and
 //! an agent's before it controls the debugger (#463) or saves a file with
-//! changes not saved (#464), and the Agent Changes view's before it puts a
+//! changes not saved (#464), an ACP agent's before it reads or writes a
+//! file it asks about (#467), and the Agent Changes view's before it puts a
 //! file back (#458).
 //!
 //! After the popup of `rd_window_frame` and its accept and cancel commands
@@ -40,7 +41,7 @@ pub fn asking(fr: *const Frame) ?*Design {
 
 /// Whether a question is asked.
 pub fn open(fr: *const Frame) bool {
-    return asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null or fr.disk_asked != null or fr.agent_changes.asking != null or fr.mcp.asked() != null or fr.claude_ide.core.asked() != null;
+    return asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null or fr.disk_asked != null or fr.agent_changes.asking != null or fr.mcp.asked() != null or fr.claude_ide.core.asked() != null or fr.acp.asked() != null;
 }
 
 /// Asks the question of the form `asking` gives, if any, else the Git
@@ -55,6 +56,10 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
             if (fr.link_asked != null) return linked_undo.build(fr, s, window);
             if (fr.disk_asked != null) return disk_changes.build(fr, s, window);
             if (fr.agent_changes.asking != null) return agent_changes_view.buildQuestion(fr, s, window);
+            if (fr.acp.asked()) |q| {
+                const answer = try ask(fr, s, q.title, q.detail, window) orelse return;
+                return fr.acp.answerAsked(answer == .yes);
+            }
             const mcp = if (fr.mcp.asked() != null) &fr.mcp else &fr.claude_ide.core;
             const q = mcp.asked() orelse return;
             const answer = try ask(fr, s, q.title, q.detail, window) orelse return;

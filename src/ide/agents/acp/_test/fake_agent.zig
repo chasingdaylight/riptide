@@ -1,0 +1,230 @@
+//! An agent of the Agent Client Protocol for the tests and the window's
+//! checks, built by `zig build test` as `fake-acp`: it starts (version 2
+//! with `--version-2`; wanting a login first with `--login`), makes a
+//! session, and for each prompt does what its first word says:
+//! `edit PATH` reads the file through the client, asks to add a line to it
+//! with the change as a diff, and writes it through the client if
+//! allowed; `read PATH` says the file's first line; `wait` asks about a
+//! command and waits until canceled; `servers` says the MCP servers it
+//! was given; anything else is answered with a message in Markdown, a
+//! thought and a plan. It logs to its standard error.
+
+const std = @import("std");
+const rstd = @import("rstd");
+
+const Allocator = std.mem.Allocator;
+const Io = std.Io;
+const Value = std.json.Value;
+const jsonrpc = rstd.lsp.jsonrpc;
+const types = rstd.acp.types;
+
+const added = "a line the fake agent added\n";
+
+const Agent = struct {
+    gpa: Allocator,
+    io: Io,
+    out: Io.File,
+    version: i64 = 1,
+    logged_in: bool = true,
+    /// The prompt being answered.
+    turn: ?jsonrpc.Id = null,
+    next: i64 = 0,
+    /// What the turn waits for, by the request's ID.
+    waiting: enum { none, read_for_edit, read, permission_edit, permission_wait, write } = .none,
+    waiting_id: i64 = 0,
+    path: []u8 = "",
+    old: []u8 = "",
+    servers: []u8 = "",
+
+    fn send(self: *Agent, body: []u8) !void {
+        defer self.gpa.free(body);
+        const framed = try std.mem.concat(self.gpa, u8, &.{ body, "\n" });
+        defer self.gpa.free(framed);
+        try self.out.writeStreamingAll(self.io, framed);
+    }
+
+    fn update(self: *Agent, u: anytype) !void {
+        try self.send(try jsonrpc.notification(self.gpa, "session/update", .{ .sessionId = "fake-session", .update = u }));
+    }
+
+    fn say(self: *Agent, text: []const u8) !void {
+        try self.update(.{ .sessionUpdate = "agent_message_chunk", .content = .{ .type = "text", .text = text } });
+    }
+
+    fn ask(self: *Agent, what: @TypeOf(self.waiting), method: []const u8, params: anytype) !void {
+        self.next += 1;
+        self.waiting = what;
+        self.waiting_id = self.next;
+        try self.send(try jsonrpc.request(self.gpa, .{ .number = self.next }, method, params));
+    }
+
+    fn end(self: *Agent, reason: []const u8) !void {
+        const id = self.turn orelse return;
+        self.turn = null;
+        self.waiting = .none;
+        try self.send(try jsonrpc.response(self.gpa, id, .{ .stopReason = reason }));
+    }
+
+    fn setPath(self: *Agent, p: []const u8) !void {
+        self.gpa.free(self.path);
+        self.path = try self.gpa.dupe(u8, p);
+    }
+
+    fn handle(self: *Agent, body: []const u8) !void {
+        var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+        const msg = jsonrpc.parse(arena, body) catch return;
+        switch (msg) {
+            .request => |r| try self.request(arena, r.id, r.method, r.params),
+            .notification => |n| if (std.mem.eql(u8, n.method, "session/cancel")) try self.end("cancelled"),
+            .response => |r| try self.answered(arena, r.id, r.result),
+        }
+    }
+
+    fn request(self: *Agent, arena: Allocator, id: jsonrpc.Id, method: []const u8, params: ?Value) !void {
+        if (std.mem.eql(u8, method, "initialize")) {
+            std.debug.print("fake agent: initialize\n", .{});
+            return self.send(try jsonrpc.response(self.gpa, id, .{
+                .protocolVersion = self.version,
+                .agentCapabilities = .{ .loadSession = false, .promptCapabilities = .{ .embeddedContext = true } },
+                .agentInfo = .{ .name = "fake-acp", .title = "Fake Agent", .version = "1.0.0" },
+                .authMethods = .{.{ .id = "fake-login", .name = "Log In", .description = "Logs the fake agent in." }},
+            }));
+        }
+        if (std.mem.eql(u8, method, "authenticate")) {
+            self.logged_in = true;
+            return self.send(try jsonrpc.response(self.gpa, id, jsonrpc.empty));
+        }
+        if (std.mem.eql(u8, method, "session/new")) {
+            if (!self.logged_in) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32000, "Authentication required"));
+            var list: std.ArrayList(u8) = .empty;
+            if (types.get(params, "mcpServers")) |s| for (s.array.items) |srv| {
+                try list.print(arena, "{s}: {s} {s}", .{ types.optString(srv, "name") orelse "", types.optString(srv, "command") orelse "", if (types.get(srv, "args")) |a| a.array.items[0].string else "" });
+                if (types.get(srv, "env")) |env| for (env.array.items) |e| try list.print(arena, " {s}", .{types.optString(e, "name") orelse ""});
+                try list.append(arena, '\n');
+            };
+            self.gpa.free(self.servers);
+            self.servers = try self.gpa.dupe(u8, list.items);
+            return self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session" }));
+        }
+        if (!std.mem.eql(u8, method, "session/prompt")) return self.send(try jsonrpc.errorResponse(self.gpa, id, jsonrpc.method_not_found, "Method not found"));
+        // RIPTIDE numbers its requests
+        if (id != .number) return error.StringId;
+        self.turn = id;
+        const blocks = types.get(params, "prompt") orelse return self.end("refusal");
+        const said = if (blocks.array.items.len != 0) types.optString(blocks.array.items[0], "text") orelse "" else "";
+        var words = std.mem.tokenizeScalar(u8, said, ' ');
+        const first = words.next() orelse "";
+        const rest = std.mem.trim(u8, said[@min(said.len, first.len)..], " ");
+        if (std.mem.eql(u8, first, "edit")) {
+            try self.setPath(rest);
+            try self.update(.{ .sessionUpdate = "tool_call", .toolCallId = "edit", .title = try arena.print("Edit {s}", .{std.Io.Dir.path.basename(rest)}), .kind = "edit", .status = "pending", .locations = .{.{ .path = rest, .line = 1 }} });
+            return self.ask(.read_for_edit, "fs/read_text_file", .{ .sessionId = "fake-session", .path = rest });
+        }
+        if (std.mem.eql(u8, first, "read")) {
+            try self.setPath(rest);
+            return self.ask(.read, "fs/read_text_file", .{ .sessionId = "fake-session", .path = rest, .line = 1, .limit = 1 });
+        }
+        if (std.mem.eql(u8, first, "wait")) {
+            try self.update(.{ .sessionUpdate = "tool_call", .toolCallId = "run", .title = "Run `zig build test`", .kind = "execute", .status = "in_progress" });
+            return self.ask(.permission_wait, "session/request_permission", .{ .sessionId = "fake-session", .toolCall = .{ .toolCallId = "run" }, .options = .{
+                .{ .optionId = "allow", .name = "Allow", .kind = "allow_once" },
+                .{ .optionId = "always", .name = "Always Allow", .kind = "allow_always" },
+                .{ .optionId = "reject", .name = "Reject", .kind = "reject_once" },
+            } });
+        }
+        if (std.mem.eql(u8, first, "servers")) {
+            try self.say(self.servers);
+            return self.end("end_turn");
+        }
+        try self.update(.{ .sessionUpdate = "agent_thought_chunk", .content = .{ .type = "text", .text = "The user said hello; answer with a plan." } });
+        try self.say("# Hello\n\nI am the **fake agent**. Here is some code:\n\n```zig\nconst x = 1;\n```\n\n");
+        try self.say("- one\n- two\n");
+        try self.update(.{ .sessionUpdate = "plan", .entries = .{
+            .{ .content = "Read the project", .priority = "high", .status = "completed" },
+            .{ .content = "Make the change", .priority = "medium", .status = "in_progress" },
+            .{ .content = "Run the tests", .priority = "low", .status = "pending" },
+        } });
+        try self.end("end_turn");
+    }
+
+    fn answered(self: *Agent, arena: Allocator, id: ?jsonrpc.Id, result: ?Value) !void {
+        const n = if (id) |i| switch (i) {
+            .number => |x| x,
+            .string => return,
+        } else return;
+        if (n != self.waiting_id) return;
+        const what = self.waiting;
+        self.waiting = .none;
+        switch (what) {
+            .none => {},
+            .read_for_edit => {
+                const old = types.optString(result, "content") orelse "";
+                self.gpa.free(self.old);
+                self.old = try self.gpa.dupe(u8, old);
+                const new = try std.mem.concat(arena, u8, &.{ old, added });
+                try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = "edit", .content = .{.{ .type = "diff", .path = self.path, .oldText = old, .newText = new }} });
+                try self.ask(.permission_edit, "session/request_permission", .{ .sessionId = "fake-session", .toolCall = .{ .toolCallId = "edit" }, .options = .{
+                    .{ .optionId = "allow", .name = "Allow", .kind = "allow_once" },
+                    .{ .optionId = "reject", .name = "Reject", .kind = "reject_once" },
+                } });
+            },
+            .read => {
+                const text = types.optString(result, "content") orelse "(could not read)";
+                try self.say(try arena.print("The first line of `{s}` is: {s}", .{ std.Io.Dir.path.basename(self.path), std.mem.trimEnd(u8, text, "\r\n") }));
+                try self.end("end_turn");
+            },
+            .permission_edit, .permission_wait => {
+                const outcome = types.get(result, "outcome");
+                if (std.mem.eql(u8, types.optString(outcome, "outcome") orelse "", "cancelled")) return;
+                const allowed = std.mem.startsWith(u8, types.optString(outcome, "optionId") orelse "", "allow") or std.mem.eql(u8, types.optString(outcome, "optionId") orelse "", "always");
+                const tool = if (what == .permission_edit) "edit" else "run";
+                if (!allowed) {
+                    try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = tool, .status = "failed" });
+                    try self.say("The change was rejected.");
+                    return self.end("end_turn");
+                }
+                if (what == .permission_wait) {
+                    try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = tool, .status = "completed", .content = .{.{ .type = "content", .content = .{ .type = "text", .text = "All 12 tests passed." } }} });
+                    return self.end("end_turn");
+                }
+                try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = tool, .status = "in_progress" });
+                try self.ask(.write, "fs/write_text_file", .{ .sessionId = "fake-session", .path = self.path, .content = try std.mem.concat(arena, u8, &.{ self.old, added }) });
+            },
+            .write => {
+                const failed = result == null;
+                try self.update(.{ .sessionUpdate = "tool_call_update", .toolCallId = "edit", .status = if (failed) "failed" else "completed" });
+                try self.say(if (failed) "The file could not be written." else "Done: one line added.");
+                try self.end("end_turn");
+            },
+        }
+    }
+};
+
+pub fn main(init: std.process.Init) !u8 {
+    const gpa = init.gpa;
+    const io = init.io;
+    const argv = try init.minimal.args.toSlice(init.arena.allocator());
+    var agent: Agent = .{ .gpa = gpa, .io = io, .out = Io.File.stdout() };
+    defer {
+        gpa.free(agent.path);
+        gpa.free(agent.old);
+        gpa.free(agent.servers);
+    }
+    for (argv[1..]) |a| {
+        if (std.mem.eql(u8, a, "--version-2")) agent.version = 2;
+        if (std.mem.eql(u8, a, "--login")) agent.logged_in = false;
+    }
+    std.debug.print("fake agent: started\n", .{});
+    var lines: rstd.acp.Lines = .{};
+    defer lines.deinit(gpa);
+    var buf: [4096]u8 = undefined;
+    const in = Io.File.stdin();
+    while (true) {
+        const n = in.readStreaming(io, &.{&buf}) catch return 1;
+        if (n == 0) return 0;
+        try lines.feed(gpa, buf[0..n]);
+        while (lines.next()) |line| try agent.handle(line);
+    }
+}

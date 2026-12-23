@@ -42,6 +42,11 @@ pub fn build(b: *std.Build) !void {
     const fake_lsp = b.addExecutable(.{ .name = "fake-lsp", .root_module = fake_mod });
     const test_options = commonOptions(b);
     test_options.addOptionPath("fake_lsp_exe", fake_lsp.getEmittedBin());
+    // an agent of the Agent Client Protocol for the tests of the Agent tabs
+    const fake_acp_mod = b.createModule(.{ .root_source_file = b.path("src/ide/agents/acp/_test/fake_agent.zig"), .target = target, .optimize = optimize });
+    rstd_mod.addImportToModule(fake_acp_mod);
+    const fake_acp = b.addExecutable(.{ .name = "fake-acp", .root_module = fake_acp_mod });
+    test_options.addOptionPath("fake_acp_exe", fake_acp.getEmittedBin());
 
     // `riptide rdi` alone, the converter the debug-info cache's tests start
     const rdi_command_mod = b.createModule(.{ .root_source_file = b.path("src/debug/rdi_command.zig"), .target = target, .optimize = optimize });

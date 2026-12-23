@@ -8,10 +8,9 @@
 //! and a diff whose call is gone (its connection closed) closes too.
 
 const std = @import("std");
-const rstd = @import("rstd");
 const Frame = @import("../Frame.zig");
-const file_edits = @import("../file_edits.zig");
 const file_tabs = @import("../file_tabs.zig");
+const file_writes = @import("file_writes.zig");
 const ide_files = @import("ide_files.zig");
 const proposal_view = @import("proposal_view.zig");
 const tools = @import("tools.zig");
@@ -20,7 +19,6 @@ const Proposals = @import("Proposals.zig");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const Reply = tools.Reply;
-const diff = rstd.text.diff;
 const Proposal = Proposals.Proposal;
 
 /// The answer of the tool `req` names, if it is one of these.
@@ -138,44 +136,12 @@ pub fn choose(fr: *Frame, p: *Proposal, hunk: ?usize, what: Proposals.Choice) Al
     end(fr, p, try write(fr, p, text));
 }
 
-/// Writes `text` to `p`'s file and saves it: through its buffer, its lines
-/// that differ replaced as one step of its history, where it is open.
+/// Writes `text` to `p`'s file and saves it (`file_writes.zig`).
 fn write(fr: *Frame, p: *Proposal, text: []const u8) Allocator.Error!Proposals.Outcome {
-    const io = fr.io orelse return .{ .failed = "RIPTIDE cannot write files here" };
-    const base = Io.Dir.path.basename(p.path);
-    if (ide_files.find(fr, p.path)) |d| {
-        const a = p.arena.allocator();
-        const reps = try replacements(a, try d.buf.slice(a, .{ .min = 0, .max = d.buf.len() }), text);
-        if (reps.len != 0 and !try file_edits.apply(d, reps)) return .{ .failed = "The file's text could not be replaced" };
-        fr.documents.save(io, d) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.InvalidUtf8 => return .{ .failed = "The text is not valid UTF-8 for a UTF-16 file" },
-            error.CannotWrite => return .{ .failed = "The file could not be written" },
-        };
-    } else {
-        Io.Dir.cwd().writeFile(io, .{ .sub_path = p.path, .data = text }) catch return .{ .failed = "The file could not be written" };
-        fr.documents.stale = true;
-    }
-    fr.projects.markStale();
+    if (try file_writes.save(fr, p.arena.allocator(), p.path, text)) |why| return .{ .failed = why };
     var buf: [256]u8 = undefined;
-    fr.setStatus(std.fmt.bufPrint(&buf, "Saved {s} as accepted", .{base}) catch "Saved the accepted edit");
+    fr.setStatus(std.fmt.bufPrint(&buf, "Saved {s} as accepted", .{Io.Dir.path.basename(p.path)}) catch "Saved the accepted edit");
     return .{ .saved = text };
-}
-
-/// The replacements that make `old` into `new`, a run of lines each.
-fn replacements(arena: Allocator, old: []const u8, new: []const u8) Allocator.Error![]rstd.text.Replacement {
-    const ol = try diff.split(arena, old);
-    const nl = try diff.split(arena, new);
-    const rs = try diff.regions(arena, ol, nl);
-    const starts = try arena.alloc(u64, ol.len + 1);
-    starts[0] = 0;
-    for (ol, 0..) |l, i| starts[i + 1] = starts[i] + l.len;
-    const out = try arena.alloc(rstd.text.Replacement, rs.len);
-    for (rs, out) |r, *o| o.* = .{
-        .range = .{ .min = starts[r.old], .max = starts[r.old + r.old_len] },
-        .text = try std.mem.concat(arena, u8, nl[r.new..][0..r.new_len]),
-    };
-    return out;
 }
 
 /// Closes the diffs whose call is gone (its connection closed, or the

@@ -162,6 +162,8 @@ mcp: agents.Mcp,
 claude_ide: agents.ClaudeIde,
 /// The files as they were when the first agent's tab started (#458).
 agent_changes: agents.Changes,
+/// The agents of the Agent Client Protocol in Agent tabs (#467).
+acp: agents.acp.Agents,
 /// The package index cached, the packages installed, and the job on them.
 packages: packages_mod.Packages,
 /// The panel that last showed a text or designer tab with the focus, by ID.
@@ -281,6 +283,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .mcp = .{ .gpa = gpa },
         .claude_ide = .init(gpa),
         .agent_changes = .init(gpa),
+        .acp = .init(gpa),
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -290,6 +293,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     if (user) |text| try self.packages.read(text);
     if (user) |text| try self.terminals.profiles.read(text);
     if (user) |text| try self.mcp.readUser(text);
+    if (user) |text| try self.acp.profiles.read(text);
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -324,6 +328,7 @@ pub fn deinit(self: *Frame) void {
     self.git_writes.deinit();
     self.git_blames.deinit();
     self.terminals.deinit();
+    self.acp.deinit();
     // after the agents' tabs
     self.mcp.deinit();
     self.claude_ide.deinit(self.io);
@@ -448,6 +453,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try self.terminals.poll(self.tree);
     try self.mcp.poll(arena);
     try self.claude_ide.poll(self, arena);
+    _ = try self.acp.poll(self, arena);
     // before the terminal or the bindings take the keys
     self.popup_keys.watch(&raw, popup.open(self));
     try self.terminals.takeKeys(&raw, arena);
@@ -541,6 +547,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, "new_agent_terminal")) {
             try terminal_view.newAgentTerminal(self, c.regs.string, c.regs.ui_key, arena);
+            continue;
+        }
+        if (std.meta.stringToEnum(agents.acp.commands.Kind, c.name)) |kind| {
+            try agents.acp.commands.run(self, kind, c.regs.tab, c.regs.string, c.regs.ui_key, arena);
             continue;
         }
         if (std.mem.eql(u8, c.name, undo_tree_view.specs[0].name)) {
@@ -767,9 +777,11 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(terminal_settings);
     const agent_settings = try self.mcp.writeUser(gpa);
     defer gpa.free(agent_settings);
+    const acp_settings = try self.acp.profiles.write(gpa);
+    defer gpa.free(acp_settings);
     const renderer = try renderer_setting.write(gpa, self.renderer);
     defer gpa.free(renderer);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings, renderer });
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings, acp_settings, renderer });
 }
 
 /// What the lister and binding buttons read and change.

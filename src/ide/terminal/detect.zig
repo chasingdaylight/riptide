@@ -70,7 +70,7 @@ const agents = [_]struct { name: []const u8, program: []const u8, agent: Profile
 };
 
 /// The first `program` in the folders of `PATH`.
-fn onPath(arena: Allocator, environ: *const Environ.Map, program: []const u8, exists: Exists) Allocator.Error!?[]const u8 {
+pub fn onPath(arena: Allocator, environ: *const Environ.Map, program: []const u8, exists: Exists) Allocator.Error!?[]const u8 {
     const dirs = environ.get("PATH") orelse return null;
     var it = std.mem.tokenizeScalar(u8, dirs, ';');
     while (it.next()) |dir| {
