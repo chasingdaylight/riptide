@@ -1,3 +1,4 @@
+// Named so that the editor does not take it for its own settings.
 // What CI and the checks before a pull request give cspell: the project's
 // settings, and the dictionaries that emanspeaks's editor has from
 // extensions of their own and the command line lacks. The versions, in
