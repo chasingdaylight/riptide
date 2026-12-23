@@ -1,5 +1,6 @@
 //! Tests: a tool call's diff made once and kept, made again when its
-//! texts change; a new file's diff all additions.
+//! texts change; a new file's diff all additions; the choices of its hunks
+//! open again for another request (#525).
 
 const std = @import("std");
 const Diffs = @import("../Diffs.zig");
@@ -22,6 +23,14 @@ test "ide agents acp diffs: kept while the texts stay, made again when they chan
     };
     try testing.expectEqual(1, removed);
     try testing.expectEqual(1, added);
+    // the hunks' choices, for one request
+    const edit: @import("rstd").acp.types.Diff = .{ .path = "a.txt", .old_text = "a\nb\n", .new_text = "a\nB\n" };
+    const h = try d.choices("edit", 0, edit, .{ .number = 1 });
+    try testing.expectEqual(1, h.len);
+    h[0] = .accepted;
+    try testing.expectEqual(.accepted, (try d.choices("edit", 0, edit, .{ .number = 1 }))[0]);
+    try testing.expectEqual(.accepted, (try d.choices("edit", 0, edit, null))[0]);
+    try testing.expectEqual(.open, (try d.choices("edit", 0, edit, .{ .string = "2" }))[0]);
     // a new file
     const new = try d.get("edit", 0, .{ .path = "a.txt", .old_text = null, .new_text = "x\ny\n" });
     added = 0;

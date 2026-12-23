@@ -5,7 +5,7 @@
 //! options (`options.zig`); the transcript,
 //! each tool call with its diff in the Git Diff tab's rows and its
 //! permission request as buttons, Accept and Reject on a diff's first row
-//! (#456); the plan; and the prompt, a line edit that Return sends. What a
+//! (#456) and on each hunk's heading (#525, `hunks.zig`); the plan; and the prompt, a line edit that Return sends. What a
 //! button does is done after the rows are built, as it may free what they
 //! show.
 
@@ -19,6 +19,8 @@ const Agents = @import("Agents.zig");
 const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
 const files = @import("files.zig");
+const hunks = @import("hunks.zig");
+const hunk_buttons = @import("hunk_buttons.zig");
 const rows_mod = @import("rows.zig");
 const slash = @import("slash.zig");
 const again = @import("again.zig");
@@ -180,7 +182,14 @@ fn acceptOn(arena: Allocator, c: *Connection, r: Row) Allocator.Error!?Action {
     const id = c.session.tools.items[tool].id;
     const asked = c.session.askedAbout(id) orelse return null;
     const o = rows_mod.firstOf(asked.options, &.{.allow_once}) orelse return null;
+    // the hunks rejected stay so
+    if (hasDiff(&c.session.tools.items[tool])) return .{ .decide = .{ .tool = try arena.dupe(u8, id), .what = .accepted } };
     return .{ .choose = .{ .tool = try arena.dupe(u8, id), .option = try arena.dupe(u8, o.id) } };
+}
+
+fn hasDiff(t: *const rstd.acp.Session.Tool) bool {
+    for (t.content) |x| if (x == .diff) return true;
+    return false;
 }
 
 fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action, arena: Allocator) Allocator.Error!void {
@@ -205,6 +214,9 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
             fr.tree.focusPanel(t.panel);
         },
         .open => |o| try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}", .{ o.path, o.line }) }),
+        .decide => |d| if (conn) |c| if (fr.acp.of(tab.id)) |t| {
+            if (try hunks.decide(t, c, d.tool, d.hunk, d.what, arena)) fr.setStatus("The agent is told of the hunks kept with the next prompt");
+        },
         .login, .retry, .cancel, .choose, .prompt => {
             const c = conn orelse return;
             switch (a) {
@@ -249,9 +261,10 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
         if (d.line >= lines.len) return .{};
         const l = lines[d.line];
         const box = try git_diff_view.beginLine(s, fr, l, tab, i, selected);
+        var action = if (l.kind == .hunk) try hunk_buttons.build(s, tt, c, t, .{ .content = d.content, .index = hunk_buttons.hunkOf(lines, d.line) }, df, i) else null;
         const sig = git_diff_view.endLine(s, box);
-        const open: ?Action = if (sig.clicked() and l.at != 0) .{ .open = .{ .path = try arena.dupe(u8, df.path), .line = l.at } } else null;
-        return .{ .pressed = sig.pressed(), .action = open };
+        if (action == null and sig.clicked() and l.at != 0) action = .{ .open = .{ .path = try arena.dupe(u8, df.path), .line = l.at } };
+        return .{ .pressed = sig.pressed(), .action = action };
     }
     if (selected) _ = try s.setNextTag("pop");
     _ = try s.setNext(.child_layout_axis, .x);
@@ -368,20 +381,15 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
             if (c.session.askedAbout(t.id)) |asked| {
                 const yes = rows_mod.firstOf(asked.options, &.{ .allow_once, .allow_always });
                 const no = rows_mod.firstOf(asked.options, &.{ .reject_once, .reject_always });
-                if (yes) |o| if (try button(s, "Accept", "agent_accept", tab, i)) {
-                    out.action = .{ .choose = .{ .tool = try arena.dupe(u8, t.id), .option = try arena.dupe(u8, o.id) } };
-                };
-                if (no) |o| if (try button(s, "Reject", "agent_reject", tab, i)) {
-                    out.action = .{ .choose = .{ .tool = try arena.dupe(u8, t.id), .option = try arena.dupe(u8, o.id) } };
-                };
+                if (yes != null and try button(s, "Accept", "agent_accept", tab, i)) out.action = .{ .decide = .{ .tool = try arena.dupe(u8, t.id), .what = .accepted } };
+                if (no != null and try button(s, "Reject", "agent_reject", tab, i)) out.action = .{ .decide = .{ .tool = try arena.dupe(u8, t.id), .what = .rejected } };
             }
         },
         .options => |k| if (conn) |c| {
             const t = &c.session.tools.items[k];
             const asked = c.session.askedAbout(t.id) orelse return .{};
             // with a diff, its Accept and Reject stand for the first of each
-            var has_diff = false;
-            for (t.content) |x| has_diff = has_diff or x == .diff;
+            const has_diff = hasDiff(t);
             try fill(s, if (has_diff) "The agent asks to make the change above." else "The agent asks:");
             const yes = if (has_diff) rows_mod.firstOf(asked.options, &.{ .allow_once, .allow_always }) else null;
             const no = if (has_diff) rows_mod.firstOf(asked.options, &.{ .reject_once, .reject_always }) else null;

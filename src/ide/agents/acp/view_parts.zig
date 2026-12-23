@@ -4,6 +4,9 @@
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");
 
+const hunks = @import("hunks.zig");
+const Proposals = @import("../Proposals.zig");
+
 const core = ui.core;
 const widgets = ui.widgets;
 
@@ -44,6 +47,8 @@ pub const Action = union(enum) {
     restart,
     toggle_log,
     choose: struct { tool: []const u8, option: []const u8 },
+    /// A hunk of a tool call's edit, or the whole of it (#525), decided.
+    decide: struct { tool: []const u8, hunk: ?hunks.Hunk = null, what: Proposals.Choice },
     unfold: usize,
     prompt,
     open: struct { path: []const u8, line: u32 },
