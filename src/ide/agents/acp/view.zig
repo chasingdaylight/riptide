@@ -19,6 +19,10 @@ const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
 const files = @import("files.zig");
 const rows_mod = @import("rows.zig");
+const attachments = @import("attachments.zig");
+const heading_mod = @import("heading.zig");
+const parts = @import("view_parts.zig");
+const prompt_mod = @import("prompt.zig");
 
 const Allocator = std.mem.Allocator;
 const core = ui.core;
@@ -29,38 +33,14 @@ const Tab = ui.panels.Tab;
 const Row = rows_mod.Row;
 const types = rstd.acp.types;
 const fnt = rstd.rgl.font.cache;
+const Action = parts.Action;
+const Outcome = parts.Outcome;
+const button = parts.button;
+const fill = parts.fill;
+
+pub const TabState = parts.TabState;
 
 pub const name = Agents.view_name;
-
-pub const TabState = struct {
-    scroll_pt: core.ScrollPt = .{},
-    cursor: widgets.ScrollListPoint = .{ 0, 0 },
-    edit_buf: [4096]u8 = undefined,
-    edit: widgets.Edit = .{ .buffer = &.{} },
-    prompt_buf: [4096]u8 = undefined,
-    prompt_len: usize = 0,
-    /// The rows at the last build, and whether the view was at their end.
-    seen_rows: i64 = 0,
-    at_end: bool = true,
-    show_log: bool = false,
-    /// The thoughts unfolded, by their message's index.
-    unfolded: [64]usize = undefined,
-    unfolded_len: usize = 0,
-};
-
-/// What a row's button asks, done after the rows are built.
-const Action = union(enum) {
-    start: []const u8,
-    login: usize,
-    retry,
-    cancel,
-    restart,
-    toggle_log,
-    choose: struct { tool: []const u8, option: []const u8 },
-    unfold: usize,
-    prompt,
-    open: struct { path: []const u8, line: u32 },
-};
 
 /// The agent's name, and a mark while it asks.
 pub fn title(arena: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Error![]const u8 {
@@ -111,6 +91,7 @@ pub fn build(ctx: Context) core.Error!void {
         .failed = if (t) |x| x.failed else "",
         .show_log = st.show_log,
         .unfolded = st.unfolded[0..st.unfolded_len],
+        .attachments = if (t) |x| x.attachments.items.items.len else 0,
     });
 
     const n: i64 = @intCast(rows.len);
@@ -131,7 +112,17 @@ pub fn build(ctx: Context) core.Error!void {
     if (st.cursor[1] > n) st.cursor[1] = n;
     _ = try s.push(.focus_active, .on);
     const focused = s.isFocusActive();
-    if (focused) fr.acp.last_tab = ctx.tab.id;
+    if (focused) {
+        fr.acp.last_tab = ctx.tab.id;
+        fr.last_agent_tab = ctx.tab.id;
+    }
+    // focus arriving starts the prompt, unless a request waits for Return
+    // a view not built at the last build was not focused then
+    const was_focused = st.was_focused and st.last_build + 1 == s.build_index;
+    st.last_build = s.build_index;
+    if (focused and !was_focused) st.begin_edit = if (conn) |c| c.session.asked.items.len == 0 else true;
+    if (!focused) st.begin_edit = false;
+    st.was_focused = focused;
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
     const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
     _ = s.pop(.focus_active);
@@ -176,6 +167,7 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
             st.unfolded[st.unfolded_len] = m;
             st.unfolded_len += 1;
         },
+        .detach => |k| if (fr.acp.of(tab.id)) |x| x.attachments.remove(k),
         .open => |o| try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}", .{ o.path, o.line }) }),
         .login, .retry, .cancel, .choose, .prompt => {
             const c = conn orelse return;
@@ -185,11 +177,16 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
                 .cancel => try c.cancel(),
                 .choose => |ch| try c.choose(ch.tool, ch.option),
                 .prompt => {
+                    // the prompt stays the place typed into
+                    st.begin_edit = true;
                     const text = std.mem.trim(u8, st.prompt_buf[0..st.prompt_len], " \t");
-                    if (text.len == 0) return;
-                    if (try c.prompt(text)) {
+                    const list = if (fr.acp.of(tab.id)) |x| &x.attachments else return;
+                    const items = list.items.items;
+                    if (text.len == 0 and items.len == 0) return;
+                    if (try c.promptBlocks(try attachments.blocks(arena, text, items), try attachments.shown(arena, text, items))) {
                         st.prompt_len = 0;
                         st.at_end = true;
+                        list.clear();
                     } else fr.setStatus("The agent is busy: wait for its answer, or cancel the turn.");
                 },
                 else => {},
@@ -197,8 +194,6 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
         },
     }
 }
-
-const Outcome = struct { pressed: bool = false, editing: bool = false, action: ?Action = null };
 
 fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, r: Row, i: usize, selected: bool, tab: u64) core.Error!Outcome {
     const arena = s.buildArena();
@@ -229,7 +224,7 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, r: Row, i:
     _ = try s.spacer(s.em(0.5, 1));
     var out: Outcome = .{};
     switch (r) {
-        .heading => out = try heading(s, conn, st, tab),
+        .heading => out = try heading_mod.heading(s, conn, st, tab),
         .notice => |text| {
             _ = try s.setNextTag("bad");
             try fill(s, text);
@@ -352,7 +347,8 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, r: Row, i:
                 .other => "Ended.",
             } else "");
         },
-        .prompt => out = try prompt(s, conn, st, tab),
+        .prompt => out = try prompt_mod.prompt(s, conn, st, tab),
+        .attachment => |k| out = try prompt_mod.attachment(fr, s, k, tab),
     }
     out.pressed = out.pressed or s.signalFromBox(box).pressed();
     return out;
@@ -368,72 +364,4 @@ fn shortPath(fr: *const Frame, p: []const u8) []const u8 {
 fn same(a: ?types.PermissionOption, b: types.PermissionOption) bool {
     const x = a orelse return false;
     return std.mem.eql(u8, x.id, b.id);
-}
-
-/// A label filling what is left of the row.
-fn fill(s: *core.State, text: []const u8) core.Error!void {
-    _ = try s.setNext(.pref_width, .pct(1, 0));
-    _ = try widgets.label(s, text);
-}
-
-/// A button labeled `label`, keyed by `key`, the tab and `n`; whether it
-/// was clicked.
-fn button(s: *core.State, label: []const u8, key: []const u8, tab: u64, n: usize) core.Error!bool {
-    _ = try s.setNext(.pref_width, .textDim(1, 1));
-    const sig = try widgets.button(s, try s.buildArena().print("{s}###{s}_{d}_{d}", .{ label, key, tab, n }));
-    return sig.clicked();
-}
-
-fn heading(s: *core.State, conn: ?*Connection, st: *TabState, tab: u64) core.Error!Outcome {
-    const arena = s.buildArena();
-    var out: Outcome = .{};
-    const c = conn orelse {
-        _ = try s.setNextTag("weak");
-        try fill(s, "No agent runs in this tab.");
-        return out;
-    };
-    const who = if (c.agent.title.len != 0) c.agent.title else if (c.agent.name.len != 0) c.agent.name else "The agent";
-    const state: []const u8 = switch (c.state) {
-        .starting => "starting",
-        .logging_in => "wants a login",
-        .ready => if (c.session.running) "working" else "ready",
-        .ended => if (c.end) |e| switch (e) {
-            .exited => |code| try arena.print("ended with exit code {d}", .{code}),
-            .killed => "ended",
-            .stopped => "stopped",
-            .failed => |err| try arena.print("could not start: {t}", .{err}),
-        } else "ended",
-    };
-    try fill(s, try arena.print("{s} {s}, {s}", .{ who, c.agent.agent_version, state }));
-    if (c.session.running and !c.session.canceling and c.state == .ready) {
-        if (try button(s, "Cancel", "agent_cancel", tab, 0)) out.action = .cancel;
-    }
-    if (try button(s, "Restart", "agent_restart", tab, 0)) out.action = .restart;
-    if (try button(s, if (st.show_log) "Hide Log" else "Show Log", "agent_log", tab, 0)) out.action = .toggle_log;
-    return out;
-}
-
-fn prompt(s: *core.State, conn: ?*Connection, st: *TabState, tab: u64) core.Error!Outcome {
-    const c = conn orelse return .{};
-    if (c.state != .ready) return .{};
-    _ = try s.setNext(.pref_width, s.em(6, 1));
-    _ = try s.setNextTag("weak");
-    _ = try widgets.label(s, "Prompt");
-    // the line edit's navigating parent, as the Git view's message
-    _ = try s.setNext(.focus_hot, .on);
-    _ = try s.setNext(.focus_active, .on);
-    _ = try s.setNext(.pref_width, .pct(1, 0));
-    _ = try s.setNext(.child_layout_axis, .y);
-    const nav = try s.buildBoxFromPrint(flag.default_focus_nav_y, "###agent_prompt_nav_{d}", .{tab});
-    _ = try s.push(.parent, nav);
-    defer _ = s.pop(.parent);
-    _ = try s.setNext(.pref_width, .pct(1, 0));
-    const sig = try widgets.lineEdit(s, &st.edit, st.prompt_buf[0..st.prompt_len], try s.buildArena().print("###agent_prompt_{d}", .{tab}));
-    const editing = sig.box.has(flag.clip);
-    if (editing or sig.committed()) {
-        const t = st.edit.text();
-        st.prompt_len = @min(t.len, st.prompt_buf.len);
-        @memcpy(st.prompt_buf[0..st.prompt_len], t[0..st.prompt_len]);
-    }
-    return .{ .editing = editing, .pressed = sig.pressed(), .action = if (sig.committed()) .prompt else null };
 }

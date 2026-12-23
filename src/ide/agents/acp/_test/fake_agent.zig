@@ -6,8 +6,10 @@
 //! with the change as a diff, and writes it through the client if
 //! allowed; `read PATH` says the file's first line; `wait` asks about a
 //! command and waits until canceled; `servers` says the MCP servers it
-//! was given; anything else is answered with a message in Markdown, a
-//! thought and a plan. It logs to its standard error.
+//! was given; a prompt with blocks other than text is answered with a
+//! line for each of those (its type, name and URI); anything else with a
+//! message in Markdown, a thought and a plan. It logs to its standard
+//! error.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -114,6 +116,16 @@ const Agent = struct {
         self.turn = id;
         const blocks = types.get(params, "prompt") orelse return self.end("refusal");
         const said = if (blocks.array.items.len != 0) types.optString(blocks.array.items[0], "text") orelse "" else "";
+        var others: std.ArrayList(u8) = .empty;
+        for (blocks.array.items) |b| {
+            const kind = types.optString(b, "type") orelse "";
+            if (std.mem.eql(u8, kind, "text")) continue;
+            try others.print(arena, "{s} {s} {s}\n", .{ kind, types.optString(b, "name") orelse "", types.optString(b, "uri") orelse "" });
+        }
+        if (others.items.len != 0) {
+            try self.say(others.items);
+            return self.end("end_turn");
+        }
         var words = std.mem.tokenizeScalar(u8, said, ' ');
         const first = words.next() orelse "";
         const rest = std.mem.trim(u8, said[@min(said.len, first.len)..], " ");

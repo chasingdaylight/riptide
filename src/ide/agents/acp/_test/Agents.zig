@@ -37,21 +37,19 @@ fn asking(c: *Connection) bool {
     return c.session.asked.items.len != 0;
 }
 
-/// Types `text` into the Agent view's prompt and sends it: a double click
-/// edits the line, as the Git view's message.
+/// Types `text` into the Agent view's prompt and sends it: a click starts
+/// typing there.
 fn typePrompt(f: *Fixture, a: Allocator, text: []const u8) !void {
     const p = try f.center(try a.print("###agent_prompt_{d}", .{f.frame.acp.tabs.items[0].tab}));
     try f.h.moveMouse(p.x, p.y);
     try f.step();
-    for (0..2) |_| {
-        try f.h.press(.left);
-        try f.h.release(.left);
-    }
+    try f.h.press(.left);
+    try f.h.release(.left);
     for (0..2) |_| try f.step();
     try f.typeText(text);
     try f.key(.@"return", 0);
     const c = f.frame.acp.tabs.items[0].conn orelse return error.NoAgent;
-    for (c.session.messages.items) |m| if (m.role == .user and std.mem.eql(u8, m.text.items, text)) return;
+    for (c.session.messages.items) |m| if (m.role == .user and std.mem.startsWith(u8, m.text.items, text)) return;
     return error.NotSent;
 }
 
@@ -111,6 +109,8 @@ test "ide agents acp: a session in an Agent tab, an edit asked about and saved, 
         if (f.frame.documents.find(file)) |d| break d;
         try testing.io.sleep(.fromMilliseconds(10), .awake);
     } else return error.NotOpen;
+    const text_tab = f.frame.tree.focused.selected_tab orelse return error.NoTab;
+    try testing.expectEqualStrings(file, text_tab.expr);
     try doc.buf.replace(.{ .min = 0, .max = doc.buf.len() }, "in the buffer\n");
     const tab = f.frame.acp.tabs.items[0].tab;
     try testing.expect(try c.prompt(try a.print("edit {s}", .{file})));
@@ -130,6 +130,21 @@ test "ide agents acp: a session in an Agent tab, an edit asked about and saved, 
     const saved = try Io.Dir.cwd().readFileAlloc(io, file, a, .limited(1 << 20));
     try testing.expectEqualStrings("in the buffer\na line the fake agent added\n", saved);
     try testing.expect(!doc.buf.isModified());
+
+    // Send Reference to Agent attaches the lines to the Agent tab's prompt, sent as a link (#539)
+    try doc.buf.setSelections(&.{.{ .cursor = 0, .mark = doc.buf.len() }}, 0);
+    try f.frame.queue.push("send_reference_to_agent", .{ .tab = text_tab.id });
+    try f.step();
+    const entry = f.frame.acp.of(tab) orelse return error.NoAgent;
+    try testing.expectEqual(1, entry.attachments.items.items.len);
+    try testing.expectEqual(tab, (f.frame.tree.focused.selected_tab orelse return error.NoTab).id);
+    // the view scrolls to its new rows first
+    for (0..60) |_| try f.step();
+    try typePrompt(&f, a, "look");
+    c = try until(&f, ready);
+    try testing.expectEqual(0, entry.attachments.items.items.len);
+    try testing.expect(std.mem.startsWith(u8, lastText(c), "resource_link a.txt (1:2) file:///"));
+    try testing.expect(std.mem.endsWith(u8, lastText(c), "/a.txt#L1:2\n"));
 
     // a read outside the folder, refused
     const outside = try Io.Dir.path.join(a, &.{ cwd, "build.zig" });

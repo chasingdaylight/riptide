@@ -6,7 +6,6 @@
 //! and Shift together and with Alt alone (the palette, the menus), the
 //! paste keys (Ctrl+V, Shift+Insert), and Ctrl+C while text is selected
 //! (the copy key, as in Windows Terminal).
-// cspell:ignore libghostty
 const std = @import("std");
 const vt = @import("rstd").vt;
 const ui = @import("../../ui/__root__.zig");

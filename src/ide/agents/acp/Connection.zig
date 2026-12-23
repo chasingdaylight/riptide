@@ -300,9 +300,15 @@ pub fn canPrompt(self: *const Connection) bool {
 /// Sends `text` as a prompt; false where a turn runs or there is no
 /// session.
 pub fn prompt(self: *Connection, text: []const u8) Allocator.Error!bool {
+    return self.promptBlocks(&.{.{ .text = text }}, text);
+}
+
+/// Sends `blocks` as a prompt, the transcript showing it as `shown`;
+/// false where a turn runs or there is no session.
+pub fn promptBlocks(self: *Connection, blocks: []const types.PromptBlock, shown: []const u8) Allocator.Error!bool {
     if (!self.canPrompt()) return false;
-    try self.send(try self.client.prompt(self.gpa, self.session.id, &.{.{ .text = text }}));
-    try self.session.prompted(text);
+    try self.send(try self.client.prompt(self.gpa, self.session.id, blocks));
+    try self.session.prompted(shown);
     return true;
 }
 
