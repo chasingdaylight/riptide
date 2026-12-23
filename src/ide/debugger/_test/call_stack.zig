@@ -11,7 +11,7 @@ const Evaluator = @import("../Evaluator.zig");
 const frames = @import("../frames.zig");
 const icons = @import("../../../ui/icons/__root__.zig");
 const views = @import("../watch/views.zig");
-const watch_rows = @import("watch_rows.zig");
+const watch_rows = @import("../watch/text_rows.zig");
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;

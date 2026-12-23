@@ -17,11 +17,13 @@ const memory = debug.engine.memory;
 
 /// `range` of `process`'s memory into `out`, without waiting. Bytes that
 /// cannot be read fail it unless `info` is there to say which, as the
-/// memory view asks.
-pub fn readMemory(e: *Engine, process: Handle, out: []u8, info: ?*core.SpaceRangeInfo, range: core.Range) Allocator.Error!bool {
+/// memory view asks. `stale` is set where a page is not read yet, or is of
+/// an older generation.
+pub fn readMemory(e: *Engine, process: Handle, out: []u8, info: ?*core.SpaceRangeInfo, range: core.Range, stale: *bool) Allocator.Error!bool {
     var arena_state: std.heap.ArenaAllocator = .init(e.ctrl.gpa);
     defer arena_state.deinit();
     const s = try memory.slice(e.ctrl, arena_state.allocator(), process, range.min, range.max, false, 0);
+    if (s.stale) stale.* = true;
     const n: usize = @intCast(range.len());
     if (s.data.len != n) return false;
     @memcpy(out[0..n], s.data);

@@ -75,9 +75,12 @@ const Fake = struct {
 
 const echo_tool = [_]rstd.mcp.Server.Tool{.{ .name = "echo", .description = "Gives its arguments back." }};
 
-fn echo(fr: *Frame, arena: Allocator, call: rstd.mcp.Server.Call) Allocator.Error!tools.Answer {
+/// Gives its arguments back; with `"wait"` among them, only once it is
+/// the last try.
+fn echo(fr: *Frame, arena: Allocator, req: tools.Request) Allocator.Error!?tools.Answer {
     _ = fr;
-    const args = call.arguments orelse return .{ .text = "no arguments", .is_error = true };
+    const args = req.call.arguments orelse return .{ .text = "no arguments", .is_error = true };
+    if (rstd.mcp.Server.field(args, "wait") != null and !req.last) return null;
     return .{ .text = try std.json.Stringify.valueAlloc(arena, args, .{}) };
 }
 
@@ -164,10 +167,35 @@ test "ide agents mcp: each connection answered in its era, a tool called, a clie
     try testing.expect(std.mem.find(u8, try lastSent(&fake), "\"text\":\"{\\\"x\\\":1}\"") != null);
     try testing.expect(std.mem.find(u8, try lastSent(&fake), "\"isError\":false") != null);
 
-    // the client of 2 gone, its server with it
+    // a call that waits is asked again each frame, and answered at the last
+    // try; one canceled meanwhile is not answered
+    const before = fake.sent.items.len;
+    try fake.message(1,
+        \\{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"echo","arguments":{"wait":1}}}
+    );
+    try fake.message(1,
+        \\{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":{"wait":2}}}
+    );
+    try f.step();
+    try fake.message(1,
+        \\{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":4}}
+    );
+    for (0..Mcp.max_tries - 2) |_| try f.step();
+    try testing.expectEqual(before, fake.sent.items.len);
+    try f.step();
+    try testing.expectEqual(before + 1, fake.sent.items.len);
+    try testing.expect(std.mem.find(u8, try lastSent(&fake), "\"id\":3") != null);
+    try testing.expectEqual(@as(usize, 0), f.frame.mcp.waiting.items.len);
+
+    // the client of 2 gone, its server and its calls with it
+    try fake.message(2,
+        \\{"jsonrpc":"2.0","id":"b","method":"tools/call","params":{"name":"echo","arguments":{"wait":3}}}
+    );
+    try f.step();
     try fake.events.append(testing.allocator, .{ .closed = 2 });
     try f.step();
     try testing.expectEqual(@as(usize, 1), f.frame.mcp.sessions.items.len);
+    try testing.expectEqual(@as(usize, 0), f.frame.mcp.waiting.items.len);
 }
 
 test "ide agents mcp: no endpoint without the window's starter, and none tried again after failing" {

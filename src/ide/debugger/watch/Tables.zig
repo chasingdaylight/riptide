@@ -14,13 +14,16 @@ const Tables = @This();
 
 gpa: Allocator,
 evaluator: Evaluator,
+/// The agents' tools' own (#462), made for each call, so that a call
+/// leaves the views' scope as it was.
+agent: Evaluator,
 /// Each table's expansions, by its tab's ID.
 views: std.AutoHashMapUnmanaged(u64, *View) = .empty,
 /// The value hover (#258).
 hover: Hover,
 
 pub fn init(gpa: Allocator) Tables {
-    return .{ .gpa = gpa, .evaluator = .init(gpa), .hover = .init(gpa) };
+    return .{ .gpa = gpa, .evaluator = .init(gpa), .agent = .init(gpa), .hover = .init(gpa) };
 }
 
 pub fn deinit(self: *Tables) void {
@@ -32,6 +35,7 @@ pub fn deinit(self: *Tables) void {
     self.views.deinit(self.gpa);
     self.hover.deinit();
     self.evaluator.deinit();
+    self.agent.deinit();
 }
 
 /// The expansions of tab `id`, made empty the first time.

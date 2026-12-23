@@ -17,6 +17,7 @@ const place_mod = @import("place.zig");
 const stepping = @import("stepping.zig");
 const DisasmStore = @import("disasm/Store.zig");
 const Tables = @import("watch/Tables.zig");
+const snapshot = @import("snapshot.zig");
 
 const Allocator = std.mem.Allocator;
 const dbg_engine = debug.engine;
@@ -66,6 +67,9 @@ pub const Stopped = struct {
     vaddr: u64,
     place: ?place_mod.Place = null,
 };
+
+/// The most of `output` kept.
+pub const max_output = 64 << 10;
 
 gpa: Allocator,
 /// None in tests that send nothing; the messages then wait in `msgs`.
@@ -126,6 +130,12 @@ prefer_disasm: bool = false,
 user_error: ?[]const u8 = null,
 /// The Disassembly tabs' disassemblies and text.
 disasm: DisasmStore,
+/// The last of what the debuggees wrote since the first of them started,
+/// for the agents' tools (#462).
+output: std.ArrayList(u8) = .empty,
+/// Where there is no engine, the processes, threads and modules the lists
+/// show: made up by tests.
+entities: []const snapshot.Entity = &.{},
 
 pub fn init(gpa: Allocator) Debugger {
     return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa), .disasm = .init(gpa) };
@@ -145,6 +155,7 @@ pub fn deinit(self: *Debugger) void {
     self.last_run_traps.deinit(self.gpa);
     self.deferred.deinit(self.gpa);
     self.disasm.deinit();
+    self.output.deinit(self.gpa);
 }
 
 pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
@@ -409,6 +420,18 @@ pub fn poll(self: *Debugger, arena: Allocator) Allocator.Error![]const Event {
     return evs;
 }
 
+/// What a debuggee wrote, kept as its last `max_output` bytes.
+pub fn wrote(self: *Debugger, bytes: []const u8) Allocator.Error!void {
+    const tail = bytes[bytes.len -| max_output..];
+    const keep = @min(self.output.items.len, max_output - tail.len);
+    const old = self.output.items.len - keep;
+    if (old != 0) {
+        std.mem.copyForwards(u8, self.output.items[0..keep], self.output.items[old..]);
+        self.output.shrinkRetainingCapacity(keep);
+    }
+    try self.output.appendSlice(self.gpa, tail);
+}
+
 /// `d_tick`'s sync: the events kept as state.
 pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
     for (evs) |ev| switch (ev.kind) {
@@ -438,6 +461,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             }
         },
         .new_proc => {
+            if (self.processes == 0) self.output.clearRetainingCapacity();
             self.processes += 1;
             // something started: its end, not the failure, closes the run
             self.launch_error.clearRetainingCapacity();
