@@ -1,7 +1,7 @@
 //! The terminal's sixteen basic colors (SGR 30 to 37, 90 to 97 and their
-//! backgrounds; #358, #383): the theme's `terminal_` colors, and where a
-//! theme sets one not, Material Dark on a dark background and Material
-//! Light on a light one.
+//! backgrounds; #358, #383): the theme's `terminal_` colors, and for any
+//! it does not set, Material Dark on a dark background and Material Light
+//! on a light one.
 //!
 //! Material Dark: emanspeaks's alacritty and wezterm settings (#358).
 //! Material Light: the scheme "Material" of mbadolato/iTerm2-Color-Schemes
