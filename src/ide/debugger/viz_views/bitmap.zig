@@ -7,6 +7,8 @@
 //! MIT, Copyright (c) Epic Games Tools; without its texture cache and
 //! loading overlay: the pixels are read each frame.
 
+// cspell:ignore irtree
+
 const std = @import("std");
 const rgl = @import("rstd").rgl;
 const eval = @import("../../../debug/eval/__root__.zig");

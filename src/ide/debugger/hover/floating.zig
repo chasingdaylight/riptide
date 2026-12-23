@@ -10,6 +10,8 @@
 //! (`fit.zig`) where the reference's is 70 ems. An expression that is a
 //! view (`bitmap(...)`, `color(...)`) shows as the view, 70 ems by 40.
 
+// cspell:ignore irtree
+
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const ui = @import("../../../ui/__root__.zig");
