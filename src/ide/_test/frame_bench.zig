@@ -26,17 +26,17 @@ const testing = std.testing;
 const Fixture = frame_test.Fixture;
 const m = core.wm.modifier;
 
-const size: core.PointF32 = .{ .x = 1280, .y = 800 };
-const warm_frames = 30;
-const default_frames = 100;
-const out_dir = ".zig-cache/tmp";
+pub const size: core.PointF32 = .{ .x = 1280, .y = 800 };
+pub const warm_frames = 30;
+pub const default_frames = 100;
+pub const out_dir = ".zig-cache/tmp";
 
-const Scene = enum { text, palette, menu, designer, watch };
+pub const Scene = enum { text, palette, menu, designer, watch };
 
 /// One small change for frame `i` of a scene's changing frames, back and
 /// forth: the caret in the text tab, the selection in the palette, the
 /// hovered item of the menu, else the hovered menu of the menu bar.
-fn change(f: *Fixture, scene: Scene, i: usize) !void {
+pub fn change(f: *Fixture, scene: Scene, i: usize) !void {
     const there = i % 2 == 0;
     switch (scene) {
         .text, .palette => {
@@ -57,11 +57,7 @@ const Stage = enum { build, paint, draw, draw_no_blur };
 
 test "frame bench: the window's frames on the software surface" {
     const gpa = testing.allocator;
-    if (!try testing.environ.containsUnempty(gpa, "RIPTIDE_BENCH")) return error.SkipZigTest;
-    const frames = if (testing.environ.getAlloc(gpa, "RIPTIDE_BENCH_FRAMES")) |s| blk: {
-        defer gpa.free(s);
-        break :blk std.fmt.parseInt(usize, s, 10) catch default_frames;
-    } else |_| default_frames;
+    const frames = try frameCount() orelse return error.SkipZigTest;
     var report: std.Io.Writer.Allocating = .init(gpa);
     defer report.deinit();
     const w = &report.writer;
@@ -73,20 +69,23 @@ test "frame bench: the window's frames on the software surface" {
     try dir.writeFile(testing.io, .{ .sub_path = out_dir ++ "/frame-bench.txt", .data = report.written() });
 }
 
+/// The frames a scene draws when the bench runs (`RIPTIDE_BENCH`), else null.
+pub fn frameCount() !?usize {
+    const gpa = testing.allocator;
+    if (!try testing.environ.containsUnempty(gpa, "RIPTIDE_BENCH")) return null;
+    const s = testing.environ.getAlloc(gpa, "RIPTIDE_BENCH_FRAMES") catch return default_frames;
+    defer gpa.free(s);
+    return std.fmt.parseInt(usize, s, 10) catch default_frames;
+}
+
 fn run(w: *std.Io.Writer, scene: Scene, frames: usize) !void {
     const gpa = testing.allocator;
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
-    f.h.size = size;
-    f.frame.io = testing.io;
-    const icon_font = try icons.open(&f.cache);
-    f.frame.fonts.icons = icon_font;
-    f.h.icon_info = icons.info(icon_font);
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try setUp(&f, scene, &tmp.sub_path);
-    for (0..warm_frames) |_| try f.step();
+    try open(&f, scene, &tmp.sub_path);
 
     var surface: rgl.Surface = try .init(gpa, @intFromFloat(size.x), @intFromFloat(size.y), .{ .sw = .{} });
     defer surface.deinit(gpa);
@@ -179,6 +178,18 @@ fn runDamaged(w: *std.Io.Writer, f: *Fixture, scene: Scene, frames: usize, t: []
     try testing.expectEqualSlices(rgl.color.RGBA, full.impl.sw.target.data, surface.impl.sw.target.data);
 }
 
+/// Sizes `f`, a fixture made, gives it the icons, opens `scene` (`dir` a
+/// folder for a project) and lets it settle.
+pub fn open(f: *Fixture, scene: Scene, dir: []const u8) !void {
+    f.h.size = size;
+    f.frame.io = testing.io;
+    const icon_font = try icons.open(&f.cache);
+    f.frame.fonts.icons = icon_font;
+    f.h.icon_info = icons.info(icon_font);
+    try setUp(f, scene, dir);
+    for (0..warm_frames) |_| try f.step();
+}
+
 /// Opens what `scene` shows; `dir` is a folder for a project.
 fn setUp(f: *Fixture, scene: Scene, dir: []const u8) !void {
     const gpa = testing.allocator;
@@ -216,7 +227,7 @@ fn setUp(f: *Fixture, scene: Scene, dir: []const u8) !void {
 }
 
 /// The instances and the blur passes of `bucket`.
-fn count(bucket: *const rgl.drawlist.Bucket) struct { usize, usize } {
+pub fn count(bucket: *const rgl.drawlist.Bucket) struct { usize, usize } {
     var instances: usize = 0;
     var blurs: usize = 0;
     for (bucket.passes.items.items) |pass| switch (pass) {
@@ -229,15 +240,15 @@ fn count(bucket: *const rgl.drawlist.Bucket) struct { usize, usize } {
     return .{ instances, blurs };
 }
 
-fn now() u64 {
+pub fn now() u64 {
     return @intCast(std.Io.Clock.awake.now(testing.io).nanoseconds);
 }
 
 /// The middle of `sorted`.
-fn median(sorted: []const u64) u64 {
+pub fn median(sorted: []const u64) u64 {
     return sorted[sorted.len / 2];
 }
 
-fn ms(ns: u64) f64 {
+pub fn ms(ns: u64) f64 {
     return @as(f64, @floatFromInt(ns)) / 1e6;
 }
