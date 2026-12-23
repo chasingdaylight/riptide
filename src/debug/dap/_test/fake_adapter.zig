@@ -8,7 +8,8 @@
 //! struct of two), registers (`rip`) and globals, said to be expensive; it
 //! evaluates `x` and `x + 1`. A step goes a line on. A program named
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
-//! adapter ends as it is launched. It says an event no client knows when
+//! adapter ends as it is launched; with `--stuck` it does not answer
+//! `terminate` and `disconnect`. It says an event no client knows when
 //! it starts, and a module.
 
 const std = @import("std");
@@ -32,6 +33,7 @@ const Fake = struct {
     bp_line: u64 = 0,
     bp_id: i64 = 0,
     next_bp: i64 = 100,
+    stuck: bool = false,
 
     fn send(self: *Fake, body: []u8) !void {
         defer self.gpa.free(body);
@@ -87,6 +89,9 @@ const Fake = struct {
                 return true;
             }
             for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--crash")) return false;
+            for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--stuck")) {
+                self.stuck = true;
+            };
             self.program = try self.gpa.dupe(u8, program);
             const dir = std.Io.Dir.path.dirname(program) orelse ".";
             if (self.file.len == 0) self.file = try std.Io.Dir.path.join(self.gpa, &.{ dir, "main.c" });
@@ -166,7 +171,7 @@ const Fake = struct {
         } else if (eq(cmd, "pause")) {
             try self.respond(r.seq, cmd, null);
             try self.stop("pause");
-        } else if (eq(cmd, "terminate")) {
+        } else if (self.stuck and (eq(cmd, "terminate") or eq(cmd, "disconnect"))) {} else if (eq(cmd, "terminate")) {
             try self.respond(r.seq, cmd, null);
             try self.event("terminated", null);
         } else if (eq(cmd, "disconnect")) {

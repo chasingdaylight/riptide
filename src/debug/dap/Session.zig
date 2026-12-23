@@ -299,9 +299,11 @@ pub fn pause(self: *Session) Allocator.Error!void {
 }
 
 /// Ends the debuggee: `terminate` where the adapter has it, else
-/// `disconnect`, which ends it.
+/// `disconnect`, which ends it; asked again while it ends, the adapter's
+/// process is ended, as it may not answer.
 pub fn kill(self: *Session) Allocator.Error!void {
-    if (self.state == .ending or self.state == .ended) return;
+    if (self.state == .ended) return;
+    if (self.state == .ending) return self.adapter.process.stop();
     if (self.caps.terminate and self.begun) {
         self.state = .ending;
         return self.ask(.end, try self.adapter.client.terminate(self.gpa));

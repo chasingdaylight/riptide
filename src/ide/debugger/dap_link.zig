@@ -46,10 +46,10 @@ fn setting(fr: *const Frame) []const u8 {
     return std.mem.trim(u8, p.settings.debug_adapter, " \t");
 }
 
-/// Whether the debugger goes through an adapter: one is set, or a session
-/// of one goes on.
+/// Whether the debugger goes through an adapter: a session of one goes on,
+/// or one is set and the engine debugs nothing.
 pub fn inUse(fr: *const Frame) bool {
-    return fr.debugger.dap.session != null or setting(fr).len != 0;
+    return fr.debugger.dap.session != null or (setting(fr).len != 0 and !fr.debugger.active());
 }
 
 /// The session's events since the last call, in `arena`, kept as the
@@ -98,7 +98,8 @@ fn run(fr: *Frame, arena: Allocator, cmd: Debugger.Cmd) Allocator.Error!void {
     const d = &fr.debugger;
     switch (cmd) {
         .launch_and_run, .launch_and_step_into => try launch(fr, arena, cmd == .launch_and_step_into),
-        .kill_all => if (live(d)) |s| try s.kill(),
+        // again while it ends: the adapter itself is ended
+        .kill_all => if (d.dap.session) |s| try s.kill(),
         .run => if (live(d)) |s| try s.continueRun() else try launch(fr, arena, false),
         .@"continue" => if (live(d)) |s| try s.continueRun(),
         .restart => if (live(d)) |s| {

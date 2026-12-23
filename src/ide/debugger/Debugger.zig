@@ -165,9 +165,10 @@ pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
     try self.cmds.append(self.gpa, cmd);
 }
 
-/// Whether a debuggee is there: started and not yet ended.
+/// Whether a debuggee is there, started and not yet ended, or a debug
+/// adapter.
 pub fn active(self: *const Debugger) bool {
-    return self.processes != 0 or self.running;
+    return self.processes != 0 or self.running or self.dap.session != null;
 }
 
 /// The targets `launch_and_run` starts: those enabled, or with none enabled
@@ -394,8 +395,10 @@ pub fn selectThread(self: *Debugger, thread: dbg_engine.Handle, process: dbg_eng
 /// `freeze_entity` and `thaw_entity` on a thread: a run going on is
 /// halted for it and run again.
 pub fn freeze(self: *Debugger, thread: dbg_engine.Handle, frozen: bool) Allocator.Error!void {
-    // not through a debug adapter
-    if (self.dap.session != null) return;
+    if (self.dap.session != null) {
+        self.user_error = "Threads are not frozen through a debug adapter";
+        return;
+    }
     try self.msgs.append(self.gpa, .{ .kind = if (frozen) .freeze_thread else .thaw_thread, .entity = thread, .msg_id = self.newId() });
     if (self.running) try self.push(.soft_halt_refresh);
 }

@@ -41,7 +41,11 @@ const Run = struct {
 
     /// Polls until `cond` holds, for five seconds at most.
     fn until(self: *Run, comptime cond: fn (*Run) bool) !void {
-        for (0..500) |_| {
+        return self.untilFor(cond, 500);
+    }
+
+    fn untilFor(self: *Run, comptime cond: fn (*Run) bool, polls: usize) !void {
+        for (0..polls) |_| {
             for (try self.session.poll(self.arena.allocator())) |ev| try self.events.append(self.arena.allocator(), ev);
             if (cond(self)) return;
             try testing.io.sleep(.fromMilliseconds(10), .awake);
@@ -191,4 +195,17 @@ test "dap session: an adapter that cannot be started is said" {
     try r.until(ended);
     const err = r.last(.@"error") orelse return error.TestUnexpectedResult;
     try testing.expect(std.mem.startsWith(u8, err.string, "The debug adapter could not be started"));
+}
+
+test "dap session: an adapter that does not answer the kill is ended by the second" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{"--stuck"}, true);
+    defer r.deinit();
+    try r.until(framesReady);
+    try r.session.kill();
+    try testing.expectError(error.TestTimedOut, r.untilFor(ended, 20));
+    try r.session.kill();
+    try r.until(ended);
+    try testing.expect(r.last(.end_proc) != null);
+    try testing.expect(r.last(.@"error") == null);
 }
