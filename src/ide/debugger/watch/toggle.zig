@@ -20,6 +20,13 @@ pub fn atCursor(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.
     try toggle(fr, arena, f.text);
 }
 
+/// Toggles the expression the mouse is on in a text, as the reference's
+/// `toggle_watch_expr_at_mouse`.
+pub fn atMouse(fr: *Frame, arena: Allocator) Allocator.Error!void {
+    const expr = fr.debugger.tables.hover.atMouse() orelse return fr.setStatus("No expression at the mouse");
+    try toggle(fr, arena, try arena.dupe(u8, expr));
+}
+
 /// Takes `expr` out of the project's watches if it is one, else adds it.
 pub fn toggle(fr: *Frame, arena: Allocator, expr: []const u8) Allocator.Error!void {
     const io = fr.io orelse return;
