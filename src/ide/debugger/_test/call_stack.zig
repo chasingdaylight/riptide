@@ -1,7 +1,6 @@
 //! Tests: the Call Stack and Registers tables from a made-up stop, a frame
 //! taken with Return selecting it, marking it, going to its line and
 //! showing its registers (#251).
-// cspell:ignore vaddr
 
 const std = @import("std");
 const frame_test = @import("../../_test/frame.zig");

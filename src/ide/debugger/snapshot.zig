@@ -5,7 +5,6 @@
 //! `RD_EvalSpaceKind_MetaCfg`, `rd_eval_space_from_ctrl_entity` and
 //! `rd_eval_space_from_cfg` of `src/raddbg/raddbg_core.c`, commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools).
-// cspell:ignore vaddr cfgs irext
 
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");

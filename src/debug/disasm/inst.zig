@@ -4,7 +4,6 @@
 //! syntaxes), `disasm/disasm.c` (`dasm_inst_from_code`) and
 //! `x64/disasm/x64_disasm.c` (`x64_dasm_inst_from_code`) at d33d0a49
 //! (MIT; Epic Games Tools), over Zydis (#230).
-// cspell:ignore vaddr dasm zreg JIMM REPE REPZ REPNZ REPNE JCXZ JECXZ JKNZD JKZD JNBE JNLE JRCXZ LOOPE LOOPNE
 
 const std = @import("std");
 const rstd = @import("rstd");

@@ -10,7 +10,6 @@
 //! (c) Epic Games Tools; without the reference's drag and drop, multiple
 //! cursors, locks and sliders. A view's row (a bitmap, a color) is one
 //! item several rows high, which the view draws in.
-// cspell:ignore vnum
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

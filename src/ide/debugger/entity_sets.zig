@@ -7,7 +7,6 @@
 //! and "Schema Type Hooks", for entities), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The
 //! entities are those of the frame's snapshot (`snapshot.zig`).
-// cspell:ignore irext irtree evals vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

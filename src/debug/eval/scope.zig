@@ -6,7 +6,6 @@
 //! (the register name tables of `d_init`) at d33d0a49 (MIT; Epic Games
 //! Tools), without what reaches into the engine: the caller describes the
 //! thread and gives the hooks that read its spaces.
-// cspell:ignore voff vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

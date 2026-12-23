@@ -2,7 +2,6 @@
 //! for them (`debuggee.c`, `debuggee.zig`), each started without a window
 //! in a job that a watchdog ends after `deadline_ms` and that ends it when
 //! closed, and the engine that debugs them.
-// cspell:ignore vaddr voff dbgi rdis
 
 const std = @import("std");
 const rstd = @import("rstd");

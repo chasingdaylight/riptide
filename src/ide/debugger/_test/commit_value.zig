@@ -1,6 +1,5 @@
 //! Tests: a value cell's text written where its evaluation is, in a
 //! made-up process's memory (#351).
-// cspell:ignore irtree
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

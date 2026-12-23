@@ -2,7 +2,6 @@
 //! module's RDI, and their cache. Ported from the RAD Debugger's
 //! `eval/eval_core.c` ("Debug-Info-Driven Map Building Functions",
 //! "locals/members maps") at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore voff dbgi
 
 const std = @import("std");
 const rstd = @import("rstd");

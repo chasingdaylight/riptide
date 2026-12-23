@@ -1,6 +1,5 @@
 //! Registers, memory, call stacks and thread-local storage of a debuggee
 //! stopped three calls deep (`debuggee.c`, `debuggee.zig`).
-// cspell:ignore vaddr voff toff
 
 const std = @import("std");
 const rstd = @import("rstd");

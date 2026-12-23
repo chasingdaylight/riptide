@@ -8,7 +8,6 @@
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools,
 //! for the rows RIPTIDE's collections make: the reference's command rows
 //! and buttons and table lenses are not here.
-// cspell:ignore irtree cfgs
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

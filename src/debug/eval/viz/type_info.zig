@@ -3,7 +3,6 @@
 //! `eval_visualization/eval_visualization_core.c` ("Type Info Helpers",
 //! `ev_expand_rule_from_type_key` and `ev_eval_is_expandable`) at
 //! d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irtree
 
 const std = @import("std");
 const core = @import("../core.zig");

@@ -5,7 +5,6 @@
 //! for the local demon only: no servers, no spoofs and no ASan special
 //! case. A first-chance exception goes back to the program unless its
 //! code's filter is on (`exception_codes.zig`).
-// cspell:ignore vaddr pdatas voff dbgi ctrls
 
 const std = @import("std");
 const rstd = @import("rstd");

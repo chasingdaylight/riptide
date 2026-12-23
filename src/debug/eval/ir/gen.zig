@@ -5,7 +5,6 @@
 //! Debugger's `eval/eval_ir.c` (`e_push_irtree_and_type_from_expr`,
 //! `eval/eval_ir.h`'s identifier resolution rules) at d33d0a49 (MIT; Epic
 //! Games Tools).
-// cspell:ignore irext irtree oplist ptee vaddr voff grtr symbolof udts unpoison unpoisoned
 
 const std = @import("std");
 const rstd = @import("rstd");

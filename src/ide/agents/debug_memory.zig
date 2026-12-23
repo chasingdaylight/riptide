@@ -1,7 +1,6 @@
 //! The debugger's tools that read the stopped program's memory (#462):
 //! bytes as hexadecimal lines, and instructions with their source lines,
 //! read from the engine's caches without waiting.
-// cspell:ignore vaddr voff
 const std = @import("std");
 const rstd = @import("rstd");
 const debug = @import("../../debug/__root__.zig");
@@ -30,7 +29,7 @@ const not_stopped = "Nothing is stopped.";
 
 /// The address `expr` evaluates to in the selected frame; null where it
 /// does not.
-fn addressOf(fr: *Frame, expr: []const u8) Allocator.Error!?u64 {
+pub fn addressOf(fr: *Frame, expr: []const u8) Allocator.Error!?u64 {
     const in = debug_tools.inputAt(fr, null) orelse return null;
     const ev = &fr.debugger.tables.agent;
     try ev.begin(in);

@@ -1,7 +1,6 @@
 //! Type kinds: from RDI's, their type groups, and their classes. Ported
 //! from the RAD Debugger's `eval/eval_types.c` ("Type Kind Enum
 //! Functions") at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore lref rref
 
 const rstd = @import("rstd");
 const core = @import("../core.zig");

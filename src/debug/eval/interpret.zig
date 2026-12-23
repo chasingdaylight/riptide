@@ -2,7 +2,6 @@
 //! spaces through the context, and the selection of its context. Ported
 //! from the RAD Debugger's `eval/eval_interpret.c` (`e_interpret`,
 //! `e_select_interpret_ctx`) at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore svals voff grtr nval oplist
 
 const std = @import("std");
 const rstd = @import("rstd");

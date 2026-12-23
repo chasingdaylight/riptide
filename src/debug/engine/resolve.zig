@@ -7,7 +7,6 @@
 //! procedure's name; conditions are not evaluated, so a breakpoint with
 //! one always stops, as the reference's does when its condition fails to
 //! evaluate.
-// cspell:ignore vaddr voff voffs dbgi
 
 const std = @import("std");
 const rstd = @import("rstd");

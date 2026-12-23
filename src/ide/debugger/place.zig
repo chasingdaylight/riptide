@@ -5,7 +5,6 @@
 //! `src/dbg_engine/dbg_engine_user.c`, as `rd_code_view_build` asks for a
 //! thread's line, `src/raddbg/raddbg_views.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
-// cspell:ignore vaddr voff dbgi
 
 const std = @import("std");
 const rstd = @import("rstd");

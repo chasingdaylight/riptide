@@ -8,7 +8,6 @@
 //! servers come from `_NT_SYMBOL_PATH` there and from a setting here, with
 //! folders among them; a fetch runs on the debug-info cache's worker that
 //! needs the file, rather than on an HTTP layer's threads.
-// cspell:ignore msdl smsv
 
 const std = @import("std");
 const rstd = @import("rstd");

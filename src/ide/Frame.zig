@@ -157,6 +157,8 @@ git_blames: git_blame.Blames,
 terminals: terminal.Terminals,
 /// RIPTIDE's MCP server, for the agents of the terminal tabs.
 mcp: agents.Mcp,
+/// The files as they were when the first agent's tab started (#458).
+agent_changes: agents.Changes,
 /// The package index cached, the packages installed, and the job on them.
 packages: packages_mod.Packages,
 /// The panel that last showed a text or designer tab with the focus, by ID.
@@ -272,6 +274,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
         .mcp = .{ .gpa = gpa },
+        .agent_changes = .init(gpa),
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -280,6 +283,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     if (user) |text| try self.projects.readRecent(text);
     if (user) |text| try self.packages.read(text);
     if (user) |text| try self.terminals.profiles.read(text);
+    if (user) |text| try self.mcp.readUser(text);
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -316,6 +320,7 @@ pub fn deinit(self: *Frame) void {
     self.terminals.deinit();
     // after the agents' tabs
     self.mcp.deinit();
+    self.agent_changes.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
@@ -730,8 +735,8 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
 }
 
 /// The user file's config text: the layout, the key bindings, the theme,
-/// the fonts, the symbol settings, the recent projects, the package index
-/// and the terminal's settings.
+/// the fonts, the symbol settings, the recent projects, the package index,
+/// the terminal's settings, the agents' and the renderer.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -749,9 +754,11 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(package_index);
     const terminal_settings = try self.terminals.profiles.write(gpa);
     defer gpa.free(terminal_settings);
+    const agent_settings = try self.mcp.writeUser(gpa);
+    defer gpa.free(agent_settings);
     const renderer = try renderer_setting.write(gpa, self.renderer);
     defer gpa.free(renderer);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, renderer });
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings, renderer });
 }
 
 /// What the lister and binding buttons read and change.

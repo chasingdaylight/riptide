@@ -1,6 +1,5 @@
 //! The debug-info cache on the C test program's PDB (never run), converted
 //! by the converter `zig build test` builds (`harness.zig`).
-// cspell:ignore rdis voff
 
 const std = @import("std");
 const rstd = @import("rstd");

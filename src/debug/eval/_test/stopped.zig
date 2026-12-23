@@ -1,6 +1,5 @@
 //! What the evaluation tests share: a program stopped in a process the
 //! test makes up, and the checks of an expression's value and type.
-// cspell:ignore voff vaddr irtree
 
 const std = @import("std");
 const rstd = @import("rstd");

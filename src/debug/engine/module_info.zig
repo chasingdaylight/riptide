@@ -4,7 +4,6 @@
 //! ("Module Image Info Cache", `d_module_info_store`, `d_info_from_module`)
 //! at d33d0a49 (MIT; Epic Games Tools); a mutex guards a map rather than
 //! striped slots, and a reader gets a copy.
-// cspell:ignore pdatas voff
 
 const std = @import("std");
 const rstd = @import("rstd");

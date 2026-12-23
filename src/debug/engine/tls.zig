@@ -3,7 +3,6 @@
 //! `dbg_engine/dbg_engine_ctrl.c` (`d_thread_get_module_tls_vaddr`,
 //! `d_tls_vaddr_artifact_create`, `d_cached_tls_vaddr_from_thread_module`)
 //! at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

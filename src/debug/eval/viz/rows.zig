@@ -2,7 +2,6 @@
 //! and whether a row expands or can be edited. Ported from the RAD
 //! Debugger's `eval_visualization/eval_visualization_core.c` ("Row
 //! Building") at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore vnum vidx irtree
 
 const std = @import("std");
 const core = @import("../core.zig");

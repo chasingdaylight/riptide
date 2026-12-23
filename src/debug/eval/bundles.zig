@@ -5,7 +5,6 @@
 //! `eval/eval_core.c` ("Cache Accessing Functions", "Key Extension
 //! Functions", "Eval Info Extraction") and the helper macros of
 //! `eval/eval_core.h` at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irtree oplist ptee wrapf
 
 const std = @import("std");
 const core = @import("core.zig");

@@ -9,7 +9,6 @@
 //! reference reads its configuration tree; here the entries are the
 //! project's, which the evaluator copies, and an entry's ID is its number
 //! from 1. The collections' command rows are not here.
-// cspell:ignore irext irtree cfgs vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

@@ -9,7 +9,6 @@
 //! content hash store, which rstd does not port; here a range's newest
 //! bytes and the ones before are kept by its key while an artifact holds
 //! it, as that store keeps a key's history.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

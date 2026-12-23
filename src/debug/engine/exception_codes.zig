@@ -5,7 +5,6 @@
 //! `D_ExceptionCodeKind` tables (`dbg_engine/generated/dbg_engine.meta.c`,
 //! from `W32_ExceptionCodeKindTable`) at d33d0a49 (MIT; Epic Games Tools),
 //! the Windows codes alone; copied from that generated file, not edited.
-// cspell:ignore datatype
 
 const std = @import("std");
 

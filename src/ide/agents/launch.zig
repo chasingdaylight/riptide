@@ -9,13 +9,14 @@ const Terminals = @import("../terminal/Terminals.zig");
 
 const Allocator = std.mem.Allocator;
 
-// cspell:ignore opencode
-
 /// The tab of the profile `expr`: an agent's with the server's variables.
 pub fn start(fr: *Frame, arena: Allocator, expr: []const u8) Allocator.Error!Terminals.Start {
     const command = fr.terminals.profiles.commandOf(expr);
     const cwd = if (fr.projects.current) |*pr| pr.root else "";
     const agent = fr.terminals.profiles.agentOf(expr) orelse return .{ .command = command, .cwd = cwd };
+    // the files as they are before the first agent's tab of this folder
+    const ch = &fr.agent_changes;
+    if (fr.io) |io| if (cwd.len != 0 and (!ch.started or !std.mem.eql(u8, ch.root, cwd))) try ch.begin(io, cwd);
     if (!try fr.mcp.ensure(fr.io) or fr.mcp.exe.len == 0) return .{ .command = command, .cwd = cwd, .agent = agent };
     const full = switch (agent) {
         .claude => try std.mem.concat(arena, u8, &.{ command, " --mcp-config ", try quoteArg(arena, try claudeConfig(arena, fr.mcp.exe)) }),

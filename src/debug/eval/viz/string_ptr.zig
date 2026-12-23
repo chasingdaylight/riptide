@@ -3,7 +3,6 @@
 //! it points at (`0x1000 -> {1, 2}`). Ported from the RAD Debugger's
 //! `eval_visualization/eval_visualization_core.c` (the pointer case of
 //! `ev_string_iter_next`) at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore ptee voff vaddr irtree
 
 const std = @import("std");
 const rstd = @import("rstd");

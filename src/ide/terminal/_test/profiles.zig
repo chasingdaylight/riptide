@@ -7,8 +7,6 @@ const detect = @import("../detect.zig");
 
 const testing = std.testing;
 
-// cspell:ignore msys opencode
-
 const found = [_]Profiles.Profile{
     .{ .name = "MSYS2 UCRT64", .command = "C:\\msys64\\msys2_shell.cmd -defterm -here -no-start -ucrt64" },
     .{ .name = "Command Prompt", .command = "C:\\Windows\\system32\\cmd.exe" },
