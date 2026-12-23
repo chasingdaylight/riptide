@@ -7,7 +7,8 @@
 //! container and "hover eval focus rules"; `src/raddbg/raddbg_core.c`),
 //! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
 //! Tools; its open animation's squish only, and as wide as its rows need
-//! (`fit.zig`) where the reference's is 70 ems.
+//! (`fit.zig`) where the reference's is 70 ems. An expression that is a
+//! view (`bitmap(...)`, `color(...)`) shows as the view, 70 ems by 40.
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
@@ -17,6 +18,7 @@ const Hover = @import("Hover.zig");
 const fit = @import("fit.zig");
 const table = @import("../watch/table.zig");
 const views = @import("../watch/views.zig");
+const viz_views = @import("../viz_views/__root__.zig");
 
 const core = ui.core;
 const flag = core.box_flag;
@@ -52,6 +54,7 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
         h.changed = false;
         tables.resetView(Hover.tab_id);
         (try h.states.get(table.TabState, Hover.tab_id)).* = .{};
+        h.view_slot = .{};
     }
 
     // its size: its rows, up to a dozen, as wide as they need up to 70 ems,
@@ -61,8 +64,12 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
     const fs = s.top(.font_size);
     const tree = try table.treeOf(c, a, v, opts);
     const rows = @min(max_rows, tree.count);
-    const fitted = try fit.of(c, s, a, v, opts, &tree, @floor(70 * fs));
-    var rect: Bounds = .{ .min = h.spawn, .max = .{ .x = h.spawn.x + fitted.width, .y = h.spawn.y + @as(f32, @floatFromInt(rows)) * @floor(fs * 2.2) } };
+    // a view at the top: the reference's catchall size
+    const rule = try eval.viz.type_info.ruleFromTypeKey(c, &tables.evaluator.rules, e.irtree.type_key);
+    const top_view = viz_views.kindOf(rule.string);
+    const fitted: fit.Fit = if (top_view != null) .{ .width = @floor(70 * fs) } else try fit.of(c, s, a, v, opts, &tree, @floor(70 * fs));
+    const height = if (top_view != null) @floor(40 * fs) else @as(f32, @floatFromInt(rows)) * @floor(fs * 2.2);
+    var rect: Bounds = .{ .min = h.spawn, .max = .{ .x = h.spawn.x + fitted.width, .y = h.spawn.y + height } };
     const inside = ui.widgets.insideWindow(rect, window);
     rect.min.x = inside.min.x;
     rect.max.x = inside.max.x;
@@ -99,6 +106,10 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
         const contents = try s.buildBoxFromString(flag.clip, "###view_contents_container");
         _ = try s.push(.parent, contents);
         defer _ = s.pop(.parent);
+        if (top_view) |kind| {
+            const text = try viz_views.build(s, c, kind, e, rect.size(), &h.view_slot);
+            break :blk table.Outcome{ .committed = if (text) |t| .{ .value = e, .text = t } else null };
+        }
         const focus: core.FocusKind = if (h.focused) .on else .off;
         _ = try s.push(.focus_hot, focus);
         defer _ = s.pop(.focus_hot);

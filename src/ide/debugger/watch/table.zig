@@ -8,7 +8,8 @@
 //! cells") and `rd_cell` (`src/raddbg/raddbg_widgets.c`: the indent and
 //! the expander), commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright
 //! (c) Epic Games Tools; without the reference's drag and drop, multiple
-//! cursors, locks, sliders and visualizer cells.
+//! cursors, locks and sliders. A view's row (a bitmap, a color) is one
+//! item several rows high, which the view draws in.
 // cspell:ignore vnum
 
 const std = @import("std");
@@ -21,6 +22,7 @@ const filter = @import("filter.zig");
 const debug = @import("../../../debug/__root__.zig");
 const snapshot = @import("../snapshot.zig");
 const Evaluator = @import("../Evaluator.zig");
+const viz_views = @import("../viz_views/__root__.zig");
 
 const Allocator = std.mem.Allocator;
 const Handle = debug.engine.Handle;
@@ -45,6 +47,8 @@ pub const TabState = struct {
     buf: [512]u8 = undefined,
     edit: widgets.Edit = .{ .buffer = &.{} },
     filter: filter.State = .{},
+    /// What the rows' views keep.
+    views: viz_views.Slots = .{},
 };
 
 pub const Options = struct {
@@ -92,17 +96,25 @@ fn rootRowKey() viz.Key {
 }
 
 /// The block tree of `query`, its root expanded, and its ranges with the
-/// root's own left out unless the root is explicit.
-pub const Tree = struct { tree: viz.BlockTree, ranges: viz.BlockRangeList, count: u64 };
+/// root's own left out unless the root is explicit; `count` visual rows
+/// and `items` rows, a view's many rows one item.
+pub const Tree = struct { tree: viz.BlockTree, ranges: viz.BlockRangeList, count: u64, items: u64 };
 
 pub fn treeOf(c: *eval.Ctx, a: Allocator, view: *View, opts: Options) core.Error!Tree {
     try view.setExpansion(viz.Key.root(), rootRowKey(), true);
     const root = try eval.bundles.evalFromString(c, opts.query);
     const tree = try eval.viz.blocks.fromEval(c, a, opts.rules, view, opts.filter, root);
     var ranges = try eval.viz.coords.rangeListFromTree(a, a, &tree);
-    if (opts.explicit_root) return .{ .tree = tree, .ranges = ranges, .count = tree.total_row_count };
+    if (opts.explicit_root) return .{ .tree = tree, .ranges = ranges, .count = tree.total_row_count, .items = tree.total_item_count };
     if (ranges.items.len != 0) ranges.items = ranges.items[1..];
-    return .{ .tree = tree, .ranges = ranges, .count = tree.total_row_count -| 1 };
+    return .{ .tree = tree, .ranges = ranges, .count = tree.total_row_count -| 1, .items = tree.total_item_count -| 1 };
+}
+
+/// The scroll list's blocks of rows: a view's rows are one item.
+fn rowBlocks(a: Allocator, ranges: *const viz.BlockRangeList) Allocator.Error![]const widgets.ScrollListRowBlock {
+    const out = try a.alloc(widgets.ScrollListRowBlock, ranges.items.len);
+    for (ranges.items, out) |r, *b| b.* = .{ .row_count = r.range.len(), .item_count = if (r.block.viz_expand_info.single_item) 1 else r.range.len() };
+    return out;
 }
 
 pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!Outcome {
@@ -113,6 +125,7 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     var out: Outcome = .{};
     const t = try treeOf(c, a, view, opts);
     const count: i64 = @intCast(t.count);
+    const items: i64 = @intCast(t.items);
 
     _ = try s.push(.focus_active, .on);
     const focused = s.isFocusActive();
@@ -120,7 +133,7 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
 
     // the cursor, by number, from its key
     var num: i64 = if (st.cursor_key.eql(.zero)) 0 else @intCast(eval.viz.coords.numFromKey(&t.ranges, st.cursor_key));
-    if (num > count) num = 0;
+    if (num > items) num = 0;
     const cursor_row = if (num >= 1) try eval.viz.rows.rowFromNum(c, a, view, &t.ranges, @intCast(num)) else null;
     const cursor_info = if (cursor_row) |*r| try cells.rowInfo(c, a, opts.rules, r) else null;
     if (cursor_info) |ci| st.cursor_cell = std.math.clamp(st.cursor_cell, 0, @as(i64, @intCast(ci.cells.len)) - 1);
@@ -169,9 +182,10 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
         .flags = .{ .nav = !st.editing, .snap = true },
         .dim_px = ctx.rect.size(),
         .row_height_px = row_h,
-        .cursor_range = .{ .{ .max = 8 }, .{ .max = count } },
+        .cursor_range = .{ .{ .max = 8 }, .{ .max = items } },
         .item_range = .{ .max = count },
         .cursor_min_is_empty_selection = .{ false, true },
+        .row_blocks = try rowBlocks(a, &t.ranges),
     };
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
     const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &cursor, null);
@@ -206,6 +220,7 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
 
         if (row_num & 1 == 0) _ = try s.setNextTag("alt");
         _ = try s.setNext(.pref_width, .px(contents_w, 1));
+        _ = try s.setNext(.pref_height, .px(row_h * @as(f32, @floatFromInt(row.visual_size)), 1));
         _ = try s.setNext(.child_layout_axis, .x);
         const row_flags = flag.clickable | (if (row_num & 1 == 0) flag.draw_background else 0);
         const row_box = try s.buildBoxFromPrint(row_flags, "###watch_row_{d}_{x}", .{ ctx.tab.id, row_hash });
@@ -219,8 +234,9 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
             const editing_here = cell_selected and st.editing;
             if (cell_selected) _ = try s.setNextTag("pop");
             _ = try s.setNext(.pref_width, .px(width, 1));
+            if (cell.kind == .view_ui) _ = try s.setNext(.pref_height, .px(row_h * @as(f32, @floatFromInt(row.visual_size)), 1));
             _ = try s.setNext(.child_layout_axis, .x);
-            const cell_flags = flag.clickable | flag.draw_side_left | (if (cell_selected) flag.draw_background else 0);
+            const cell_flags = flag.clickable | flag.draw_side_left | (if (cell_selected) flag.draw_background else 0) | (if (cell.kind == .view_ui) flag.clip else 0);
             const cell_box = try s.buildBoxFromPrint(cell_flags, "###watch_cell_{x}_{d}", .{ row_hash, x });
             _ = try s.push(.parent, cell_box);
             if (cell.flags.indented) {
@@ -234,7 +250,11 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
                     if (sig.pressed()) expanded = !expanded;
                 } else _ = try s.spacer(.px(@floor(fs * 2), 1));
             }
-            if (editing_here) {
+            if (cell.kind == .view_ui) {
+                if (info.view) |kind| if (try viewCell(s, c, st, wr, kind, cell, width, row_h)) |text| {
+                    out.committed = .{ .value = cell.eval, .text = text };
+                };
+            } else if (editing_here) {
                 out.text_input = true;
                 if (try editCell(s, st)) |done| {
                     if (done) out.committed = try commit(a, st, cell);
@@ -269,6 +289,20 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     }
     sl.end(s);
     return out;
+}
+
+/// A view's cell: the whole of its rows, those out of the window clipped
+/// away, drawn by the view; the text it gives the value, if any.
+fn viewCell(s: *core.State, c: *eval.Ctx, st: *TabState, wr: *const viz.WindowedRow, kind: viz_views.Kind, cell: *const cells.Cell, width: f32, row_h: f32) core.Error!?[]const u8 {
+    const total: f32 = @floatFromInt(wr.visual_size_skipped + wr.row.visual_size + wr.visual_size_chopped);
+    _ = try s.setNext(.fixed_y, -@as(f32, @floatFromInt(wr.visual_size_skipped)) * row_h);
+    _ = try s.setNext(.fixed_height, total * row_h);
+    _ = try s.setNext(.pref_width, .px(width, 1));
+    const box = try s.buildBoxFromPrint(flag.clip | flag.clickable | flag.floating_y, "###view_{x}", .{wr.row.key.hash()});
+    _ = try s.push(.parent, box);
+    defer _ = s.pop(.parent);
+    const slot = st.views.get(wr.row.key.hash(), s.build_index);
+    return viz_views.build(s, c, kind, cell.eval, .{ .x = width, .y = total * row_h }, slot);
 }
 
 /// What a cell shows: its text, or a call stack's mark.
