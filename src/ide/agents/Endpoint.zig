@@ -29,6 +29,8 @@ pub const VTable = struct {
 
 ctx: *anyopaque,
 vtable: *const VTable,
+/// The loopback port a socket's endpoint listens on; 0 for a pipe's.
+port: u16 = 0,
 
 pub fn take(self: Endpoint, arena: Allocator, out: *std.ArrayList(Event)) Allocator.Error!void {
     return self.vtable.take(self.ctx, arena, out);
