@@ -76,7 +76,7 @@ pub fn gotChildren(s: *Session, r: Values.Ref, list: []const dap.types.Variable)
     const id = r.id;
     const ids = try s.gpa.alloc(Values.Id, list.len);
     defer s.gpa.free(ids);
-    for (list, ids) |x, *d| d.* = try v.add(.{ .name = x.name, .value = x.value, .type = x.type orelse "", .ref = x.variables, .container = container, .expr = x.evaluate_name orelse "" });
+    for (list, ids) |x, *d| d.* = try v.add(.{ .name = x.name, .value = x.value, .type = x.type orelse "", .ref = x.variables, .container = container, .expr = x.evaluate_name orelse "", .memory = x.memory orelse "" });
     try v.setChildren(id, ids);
     if (v.locals == null) try settle(v);
 }
@@ -89,6 +89,7 @@ pub fn gotWatch(s: *Session, r: Values.Ref, e: dap.types.Evaluated) Allocator.Er
     entry.value = try a.dupe(u8, e.result);
     entry.type = try a.dupe(u8, e.type orelse "");
     entry.ref = e.variables;
+    entry.memory = try a.dupe(u8, e.memory orelse "");
     entry.pending = false;
 }
 

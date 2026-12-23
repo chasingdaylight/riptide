@@ -36,6 +36,8 @@ fn answered(s: *Session, p: Session.Purpose, result: Client.Result) Allocator.Er
             if (result == .capabilities) s.caps = result.capabilities;
             s.values.set_variable = s.caps.set_variable;
             s.values.set_expression = s.caps.set_expression;
+            s.memory.can_read = s.caps.read_memory;
+            s.memory.can_write = s.caps.write_memory;
             try s.ask(.launch, try s.adapter.client.launch(s.gpa, s.arguments));
         },
         .launch => {
@@ -49,7 +51,16 @@ fn answered(s: *Session, p: Session.Purpose, result: Client.Result) Allocator.Er
         .set_breakpoints => |numbers| if (result == .breakpoints) try s.bps.answered(numbers, result.breakpoints),
         .run, .pause, .goto, .end => {},
         // what else it changed is not said, so all of the frame is asked again
-        .set => if (s.state == .stopped and s.frames_done) try askFrame(s),
+        .set => {
+            s.memory.invalidate();
+            if (s.state == .stopped and s.frames_done) try askFrame(s);
+        },
+        .read_memory => |r| if (result == .memory) try s.memory.answered(r, result.memory.data),
+        // the values may be of what was written
+        .write_memory => {
+            s.memory.invalidate();
+            if (s.state == .stopped and s.frames_done) try askFrame(s);
+        },
         .goto_targets => |line| if (result == .goto_targets) try gotTargets(s, line, result.goto_targets),
         .threads => if (result == .threads) try gotThreads(s, result.threads),
         .stack => |thread| if (result == .stack) try gotStack(s, thread, result.stack.frames),
@@ -80,6 +91,8 @@ fn failed(s: *Session, arena: Allocator, p: Session.Purpose, message: []const u8
             }
         },
         .pause, .set_breakpoints, .set, .goto_targets, .goto => try s.say(.{ .kind = .@"error", .string = message }),
+        .read_memory => |r| try s.memory.answered(r, &.{}),
+        .write_memory => try s.say(.{ .kind = .@"error", .string = message }),
         .end => {},
         .threads => try gotThreads(s, &.{}),
         .stack => |thread| try gotStack(s, thread, &.{}),
@@ -161,7 +174,8 @@ pub fn stoppedEvent(s: *const Session) engine.Event {
         .entry => .entry_point,
         .pause => .interrupted_by_halt,
         .exception => .interrupted_by_exception,
-        .step, .goto, .other => .null,
+        .step => .finished,
+        .goto, .other => .null,
     };
     if (ev.cause == .user_breakpoint) {
         for (st.hit_breakpoints) |id| if (s.bps.numberOf(id)) |n| {
@@ -192,6 +206,8 @@ fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
     s.frames_done = false;
     s.selected = 0;
     s.values.reset();
+    s.memory.invalidate();
+    s.stops += 1;
     s.thread = st.thread;
     try s.ask(.threads, try s.adapter.client.threads(s.gpa));
     if (st.thread) |t| {

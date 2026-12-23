@@ -318,9 +318,10 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     return out;
 }
 
-/// Whether `space` is a process's memory or a thread's registers.
+/// Whether `space` is a process's memory or a thread's registers, or a debug
+/// adapter's value.
 fn inDebuggee(space: eval.core.Space) bool {
-    return space.kind == Evaluator.space_kind.memory or space.kind == Evaluator.space_kind.registers;
+    return space.kind == Evaluator.space_kind.memory or space.kind == Evaluator.space_kind.registers or space.kind == Evaluator.space_kind.meta_dap;
 }
 
 /// A view's cell: the whole of its rows, those out of the window clipped

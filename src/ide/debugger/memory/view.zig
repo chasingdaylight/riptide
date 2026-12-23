@@ -107,7 +107,7 @@ pub fn columnsOf(set: settings.Settings, width: f32, d: bars.Dims) u64 {
 
 pub fn build(ctx: Context) core.Error!void {
     const fr = watch_views.frameOf(ctx) orelse return;
-    if (try watch_views.notByAdapter(ctx, fr)) return;
+    if (try watch_views.noMemory(ctx, fr)) return;
     if (try watch_views.notStopped(ctx, fr)) return;
     const s = ctx.ui;
     const a = s.buildArena();
@@ -258,6 +258,7 @@ pub fn build(ctx: Context) core.Error!void {
     var info: eval.core.SpaceRangeInfo = .{ .byte_bad_flags = bad, .byte_changed_flags = changed };
     if (!c.spaceRead(space, memory, &info, viz)) @memset(bad, std.math.maxInt(u64));
     var marks = try marksOf(fr, c, a, viz, space, bad);
+    watch_views.askWanted(fr, s);
 
     _ = try s.setNext(.pref_width, .pct(1, 0));
     _ = try s.setNext(.pref_height, .childrenSum(1));
@@ -358,6 +359,11 @@ fn marksOf(fr: *Frame, c: *eval.Ctx, a: Allocator, viz: Range, space: eval.core.
     var marks = try annotations.Marks.init(a, viz);
     const dbg = &fr.debugger;
     const stopped = dbg.stopped orelse return marks;
+    // the stack and the debug info are the engine's
+    if (dbg.dap.session != null) {
+        try annotations.addUnmapped(&marks, a, bad);
+        return marks;
+    }
     try annotations.addStack(&marks, a, .{ .name = try threadName(fr, a, stopped.thread), .base = stackBase(fr, stopped.thread), .rows = dbg.stack.rows });
     try annotations.addProcedures(&marks, a, c);
     var vars: std.ArrayList(u32) = .empty;

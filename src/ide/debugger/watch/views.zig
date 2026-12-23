@@ -70,6 +70,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (dbg.dap.session) |s| {
         in.entity_engine = null;
         in.dap = &s.values;
+        in.dap_memory = &s.memory;
     }
     const st = dbg.stopped orelse return in;
     const row = dbg.stack.selectedRow() orelse return in;
@@ -116,10 +117,11 @@ fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
     return out;
 }
 
-/// The next frame asks a debug adapter for the values the rows want.
+/// The next frame asks a debug adapter for the values and the memory the
+/// views want.
 pub fn askWanted(fr: *Frame, s: *core.State) void {
     const ds = fr.debugger.dap.session orelse return;
-    if (ds.values.wanted.items.len != 0) s.is_animating = true;
+    if (ds.values.wanted.items.len != 0 or ds.memory.waiting()) s.is_animating = true;
 }
 
 /// What a table's rows did, done: to the debugger's own entries, and a
@@ -213,6 +215,14 @@ fn changeEntry(fr: *Frame, ref: snapshot.CfgRef, on: ?bool) core.Error!void {
 pub fn notByAdapter(ctx: Context, fr: *Frame) core.Error!bool {
     if (fr.debugger.dap.session == null) return false;
     try text_view.message(ctx, "Not available with a debug adapter.");
+    return true;
+}
+
+/// `notByAdapter`, of a view of memory: where the adapter reads none.
+pub fn noMemory(ctx: Context, fr: *Frame) core.Error!bool {
+    const ds = fr.debugger.dap.session orelse return false;
+    if (ds.state == .starting or ds.caps.read_memory) return false;
+    try text_view.message(ctx, "The debug adapter does not read memory.");
     return true;
 }
 

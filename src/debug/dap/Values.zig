@@ -6,6 +6,7 @@
 //! the session asks the adapter for.
 
 const std = @import("std");
+const dap = @import("rstd").dap;
 
 const Allocator = std.mem.Allocator;
 
@@ -24,12 +25,23 @@ pub const Entry = struct {
     container: i64 = 0,
     /// An expression the adapter takes for it; empty for none.
     expr: []const u8 = "",
+    /// Where it is in memory, as the adapter writes it; empty for not said.
+    memory: []const u8 = "",
     /// Its children once had.
     children: ?[]const Id = null,
     /// `value` says why it has none.
     failed: bool = false,
     /// It waits for the adapter.
     pending: bool = false,
+
+    /// Where its bytes are: where the adapter says it is in memory, else
+    /// the address its value begins with.
+    pub fn address(self: *const Entry) ?u64 {
+        if (dap.types.address(self.memory)) |v| return v;
+        const end = std.mem.findAny(u8, self.value, " \t") orelse self.value.len;
+        const text = self.value[0..end];
+        return if (std.ascii.startsWithIgnoreCase(text, "0x")) dap.types.address(text) else null;
+    }
 };
 
 pub const Watch = struct { text: []const u8, id: Id };
@@ -85,6 +97,7 @@ pub fn add(self: *Values, e: Entry) Allocator.Error!Id {
     copy.value = try a.dupe(u8, e.value);
     copy.type = try a.dupe(u8, e.type);
     copy.expr = try a.dupe(u8, e.expr);
+    copy.memory = try a.dupe(u8, e.memory);
     const id: Id = @intCast(self.entries.items.len);
     try self.entries.append(a, copy);
     return id;

@@ -8,7 +8,8 @@
 //! of `main` and one of `start`; scopes of locals (`x` = 3, and `p`, a
 //! struct of two), registers (`rip`) and globals, said to be expensive; it
 //! evaluates `x` and `x + 1`, and sets `x` to a number. A step goes a
-//! line on, and a jump to a line up to 20. A program named
+//! line on, and a jump to a line up to 20. Its memory is one page, at
+//! 0x140001000, whose code is a few instructions at 0x140001010. A program named
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
 //! adapter ends as it is launched; with `--stuck` it does not answer
 //! `terminate` and `disconnect`. It writes `launch`'s
@@ -32,6 +33,12 @@ const Fake = struct {
     line: u64 = 10,
     stop_on_entry: bool = false,
     x: i64 = 3,
+    page: [4096]u8 = blk: {
+        var p: [4096]u8 = @splat(0xcc);
+        // push rbp; mov rbp, rsp; mov eax, 3; pop rbp; ret
+        @memcpy(p[0x10..0x1b], &[_]u8{ 0x55, 0x48, 0x89, 0xe5, 0xb8, 3, 0, 0, 0, 0x5d, 0xc3 });
+        break :blk p;
+    },
     /// The breakpoints of `file`, and the one at an address, if any.
     bps: std.ArrayList(Bp) = .empty,
     at_address: ?i64 = null,
@@ -41,6 +48,16 @@ const Fake = struct {
     stuck: bool = false,
 
     const Bp = struct { id: i64, verified: bool = true, line: u64 };
+
+    const page_at = 0x140001000;
+
+    /// The part of the page from the address asked for; null outside it.
+    fn memoryAt(self: *Fake, args: ?Value) ?[]u8 {
+        const v = types.address(types.optString(args, "memoryReference") orelse "") orelse return null;
+        const at: i64 = @as(i64, @intCast(v)) + (types.optInt(args, "offset") orelse 0);
+        if (at < page_at or at >= page_at + self.page.len) return null;
+        return self.page[@intCast(at - page_at)..];
+    }
 
     fn newBp(self: *Fake) i64 {
         defer self.next_bp += 1;
@@ -110,7 +127,7 @@ const Fake = struct {
         const args = r.arguments;
         const cmd = r.command;
         if (eq(cmd, "initialize")) {
-            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsEvaluateForHovers = true });
+            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsEvaluateForHovers = true, .supportsReadMemoryRequest = true, .supportsWriteMemoryRequest = true });
             try self.event("progressStart", .{ .progressId = "p", .title = "Loading" });
             try self.event("initialized", null);
         } else if (eq(cmd, "launch")) {
@@ -152,6 +169,25 @@ const Fake = struct {
             self.at_address = if (n != 0) self.newBp() else null;
             const got: []const Bp = if (self.at_address) |id| &.{.{ .id = id, .line = 18 }} else &.{};
             try self.respond(r.seq, cmd, .{ .breakpoints = got });
+        } else if (eq(cmd, "readMemory")) {
+            const count: usize = @intCast(types.optInt(args, "count") orelse 0);
+            const all = self.memoryAt(args) orelse &.{};
+            const part = all[0..@min(all.len, count)];
+            const enc = std.base64.standard.Encoder;
+            const text = enc.encode(try arena.alloc(u8, enc.calcSize(part.len)), part);
+            try self.respond(r.seq, cmd, .{ .address = types.optString(args, "memoryReference") orelse "", .unreadableBytes = count - part.len, .data = text });
+        } else if (eq(cmd, "writeMemory")) {
+            const text = types.optString(args, "data") orelse "";
+            const dec = std.base64.standard.Decoder;
+            const data = try arena.alloc(u8, try dec.calcSizeForSlice(text));
+            try dec.decode(data, text);
+            const to: []u8 = self.memoryAt(args) orelse &.{};
+            if (to.len < data.len) {
+                try self.fail(r.seq, cmd, "There is no memory there.");
+                return true;
+            }
+            @memcpy(to[0..data.len], data);
+            try self.respond(r.seq, cmd, .{ .bytesWritten = data.len });
         } else if (eq(cmd, "gotoTargets")) {
             const line = types.optInt(args, "line") orelse 0;
             const T = struct { id: i64, label: []const u8, line: i64 };

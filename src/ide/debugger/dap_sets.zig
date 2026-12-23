@@ -155,7 +155,7 @@ fn watchesRange(c: *eval.Ctx, a: Allocator, user_data: ?*anyopaque, e: core.Eval
         if (idx >= accel.names.len) continue;
         const name = accel.names[@intCast(idx)];
         // until the adapter is asked, what the scope makes of it
-        const id = v.watch(name) orelse {
+        const id = v.watch(name) orelse v.hover(name) orelse {
             o.* = try eval.bundles.evalFromString(c, name);
             continue;
         };

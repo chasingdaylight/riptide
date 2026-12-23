@@ -109,8 +109,9 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .set_next_statement => (!adapter or dap_link.can(fr, "goto_targets")) and d.stopped != null and !d.running and inTextTab(fr),
         .run_to_line, .toggle_breakpoint, .toggle_watch_expr_at_cursor => inTextTab(fr),
         .toggle_watch_expr_at_mouse => true,
-        .goto_address => !adapter and addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
-        .go_to_memory, .download_debug_info => !adapter and d.stopped != null and !d.running,
+        .goto_address => (!adapter or dap_link.can(fr, "read_memory")) and addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
+        .go_to_memory => (!adapter or dap_link.can(fr, "read_memory")) and d.stopped != null and !d.running,
+        .download_debug_info => !adapter and d.stopped != null and !d.running,
     } };
 }
 

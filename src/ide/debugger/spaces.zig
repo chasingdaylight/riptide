@@ -14,14 +14,39 @@ const core = eval.core;
 const Handle = debug.engine.Handle;
 const memory = debug.engine.memory;
 
+/// The bytes of `process` from `min` to `max` as the engine has them, or
+/// where a debug adapter debugs, as `dap` has them.
+pub fn slice(engine: ?*Engine, dap: ?*debug.dap.Memory, a: Allocator, process: Handle, min: u64, max: u64) Allocator.Error!memory.Slice {
+    if (dap) |m| {
+        if (max <= min or max - min > 256 << 20) return .{};
+        const data = try a.alloc(u8, @intCast(max - min));
+        const bad = try a.alloc(u64, (data.len + 63) / 64);
+        const changed = try a.alloc(u64, bad.len);
+        @memset(bad, 0);
+        @memset(changed, 0);
+        const got = try m.read(min, data, bad, changed);
+        return .{ .data = data, .byte_bad_flags = bad, .byte_changed_flags = changed, .stale = got.stale, .any_byte_bad = got.any_bad, .any_byte_changed = got.any_changed };
+    }
+    const e = engine orelse return .{};
+    return memory.slice(e.ctrl, a, process, min, max, false, 0);
+}
+
+/// The bytes of `s` from the first, up to the first that could not be read.
+pub fn readable(s: memory.Slice) []const u8 {
+    for (0..s.data.len) |i| {
+        if (i / 64 < s.byte_bad_flags.len and s.byte_bad_flags[i / 64] & (@as(u64, 1) << @intCast(i % 64)) != 0) return s.data[0..i];
+    }
+    return s.data;
+}
+
 /// `range` of `process`'s memory into `out`, without waiting. Bytes that
 /// cannot be read fail it unless `info` is there to say which, as the
 /// memory view asks. `stale` is set where a page is not read yet, or is of
 /// an older generation.
-pub fn readMemory(e: *Engine, process: Handle, out: []u8, info: ?*core.SpaceRangeInfo, range: core.Range, stale: *bool) Allocator.Error!bool {
-    var arena_state: std.heap.ArenaAllocator = .init(e.ctrl.gpa);
+pub fn readMemory(gpa: Allocator, e: ?*Engine, dap: ?*debug.dap.Memory, process: Handle, out: []u8, info: ?*core.SpaceRangeInfo, range: core.Range, stale: *bool) Allocator.Error!bool {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
-    const s = try memory.slice(e.ctrl, arena_state.allocator(), process, range.min, range.max, false, 0);
+    const s = try slice(e, dap, arena_state.allocator(), process, range.min, range.max);
     if (s.stale) stale.* = true;
     const n: usize = @intCast(range.len());
     if (s.data.len != n) return false;

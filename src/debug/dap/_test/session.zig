@@ -199,6 +199,57 @@ fn atLine15(r: *Run) bool {
     return framesReady(r) and r.session.frames[0].line == 15;
 }
 
+fn memoryRead(r: *Run) bool {
+    return !r.session.memory.waiting() and !anyPending(r.session);
+}
+
+fn anyPending(s: *Session) bool {
+    var it = s.memory.pages.valueIterator();
+    while (it.next()) |p| if (p.pending or p.gen != s.memory.gen) return true;
+    return false;
+}
+
+test "dap session: memory read by pages, and written" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{}, true);
+    defer r.deinit();
+    const s = r.session;
+    try r.until(framesReady);
+    var out: [4]u8 = undefined;
+    try testing.expect((try s.memory.read(0x140001010, &out, null, null)).stale);
+    try r.until(memoryRead);
+    try testing.expect(!(try s.memory.read(0x140001010, &out, null, null)).any_bad);
+    try testing.expectEqualSlices(u8, &.{ 0x55, 0x48, 0x89, 0xe5 }, &out);
+    // no memory there: said to be bad, not asked for again
+    _ = try s.memory.read(0x10, &out, null, null);
+    try r.until(memoryRead);
+    const none = try s.memory.read(0x10, &out, null, null);
+    try testing.expect(none.any_bad and !none.stale);
+
+    // written: read again, the bytes that changed known
+    try testing.expect(try s.memory.write(0x140001010, &.{0x90}));
+    const gen = s.memory.gen;
+    try r.until(written);
+    try testing.expect(s.memory.gen != gen);
+    _ = try s.memory.read(0x140001010, &out, null, null);
+    try r.until(pageRead);
+    const got = try s.memory.read(0x140001010, &out, null, null);
+    try testing.expect(got.any_changed and out[0] == 0x90);
+    // where there is none, the adapter says so
+    try testing.expect(try s.memory.write(0x10, &.{0x90}));
+    try r.until(failedOnce);
+    try testing.expectEqualStrings("There is no memory there.", (r.last(.@"error") orelse return error.TestUnexpectedResult).string);
+}
+
+fn written(r: *Run) bool {
+    return r.session.memory.gen == 3;
+}
+
+fn pageRead(r: *Run) bool {
+    const p = r.session.memory.pages.get(0x140001) orelse return false;
+    return !p.pending and p.gen == r.session.memory.gen;
+}
+
 test "dap session: a breakpoint at an address, and one for one run" {
     var r: Run = undefined;
     try r.start("prog.exe", &.{}, false);
