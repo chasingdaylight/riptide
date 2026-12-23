@@ -44,6 +44,8 @@ pub const Session = struct {
     cwd: []const u8 = "",
     /// The variables added to its environment; theirs and the list are this session's.
     env: []const Pty.Var = &.{},
+    /// The colors last given the screen, the theme's.
+    colors: ?vt.Screen.Colors = null,
     /// The coding agent it runs (#457); null for a shell.
     agent: ?Profiles.Agent = null,
 
@@ -229,12 +231,32 @@ pub fn lastAgent(self: *const Terminals) ?*Session {
     return self.of(self.agent_tab);
 }
 
-/// Gives the screen of `s`, and its shell, a new size.
+/// Gives the screen of `s`, and its shell, a new size. A new width wraps
+/// the lines again (reflow): the selection and the line at the top of the
+/// view, when it is scrolled up, keep to their text, or the selection goes
+/// if its text left the history.
 pub fn resize(s: *Session, size: Pty.Size) Allocator.Error!void {
-    if (size.columns == s.screen.columns and size.rows == s.screen.rows) return;
-    const before = s.mark();
-    try s.screen.resize(size.columns, size.rows);
-    s.moved(before);
+    const screen = &s.screen;
+    if (size.columns == screen.columns and size.rows == screen.rows) return;
+    var ends: ?[2]vt.Screen.Pin = null;
+    if (s.selection) |sel| {
+        const a = try screen.pin(sel.anchor);
+        errdefer screen.unpin(a);
+        ends = .{ a, try screen.pin(sel.head) };
+    }
+    defer if (ends) |e| for (e) |p| screen.unpin(p);
+    var top: ?vt.Screen.Pin = null;
+    if (s.scroll != 0) top = try screen.pin(.{ .line = screen.history.count -| s.scroll, .column = 0 });
+    defer if (top) |p| screen.unpin(p);
+    try screen.resize(size.columns, size.rows);
+    if (top) |p| s.scroll = if (screen.pinned(p)) |at| screen.history.count -| at.line else screen.history.count;
+    if (ends) |e| {
+        s.selection = null;
+        if (screen.pinned(e[0])) |anchor| if (screen.pinned(e[1])) |head| {
+            s.selection = .{ .anchor = anchor, .head = head };
+        };
+        if (s.selection == null) s.selecting = false;
+    }
     if (s.pty) |p| p.resize(size);
 }
 
@@ -274,7 +296,7 @@ pub fn takeKeys(self: *Terminals, events: *core.EventList, arena: Allocator) All
     const s = self.of(self.keys_tab) orelse return;
     var bytes: std.ArrayList(u8) = .empty;
     var enter = false;
-    try input.take(arena, events, s.screen.modes, s.selection != null, &bytes, &enter);
+    try input.take(arena, events, &s.screen, s.selection != null, &bytes, &enter);
     if (bytes.items.len != 0) s.blink_from_us = self.now_us;
     if (s.running()) try s.send(bytes.items) else if (enter and s.pty != null) try self.restart(s);
 }

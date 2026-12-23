@@ -1,9 +1,12 @@
 //! The window's keys as a terminal's input: while a Terminal tab has the
-//! keyboard, its presses and typed text go to the shell, as xterm sends
-//! them, before they can run commands. Left to the interface: presses with
-//! Ctrl and Shift together and with Alt alone (the palette, the menus),
-//! the paste keys (Ctrl+V, Shift+Insert), Ctrl+C while text is selected
-//! (the copy key, as in Windows Terminal), and releases.
+//! keyboard, its presses, releases and typed text go to the shell, before
+//! they can run commands, as libghostty-vt's key encoder makes them from
+//! the modes the program set (`rstd.vt.keys`: xterm's, modifyOtherKeys,
+//! the Kitty keyboard protocol). Left to the interface: presses with Ctrl
+//! and Shift together and with Alt alone (the palette, the menus), the
+//! paste keys (Ctrl+V, Shift+Insert), and Ctrl+C while text is selected
+//! (the copy key, as in Windows Terminal).
+// cspell:ignore libghostty
 const std = @import("std");
 const vt = @import("rstd").vt;
 const ui = @import("../../ui/__root__.zig");
@@ -13,45 +16,99 @@ const core = ui.core;
 const Key = core.wm.Key;
 const modifier = core.wm.modifier;
 
-/// Eats the events of `events` that go to the shell, appending their bytes
-/// to `out`; `modes` are the screen's, and `selected` whether it has a
-/// selection. `enter` is set by a Return.
-pub fn take(gpa: Allocator, events: *core.EventList, modes: vt.Screen.Modes, selected: bool, out: *std.ArrayList(u8), enter: *bool) Allocator.Error!void {
+/// Eats the events of `events` that go to the shell of `screen`, appending
+/// their bytes to `out`; `selected` is whether it has a selection. `enter`
+/// is set by a Return.
+pub fn take(gpa: Allocator, events: *core.EventList, screen: *vt.Screen, selected: bool, out: *std.ArrayList(u8), enter: *bool) Allocator.Error!void {
     var it = events.next(null);
     while (it) |n| : (it = events.next(n)) {
         const ev = n.v;
         switch (ev.kind) {
             .text => {
-                // Return comes as its press
+                // Return comes as its press; text no key came with, as an
+                // input method's, is sent as it is
                 if (!std.mem.eql(u8, ev.string, "\n")) try out.appendSlice(gpa, ev.string);
                 events.eat(n);
             },
-            .press => {
+            .press, .release => {
                 const key = ev.key orelse continue;
                 if (!forShell(key, ev.modifiers, selected)) continue;
-                var buf: [16]u8 = undefined;
+                events.eat(n);
                 const mods: vt.keys.Mods = .{
                     .shift = ev.modifiers & modifier.shift != 0,
                     .alt = ev.modifiers & modifier.alt != 0,
                     .ctrl = ev.modifiers & modifier.ctrl != 0,
                 };
-                if (special(key)) |k| {
-                    if (k == .enter) enter.* = true;
-                    try out.appendSlice(gpa, vt.keys.encode(&buf, k, mods, modes));
-                } else if (mods.ctrl or mods.alt) {
-                    // Ctrl or Alt with a key that types a character
-                    const plain: ui.commands.Binding = .{ .key = key, .modifiers = ev.modifiers & modifier.shift };
-                    const c = plain.codepoint();
-                    if (c != 0) try out.appendSlice(gpa, vt.keys.encodeChar(&buf, c, mods));
+                const plain: ui.commands.Binding = .{ .key = key, .modifiers = 0 };
+                const unshifted = plain.codepoint();
+                var kev: vt.keys.Event = .{
+                    .action = if (ev.kind == .release) .release else if (ev.is_repeat) .repeat else .press,
+                    .key = vtKey(key),
+                    .mods = mods,
+                    .unshifted = if (unshifted == '\n') 0 else unshifted,
+                };
+                var char_buf: [4]u8 = undefined;
+                if (ev.kind == .press) {
+                    if (key == .@"return") enter.* = true;
+                    // the text a key typed comes after it, sent with it
+                    if (typesText(key, mods)) {
+                        const t = nextText(events, n) orelse continue;
+                        kev.text = t.v.string;
+                        events.eat(t);
+                    } else if (mods.ctrl) {
+                        // with Ctrl, the character it types without it, as the encoder takes it
+                        const typed: ui.commands.Binding = .{ .key = key, .modifiers = ev.modifiers & modifier.shift };
+                        const c = typed.codepoint();
+                        if (c != 0 and c != '\n') kev.text = char_buf[0 .. std.unicode.utf8Encode(c, &char_buf) catch 0];
+                    }
                     // Windows types a space for Ctrl+Space too
-                    if (key == .space) _ = ui.commands.eat.text(events, ' ');
+                    if (key == .space and mods.ctrl) _ = ui.commands.eat.text(events, ' ');
                 }
-                // a key that types text without Ctrl or Alt sends it as its text event
-                events.eat(n);
+                if (ev.kind == .press) if (legacyControl(key, mods, screen.modes)) |c| {
+                    try out.append(gpa, c);
+                    continue;
+                };
+                var buf: [128]u8 = undefined;
+                try out.appendSlice(gpa, screen.encodeKey(&buf, kev));
             },
             else => {},
         }
     }
+}
+
+/// Ctrl+[, Ctrl+I and Ctrl+M as ESC, Tab and Return, as a console takes
+/// them, while the program asked for no fuller encoding of keys; the
+/// encoder sends them as `CSI u` (as fixterms says), which the Windows
+/// pseudo console does not read as those keys.
+fn legacyControl(key: Key, mods: vt.keys.Mods, modes: vt.Screen.Modes) ?u8 {
+    if (!mods.ctrl or mods.shift or mods.alt or modes.kitty_keys != 0 or modes.modify_other_keys) return null;
+    return switch (key) {
+        .left_bracket => 0x1b,
+        .i => '\t',
+        .m => '\r',
+        else => null,
+    };
+}
+
+/// Whether a press of `key` with `mods` types text, which comes as a text
+/// event: a key of a character, without Ctrl or Alt.
+fn typesText(key: Key, mods: vt.keys.Mods) bool {
+    if (mods.ctrl or mods.alt) return false;
+    const c = (ui.commands.Binding{ .key = key, .modifiers = 0 }).codepoint();
+    return c != 0 and c != '\n';
+}
+
+/// The text event after `n`, before another press.
+fn nextText(events: *core.EventList, n: *core.EventNode) ?*core.EventNode {
+    var it = events.next(n);
+    while (it) |m| : (it = events.next(m)) {
+        switch (m.v.kind) {
+            .text => return m,
+            .press => return null,
+            else => {},
+        }
+    }
+    return null;
 }
 
 /// Whether a press of `key` with `mods` goes to the shell.
@@ -66,29 +123,16 @@ fn forShell(key: Key, mods: core.wm.Modifiers, selected: bool) bool {
     if (ctrl and shift) return false;
     if (alt and !ctrl) return false;
     // Ctrl and Alt together are AltGr, whose characters come as text
-    if (alt and ctrl) return special(key) != null;
+    if (alt and ctrl) return !typesText(key, .{});
     if (ctrl and !shift and key == .v) return false;
     if (ctrl and !shift and key == .c and selected) return false;
     if (shift and !ctrl and key == .insert) return false;
     return true;
 }
 
-/// The terminal's key for `key`, if it is not one that types a character.
-fn special(key: Key) ?vt.keys.Key {
+/// The terminal's name for `key`, by its place on the keyboard.
+fn vtKey(key: Key) vt.keys.Key {
     return switch (key) {
-        .up => .up,
-        .down => .down,
-        .left => .left,
-        .right => .right,
-        .home => .home,
-        .end => .end,
-        .insert => .insert,
-        .delete => .delete,
-        .page_up => .page_up,
-        .page_down => .page_down,
-        .@"return" => .enter,
-        .backspace => .backspace,
-        .tab => .tab,
         .esc => .escape,
         .f1 => .f1,
         .f2 => .f2,
@@ -102,7 +146,89 @@ fn special(key: Key) ?vt.keys.Key {
         .f10 => .f10,
         .f11 => .f11,
         .f12 => .f12,
-        else => null,
+        .f13 => .f13,
+        .f14 => .f14,
+        .f15 => .f15,
+        .f16 => .f16,
+        .f17 => .f17,
+        .f18 => .f18,
+        .f19 => .f19,
+        .f20 => .f20,
+        .f21 => .f21,
+        .f22 => .f22,
+        .f23 => .f23,
+        .f24 => .f24,
+        .tick => .backquote,
+        .@"0" => .digit_0,
+        .@"1" => .digit_1,
+        .@"2" => .digit_2,
+        .@"3" => .digit_3,
+        .@"4" => .digit_4,
+        .@"5" => .digit_5,
+        .@"6" => .digit_6,
+        .@"7" => .digit_7,
+        .@"8" => .digit_8,
+        .@"9" => .digit_9,
+        .minus => .minus,
+        .equal => .equal,
+        .backspace => .backspace,
+        .tab => .tab,
+        .q => .q,
+        .w => .w,
+        .e => .e,
+        .r => .r,
+        .t => .t,
+        .y => .y,
+        .u => .u,
+        .i => .i,
+        .o => .o,
+        .p => .p,
+        .left_bracket => .bracket_left,
+        .right_bracket => .bracket_right,
+        .back_slash => .backslash,
+        .caps_lock => .caps_lock,
+        .a => .a,
+        .s => .s,
+        .d => .d,
+        .f => .f,
+        .g => .g,
+        .h => .h,
+        .j => .j,
+        .k => .k,
+        .l => .l,
+        .semicolon => .semicolon,
+        .quote => .quote,
+        .@"return" => .enter,
+        .z => .z,
+        .x => .x,
+        .c => .c,
+        .v => .v,
+        .b => .b,
+        .n => .n,
+        .m => .m,
+        .comma => .comma,
+        .period => .period,
+        .slash => .slash,
+        .space => .space,
+        .scroll_lock => .scroll_lock,
+        .pause => .pause,
+        .insert => .insert,
+        .home => .home,
+        .page_up => .page_up,
+        .delete => .delete,
+        .end => .end,
+        .page_down => .page_down,
+        .up => .arrow_up,
+        .left => .arrow_left,
+        .down => .arrow_down,
+        .right => .arrow_right,
+        .num_lock => .num_lock,
+        .num_slash => .numpad_divide,
+        .num_star => .numpad_multiply,
+        .num_minus => .numpad_subtract,
+        .num_plus => .numpad_add,
+        .num_period => .numpad_decimal,
+        else => .unidentified,
     };
 }
 

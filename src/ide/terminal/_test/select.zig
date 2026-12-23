@@ -100,3 +100,19 @@ test "ide terminal select: a drag past the view scrolls it a line a step, more t
     s.scroll = above;
     try testing.expectEqual(@as(?u64, null), select.dragScroll(&s, drag, -5, 0, 40, 20, 1_300_000));
 }
+
+test "ide terminal select: a new width wraps the lines again, and the selection and the view keep to their text" {
+    var s = try sessionOf(8, 2, "1\r\n2\r\n3\r\nabcdefgh\r\nxy");
+    defer s.screen.deinit();
+    // "cdef", on the line of "abcdefgh"
+    s.selection = .{ .anchor = pt(3, 2), .head = pt(3, 5) };
+    // the view's top line is "2"
+    s.scroll = 2;
+    try Terminals.resize(&s, .{ .columns = 4, .rows = 2 });
+    try expectSelected(&s, "cdef");
+    const sel = s.selection orelse return error.TestExpectedSelection;
+    try testing.expectEqual(pt(3, 2), sel.ordered()[0]);
+    try testing.expectEqual(pt(4, 1), sel.ordered()[1]);
+    // the line of "2" is still the view's first
+    try testing.expectEqual(@as(usize, 1), s.screen.history.count - s.scroll);
+}
