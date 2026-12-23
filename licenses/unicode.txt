@@ -1,7 +1,6 @@
 The Unicode Character Database (https://www.unicode.org/ucd/), Unicode 18.0.0:
-ucdxml/ucd.nounihan.grouped.zip, which rstd fetches (its build.zig.zon,
-the dependency ucd) and from which its build makes the terminal's table of
-character widths (rstd.vt).
+the data of uucode's tables, which libghostty-vt links into the terminal,
+and the list of default ignorable code points in rstd.vt.
 
 UNICODE LICENSE V3
 
