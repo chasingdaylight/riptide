@@ -55,15 +55,15 @@ test "ide agent editor tools: the open files, and the focused one's selections i
     try doc.buf.setSelections(&.{ .{ .cursor = 18, .mark = 5 }, .at(0) }, 0);
     const sel = try call(&f, a, "get_selection", null);
     try testing.expectEqualStrings("u.zig", (try get(sel, "path")).string);
-    const sels = (try get(sel, "selections")).array.items;
-    try testing.expectEqual(@as(usize, 2), sels.len);
-    try testing.expectEqual(@as(i64, 1), (try get(try get(sels[1], "start"), "line")).integer);
+    const ranges = (try get(sel, "selections")).array.items;
+    try testing.expectEqual(@as(usize, 2), ranges.len);
+    try testing.expectEqual(@as(i64, 1), (try get(try get(ranges[1], "start"), "line")).integer);
     // "// é" is four characters, five bytes
-    try testing.expectEqual(@as(i64, 5), (try get(try get(sels[1], "start"), "column")).integer);
-    try testing.expectEqual(@as(i64, 2), (try get(try get(sels[1], "end"), "line")).integer);
-    try testing.expectEqual(@as(i64, 6), (try get(try get(sels[1], "end"), "column")).integer);
-    try testing.expectEqualStrings(" and ü\nconst", (try get(sels[1], "text")).string);
-    try testing.expectEqualStrings("", (try get(sels[0], "text")).string);
+    try testing.expectEqual(@as(i64, 5), (try get(try get(ranges[1], "start"), "column")).integer);
+    try testing.expectEqual(@as(i64, 2), (try get(try get(ranges[1], "end"), "line")).integer);
+    try testing.expectEqual(@as(i64, 6), (try get(try get(ranges[1], "end"), "column")).integer);
+    try testing.expectEqualStrings(" and ü\nconst", (try get(ranges[1], "text")).string);
+    try testing.expectEqualStrings("", (try get(ranges[0], "text")).string);
 
     // a change not saved
     var edit = [_]rstd.text.Replacement{.{ .range = .{ .min = 0, .max = 0 }, .text = "x" }};
