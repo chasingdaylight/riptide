@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");
+const viz_views = @import("../viz_views/__root__.zig");
 
 const Allocator = std.mem.Allocator;
 const PointF32 = ui.core.PointF32;
@@ -32,6 +33,8 @@ spawn: PointF32 = .{ .x = 0, .y = 0 },
 focused: bool = false,
 /// The floating table's own state, as a tab's.
 states: States,
+/// What a view the hover is (a bitmap, a color) keeps.
+view_slot: viz_views.Slot = .{},
 /// Set when the expression changes, for its table to begin anew.
 changed: bool = false,
 /// The table was built this frame: the language server's hover box waits.

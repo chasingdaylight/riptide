@@ -187,7 +187,7 @@ test "ide debugger hover: Alt+W watches the expression at the cursor, and again 
     try testing.expectEqualStrings("s.items[2]", watches(&f)[0]);
 }
 
-test "ide debugger hover: Toggle Watch Expression At Mouse watches what the mouse was on in the last frame" {
+test "ide debugger hover: Toggle Watch Expression At Mouse, on Alt+Shift+W, watches what the mouse was on in the last frame" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -201,8 +201,7 @@ test "ide debugger hover: Toggle Watch Expression At Mouse watches what the mous
     try f.step();
     const h = &f.frame.debugger.tables.hover;
     try h.setAtMouse("deb_counter");
-    try f.frame.queue.push("toggle_watch_expr_at_mouse", .{});
-    try f.step();
+    try f.key(.w, ui.core.wm.modifier.alt | ui.core.wm.modifier.shift);
     try testing.expectEqual(1, watches(&f).len);
     try testing.expectEqualStrings("deb_counter", watches(&f)[0]);
     // a frame later the mouse is on nothing
