@@ -4,6 +4,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const ui = @import("../../ui/__root__.zig");
+const palette = @import("palette.zig");
 
 const Allocator = std.mem.Allocator;
 const core = ui.core;
@@ -14,34 +15,43 @@ const FStrList = rstd.rgl.drawlist.FStrList;
 const RowDraw = @This();
 
 /// The colors of the cells: the theme's text and background for the
-/// default ones, xterm's for the rest.
+/// default ones, its sixteen basic colors (`palette.zig`), and xterm's
+/// for the rest.
 pub const Colors = struct {
     fg: RGBA,
     bg: RGBA,
     cursor: RGBA,
     selection: RGBA,
+    basic: [16]RGBA,
 
     pub fn of(s: *core.State) core.Error!Colors {
+        const bg = try s.colorFromName("background");
+        const defaults = palette.defaults(bg.r, bg.g, bg.b);
+        var basic: [16]RGBA = undefined;
+        for (&basic, palette.names, defaults) |*c, n, d| {
+            c.* = if (s.hasColorName(n)) try s.colorFromName(n) else ui.themes.patterns.linear(@as(u32, d) << 8 | 0xff);
+        }
         return .{
             .fg = try s.colorFromName("text"),
-            .bg = try s.colorFromName("background"),
+            .bg = bg,
             .cursor = try s.colorFromName("cursor"),
             .selection = try s.colorFromName("selection"),
+            .basic = basic,
         };
     }
 
-    fn rgb(c: vt.Color, default: RGBA, bright: bool) RGBA {
+    fn rgb(self: *const Colors, c: vt.Color, default: RGBA, bright: bool) RGBA {
         return switch (c) {
             .default => default,
-            .index => |i| linear(vt.paletteRgb(if (bright and i < 8) i + 8 else i)),
+            .index => |i| if (i < 16) self.basic[if (bright and i < 8) i + 8 else i] else linear(vt.paletteRgb(i)),
             .rgb => |v| linear(v),
         };
     }
 
     /// The foreground and background of `style`.
-    fn pair(self: Colors, style: vt.Style) [2]RGBA {
-        var fg = rgb(style.fg, self.fg, style.bold);
-        var bg = rgb(style.bg, self.bg, false);
+    pub fn pair(self: *const Colors, style: vt.Style) [2]RGBA {
+        var fg = self.rgb(style.fg, self.fg, style.bold);
+        var bg = self.rgb(style.bg, self.bg, false);
         if (style.inverse) std.mem.swap(RGBA, &fg, &bg);
         if (style.faint) fg.a *= 0.6;
         if (style.hidden) fg = bg;

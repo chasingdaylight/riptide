@@ -8,5 +8,6 @@ pub const Wake = @import("../../project/Process.zig").Wake;
 
 test {
     _ = @import("_test/input.zig");
+    _ = @import("_test/palette.zig");
     _ = @import("_test/select.zig");
 }
