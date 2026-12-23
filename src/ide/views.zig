@@ -2,9 +2,9 @@
 //! toolbox and its properties, the build's output, problems and tests,
 //! what Find in Files found, the outline, a file's undo tree, the language servers' logs,
 //! the project's git status and a file's diff, the debugger's watch,
-//! locals, call stack, registers and memory, the debug info's globals,
-//! thread locals, types and procedures, a terminal, the user's
-//! settings and the project's theme.
+//! locals, call stack, registers, memory and disassembly, the debug
+//! info's globals, thread locals, types and procedures, a terminal, the
+//! user's settings and the project's theme.
 
 const ui = @import("../ui/__root__.zig");
 const designer_view = @import("designer_view.zig");
@@ -26,6 +26,8 @@ const undo_tree_view = @import("undo_tree_view.zig");
 const user_settings_view = @import("user_settings_view.zig");
 const watch_views = @import("debugger/watch/views.zig");
 const memory_view = @import("debugger/memory/view.zig");
+const disasm_view = @import("debugger/disasm/view.zig");
+const disasm_settings = @import("debugger/disasm/settings.zig");
 
 const Rule = ui.panels.View.Rule;
 
@@ -55,6 +57,7 @@ pub const rules = [_]Rule{
     .{ .name = watch_views.breakpoints_name, .title = "Breakpoints", .build = watch_views.buildBreakpoints },
     .{ .name = watch_views.targets_name, .title = "Targets", .build = watch_views.buildTargets },
     .{ .name = memory_view.name, .title = "Memory", .build = memory_view.build },
+    .{ .name = disasm_view.name, .title = "Disassembly", .build = disasm_view.build, .settings = disasm_settings.settings },
     .{ .name = watch_views.globals_name, .title = "Globals", .build = watch_views.buildGlobals },
     .{ .name = watch_views.thread_locals_name, .title = "Thread Locals", .build = watch_views.buildThreadLocals },
     .{ .name = watch_views.types_name, .title = "Types", .build = watch_views.buildTypes },
