@@ -311,3 +311,34 @@ test "ide terminal view: New Terminal opens a tab of a profile, with its name an
     defer testing.allocator.free(text);
     try testing.expect(std.mem.find(u8, text, "terminal_scrollback: 50") != null);
 }
+
+test "ide terminal view: a program that asks for the mouse is told of presses and the wheel, Shift selects" {
+    var fake: Fakes = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    try fake.open(&f, "\x1b[?1000h\x1b[?1006hhi");
+    const session = f.frame.terminals.list.items[0];
+    const r = try area(&f);
+    try f.h.moveMouse(r.min.x + 1, r.min.y + 3);
+    try f.step();
+    try f.h.press(.left);
+    try f.step();
+    try f.h.release(.left);
+    try f.step();
+    try testing.expectEqualStrings("\x1b[<0;1;1M\x1b[<0;1;1m", fake.fake.written.items);
+    try testing.expect(session.selection == null);
+    fake.fake.written.clearRetainingCapacity();
+    try f.h.push(.{ .kind = .scroll, .delta_2f32 = .{ .x = 0, .y = 120 } });
+    try f.step();
+    try testing.expectEqualStrings("\x1b[<65;1;1M", fake.fake.written.items);
+    // off again: a press selects
+    fake.fake.written.clearRetainingCapacity();
+    try fake.fake.output.appendSlice(testing.allocator, "\x1b[?1000l");
+    try f.step();
+    try f.h.press(.left);
+    try f.step();
+    try testing.expectEqualStrings("", fake.fake.written.items);
+    try testing.expect(session.selecting);
+}
