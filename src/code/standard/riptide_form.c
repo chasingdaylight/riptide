@@ -72,6 +72,8 @@ static const RiptideInfo riptide_infos[] = {
     {WC_TABCONTROLW, WS_TABSTOP, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     // it places itself along the bottom (see riptide_lay_out)
     {STATUSCLASSNAMEW, 0, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
+    // its image fills it (see riptide_set_pictures)
+    {L"STATIC", SS_REALSIZECONTROL, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
 };
 
 static int riptide_scale(int value, UINT dpi) {
@@ -79,6 +81,19 @@ static int riptide_scale(int value, UINT dpi) {
 }
 
 // The window styles of the control in `row`
+// Whether `path` names an icon: it ends in .ico, in any case
+static BOOL riptide_is_icon(const WCHAR *path) {
+    static const WCHAR ending[] = L".ico";
+    int n = path == NULL ? 0 : lstrlenW(path);
+    if (n < 4) return FALSE;
+    for (int i = 0; i < 4; i++) {
+        WCHAR c = path[n - 4 + i];
+        if (c >= L'A' && c <= L'Z') c = (WCHAR)(c - L'A' + L'a');
+        if (c != ending[i]) return FALSE;
+    }
+    return TRUE;
+}
+
 static DWORD riptide_style_of(const RiptideControl *row) {
     // overlapping controls are drawn in the order they are stacked
     DWORD style = WS_CHILD | WS_CLIPSIBLINGS | riptide_infos[row->kind].style;
@@ -104,6 +119,9 @@ static DWORD riptide_style_of(const RiptideControl *row) {
         break;
     case RIPTIDE_COMBOBOX:
         if (row->sorted) style |= CBS_SORT;
+        break;
+    case RIPTIDE_PICTURE:
+        style |= riptide_is_icon(row->image) ? SS_ICON : SS_BITMAP;
         break;
     default:
         break;
@@ -342,6 +360,38 @@ static void riptide_set_icons(RiptideForm *form, UINT dpi) {
         HANDLE icon = named ? LoadImageW(instance, name, IMAGE_ICON, GetSystemMetricsForDpi(sizes[i][1], dpi), GetSystemMetricsForDpi(sizes[i][2], dpi), 0) : NULL;
         HICON old = (HICON)SendMessageW(form->hwnd, WM_SETICON, (WPARAM)sizes[i][0], (LPARAM)icon);
         if (old != NULL) DestroyIcon(old);
+    }
+}
+
+static void riptide_free_image(BOOL icon, HANDLE image) {
+    if (image == NULL) return;
+    if (icon) {
+        DestroyIcon((HICON)image);
+    } else {
+        DeleteObject((HGDIOBJ)image);
+    }
+}
+
+// Gives each picture its image at its size, from the program's resources,
+// and lets go of the one it had; none when its row names none or its
+// resource is missing, nor with `dpi` 0, as the window goes
+static void riptide_set_pictures(RiptideForm *form, UINT dpi) {
+    if (form->hwnd == NULL) return;
+    HINSTANCE instance = (HINSTANCE)GetWindowLongPtrW(form->hwnd, GWLP_HINSTANCE);
+    for (int i = 0; i < form->desc->count; i++) {
+        const RiptideControl *row = &form->desc->controls[i];
+        HWND window = form->controls[i];
+        if (row->kind != RIPTIDE_PICTURE || row->image == NULL || row->image[0] == 0 || window == NULL) continue;
+        BOOL icon = riptide_is_icon(row->image);
+        UINT type = icon ? IMAGE_ICON : IMAGE_BITMAP;
+        WCHAR name[RIPTIDE_MAX_TEXT];
+        RECT rect;
+        GetClientRect(window, &rect);
+        HANDLE image = dpi != 0 && riptide_resource_name(row->image, name, RIPTIDE_MAX_TEXT) ? LoadImageW(instance, name, type, rect.right, rect.bottom, 0) : NULL;
+        riptide_free_image(icon, (HANDLE)SendMessageW(window, STM_SETIMAGE, type, (LPARAM)image));
+        // a static control shows a copy of a bitmap with alpha, given back by
+        // the next STM_SETIMAGE; the original is ours to let go of
+        if (image != NULL && (HANDLE)SendMessageW(window, STM_GETIMAGE, type, 0) != image) riptide_free_image(icon, image);
     }
 }
 
@@ -696,6 +746,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         riptide_set_icons(form, GetDpiForWindow(hwnd));
         // a window made hidden has no WM_SIZE until it is shown
         riptide_lay_out(form);
+        riptide_set_pictures(form, GetDpiForWindow(hwnd));
         return 0;
     case WM_COMMAND: {
         // Escape in a modal form, as in a dialog box
@@ -726,6 +777,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     case WM_DPICHANGED:
         riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
         riptide_set_icons(form, LOWORD(wparam));
+        riptide_set_pictures(form, LOWORD(wparam));
         return 0;
     case WM_NOTIFY: {
         RiptideHandler handle = riptide_notified(form, (const NMHDR *)lparam);
@@ -752,6 +804,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         return 0;
     case WM_DESTROY:
         riptide_set_icons(form, 0);
+        riptide_set_pictures(form, 0);
         if (form->font != NULL) DeleteObject(form->font);
         form->font = NULL;
         if (form->accel != NULL) DestroyAcceleratorTable(form->accel);

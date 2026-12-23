@@ -106,6 +106,7 @@ A row's fields:
 | --- | --- | --- |
 | `kind` | What control it is, from the table below | required |
 | `text` | Its text or caption | empty |
+| `image` | A picture's image, by the path of its `.ico` or `.bmp` file relative to the form's file, as the form names its icon: `"logo.bmp"` (`L"logo.bmp"`); see "Icons and the resource script" | none |
 | `x`, `y` | Its top left corner in the form's client area | 0 |
 | `width`, `height` | Its size | required |
 | `disabled`, `hidden` | Grayed and taking no input; not shown until the project shows it | `false` |
@@ -145,10 +146,13 @@ A setting belongs to the kinds the table below gives it to, and `disabled` and `
 | `.treeview` | `RIPTIDE_TREEVIEW` | Tree | `WC_TREEVIEW` | `select`, `double_click` | |
 | `.tabs` | `RIPTIDE_TABS` | Tab control: pages of controls, one shown at a time | `WC_TABCONTROL` | `select`: another page chosen | `pages` |
 | `.statusbar` | `RIPTIDE_STATUSBAR` | Status bar along the form's bottom edge | `STATUSCLASSNAME` | | |
+| `.picture` | `RIPTIDE_PICTURE` | An image, an icon or a bitmap, stretched to the control's size | `STATIC` | | `image` |
 
 A label sends `double_click`, and a button, check box or radio button its focus events, only when its row names a handler for one of those: the standard files then give it `SS_NOTIFY` or `BS_NOTIFY`; a label with `SS_NOTIFY` takes the mouse, which otherwise goes to the form.
 
 The standard files give a progress bar and a slider the range and value of their rows (`PBM_SETRANGE32` and `PBM_SETPOS`, `TBM_SETRANGEMIN`, `TBM_SETRANGEMAX` and `TBM_SETPOS`) when they make them; a list view's columns and items, and a tree view's items, are the program's to set (`LVM_INSERTCOLUMNW`, `TVM_INSERTITEMW` and the like), in the form's `load` for one. The common controls tell of their events through `WM_NOTIFY`, the slider through `WM_HSCROLL`.
+
+A picture shows the image its row names, from the program's resources (see "Icons and the resource script"): the standard files give it `SS_ICON` or `SS_BITMAP` by the image's ending, with `SS_REALSIZECONTROL`, load the image at the picture's size when they make the window and again when its DPI changes (`LoadImageW`, `STM_SETIMAGE`), and let go of it when the window goes. A picture whose image has no resource shows nothing; the designer gives it no text. The designer and the preview load the image from its file, and the designer shows a picture without one as a frame.
 
 A status bar keeps along the form's bottom edge, the form's width and its own height: the designer places it there whenever the form changes, so its row's `x` is 0, its `y` the form's height less its own, its `width` the form's; the window procedure sends it `WM_SIZE` when the form is sized, and it places itself. Its text is that of its first part; more parts are the program's to set (`SB_SETPARTS`, `SB_SETTEXTW`).
 
@@ -331,15 +335,15 @@ RIPTIDE's own examples take it the same way from its copy of rstd (`vendor/rstd`
 
 ## Icons and the resource script
 
-A form names its icon by its file, a path relative to the form's file (emanspeaks, 2026-12-22; #196): `.icon = "hello.ico"`. The path is at most 200 characters, ends in `.ico`, starts with no folder separator, and holds no quote and no colon. RIPTIDE writes one resource script per project, `resources.rc` in the project's folder, which lists every form's icon, by its path from that folder, under a name it makes of the path the form gives: `RIPTIDE_`, then each character of the path, an ASCII letter in capitals, a digit as it is, any other an underscore, one underscore a character however many bytes or UTF-16 units it takes (`hello.ico` is `RIPTIDE_HELLO_ICO`, `img/App 1.ico` `RIPTIDE_IMG_APP_1_ICO`):
+A form names its icon by its file, a path relative to the form's file (emanspeaks, 2026-12-22; #196): `.icon = "hello.ico"`, and a picture its image the same way, `.image = "logo.bmp"`. The path is at most 200 characters, ends in `.ico` (an image's in `.ico` or `.bmp`), starts with no folder separator, and holds no quote and no colon. RIPTIDE writes one resource script per project, `resources.rc` in the project's folder, which lists every form's icon and every picture's image, an `ICON` or a `BITMAP`, by its path from that folder, under a name it makes of the path the form gives: `RIPTIDE_`, then each character of the path, an ASCII letter in capitals, a digit as it is, any other an underscore, one underscore a character however many bytes or UTF-16 units it takes (`hello.ico` is `RIPTIDE_HELLO_ICO`, `img/App 1.ico` `RIPTIDE_IMG_APP_1_ICO`):
 
 ```rc
-// The icons the forms name, written by RIPTIDE (`riptide resources`)
+// The icons and images the forms name, written by RIPTIDE (`riptide resources`)
 // whenever a form is saved: it is written again, not edited.
 RIPTIDE_HELLO_ICO ICON "hello.ico"
 ```
 
-The designer writes the script again each time it saves a form of the open project, and `riptide resources [DIR]` writes it for the project in `DIR` (or the current folder): it reads every form under the folder, except in folders whose names begin with a dot and in `zig-out` and `zig-pkg`, and writes the script only when it would change, or not at all when no form has an icon and there is none. Two forms whose paths make one name but name different files are an error, and the script is left as it was; two that name one file share its resource. The script is the program's to build: Zig's build takes it as a module's `addWin32ResourceFile(.{ .file = b.path("resources.rc") })`, which `zig build examples` does for the examples, and a C program built otherwise compiles it with its resource compiler. The standard files load the icon by the name they make of the form's path, the same name; a form whose icon has no resource in the program has none, as a form without an icon.
+The designer writes the script again each time it saves a form of the open project, and `riptide resources [DIR]` writes it for the project in `DIR` (or the current folder): it reads every form under the folder, except in folders whose names begin with a dot and in `zig-out` and `zig-pkg`, and writes the script only when it would change, or not at all when no form names an icon or an image and there is none. Two forms whose paths make one name but name different files are an error, and the script is left as it was; two that name one file share its resource. The script is the program's to build: Zig's build takes it as a module's `addWin32ResourceFile(.{ .file = b.path("resources.rc") })`, which `zig build examples` does for the examples, and a C program built otherwise compiles it with its resource compiler. The standard files load the icon and the images by the names they make of the paths the form gives, the same names; a form whose icon has no resource in the program has none, as a form without an icon.
 
 ## Visual styles and DPI
 

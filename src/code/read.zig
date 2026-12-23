@@ -281,6 +281,7 @@ pub const Reader = struct {
                 has_kind = true;
             },
             .text => c.text = try self.string(value),
+            .image => c.image = try self.string(value),
             .x => c.x = try self.number(i16, value),
             .y => c.y = try self.number(i16, value),
             .width => {

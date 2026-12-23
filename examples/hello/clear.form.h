@@ -10,6 +10,7 @@ enum {
     CLEAR_QUESTION,
     CLEAR_CLEAR,
     CLEAR_KEEP,
+    CLEAR_MARK,
     CLEAR_COUNT
 };
 

@@ -25,6 +25,7 @@ typedef enum RiptideKind {
     RIPTIDE_TREEVIEW,
     RIPTIDE_TABS,
     RIPTIDE_STATUSBAR,
+    RIPTIDE_PICTURE,
 } RiptideKind;
 
 // How a label lines up its text
@@ -76,6 +77,10 @@ typedef bool (*RiptideCharacterHandler)(RiptideForm *form, WCHAR character);
 typedef struct RiptideControl {
     RiptideKind kind;
     const WCHAR *text;
+    // a picture's image, by the path of its .ico or .bmp file relative to the
+    // form's file, which names its resource in the project's resources.rc
+    // (see riptide_resource_name); NULL or empty for none
+    const WCHAR *image;
     int x;
     int y;
     int width;

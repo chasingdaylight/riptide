@@ -8,7 +8,7 @@ const files = @import("../files.zig");
 const read = @import("../read.zig");
 const write = @import("../write.zig");
 
-const examples_dir = @import("build_options").examples_dir;
+pub const examples_dir = @import("build_options").examples_dir;
 const testing = std.testing;
 
 /// An example's form, read
