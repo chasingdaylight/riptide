@@ -1,0 +1,14 @@
+// A theme, its values written bare where they can be, and on one line
+// between commas.
+package:
+{
+  name: dusk
+  version: 1.0.0
+  title: Dusk
+  license: MIT
+  riptide: 0.1.0
+  download: { platform: "x86_64-windows", url: "https://example.com/dusk/1.0.0/dusk.riptide_theme", sha256: 00112233445566778899aabbccddeeff00112233445566778899AABBCCDDEEFF, size: 812, format: file }
+  theme: { title: "Dusk", file: "dusk.riptide_theme" }
+  // a field this RIPTIDE does not know
+  icon: "dusk.png"
+}

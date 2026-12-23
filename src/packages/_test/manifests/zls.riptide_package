@@ -1,0 +1,33 @@
+// A language server, as the index's first manifest is.
+package:
+{
+  name: "zls"
+  version: "0.17.1"
+  title: "ZLS"
+  description: "The Zig language server, for Zig 0.17.x"
+  homepage: "https://github.com/zigtools/zls"
+  license: "MIT"
+  riptide: "0.1.0"
+  download:
+  {
+    platform: "x86_64-windows"
+    url: "https://github.com/zigtools/zls/releases/download/0.17.1/zls-x86_64-windows.zip"
+    sha256: "4944ca5a49d77f9728ed3e30eb052e91e102daab4f70c8a2399e12fabe86533f"
+    size: 4884740
+    format: "zip"
+  }
+  download:
+  {
+    platform: "aarch64-windows"
+    url: "https://github.com/zigtools/zls/releases/download/0.17.1/zls-aarch64-windows.zip"
+    sha256: "771b36aafadad3ce756b7c58e622b8ecbb04700e39f8b9a86a7e65ee2be6d4f5"
+    size: 4585288
+    format: "zip"
+  }
+  language_server:
+  {
+    language: "zig"
+    file_endings: { "zig" "zon" }
+    command: "zls.exe"
+  }
+}
