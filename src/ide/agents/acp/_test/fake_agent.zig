@@ -9,7 +9,9 @@
 //! command in a terminal of the client's, waits for it, says how it ended
 //! and its output, and releases it, `shell LINE` does so with a whole line
 //! as the command, and `kill COMMAND ARGS...` kills it first; `servers`
-//! says the MCP servers it was given; `mode` changes its mode by itself; a
+//! says the MCP servers it was given; `/status` gives the session a title, its usage, a notice
+//! and a plan in Markdown, and `/forget` removes that plan (both are its
+//! slash commands); `mode` changes its mode by itself; a
 //! prompt with blocks other than text is answered with a line for each of
 //! those (its type, name and URI); anything else with a message in
 //! Markdown, a thought and a plan. Its session has three options (a mode, a
@@ -170,7 +172,11 @@ const Agent = struct {
             self.gpa.free(self.servers);
             self.servers = try self.gpa.dupe(u8, list.items);
             if (self.modes_only) return self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session", .modes = .{ .currentModeId = self.modeName(), .availableModes = .{ .{ .id = "ask", .name = "Ask" }, .{ .id = "code", .name = "Code" } } } }));
-            return self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session", .configOptions = self.configOptions() }));
+            try self.send(try jsonrpc.response(self.gpa, id, .{ .sessionId = "fake-session", .configOptions = self.configOptions() }));
+            return self.update(.{ .sessionUpdate = "available_commands_update", .availableCommands = .{
+                .{ .name = "status", .description = "Says how the session stands.", .input = null },
+                .{ .name = "forget", .description = "Forgets a plan.", .input = .{ .hint = "the plan's name" } },
+            } });
         }
         if (std.mem.eql(u8, method, "session/set_config_option")) {
             if (!self.setOption(params)) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32602, "That model is not offered any more."));
@@ -230,6 +236,18 @@ const Agent = struct {
         if (std.mem.eql(u8, first, "mode")) {
             self.coding = !self.coding;
             if (self.modes_only) try self.update(.{ .sessionUpdate = "current_mode_update", .currentModeId = self.modeName() }) else try self.update(.{ .sessionUpdate = "config_option_update", .configOptions = self.configOptions() });
+            return self.end("end_turn");
+        }
+        if (std.mem.eql(u8, first, "/status")) {
+            try self.update(.{ .sessionUpdate = "session_info_update", .title = "Status asked" });
+            try self.update(.{ .sessionUpdate = "usage_update", .used = 53000, .size = 200000, .cost = .{ .amount = 0.25, .currency = "USD" } });
+            try self.update(.{ .sessionUpdate = "notice", .severity = "warning", .title = "Nearly full", .description = "The context is a quarter used." });
+            try self.update(.{ .sessionUpdate = "plan_update", .plan = .{ .type = "markdown", .planId = "notes", .content = "Notes:\n\n- read `a.txt`\n- write it again", .path = "C:\\plans\\notes.md" } });
+            return self.end("end_turn");
+        }
+        if (std.mem.eql(u8, first, "/forget")) {
+            try self.update(.{ .sessionUpdate = "plan_removed", .planId = "notes" });
+            try self.update(.{ .sessionUpdate = "session_info_update", .title = null });
             return self.end("end_turn");
         }
         if (std.mem.eql(u8, first, "servers")) {

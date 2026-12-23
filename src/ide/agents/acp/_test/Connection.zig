@@ -85,7 +85,7 @@ test "ide agents acp connection: a turn, an edit through the files, a cancel" {
     try testing.expectEqual(3, c.session.messages.items.len);
     try testing.expectEqual(.thought, c.session.messages.items[1].role);
     try testing.expect(std.mem.startsWith(u8, c.session.messages.items[2].text.items, "# Hello"));
-    try testing.expectEqual(3, c.session.plan.len);
+    try testing.expectEqual(3, c.session.plans.items[0].value.content.items.len);
 
     // an edit: the read answered, the permission given, the write answered
     const file = try std.Io.Dir.path.join(a, &.{ dir, "a.txt" });

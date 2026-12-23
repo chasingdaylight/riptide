@@ -50,7 +50,7 @@ test "ide agents acp rows: messages, a folded thought, a tool call with its diff
     try s.apply(.{ .agent_message = .{ .content = .{ .text = "Here:\n```zig\nconst x = 1;\n```\nDone." } } });
     try s.apply(.{ .tool_call = .{ .id = "e", .title = "Edit a.txt", .kind = .edit, .locations = &.{.{ .path = "C:\\p\\a.txt", .line = 1 }}, .content = &.{.{ .diff = .{ .path = "C:\\p\\a.txt", .old_text = "a\n", .new_text = "a\nb\n" } }} } });
     try s.ask(.{ .number = 1 }, .{ .id = "e" }, &.{ .{ .id = "y", .name = "Allow", .kind = .allow_once }, .{ .id = "n", .name = "Reject", .kind = .reject_once } });
-    try s.apply(.{ .plan = &.{ .{ .content = "one" }, .{ .content = "two", .status = .completed } } });
+    try s.apply(.{ .plan = .{ .content = .{ .items = &.{ .{ .content = "one" }, .{ .content = "two", .status = .completed } } } } });
     var d: Diffs = .init(gpa);
     defer d.deinit();
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
@@ -97,6 +97,16 @@ test "ide agents acp rows: messages, a folded thought, a tool call with its diff
         else => {},
     };
     try testing.expectEqualDeep(&[_][]const u8{ "one", "two", "Terminal term_9" }, said.items);
+    // a plan in Markdown, a notice, and the slash commands a prompt may mean
+    try s.apply(.{ .plan = .{ .id = "p2", .content = .{ .markdown = .{ .text = "# Plan\n```\nzig build\n```", .path = null } } } });
+    try s.apply(.{ .notice = .{ .severity = .warning, .title = "Slow today" } });
+    try s.apply(.{ .commands = &.{ .{ .name = "plan", .description = "" }, .{ .name = "status", .description = "" } } });
+    const more = try rows.build(a, &c, &d, .{ .func = asIs }, .{ .prompt = "/s" });
+    try testing.expectEqual(2, count(more, .plan_heading));
+    try testing.expectEqual(2, count(more, .plan_text));
+    try testing.expectEqual(1, count(more, .said));
+    try testing.expectEqual(1, count(more, .command));
+    try testing.expectEqual(1, more[more.len - 2].command);
     // Accept and Reject stand for the first of each
     const asked = s.askedAbout("e") orelse return error.NotAsked;
     try testing.expectEqualStrings("y", (rows.firstOf(asked.options, &.{ .allow_once, .allow_always }) orelse return error.NoOption).id);

@@ -115,7 +115,7 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     self.servers = try copyServers(self.servers_arena.allocator(), servers);
     self.process = try Process.start(gpa, io, argv, o);
     errdefer self.process.finish();
-    try self.send(try self.client.initialize(gpa, .{ .name = "riptide", .title = "RIPTIDE", .version = version }, .{ .read_files = true, .write_files = true, .terminal = true, .boolean_options = true }));
+    try self.send(try self.client.initialize(gpa, .{ .name = "riptide", .title = "RIPTIDE", .version = version }, .{ .read_files = true, .write_files = true, .terminal = true, .boolean_options = true, .plans = true, .notices = true }));
     return self;
 }
 
