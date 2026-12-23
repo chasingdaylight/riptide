@@ -1,5 +1,6 @@
 //! The theme's commands in the window (`ui.themes.commands`): the theme
-//! file a theme names read from the themes folder, the theme built again
+//! file a theme names read from the themes folder, or an installed theme
+//! package's file named by its title (#418), the theme built again
 //! when it changes, `edit_user_theme` showing the User Settings view and
 //! `edit_project_theme` the Project Theme view, and a theme saved to a
 //! file. A command changes the project's theme when it is for a Project
@@ -71,12 +72,14 @@ pub fn changed(fr: *Frame, target: Target) Allocator.Error!void {
 }
 
 /// The text of the theme file `settings` names, if it is one and can be
-/// read.
+/// read: the user's file of that name, else the theme package's of that
+/// title.
 pub fn themeFile(fr: *const Frame, settings: *const ui.themes.Settings, arena: Allocator) Allocator.Error!?[]const u8 {
     if (!settings.namesFile()) return null;
     const io = fr.io orelse return null;
-    const dir = try themesFolder(fr, arena) orelse return null;
-    return theme_files.load(arena, io, dir, settings.theme);
+    if (try themesFolder(fr, arena)) |dir| if (try theme_files.load(arena, io, dir, settings.theme)) |text| return text;
+    for (try fr.packages.themes(arena)) |t| if (std.mem.eql(u8, t.title, settings.theme)) return theme_files.read(arena, io, t.path);
+    return null;
 }
 
 /// The folder of the theme files, beside the user file; none without one.
@@ -132,12 +135,19 @@ fn save(fr: *Frame, target: Target, name: []const u8, and_set: bool, arena: Allo
     try changed(fr, target);
 }
 
-/// The theme files, as rows of the themes' list, each setting its theme.
+/// The theme files, then the theme packages' themes by title (one a file
+/// of the same name hides), as rows of the themes' list, each setting its
+/// theme.
 pub fn items(fr: *const Frame, arena: Allocator) Allocator.Error![]const ui.commands.Item {
     const io = fr.io orelse return &.{};
-    const dir = try themesFolder(fr, arena) orelse return &.{};
-    const names = try theme_files.list(arena, io, dir);
-    const out = try arena.alloc(ui.commands.Item, names.len);
-    for (names, out) |n, *it| it.* = .{ .name = n, .detail = "Theme file", .command = commands.set_theme, .string = n };
-    return out;
+    const names = if (try themesFolder(fr, arena)) |dir| try theme_files.list(arena, io, dir) else &.{};
+    var out: std.ArrayList(ui.commands.Item) = .empty;
+    for (names) |n| try out.append(arena, .{ .name = n, .detail = "Theme file", .command = commands.set_theme, .string = n });
+    for (try fr.packages.themes(arena)) |t| {
+        const hidden = for (names) |n| {
+            if (std.mem.eql(u8, n, t.title)) break true;
+        } else false;
+        if (!hidden) try out.append(arena, .{ .name = t.title, .detail = "Theme package", .command = commands.set_theme, .string = t.title });
+    }
+    return out.items;
 }
