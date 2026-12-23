@@ -113,6 +113,8 @@ pub fn send(fr: *Frame, tab: ui.panels.Panel.Id, arena: Allocator) Allocator.Err
     const mentioned = agent == .claude and try fr.claude_ide.mention(arena, t.expr, lines);
     if (!mentioned) {
         var bytes: std.ArrayList(u8) = .empty;
+        session.hold();
+        defer session.letGo();
         try input.paste(arena, try std.mem.concat(arena, u8, &.{ ref, " " }), session.screen.modes, &bytes);
         try session.send(bytes.items);
     }

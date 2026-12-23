@@ -53,6 +53,10 @@ pub const Session = struct {
     agent: ?Profiles.Agent = null,
     /// Whether it may be started again; not a command an ACP agent ran (#534).
     rerun: bool = true,
+    /// The history and the change count last seen, of a screen that the
+    /// console's host writes into itself.
+    seen: Mark = .{ .total = 0, .count = 0 },
+    seen_version: u64 = 0,
 
     fn deinit(self: *Session, gpa: Allocator) void {
         if (self.pty) |p| p.close();
@@ -61,6 +65,25 @@ pub const Session = struct {
         gpa.free(self.title);
         gpa.free(self.cwd);
         freeEnv(gpa, self.env);
+    }
+
+    /// Before the screen is used, until `letGo`: where the host writes into
+    /// it itself it cannot meanwhile, and the scrolled view and the
+    /// selection have followed what it wrote before.
+    pub fn hold(self: *Session) void {
+        const l = self.lock() orelse return;
+        l.hold();
+        const now = self.mark();
+        self.moved(self.seen);
+        self.seen = now;
+    }
+
+    pub fn letGo(self: *Session) void {
+        if (self.lock()) |l| l.letGo();
+    }
+
+    fn lock(self: *const Session) ?Pty.Lock {
+        return if (self.pty) |p| p.lock else null;
     }
 
     /// Writes `bytes` to the shell, and shows the bottom of the screen
@@ -213,8 +236,10 @@ fn start(self: *Terminals, s: *Session) Allocator.Error!void {
         s.failed = true;
         return;
     };
-    const size: Pty.Size = .{ .columns = s.screen.columns, .rows = s.screen.rows };
-    s.pty = st.start(st.ctx, self.gpa, s.command, s.cwd, s.env, size, self.wake) catch |err| switch (err) {
+    s.seen = s.mark();
+    s.seen_version = s.screen.version;
+    const on: Pty.On = .{ .size = .{ .columns = s.screen.columns, .rows = s.screen.rows }, .host = self.profiles.hostWanted(), .screen = &s.screen };
+    s.pty = st.start(st.ctx, self.gpa, s.command, s.cwd, s.env, on, self.wake) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotStart => blk: {
             s.failed = true;
@@ -256,7 +281,13 @@ pub fn lastAgent(self: *const Terminals) ?*Session {
 /// if its text left the history.
 pub fn resize(s: *Session, size: Pty.Size) Allocator.Error!void {
     const screen = &s.screen;
+    // only this thread changes it
     if (size.columns == screen.columns and size.rows == screen.rows) return;
+    s.hold();
+    defer {
+        s.seen = s.mark();
+        s.letGo();
+    }
     var ends: ?[2]vt.Screen.Pin = null;
     if (s.selection) |sel| {
         const a = try screen.pin(sel.anchor);
@@ -267,6 +298,12 @@ pub fn resize(s: *Session, size: Pty.Size) Allocator.Error!void {
     var top: ?vt.Screen.Pin = null;
     if (s.scroll != 0) top = try screen.pin(.{ .line = screen.history.count -| s.scroll, .column = 0 });
     defer if (top) |p| screen.unpin(p);
+    if (s.lock()) |l| {
+        // the host's to do, and the pins hold meanwhile
+        l.letGo();
+        defer l.hold();
+        s.pty.?.resize(size);
+    }
     try screen.resize(size.columns, size.rows);
     if (top) |p| s.scroll = if (screen.pinned(p)) |at| screen.history.count -| at.line else screen.history.count;
     if (ends) |e| {
@@ -276,7 +313,7 @@ pub fn resize(s: *Session, size: Pty.Size) Allocator.Error!void {
         };
         if (s.selection == null) s.selecting = false;
     }
-    if (s.pty) |p| p.resize(size);
+    if (s.lock() == null) if (s.pty) |p| p.resize(size);
 }
 
 /// Takes what the shells wrote, answers what they asked the screen, and
@@ -296,7 +333,12 @@ pub fn poll(self: *Terminals, tree: *const panels.Tree) Allocator.Error!void {
         if (s.exit != null) continue;
         self.scratch.clearRetainingCapacity();
         try p.take(self.gpa, &self.scratch);
-        if (self.scratch.items.len != 0) {
+        if (p.lock != null) {
+            s.hold();
+            defer s.letGo();
+            if (s.screen.version != s.seen_version) s.blink_from_us = self.now_us;
+            s.seen_version = s.screen.version;
+        } else if (self.scratch.items.len != 0) {
             const before = s.mark();
             s.screen.feed(self.scratch.items);
             s.moved(before);
@@ -315,7 +357,11 @@ pub fn takeKeys(self: *Terminals, events: *core.EventList, arena: Allocator) All
     const s = self.of(self.keys_tab) orelse return;
     var bytes: std.ArrayList(u8) = .empty;
     var enter = false;
-    try input.take(arena, events, &s.screen, s.selection != null, &bytes, &enter);
+    {
+        s.hold();
+        defer s.letGo();
+        try input.take(arena, events, &s.screen, s.selection != null, &bytes, &enter);
+    }
     if (bytes.items.len != 0) s.blink_from_us = self.now_us;
     if (s.running()) try s.send(bytes.items) else if (enter and s.pty != null) try self.restart(s);
 }

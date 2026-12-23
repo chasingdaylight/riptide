@@ -164,3 +164,23 @@ test "ide terminal profiles: the agents found on PATH, and an agent's profile wr
     try testing.expectEqual(@as(?Profiles.Agent, .claude), q.agentOf("Mine"));
     try testing.expect(q.agentOf("Claude Code") == null);
 }
+
+test "terminal profiles: the console host, the packaged one unless the user says another" {
+    var p: Profiles = .init(testing.allocator);
+    defer p.deinit();
+    try testing.expectEqual(null, p.hostWanted());
+    try p.read("terminal_host: conhost\n");
+    try testing.expectEqual(null, p.hostWanted());
+    try p.read("terminal_host: server\n");
+    try testing.expectEqual(.server, p.hostWanted());
+    const text = try p.write(testing.allocator);
+    defer testing.allocator.free(text);
+    var q: Profiles = .init(testing.allocator);
+    defer q.deinit();
+    try q.read(text);
+    try testing.expectEqual(.server, q.hostWanted());
+    q.setHost("packaged");
+    const none = try q.write(testing.allocator);
+    defer testing.allocator.free(none);
+    try testing.expectEqualStrings("", none);
+}

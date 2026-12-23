@@ -573,7 +573,7 @@ The other hosts (Microsoft's, Windows' own, POSIX) keep the byte way: the caller
 
 #### Input
 
-The terminal goes on writing VT text to `rstd.pty`. The server asks for win32-input-mode (`CSI ? 9001 h`), as Microsoft's host does at its start (`src/host/VtIo.cpp`, `StartIfNeeded`), and RIPTIDE's key encoder answers in it, so that each key arrives as the whole record a console program expects, key up included. Other VT input (a paste, the mouse, a terminal without that mode) is read as far as Microsoft's host does. The records go to one buffer, from which `ReadConsoleInput` takes them, reads without line input take characters, and a program that set `ENABLE_VIRTUAL_TERMINAL_INPUT` gets VT sequences.
+The terminal goes on writing VT text to `rstd.pty`. The server asks for win32-input-mode (`CSI ? 9001 h`), as Microsoft's host does at its start (`src/host/VtIo.cpp`, `StartIfNeeded`), and a terminal that answers in it sends each key as the whole record a console program expects, key up included. RIPTIDE does not yet (#521): its keys come as VT text, from which the server makes the records, as Microsoft's host does. Other VT input (a paste, the mouse, a terminal without that mode) is read as far as Microsoft's host does. The records go to one buffer, from which `ReadConsoleInput` takes them, reads without line input take characters, and a program that set `ENABLE_VIRTUAL_TERMINAL_INPUT` gets VT sequences.
 
 **The line editor is the largest part.** A read in line mode (`cmd`'s prompt, `set /p`, Python's `input` and any `ReadFile` on a console by default) is edited by the host, not by the program: echo, wrapping, moving by words, history, completion through the wake-up characters `cmd` passes. Upstream it is 1,757 lines (`src/host/readDataCooked.cpp`), about 250 of them pop-up menus, with 851 for history and 975 for aliases. Ours is estimated at 700 to 900 lines without the menus, and 400 for history and aliases. PSReadLine, bash's readline and full-screen programs edit for themselves and do not use it.
 
@@ -594,7 +594,7 @@ Ctrl+C is the server's to find: with `ENABLE_PROCESSED_INPUT` set, the key is no
 
 #### Where it stands
 
-Done, each compared with Microsoft's packaged host where a call has an answer to compare (rstd N375 to N385; `_test/compare.zig` lists every difference with its reason): the server and its programs, output, modes, code pages and titles; input records, reads, Ctrl+C and Ctrl+Break by process group; the line editor; cells read, written, filled and moved; sizes and the calls about a window; command history and aliases. What was settled on the way:
+Done, each compared with Microsoft's packaged host where a call has an answer to compare (rstd N375 to N388; `_test/compare.zig` lists every difference with its reason): the server and its programs, output, modes, code pages and titles; input records, reads, Ctrl+C and Ctrl+Break by process group; the line editor; cells read, written, filled and moved; sizes and the calls about a window; command history and aliases; further screen buffers; clients of lower integrity and of 32 bits; the host in `rstd.pty`. What was settled on the way:
 
 - **The terminal has the say over the size.** A program that asks for another size that could be is told yes, as by a terminal that does not resize itself, and finds the size as it was.
 - **There is one font**, the one Microsoft's host reports for a terminal; setting another succeeds and changes nothing.
@@ -602,7 +602,13 @@ Done, each compared with Microsoft's packaged host where a call has an answer to
 - **Cells written past VT** (`WriteConsoleOutput` and its kin) show control characters as their glyphs, and both halves of a wide character have one look.
 - **Attributes with no meaning in a terminal** (the grid lines) are not kept.
 
-To come: further screen buffers (N386), clients of lower integrity and 32-bit clients (N387), the host in `rstd.pty` (N388), then the Terminal view (#576).
+- **A further screen buffer** (`CreateConsoleScreenBuffer`) is a screen of its own while it is not shown, and the terminal's alternate screen (`?1047`) while it is; every buffer has the terminal's size, and when the last program leaves, the first one is shown again.
+- **A program of lower integrity**, or with a restricted token, may write text but not read the screen or the history, put input into the buffer or add aliases.
+- **A long write leaves the lock to whoever waits for it** (rstd N395), or the view and a typed Ctrl+C would wait for its end. Writing 32 MiB, the view then waits 87 µs for the lock at most (17 ms before), and the program 325 ms, beside 345 ms on Microsoft's packaged host and 2.2 s on Windows' own (ReleaseFast, this one measurement).
+
+In RIPTIDE (#576), `rstd.pty`'s `Options.shared` gets the terminal's screen, its lock and a function told of changes. The Terminal view and the agents' terminals hold the lock while they read the screen (`Terminals.Session.hold`, `letGo`), and such a terminal has no reader thread. The user's setting `terminal_host` ("Terminal Host" in User Settings) chooses the host of the terminals started afterward: `packaged` (Microsoft's, the default until emanspeaks says otherwise; Windows' own where its files are missing), `system` (Windows' own) or `server` (this one).
+
+To come: real shells and programs on it (#575), the default, and then taking Microsoft's files out.
 
 #### Risks
 
@@ -610,7 +616,7 @@ To come: further screen buffers (N386), clients of lower integrity and 32-bit cl
 - **The protocol can change** in any Windows release without notice. The watch job sees it in the open source; the packaged host stays as the fallback.
 - **Behavior no document describes:** programs depend on details of Microsoft's host. The comparison finds what its program asks about, and no more.
 - **A stuck server** holds only its own console's programs, but its thread is RIPTIDE's: closing a terminal must be able to end the loop with clients alive. It can (rstd N376): the wait is canceled and the console closed, after which a program's writes fail. Its process does not end by that alone; the terminal's job ends it.
-- **Not known yet:** speed beside Microsoft's host (each call is a round trip through the driver either way), 32-bit programs, programs of another integrity level, `AttachConsole` from outside the terminal's job.
+- **Not known yet:** speed of programs that make many small calls, `AttachConsole` from outside the terminal's job.
 
 #### Following upstream
 

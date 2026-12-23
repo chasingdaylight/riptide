@@ -340,3 +340,40 @@ test "ide terminal view: an agent's tab is the last agent's from its start, focu
     try testing.expectEqual(@as(u64, 78), f.frame.terminals.agent_tab);
     try testing.expect(f.frame.terminals.lastAgent() == s);
 }
+
+test "ide terminal view: a host that writes into the screen itself" {
+    var fake: Fake = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.terminals.starter = .{ .ctx = &fake, .start = Fake.start };
+    f.frame.terminals.profiles.setHost("server");
+    _ = try view_tabs.show(&f.frame, terminal_view.name);
+    try f.step();
+    try f.step();
+    try testing.expectEqual(.server, fake.host);
+    const s = f.frame.terminals.list.items[0];
+    fake.draw("hi\r\n\x1b[6n");
+    try f.step();
+    var buf: [4096]u8 = undefined;
+    try testing.expectEqualStrings("hi", try rowText(&buf, &f, 0));
+    // the host has the answers, not the view
+    try testing.expectEqualStrings("", fake.written.items);
+    try f.typeText("a");
+    try testing.expectEqualStrings("a", fake.written.items);
+    // the lines in view stay, though the host wrote between two frames
+    for (0..200) |_| fake.draw("line\r\n");
+    try f.step();
+    s.scroll = 5;
+    const top = s.screen.history.count - s.scroll;
+    fake.draw("more\r\nand more\r\n");
+    try f.step();
+    try testing.expectEqual(7, s.scroll);
+    try testing.expectEqual(top, s.screen.history.count - s.scroll);
+    // the host gives the screen its size, once
+    const rows = s.screen.rows;
+    try Terminals.resize(s, .{ .columns = s.screen.columns, .rows = rows - 1 });
+    try testing.expectEqual(rows - 1, fake.size.rows);
+    try testing.expectEqual(rows - 1, s.screen.rows);
+}

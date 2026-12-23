@@ -145,6 +145,8 @@ pub fn build(ctx: Context) core.Error!void {
     };
     if (session.failed) return text_view.message(ctx, "The shell could not be started.");
     try Terminals.resize(session, grid);
+    session.hold();
+    defer session.letGo();
     const screen = &session.screen;
 
     _ = try s.setNext(.pref_width, .pct(1, 0));
@@ -279,9 +281,12 @@ fn editEvents(s: *core.State, session: *Terminals.Session) core.Error!void {
 /// Ctrl and a click on a link the program wrote (`OSC 8`) at `at`: a
 /// file's opens in its tab, as the Output view's places do, and a web
 /// page's in the browser; links of other kinds are not followed.
-fn openLink(fr: *Frame, session: *const Terminals.Session, at: vt.Selection.Point, arena: Allocator) Allocator.Error!void {
+fn openLink(fr: *Frame, session: *Terminals.Session, at: vt.Selection.Point, arena: Allocator) Allocator.Error!void {
     var buf: [2048]u8 = undefined;
     const uri = session.screen.hyperlink(&buf, at.line, at.column) orelse return;
+    // opening it may take its time
+    session.letGo();
+    defer session.hold();
     if (try rstd.lsp.types.pathFromUri(arena, uri)) |path| return fr.queue.push("find_code_location", .{ .string = path });
     const web = std.ascii.startsWithIgnoreCase(uri, "https://") or std.ascii.startsWithIgnoreCase(uri, "http://");
     if (!web) return fr.setStatus("Only links to files and web pages are followed");
