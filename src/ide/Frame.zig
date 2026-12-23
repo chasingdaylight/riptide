@@ -156,6 +156,8 @@ git_blames: git_blame.Blames,
 terminals: terminal.Terminals,
 /// RIPTIDE's MCP server, for the agents of the terminal tabs.
 mcp: agents.Mcp,
+/// The files as they were when the first agent's tab started (#458).
+agent_changes: agents.Changes,
 /// The package index cached, the packages installed, and the job on them.
 packages: packages_mod.Packages,
 /// The panel that last showed a text or designer tab with the focus, by ID.
@@ -267,6 +269,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
         .mcp = .{ .gpa = gpa },
+        .agent_changes = .init(gpa),
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -312,6 +315,7 @@ pub fn deinit(self: *Frame) void {
     self.terminals.deinit();
     // after the agents' tabs
     self.mcp.deinit();
+    self.agent_changes.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();

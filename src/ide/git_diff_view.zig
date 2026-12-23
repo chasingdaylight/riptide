@@ -114,6 +114,15 @@ pub fn build(ctx: Context) core.Error!void {
 
 fn row(s: *core.State, fr: *Frame, e: *const git_diffs.Entry, i: usize, selected: bool, tab_id: ui.panels.Panel.Id) core.Error!core.Signal {
     const l = e.lines[i];
+    const box = try beginLine(s, fr, l, tab_id, i, selected);
+    if (l.kind == .hunk) try git_rows.hunkButtons(fr, s, e.file.group, tab_id, i);
+    return endLine(s, box);
+}
+
+/// Begins the row of the diff's line `l`, the `i`th of tab `tab_id`: its
+/// numbers on each side and its text; what is built until `endLine` goes
+/// after them (a hunk's buttons).
+pub fn beginLine(s: *core.State, fr: *Frame, l: diff.Line, tab_id: ui.panels.Panel.Id, i: usize, selected: bool) core.Error!*core.Box {
     const fs = s.top(.font_size);
     const arena = s.buildArena();
     if (selected) _ = try s.setNextTag("pop");
@@ -121,9 +130,7 @@ fn row(s: *core.State, fr: *Frame, e: *const git_diffs.Entry, i: usize, selected
     const background = if (selected) flag.draw_background else 0;
     const box = try s.buildBoxFromPrint(flag.clickable | flag.draw_hot_effects | background, "##diff_{d}_{d}", .{ tab_id, i });
     _ = try s.push(.parent, box);
-    defer _ = s.pop(.parent);
     _ = try s.push(.text_padding, fs * 0.25);
-    defer _ = s.pop(.text_padding);
     // the numbers in columns of their own, so that the lines align
     for ([_]?u32{ l.old, l.new }) |num| {
         _ = try s.setNext(.pref_width, .px(fs * 3.5, 1));
@@ -151,6 +158,12 @@ fn row(s: *core.State, fr: *Frame, e: *const git_diffs.Entry, i: usize, selected
     var list: draw.FStrList = .empty;
     try list.push(arena, .{ .string = try std.mem.concat(arena, u8, &.{ mark, shown }), .params = .{ .font = fr.fonts.code, .raster_flags = text.text_raster_flags, .color = color, .size = text.font_size } });
     try s.equipDisplayFstrs(text, &list);
-    if (l.kind == .hunk) try git_rows.hunkButtons(fr, s, e.file.group, tab_id, i);
+    return box;
+}
+
+/// Ends the row `beginLine` began; its signal.
+pub fn endLine(s: *core.State, box: *core.Box) core.Signal {
+    _ = s.pop(.text_padding);
+    _ = s.pop(.parent);
     return s.signalFromBox(box);
 }
