@@ -10,6 +10,7 @@ const Program = struct { name: []const u8, src: []const u8 };
 const programs = [_]Program{
     .{ .name = "debuggee_c", .src = "src/debug/engine/_test/debuggee.c" },
     .{ .name = "debuggee_zig", .src = "src/debug/engine/_test/debuggee.zig" },
+    .{ .name = "debuggee_exceptions", .src = "src/debug/engine/_test/exceptions.c" },
 };
 
 /// Adds `<name>_exe` and `<name>_src` to the tests' options.

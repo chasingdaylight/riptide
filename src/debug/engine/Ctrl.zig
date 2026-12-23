@@ -19,6 +19,7 @@ const run = @import("run.zig");
 const step = @import("step.zig");
 const regs = @import("regs.zig");
 const memory = @import("memory.zig");
+const output_pipe = @import("output_pipe.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -92,6 +93,8 @@ dmn_events: std.ArrayList(demon.Event) = .empty,
 dmn_head: usize = 0,
 user_entry_points_arena: std.heap.ArenaAllocator,
 user_entry_points: []const []const u8 = &.{},
+/// The readers of the launched programs' output (`output_pipe.zig`).
+readers: std.ArrayList(output_pipe.Reader) = .empty,
 
 pub const InitError = Allocator.Error || std.Thread.SpawnError;
 
@@ -137,6 +140,7 @@ pub fn deinit(c: *Ctrl) void {
         c.msg_cv.broadcast(c.io);
     }
     c.thread.join();
+    output_pipe.stopAll(c);
     // the cache's workers read the store, the pages and the demon
     c.cache.deinit();
     c.store.deinit();

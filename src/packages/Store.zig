@@ -180,7 +180,10 @@ pub fn remove(io: Io, root: Io.Dir, name: []const u8) error{CannotWrite}!void {
     root.deleteTree(io, name) catch return error.CannotWrite;
 }
 
-/// The absolute path of an installed package's file `inner`, in `arena`.
+/// The absolute path of an installed package's file `inner`, in `arena`, with the
+/// platform's separators.
 pub fn filePath(arena: Allocator, root_path: []const u8, installed: *const Installed, inner: []const u8) Allocator.Error![]const u8 {
-    return std.Io.Dir.path.join(arena, &.{ root_path, installed.path, inner });
+    const path = try std.Io.Dir.path.join(arena, &.{ root_path, installed.path, inner });
+    std.mem.replaceScalar(u8, path, '/', std.Io.Dir.path.sep);
+    return path;
 }

@@ -55,6 +55,8 @@ pub const Inputs = struct {
     targets: []const Target = &.{},
     breakpoints: []const dbg_engine.Breakpoint = &.{},
     folder: []const u8 = "",
+    /// The codes whose first-chance exceptions stop the debuggees.
+    exception_filters: dbg_engine.exception_codes.Filters = dbg_engine.exception_codes.defaults(),
 };
 
 /// The thread the stop is about, and where it is.
@@ -264,6 +266,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 .entity = thread,
                 .parent = process,
                 .traps = traps,
+                .exception_filters = in.exception_filters,
             });
             self.last_run_kind = run.kind;
             self.last_run_traps.clearRetainingCapacity();
@@ -285,7 +288,8 @@ fn newId(self: *Debugger) dbg_engine.MsgId {
 
 /// The launch message of a target: its program and arguments, split at
 /// spaces outside quotes as the reference splits them, in its working
-/// folder, else `folder`; without a console window, in the engine's job.
+/// folder, else `folder`; with the console the target asks for, in the
+/// engine's job.
 fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Allocator.Error!Msg {
     var argv: std.ArrayList([]const u8) = .empty;
     const exe = std.mem.trim(u8, t.executable, " \t");
@@ -311,7 +315,8 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
         .path = if (wd.len != 0) try project.debugging.absolute(a, folder, wd) else try a.dupe(u8, folder),
         .entry_points = entries,
         .env_inherit = true,
-        .no_window = true,
+        .no_window = t.console != .new,
+        .capture_output = t.console == .output,
         .job = if (self.engine) |e| e.job else null,
     };
 }

@@ -1,4 +1,5 @@
-//! The User Settings view: the user's theme and fonts, the window's
+//! The User Settings view: the user's theme and fonts, the package index's
+//! address (`package_index`), the window's
 //! `use_project_theme`, and the theme's colors of the user's own, a row
 //! each as the RAD Debugger's settings rows; and the Project Theme view,
 //! the project's theme and colors (the user's, project's and window's
@@ -12,6 +13,7 @@
 //! or Return, and Return sets it.
 
 const std = @import("std");
+const packages = @import("../packages/__root__.zig");
 const theme_commands = @import("theme_commands.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -46,6 +48,7 @@ const Row = union(enum) {
     use_project_theme,
     alternative_font,
     font: FontField,
+    package_index,
     color: usize,
     color_buttons,
     save_name,
@@ -80,6 +83,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
             if (fonts.use_alternative_font_for_ui orelse true) {
                 try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
             } else try rows.append(arena, .{ .font = .font });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index });
         },
         .project => try rows.appendSlice(arena, &.{ .{ .heading = "Theme" }, .theme }),
     }
@@ -179,6 +183,17 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             if (sig.committed()) {
                 try fr.font_settings.set(field, st.edit.text());
                 fr.fonts_changed = true;
+            }
+            return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
+        },
+        .package_index => {
+            try nameCell(s, "Package Index");
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            const sig = try widgets.lineEdit(s, &st.edit, fr.packages.indexAddress(), "###package_index");
+            if (sig.committed()) {
+                // the default's address is kept as no setting
+                const text = st.edit.text();
+                try fr.packages.setAddress(if (std.mem.eql(u8, std.mem.trim(u8, text, " "), packages.Cache.default_address)) "" else text);
             }
             return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
         },

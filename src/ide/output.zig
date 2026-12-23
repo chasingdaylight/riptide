@@ -89,6 +89,11 @@ pub const Output = struct {
         try self.append(lines);
     }
 
+    /// Adds `bytes` as they come: what a debugged program writes (#329).
+    pub fn write(self: *Output, bytes: []const u8) Allocator.Error!void {
+        try self.append(bytes);
+    }
+
     fn append(self: *Output, bytes: []const u8) Allocator.Error!void {
         const end = self.buf.len();
         self.buf.replace(.{ .min = end, .max = end }, bytes) catch |err| switch (err) {

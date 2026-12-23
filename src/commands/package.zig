@@ -1,18 +1,22 @@
-//! riptide package check: whether manifests read as RIPTIDE reads them,
-//! for the index repository's CI and for a manifest written by hand.
+//! riptide package: `check`, whether manifests read as RIPTIDE reads them,
+//! for the index repository's CI and for a manifest written by hand; the
+//! index and the store's commands are `package_store.zig`'s.
 
 const std = @import("std");
 const packages = @import("../packages/__root__.zig");
+const store = @import("package_store.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const Index = packages.Index;
 const Manifest = packages.Manifest;
 
-pub const usage = "riptide package check FOLDER | FILE.riptide_package...";
+pub const usage = "riptide package check FOLDER | FILE.riptide_package...\n       " ++ store.usage;
+pub const Context = store.Context;
 
 /// Runs `riptide package ARGS`; returns the program's exit code.
-pub fn run(arena: Allocator, io: Io, args: []const []const u8, out: *Io.Writer) !u8 {
+pub fn run(arena: Allocator, io: Io, ctx: Context, args: []const []const u8, out: *Io.Writer) !u8 {
+    if (try store.run(arena, io, ctx, args, out)) |code| return code;
     if (args.len < 2 or !std.mem.eql(u8, args[0], "check")) {
         try out.print("riptide package: {s}\n", .{usage});
         return 2;
