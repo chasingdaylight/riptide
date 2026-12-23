@@ -207,6 +207,7 @@ pub const popTag = tags.popTag;
 pub const setNextTag = tags.setNextTag;
 pub const pushTagPrint = tags.pushTagPrint;
 pub const colorFromName = tags.colorFromName;
+pub const hasColorName = tags.hasColorName;
 pub const colorFromTagsKeyExtras = tags.colorFromTagsKeyExtras;
 pub const colorFromTagsKeyName = tags.colorFromTagsKeyName;
 
