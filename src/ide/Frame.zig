@@ -54,6 +54,7 @@ const terminal_view = @import("terminal_view.zig");
 const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
 const toolbox_view = @import("toolbox_view.zig");
+const undo_tree_view = @import("undo_tree_view.zig");
 const unsaved = @import("unsaved.zig");
 const views = @import("views.zig");
 const watch_views = @import("debugger/watch/views.zig");
@@ -139,6 +140,8 @@ git_blames: git_blame.Blames,
 terminals: terminal.Terminals,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
+/// The text tab that last had the focus, by ID.
+last_text_tab: panels.Panel.Id = 0,
 /// The designer tab that last had the focus, by ID.
 last_design_tab: panels.Panel.Id = 0,
 /// What the shell does with files (`file_actions.zig`), given by the window.
@@ -441,6 +444,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, "restart_terminal")) {
             try terminal_view.restart(self, c.regs.tab);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, undo_tree_view.spec.name)) {
+            try undo_tree_view.goTo(self, c.regs.tab, c.regs.string);
             continue;
         }
         if (std.mem.eql(u8, c.name, "refresh_git")) {

@@ -87,6 +87,7 @@ pub fn build(ctx: Context) core.Error!void {
             // Return accepts in the query, and types a new line in the text
             fr.text_edit_multiline = !q.open or q.contents_focused;
             fr.last_text_panel = ctx.tab.panel.id;
+            fr.last_text_tab = ctx.tab.id;
         }
     }
     var failed: ?documents.OpenError = null;
