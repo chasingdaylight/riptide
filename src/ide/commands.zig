@@ -15,6 +15,7 @@ const file_actions = @import("file_actions.zig");
 const find_in_files = @import("find_in_files.zig");
 const new_project = @import("new_project.zig");
 const line_commands = @import("line_commands.zig");
+const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const design_commands = @import("design_commands.zig");
 const views = @import("views.zig");
@@ -89,7 +90,7 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ target_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ whitespace.specs ++ git_view.specs ++ git_blame.specs ++ terminal_view.specs ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ target_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ cursor_commands.specs ++ whitespace.specs ++ git_view.specs ++ git_blame.specs ++ terminal_view.specs ++ view_specs;
 
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "new_project", "open_project", "open_recent_project", "project_settings", "", "exit" };
