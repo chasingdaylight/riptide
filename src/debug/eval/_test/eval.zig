@@ -116,9 +116,18 @@ test "C: an array's elements, and what the cache keeps" {
     try s.stop(&f, &p, try s.ipIn(&f, "prog_add"));
 
     try s.expectInt(&f, "a + b", 42);
-    // `a :` would read as a qualifier, as in the reference
-    try s.expectInt(&f, "a > b ? (a) : b", 22);
-    try s.expectInt(&f, "a < b ? (a) : b", 20);
+    try s.expectInt(&f, "a > b ? a : b", 22);
+    try s.expectInt(&f, "a < b ? a : b", 20);
+    try s.expectInt(&f, "!!a", 1);
+    try s.expectInt(&f, "-*&a", -20);
+    // signed division truncates toward zero, as in C (#326)
+    try s.expectInt(&f, "(a - 26) / 3", -2);
+    try s.expectInt(&f, "(a - 27) % 3", -1);
+    try s.expectInt(&f, "(a - 27) / 2", -3);
+    try s.expectInt(&f, "(a - 27) % 2", -1);
+    try s.expectInt(&f, "a / (b - 24)", -10);
+    try s.expectInt(&f, "(a - 27) / (b - 24)", 3);
+    try s.expectInt(&f, "(a - 26) / 3 < 0", 1);
     for (0..8) |i| {
         var buf: [64]u8 = undefined;
         const text = try std.fmt.bufPrint(&buf, "((int *)0x{x})[{d}]", .{ s.heap, i });
@@ -131,10 +140,9 @@ test "C: an array's elements, and what the cache keeps" {
     try testing.expectEqual(k1, k2);
     // memory that is not there: the value stays an offset, and a read
     // in the bytecode fails
-    // (`*(int *)0x10` would read as `(int *)*0x10`, as in the reference)
-    const unread = try s.value(&f, "*((int *)0x10)");
+    const unread = try s.value(&f, "*(int *)0x10");
     try testing.expectEqual(core.Mode.offset, unread.irtree.mode);
-    const bad = try s.value(&f, "*((int *)0x10) + 1");
+    const bad = try s.value(&f, "*(int *)0x10 + 1");
     try testing.expectEqual(core.InterpretationCode.bad_mem_read, bad.code);
 }
 
