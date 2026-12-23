@@ -1,8 +1,10 @@
 # RIPTIDE
 
+<!-- cspell:ignore pkgs -->
+
 Randy's Interface Prototyping Toolkit IDE: a native IDE for Windows with a visual GUI designer. Controls are dragged onto a form as in Visual Studio's Windows Forms designer, and RIPTIDE writes the form as plain Win32 calls in the language of the project, C or Zig, with nothing to link besides Windows itself.
 
-RIPTIDE is at its beginning. [The design](docs/design.md) says where it is going: an editor with tree-sitter highlighting and language servers, code completion and static analysis, a debugger after the model of the RAD Debugger, and the designer. What works today:
+RIPTIDE is at its beginning. [The design](docs/design.md) says where it is going: an editor with tree-sitter highlighting and language servers, code completion and static analysis, a debugger after the model of the RAD Debugger, the designer, and packages (more language servers, themes) installed at run time from an index kept in git ([riptide-pkgs](https://github.com/chasingdaylight/riptide-pkgs)). What works today:
 
 - **Forms as code:** a form is a table in the project's own language, `NAME.form.zig` or `NAME.form.h` and `NAME.form.c`, kept beside the code; one standard file per language makes the window from it ([forms](docs/forms.md)).
 - **The command line:** `riptide init --lang c|zig` writes the standard files into a project, `riptide check FORM` reads a form as the designer does, and `riptide rdi` converts a PDB to the debugger's RDI file and dumps one as text. The project's own code handles the events and is never written over.
