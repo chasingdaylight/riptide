@@ -156,6 +156,8 @@ git_blames: git_blame.Blames,
 terminals: terminal.Terminals,
 /// RIPTIDE's MCP server, for the agents of the terminal tabs.
 mcp: agents.Mcp,
+/// Claude Code's `ide` server, for its tabs (#464).
+claude_ide: agents.ClaudeIde,
 /// The files as they were when the first agent's tab started (#458).
 agent_changes: agents.Changes,
 /// The package index cached, the packages installed, and the job on them.
@@ -269,6 +271,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
         .mcp = .{ .gpa = gpa },
+        .claude_ide = .init(gpa),
         .agent_changes = .init(gpa),
         .packages = .init(gpa),
     };
@@ -315,6 +318,7 @@ pub fn deinit(self: *Frame) void {
     self.terminals.deinit();
     // after the agents' tabs
     self.mcp.deinit();
+    self.claude_ide.deinit(self.io);
     self.agent_changes.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
@@ -396,7 +400,8 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     self.terminals.keys_tab = 0;
     try self.panel_frame.build(s, content);
     // the agents' tool calls, from the state the views were built from
-    if (try agents.Mcp.answerCalls(self, s.buildArena())) s.is_animating = true;
+    if (try self.mcp.answerCalls(self, s.buildArena())) s.is_animating = true;
+    if (try self.claude_ide.endFrame(self, s.buildArena())) s.is_animating = true;
     // the evaluator lets go of the engine's caches until the next frame
     self.debugger.tables.evaluator.release();
     // for the next frame's events
@@ -433,7 +438,8 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try git_blame.poll(self, arena);
     _ = try problems.list(self);
     try self.terminals.poll(self.tree);
-    try agents.Mcp.poll(self, arena);
+    try self.mcp.poll(arena);
+    try self.claude_ide.poll(self, arena);
     try self.terminals.takeKeys(&raw, arena);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);

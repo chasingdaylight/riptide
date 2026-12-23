@@ -59,6 +59,8 @@ pid: u32 = 0,
 /// The program the agents start as the relay, `riptide mcp`; set by the
 /// window.
 exe: []const u8 = "",
+/// What each session's server says it is.
+server_info: Server.Info = info,
 tools: []const Server.Tool = &agent_tools.list,
 answer: agent_tools.AnswerFn = agent_tools.answer,
 endpoint: ?Endpoint = null,
@@ -163,8 +165,7 @@ pub fn env(self: *const Mcp, arena: Allocator) Allocator.Error![]const Var {
 
 /// Answers what the clients sent since the last frame, but for the tool
 /// calls, which wait for `answerCalls`.
-pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
-    const self = &fr.mcp;
+pub fn poll(self: *Mcp, arena: Allocator) Allocator.Error!void {
     const e = self.endpoint orelse return;
     var events: std.ArrayList(Endpoint.Event) = .empty;
     try e.take(arena, &events);
@@ -199,8 +200,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
 /// Answers the tool calls waiting, at the end of a frame's build; whether
 /// another frame is wanted: for a call that waits for the engine, or for
 /// what an answer queued.
-pub fn answerCalls(fr: *Frame, arena: Allocator) Allocator.Error!bool {
-    const self = &fr.mcp;
+pub fn answerCalls(self: *Mcp, fr: *Frame, arena: Allocator) Allocator.Error!bool {
     const e = self.endpoint orelse return false;
     var more = false;
     const asked_before = self.question.about();
@@ -242,6 +242,24 @@ pub fn answerCalls(fr: *Frame, arena: Allocator) Allocator.Error!bool {
     return more;
 }
 
+/// Sends `body` to every client that made the handshake.
+pub fn broadcast(self: *Mcp, body: []const u8) Allocator.Error!void {
+    const e = self.endpoint orelse return;
+    for (self.sessions.items) |s| if (s.server.legacy != null) try e.send(s.conn, body);
+}
+
+/// Whether a client made the handshake and is still there.
+pub fn connected(self: *const Mcp) bool {
+    return self.clientCount() != 0;
+}
+
+/// How many clients made the handshake and are still there.
+pub fn clientCount(self: *const Mcp) usize {
+    var n: usize = 0;
+    for (self.sessions.items) |s| n += @intFromBool(s.server.legacy != null);
+    return n;
+}
+
 /// The call a waiting message makes, handled again; null where it makes
 /// none any more.
 fn callOf(self: *Mcp, arena: Allocator, w: Waiting) Allocator.Error!?Server.Call {
@@ -268,7 +286,7 @@ fn remove(self: *Mcp, i: usize) void {
 
 fn session(self: *Mcp, conn: u32) Allocator.Error!*Session {
     for (self.sessions.items) |*s| if (s.conn == conn) return s;
-    try self.sessions.append(self.gpa, .{ .conn = conn, .server = .{ .info = info, .tools = self.tools } });
+    try self.sessions.append(self.gpa, .{ .conn = conn, .server = .{ .info = self.server_info, .tools = self.tools } });
     return &self.sessions.items[self.sessions.items.len - 1];
 }
 
