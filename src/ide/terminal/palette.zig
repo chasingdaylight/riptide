@@ -7,6 +7,8 @@
 //! Material Light: the scheme "Material" of mbadolato/iTerm2-Color-Schemes
 //! (`alacritty/Material.toml`, commit 4a5043e8).
 
+// cspell:ignore mbadolato
+
 /// The theme's names of the colors 0 to 15.
 pub const names = [16][]const u8{
     "terminal_black",        "terminal_red",            "terminal_green",        "terminal_yellow",
