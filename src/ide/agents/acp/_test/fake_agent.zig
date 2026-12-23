@@ -13,7 +13,8 @@
 //! and a plan in Markdown, and `/forget` removes that plan (both are its
 //! slash commands); `mode` changes its mode by itself; a
 //! prompt with blocks other than text is answered with a line for each of
-//! those (its type, name and URI); anything else with a message in
+//! those (its type, name and URI, and the text of an embedded file or the
+//! type of an image); anything else with a message in
 //! Markdown, a thought and a plan. Its session has three options (a mode, a
 //! model, of which one is refused, and a boolean), or with `--modes` modes
 //! only. It logs to its standard error.
@@ -152,7 +153,7 @@ const Agent = struct {
             std.debug.print("fake agent: initialize\n", .{});
             return self.send(try jsonrpc.response(self.gpa, id, .{
                 .protocolVersion = self.version,
-                .agentCapabilities = .{ .loadSession = false, .promptCapabilities = .{ .embeddedContext = true } },
+                .agentCapabilities = .{ .loadSession = false, .promptCapabilities = .{ .embeddedContext = true, .image = true } },
                 .agentInfo = .{ .name = "fake-acp", .title = "Fake Agent", .version = "1.0.0" },
                 .authMethods = .{.{ .id = "fake-login", .name = "Log In", .description = "Logs the fake agent in." }},
             }));
@@ -196,6 +197,14 @@ const Agent = struct {
         for (blocks.array.items) |b| {
             const kind = types.optString(b, "type") orelse "";
             if (std.mem.eql(u8, kind, "text")) continue;
+            if (types.get(b, "resource")) |r| {
+                try others.print(arena, "resource {s} {s}\n", .{ types.optString(r, "uri") orelse "", types.optString(r, "text") orelse "" });
+                continue;
+            }
+            if (types.optString(b, "data")) |data| {
+                try others.print(arena, "image {s} {s} {d}\n", .{ types.optString(b, "mimeType") orelse "", types.optString(b, "uri") orelse "-", data.len });
+                continue;
+            }
             try others.print(arena, "{s} {s} {s}\n", .{ kind, types.optString(b, "name") orelse "", types.optString(b, "uri") orelse "" });
         }
         if (others.items.len != 0) {

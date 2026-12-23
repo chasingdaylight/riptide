@@ -21,6 +21,7 @@ const Diffs = @import("Diffs.zig");
 const files = @import("files.zig");
 const rows_mod = @import("rows.zig");
 const slash = @import("slash.zig");
+const attach = @import("attach.zig");
 const attachments = @import("attachments.zig");
 const options = @import("options.zig");
 const heading_mod = @import("heading.zig");
@@ -179,6 +180,7 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
             st.unfolded[st.unfolded_len] = m;
             st.unfolded_len += 1;
         },
+        .paste_image => try fr.queue.push("attach_clipboard_image_to_agent", .{ .tab = tab.id }),
         .detach => |k| if (fr.acp.of(tab.id)) |x| x.attachments.remove(k),
         .set_option => |id| {
             fr.acp.last_tab = tab.id;
@@ -204,11 +206,14 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
                     const list = if (fr.acp.of(tab.id)) |x| &x.attachments else return;
                     const items = list.items.items;
                     if (text.len == 0 and items.len == 0) return;
-                    if (try c.promptBlocks(try attachments.blocks(arena, text, items), try attachments.shown(arena, text, items))) {
+                    const takes: attachments.Takes = .{ .image = c.agent.image, .embedded = c.agent.embedded_context };
+                    if (!takes.image and list.hasImage()) return fr.setStatus("The agent takes no images: remove the image to send the prompt.");
+                    if (!c.canPrompt()) return fr.setStatus("The agent is busy: wait for its answer, or cancel the turn.");
+                    if (try c.promptBlocks(try attachments.blocks(arena, text, items, takes, attach.reader(fr)), try attachments.shown(arena, text, items))) {
                         st.prompt_len = 0;
                         st.at_end = true;
                         list.clear();
-                    } else fr.setStatus("The agent is busy: wait for its answer, or cancel the turn.");
+                    }
                 },
                 else => {},
             }
@@ -412,7 +417,7 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
                 .other => "Ended.",
             } else "");
         },
-        .prompt => out = try prompt_mod.prompt(s, conn, st, tab),
+        .prompt => out = try prompt_mod.prompt(fr, s, conn, st, tab),
         .attachment => |k| out = try prompt_mod.attachment(fr, s, k, tab),
     }
     out.pressed = out.pressed or s.signalFromBox(box).pressed();

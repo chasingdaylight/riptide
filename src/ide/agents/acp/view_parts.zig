@@ -45,6 +45,8 @@ pub const Action = union(enum) {
     unfold: usize,
     prompt,
     open: struct { path: []const u8, line: u32 },
+    /// The clipboard's image attached, by a paste (#535).
+    paste_image,
     /// An attachment of the prompt removed, by index.
     detach: usize,
     /// An option clicked (#537), by its ID.
