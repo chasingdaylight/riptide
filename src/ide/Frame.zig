@@ -37,6 +37,7 @@ const symbol_settings = @import("symbol_settings.zig");
 const history_mod = @import("history.zig");
 const language_servers = @import("language_servers.zig");
 const new_project_mod = @import("new_project.zig");
+const packages_mod = @import("packages.zig");
 const tests_view = @import("tests_view.zig");
 const line_commands = @import("line_commands.zig");
 const cursor_commands = @import("cursor_commands.zig");
@@ -141,6 +142,8 @@ git_diffs: git_diffs_mod.Diffs,
 git_blames: git_blame.Blames,
 /// The shells of the Terminal tabs.
 terminals: terminal.Terminals,
+/// The package index cached, the packages installed, and the job on them.
+packages: packages_mod.Packages,
 /// The panel that last showed a text or designer tab with the focus, by ID.
 last_text_panel: panels.Panel.Id = 0,
 /// The text tab that last had the focus, by ID.
@@ -236,11 +239,13 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .git_diffs = .init(gpa),
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
+        .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
     self.panel_frame.bindings = self.listerContext().bindings;
     if (user) |text| try self.projects.readRecent(text);
+    if (user) |text| try self.packages.read(text);
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -274,6 +279,7 @@ pub fn deinit(self: *Frame) void {
     self.git_diffs.deinit();
     self.git_blames.deinit();
     self.terminals.deinit();
+    self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
     self.servers.deinit();
@@ -371,6 +377,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try build_commands.poll(self);
     try debugger_commands.poll(self, arena);
     try new_project_mod.poll(self, arena);
+    try packages_mod.poll(self);
     try language_servers.poll(self, arena);
     try self.assist.poll(self, arena);
     try git_status.poll(self, arena);
@@ -459,6 +466,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, undo_tree_view.spec.name)) {
             try undo_tree_view.goTo(self, c.regs.tab, c.regs.string);
+            continue;
+        }
+        if (std.meta.stringToEnum(packages_mod.Kind, c.name)) |kind| {
+            try packages_mod.run(self, kind, c.regs.string, arena);
             continue;
         }
         if (std.mem.eql(u8, c.name, "refresh_git")) {
@@ -645,7 +656,7 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
 }
 
 /// The user file's config text: the layout, the key bindings, the theme,
-/// the fonts, the symbol settings and the recent projects.
+/// the fonts, the symbol settings, the recent projects and the package index.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -659,7 +670,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(symbols);
     const recent = try self.projects.writeRecent(gpa);
     defer gpa.free(recent);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent });
+    const package_index = try self.packages.write(gpa);
+    defer gpa.free(package_index);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index });
 }
 
 /// What the lister and binding buttons read and change.
