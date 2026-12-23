@@ -477,7 +477,7 @@ A pseudo console's programs ask its host where the cursor is, so a host that cou
 - **Where they come from:** rstd's `build/conpty` downloads version 1.25.261221001 and checks its SHA-256, with a small program of its own, since Zig's package fetch refuses a `.nupkg` (both nuget.org and GitHub serve it as `application/octet-stream`, and Zig does not know the ending). It is taken from Microsoft's GitHub release v1.25.3551.0: nuget.org's newest stable version, 1.25.261218001, stops with an illegal instruction on a processor without AVX (microsoft/terminal#21082), and the release that repairs it is not there yet.
 - **Which host runs:** `rstd.pty` takes the packaged one where both files are there, else Windows' own, on which everything works as before but the cursor after such text; `rstd.pty.Pty.host` says which.
 
-Whether the host could be built from source, linked in, or replaced by rstd's own is a question for emanspeaks (#569).
+The package is a stopgap, and the fallback: rstd is to get a console server of its own, with libghostty-vt's screen as its buffer (emanspeaks, 2026-12-23; #572).
 
 ## Packages
 
