@@ -25,6 +25,7 @@ const ws_child = 0x40000000;
 const ws_visible = 0x10000000;
 const ws_disabled = 0x08000000;
 const ws_tabstop = 0x00010000;
+const ws_clipsiblings = 0x04000000;
 
 test "preview: the window and controls the standard files would make, scaled" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -37,12 +38,12 @@ test "preview: the window and controls the standard files would make, scaled" {
     try testing.expectEqualStrings("EDIT", name.class);
     try testing.expectEqual(.{ 15, 15, 180, 35 }, .{ name.x, name.y, name.width, name.height });
     // ES_PASSWORD, a tab stop, shown, with its edge
-    try testing.expectEqual(ws_child | ws_visible | ws_tabstop | 0x0080 | 0x0020, name.style);
+    try testing.expectEqual(ws_child | ws_visible | ws_clipsiblings | ws_tabstop | 0x0080 | 0x0020, name.style);
     try testing.expectEqual(0x200, name.ex_style);
     try testing.expect(p.children[1].style & ws_disabled != 0);
     try testing.expectEqualStrings("OK", p.children[1].text);
     // hidden as at run time, unlike on the design surface; SS_RIGHT
-    try testing.expectEqual(ws_child | 0x0002, p.children[2].style);
+    try testing.expectEqual(ws_child | ws_clipsiblings | 0x0002, p.children[2].style);
     try testing.expectEqual(2, p.menu.len);
     try testing.expectEqualSlices(usize, &.{ 3, 0, 1, 2 }, p.tab_order);
 }
@@ -59,17 +60,32 @@ test "preview: Tab goes by the tab order, past what takes no focus" {
     // from a control that takes no focus, the next after it
     try testing.expectEqual(3, preview.nextTabStop(&order, &stops, 1, false));
     try testing.expectEqual(null, preview.nextTabStop(&order, &.{ false, false, false, false }, null, false));
-    // a form with no order of its own leaves Tab to the dialog manager
+    // an empty order has none
     try testing.expectEqual(null, preview.nextTabStop(&.{}, &stops, null, false));
 }
 
-test "preview: a form with no tab order of its own has none in the preview" {
+test "preview: the arrows go round a group by the rows' order" {
+    const usable = [_]bool{ true, true, false, true, false, true };
+    const none = [_]bool{ false, false, false, false, false, false };
+    try testing.expectEqual(3, preview.nextGroupItem(&usable, &none, 1, false));
+    try testing.expectEqual(0, preview.nextGroupItem(&usable, &none, 5, false));
+    try testing.expectEqual(5, preview.nextGroupItem(&usable, &none, 0, true));
+    try testing.expectEqual(0, preview.nextGroupItem(&usable, &none, null, false));
+    // the fourth begins a group
+    const groups = [_]bool{ false, false, false, true, false, false };
+    try testing.expectEqual(0, preview.nextGroupItem(&usable, &groups, 1, false));
+    try testing.expectEqual(3, preview.nextGroupItem(&usable, &groups, 5, false));
+    try testing.expectEqual(5, preview.nextGroupItem(&usable, &groups, 3, true));
+    try testing.expectEqual(null, preview.nextGroupItem(&.{}, &.{}, null, false));
+}
+
+test "preview: a form with no tab order of its own tabs by its rows" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     var plain = form;
     plain.tab_order = null;
     const p = try preview.plan(arena.allocator(), &plain, 96);
-    try testing.expectEqual(0, p.tab_order.len);
+    try testing.expectEqualSlices(usize, &.{ 0, 1, 2, 3 }, p.tab_order);
     try testing.expectEqual(.{ 300, 200 }, .{ p.width, p.height });
 }
 

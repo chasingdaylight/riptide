@@ -33,12 +33,8 @@ test "pages: a tab control may be on a page of another, but not of itself" {
 }
 
 test "pages: each tab control stacks under the controls on its pages" {
-    const last = try pages.stack(testing.allocator, &nested, .last);
+    const last = try pages.stack(testing.allocator, &nested);
     defer testing.allocator.free(last);
     try testing.expectEqualSlices(usize, &.{ 4, 3, 1, 0, 2 }, last);
-    // as the standard files stack a form's controls, the first made on top
-    const first = try pages.stack(testing.allocator, &nested, .first);
-    defer testing.allocator.free(first);
-    try testing.expectEqualSlices(usize, &.{ 1, 0, 3, 2, 4 }, first);
-    for (last, 0..) |a, k| for (last[k + 1 ..]) |b| try testing.expect(pages.over(&nested, .last, a, b) and !pages.over(&nested, .last, b, a));
+    for (last, 0..) |a, k| for (last[k + 1 ..]) |b| try testing.expect(pages.over(&nested, a, b) and !pages.over(&nested, b, a));
 }

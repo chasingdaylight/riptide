@@ -12,9 +12,6 @@ const form_pages = Form.pages;
 
 pub const PagesError = error{ InvalidUtf8, PageInUse, OutOfMemory };
 
-/// Which row the designer stacks on top, tab controls aside
-pub const top: form_pages.Top = .last;
-
 /// The page the designer shows of the tab control at `index`, counted from 1
 pub fn shownPage(session: *const Session, index: usize) u16 {
     const tab = &session.controls.items[index];
@@ -61,7 +58,7 @@ pub fn follow(session: *Session, index: usize) void {
     for (controls, 0..) |*tab, i| {
         if (tab.kind != .tabs or tab.pages.len == 0 or i == index or !shown(session, i)) continue;
         if (!Session.rect(tab).contains(control.x, control.y) or form_pages.within(controls, i, index)) continue;
-        if (under) |u| if (!form_pages.over(controls, top, i, u)) continue;
+        if (under) |u| if (!form_pages.over(controls, i, u)) continue;
         under = i;
     }
     const name = if (under) |u| controls[u].name else "";
@@ -113,5 +110,5 @@ pub fn tabOf(session: *const Session, control: *const Form.Control) ?usize {
 /// The indices of the controls from the topmost down, as the designer
 /// stacks them (`Form.pages.over`); allocated with the session's allocator
 pub fn stacking(session: *const Session) error{OutOfMemory}![]usize {
-    return form_pages.stack(session.gpa, session.controls.items, top);
+    return form_pages.stack(session.gpa, session.controls.items);
 }

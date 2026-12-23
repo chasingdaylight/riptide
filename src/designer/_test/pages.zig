@@ -160,5 +160,5 @@ test "pages: the preview shows a tab control on a later page of another hidden, 
     try testing.expect(plan.children[0].style & visible == 0 and plan.children[1].style & visible == 0);
     try testing.expect(plan.children[2].style & visible != 0 and plan.children[3].style & visible != 0);
     // stacked as the standard files stack them
-    try testing.expectEqualSlices(usize, &.{ 1, 0, 3, 2 }, plan.stacking);
+    try testing.expectEqualSlices(usize, &.{ 3, 1, 0, 2 }, plan.stacking);
 }
