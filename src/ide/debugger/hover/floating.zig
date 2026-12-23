@@ -6,13 +6,15 @@
 //! `rd_window_frame` ("try to add hover eval", the floating view's
 //! container and "hover eval focus rules"; `src/raddbg/raddbg_core.c`),
 //! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
-//! Tools; without its visualizers' size, its open animation's squish only.
+//! Tools; its open animation's squish only, and as wide as its rows need
+//! (`fit.zig`) where the reference's is 70 ems.
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const ui = @import("../../../ui/__root__.zig");
 const Frame = @import("../../Frame.zig");
 const Hover = @import("Hover.zig");
+const fit = @import("fit.zig");
 const table = @import("../watch/table.zig");
 const views = @import("../watch/views.zig");
 
@@ -52,12 +54,15 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
         (try h.states.get(table.TabState, Hover.tab_id)).* = .{};
     }
 
-    // its size: its rows, up to a dozen, 70 ems wide, inside the window across
+    // its size: its rows, up to a dozen, as wide as they need up to 70 ems,
+    // inside the window across
     const v = try tables.view(Hover.tab_id);
     const opts: table.Options = .{ .query = h.string.items, .rules = &tables.evaluator.rules, .explicit_root = true };
     const fs = s.top(.font_size);
-    const rows = @min(max_rows, (try table.treeOf(c, a, v, opts)).count);
-    var rect: Bounds = .{ .min = h.spawn, .max = .{ .x = h.spawn.x + @floor(70 * fs), .y = h.spawn.y + @as(f32, @floatFromInt(rows)) * @floor(fs * 2.2) } };
+    const tree = try table.treeOf(c, a, v, opts);
+    const rows = @min(max_rows, tree.count);
+    const fitted = try fit.of(c, s, a, v, opts, &tree, @floor(70 * fs));
+    var rect: Bounds = .{ .min = h.spawn, .max = .{ .x = h.spawn.x + fitted.width, .y = h.spawn.y + @as(f32, @floatFromInt(rows)) * @floor(fs * 2.2) } };
     const inside = ui.widgets.insideWindow(rect, window);
     rect.min.x = inside.min.x;
     rect.max.x = inside.max.x;
@@ -84,16 +89,22 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
         if (rect.contains(n.v.pos)) pressed = true else outside = true;
     }
 
-    // the table, with the keyboard once pressed
+    // the table, clipped to the box, with the keyboard once pressed
     const out = blk: {
         _ = try s.push(.parent, box);
+        defer _ = s.pop(.parent);
+        _ = try s.setNext(.pref_width, .pct(1, 0));
+        _ = try s.setNext(.pref_height, .px(rect.size().y, 1));
+        _ = try s.setNext(.child_layout_axis, .y);
+        const contents = try s.buildBoxFromString(flag.clip, "###view_contents_container");
+        _ = try s.push(.parent, contents);
         defer _ = s.pop(.parent);
         const focus: core.FocusKind = if (h.focused) .on else .off;
         _ = try s.push(.focus_hot, focus);
         defer _ = s.pop(.focus_hot);
         _ = try s.push(.focus_active, focus);
         defer _ = s.pop(.focus_active);
-        const tab: Tab = .{ .id = Hover.tab_id, .panel = fr.tree.focused, .view = views.watch_name };
+        const tab: Tab = .{ .id = Hover.tab_id, .panel = fr.tree.focused, .view = views.watch_name, .settings = fitted.settings };
         const ctx: Context = .{ .ui = s, .rect = rect, .tab = &tab, .tree = fr.tree, .states = &h.states, .user = fr };
         break :blk try table.build(ctx, c, v, opts);
     };
