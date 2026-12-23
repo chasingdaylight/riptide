@@ -79,7 +79,7 @@ fn reply(fr: *Frame, agents: *Agents, f: Connection.FileAsk, arena: Allocator) A
 
 /// The file's text: its buffer's where it is open, else the disk's; null
 /// where it cannot be read.
-fn read(fr: *Frame, arena: Allocator, p: []const u8) Allocator.Error!?[]const u8 {
+pub fn read(fr: *Frame, arena: Allocator, p: []const u8) Allocator.Error!?[]const u8 {
     if (ide_files.find(fr, p)) |d| return try d.buf.slice(arena, .{ .min = 0, .max = d.buf.len() });
     const io = fr.io orelse return null;
     return Io.Dir.cwd().readFileAlloc(io, p, arena, .limited(max_read)) catch |err| switch (err) {

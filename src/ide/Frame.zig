@@ -194,6 +194,10 @@ shell: ?file_actions.Shell = null,
 copy_text: ?[]const u8 = null,
 /// Whether the clipboard holds text, for paste; the window sets it each frame.
 clipboard_has_text: bool = true,
+/// Whether it holds an image, and how to have it, as a PNG file (#535);
+/// the window sets both.
+clipboard_has_image: bool = false,
+clipboard_image: ?*const fn (gpa: Allocator) Allocator.Error!?[]u8 = null,
 /// Set by a view that changes with time alone (a blinking cursor): another
 /// frame is wanted after this many microseconds, which the window waits.
 redraw_in_us: ?u64 = null,

@@ -1,6 +1,7 @@
 //! The Agent view's prompt (#467): a line edit that Return sends, typed
 //! into on a single click or as the focus comes to the view; and above it
-//! the attachments it carries (#539), each with Remove.
+//! the attachments it carries (#539), each with Remove. A paste with an
+//! image and no text on the clipboard attaches the image (#535).
 
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");
@@ -16,12 +17,26 @@ const widgets = ui.widgets;
 const Outcome = parts.Outcome;
 const TabState = parts.TabState;
 
-pub fn prompt(s: *core.State, conn: ?*Connection, st: *TabState, tab: u64) core.Error!Outcome {
+/// Eats a paste that has no text; whether there was one.
+fn pastesNothing(s: *core.State) bool {
+    var it: ?*core.EventNode = null;
+    while (s.nextEvent(it)) |n| {
+        it = n;
+        if (n.v.flags & core.event_flag.paste == 0 or n.v.string.len != 0) continue;
+        s.eatEvent(n);
+        return true;
+    }
+    return false;
+}
+
+pub fn prompt(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, tab: u64) core.Error!Outcome {
     const c = conn orelse return .{};
     if (c.state != .ready) return .{};
     _ = try s.setNext(.pref_width, s.em(6, 1));
     _ = try s.setNextTag("weak");
     _ = try widgets.label(s, "Prompt");
+    // looked for before the line edit takes the paste
+    const no_text = pastesNothing(s);
     // the line edit's navigating parent, as the Git view's message
     _ = try s.setNext(.focus_hot, .on);
     _ = try s.setNext(.focus_active, .on);
@@ -50,6 +65,7 @@ pub fn prompt(s: *core.State, conn: ?*Connection, st: *TabState, tab: u64) core.
         @memcpy(st.prompt_buf[0..st.prompt_len], t[0..st.prompt_len]);
     }
     st.editing = editing;
+    if (editing and no_text and fr.clipboard_has_image) return .{ .editing = true, .action = .paste_image };
     return .{ .editing = editing, .pressed = sig.pressed(), .action = if (sig.committed()) .prompt else null };
 }
 
@@ -82,7 +98,8 @@ pub fn attachment(fr: *Frame, s: *core.State, k: usize, tab: u64) core.Error!Out
     _ = try s.setNext(.pref_width, s.em(6, 1));
     _ = try s.setNextTag("weak");
     _ = try widgets.label(s, "Attached");
-    try parts.fill(s, try arena.print("@{s}   {s}", .{ try attachments.name(arena, list[k]), list[k].path }));
+    const what = if (list[k].png.len != 0) try arena.print("from the clipboard, {d} KB", .{list[k].png.len / 1024 + 1}) else list[k].path;
+    try parts.fill(s, try arena.print("@{s}   {s}", .{ try attachments.name(arena, list[k]), what }));
     if (try parts.button(s, "Remove", "agent_detach", tab, k)) return .{ .action = .{ .detach = k } };
     return .{};
 }
