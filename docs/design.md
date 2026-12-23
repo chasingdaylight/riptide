@@ -349,7 +349,7 @@ A name, a version, the files it is made of (a download per platform) and what it
 - **A language server** for a language: the language, its file endings, and how the server is started, a program in the package's folder with its arguments. It is started as the servers a project's settings name are (see "Language servers"): a child process with no console window, in the window's job. The first version starts the servers of the languages RIPTIDE has (C and Zig); a server for a language RIPTIDE does not know yet is listed and can be installed, and starts once the client takes its languages from the packages (named for later).
 - **A theme**: a theme file, a file of `theme_color`s as the user's theme files are (see "Themes and fonts"), listed with them by its title.
 
-Named for later, each its own issue when it is wanted: **a tree-sitter grammar** with its queries, which is native code that RIPTIDE would load into its own process, so it waits for a way that keeps the rule below (a grammar compiled to WebAssembly and run by tree-sitter's WebAssembly runtime, a dependency to ask for; or queries alone, for a grammar RIPTIDE carries); **a debug adapter** for the Debug Adapter Protocol, once that path is there (#260, #261), started as a language server is; snippets and file templates.
+Named for later, each with its own issue when it is wanted: **a tree-sitter grammar** with its queries, which is native code that RIPTIDE would load into its own process, so it waits for a way that keeps the rule below (a grammar compiled to WebAssembly and run by tree-sitter's WebAssembly runtime, a dependency to ask for; or queries alone, for a grammar RIPTIDE carries); **a debug adapter** for the Debug Adapter Protocol, once that path is there (#260, #261), started as a language server is; snippets and file templates.
 
 ### The manifest
 
@@ -426,7 +426,7 @@ A view as the others (`packages`, in the View menu and the palette), after the R
 
 ### The index repository
 
-`riptide-pkgs` has `main` and `dev`, as RIPTIDE has: a manifest is added by a pull request into `dev`, and `main`, which RIPTIDE reads, takes `dev` through the standing pull request that emanspeaks merges. Its CI checks each pull request with RIPTIDE's own reader, built from a pinned commit of RIPTIDE (`riptide package check packages`): every file reads, its folder and name agree with its fields, and its fields are well formed. Its readme says how a manifest is added.
+`riptide-pkgs` has `main` and `dev`, as RIPTIDE has: a manifest is added by a pull request into `dev`, and `main`, which RIPTIDE reads, takes `dev` through the standing pull request that emanspeaks merges. Its CI checks each pull request with RIPTIDE's own reader, built from a pinned commit of RIPTIDE (`riptide package check packages`): every file reads, its folder and name agree with its fields, and its fields are well-formed. Its readme says how a manifest is added.
 
 ## Dependencies and licenses
 
