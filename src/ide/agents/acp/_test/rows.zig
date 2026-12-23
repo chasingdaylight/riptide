@@ -1,0 +1,94 @@
+//! Tests: the Agent view's rows of a session: Start buttons without an
+//! agent; the prompt, a message with a fenced block in the code font and
+//! its fences left out, a thought folded to its first line and unfolded,
+//! a tool call with its location, diff and permission request, the plan.
+
+const std = @import("std");
+const rstd = @import("rstd");
+const Connection = @import("../Connection.zig");
+const Diffs = @import("../Diffs.zig");
+const rows = @import("../rows.zig");
+
+const testing = std.testing;
+const Allocator = std.mem.Allocator;
+const Row = rows.Row;
+
+fn asIs(_: ?*anyopaque, arena: Allocator, line: []const u8, _: bool) Allocator.Error![]const []const u8 {
+    return arena.dupe([]const u8, &.{line});
+}
+
+fn count(list: []const Row, tag: std.meta.Tag(Row)) usize {
+    var n: usize = 0;
+    for (list) |r| n += @intFromBool(r == tag);
+    return n;
+}
+
+test "ide agents acp rows: Start buttons without an agent" {
+    var d: Diffs = .init(testing.allocator);
+    defer d.deinit();
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const list = try rows.build(arena_state.allocator(), null, &d, .{ .func = asIs }, .{ .agents = &.{ "one", "two" }, .failed = "It could not start." });
+    try testing.expectEqual(4, list.len);
+    try testing.expectEqualStrings("It could not start.", list[1].notice);
+    try testing.expectEqualStrings("two", list[3].start);
+}
+
+test "ide agents acp rows: messages, a folded thought, a tool call with its diff and question, the plan" {
+    const gpa = testing.allocator;
+    var c: Connection = .{ .gpa = gpa, .io = testing.io, .process = undefined, .client = .init(gpa), .session = .init(gpa), .info_arena = .init(gpa), .cwd = &.{}, .servers_arena = .init(gpa), .state = .ready };
+    defer {
+        c.client.deinit();
+        c.session.deinit();
+        c.info_arena.deinit();
+        c.servers_arena.deinit();
+    }
+    const s = &c.session;
+    try s.setId("s");
+    try s.prompted("hi");
+    try s.apply(.{ .agent_thought = .{ .content = .{ .text = "first thought\nsecond" } } });
+    try s.apply(.{ .agent_message = .{ .content = .{ .text = "Here:\n```zig\nconst x = 1;\n```\nDone." } } });
+    try s.apply(.{ .tool_call = .{ .id = "e", .title = "Edit a.txt", .kind = .edit, .locations = &.{.{ .path = "C:\\p\\a.txt", .line = 1 }}, .content = &.{.{ .diff = .{ .path = "C:\\p\\a.txt", .old_text = "a\n", .new_text = "a\nb\n" } }} } });
+    try s.ask(.{ .number = 1 }, .{ .id = "e" }, &.{ .{ .id = "y", .name = "Allow", .kind = .allow_once }, .{ .id = "n", .name = "Reject", .kind = .reject_once } });
+    try s.apply(.{ .plan = &.{ .{ .content = "one" }, .{ .content = "two", .status = .completed } } });
+    var d: Diffs = .init(gpa);
+    defer d.deinit();
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    const list = try rows.build(a, &c, &d, .{ .func = asIs }, .{});
+    // the prompt, the thought's first line, the message's four lines
+    var texts: std.ArrayList([]const u8) = .empty;
+    for (list) |r| switch (r) {
+        .text => |t| try texts.append(a, t.line),
+        else => {},
+    };
+    try testing.expectEqual(5, texts.items.len);
+    try testing.expectEqualStrings("hi", texts.items[0]);
+    try testing.expectEqualStrings("first thought", texts.items[1]);
+    try testing.expectEqualStrings("const x = 1;", texts.items[3]);
+    for (list) |r| switch (r) {
+        .text => |t| {
+            if (t.role == .thought) try testing.expect(t.fold);
+            try testing.expectEqual(std.mem.eql(u8, t.line, "const x = 1;"), t.code);
+        },
+        else => {},
+    };
+    try testing.expectEqual(1, count(list, .tool));
+    try testing.expectEqual(1, count(list, .location));
+    try testing.expectEqual(1, count(list, .diff_top));
+    try testing.expect(count(list, .diff_line) >= 2);
+    try testing.expectEqual(1, count(list, .options));
+    try testing.expectEqual(2, count(list, .plan));
+    try testing.expectEqual(.prompt, std.meta.activeTag(list[list.len - 1]));
+    try testing.expectEqual(.turn, std.meta.activeTag(list[list.len - 3]));
+
+    // the thought unfolded, by its message's index
+    const unfolded = try rows.build(a, &c, &d, .{ .func = asIs }, .{ .unfolded = &.{1} });
+    try testing.expectEqual(list.len + 1, unfolded.len);
+    // Accept and Reject stand for the first of each
+    const asked = s.askedAbout("e") orelse return error.NotAsked;
+    try testing.expectEqualStrings("y", (rows.firstOf(asked.options, &.{ .allow_once, .allow_always }) orelse return error.NoOption).id);
+    try testing.expect(rows.firstOf(asked.options, &.{.reject_always}) == null);
+}

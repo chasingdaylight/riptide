@@ -62,6 +62,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
         return .{ .checked = git_blame.shown(t) };
     }
     if (std.mem.eql(u8, name, agents.reference.spec.name)) return agents.reference.status(frame, id);
+    if (std.meta.stringToEnum(agents.acp.commands.Kind, name)) |k| return agents.acp.commands.status(frame, k, id);
     if (std.mem.eql(u8, name, "new_agent_terminal")) {
         return .{ .enabled = frame.terminals.profiles.hasAgent() };
     }
