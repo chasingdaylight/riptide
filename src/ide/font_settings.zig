@@ -2,7 +2,8 @@
 //! the interface and `code_font` for code, or `font` for both when
 //! `use_alternative_font_for_ui` is 0. Each is a font file's path, or a
 //! font's file name or family among the system's fonts (`rgl.font.cache`);
-//! one empty, missing or unreadable leaves the default.
+//! one empty, missing or unreadable leaves the default. `fallback_fonts`
+//! names the fonts for what those lack (`fallback_fonts.zig`).
 //!
 //! After the font settings of the user's schema (`src/raddbg/
 //! raddbg.mdesk`) and "get fonts from config" in `rd_frame`
@@ -24,9 +25,11 @@ pub const Settings = struct {
     main_font: []const u8 = "",
     code_font: []const u8 = "",
     font: []const u8 = "",
+    /// Separated by `;`, looked in before the ones RIPTIDE carries.
+    fallback_fonts: []const u8 = "",
 
     pub fn deinit(self: *Settings) void {
-        for ([_][]const u8{ self.main_font, self.code_font, self.font }) |s| self.gpa.free(s);
+        for ([_][]const u8{ self.main_font, self.code_font, self.font, self.fallback_fonts }) |s| self.gpa.free(s);
     }
 
     /// The fonts' paths, null for the default's.
@@ -35,7 +38,7 @@ pub const Settings = struct {
         return .{ .main = orNull(self.font), .code = orNull(self.font) };
     }
 
-    /// Sets the font `field` (one of the three) to `value`.
+    /// Sets the font `field` (one of the four) to `value`.
     pub fn set(self: *Settings, field: *[]const u8, value: []const u8) Allocator.Error!void {
         const owned = try self.gpa.dupe(u8, value);
         self.gpa.free(field.*);
@@ -70,7 +73,7 @@ pub const Settings = struct {
         const arena = arena_state.allocator();
         var parts: std.ArrayList([]const u8) = .empty;
         if (self.use_alternative_font_for_ui) |b| try parts.append(arena, try settings_text.setting(arena, "use_alternative_font_for_ui", if (b) "1" else "0"));
-        for ([_][]const u8{ "main_font", "code_font", "font" }, [_][]const u8{ self.main_font, self.code_font, self.font }) |name, v| {
+        for ([_][]const u8{ "main_font", "code_font", "font", "fallback_fonts" }, [_][]const u8{ self.main_font, self.code_font, self.font, self.fallback_fonts }) |name, v| {
             if (v.len != 0) try parts.append(arena, try settings_text.setting(arena, name, v));
         }
         return std.mem.concat(gpa, u8, parts.items);
@@ -130,7 +133,7 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     var self: Settings = .{ .gpa = gpa };
     errdefer self.deinit();
     if (try settings_text.value(arena, parsed.root, "use_alternative_font_for_ui")) |v| self.use_alternative_font_for_ui = !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "false"));
-    inline for (.{ "main_font", "code_font", "font" }) |name| {
+    inline for (.{ "main_font", "code_font", "font", "fallback_fonts" }) |name| {
         if (try settings_text.value(arena, parsed.root, name)) |v| @field(self, name) = try gpa.dupe(u8, v);
     }
     return self;

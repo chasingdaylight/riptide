@@ -35,7 +35,9 @@ const git_hunks = @import("git_hunks.zig");
 const git_diffs_mod = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
 const form_resources = @import("form_resources.zig");
+const fallback_fonts = @import("fallback_fonts.zig");
 const font_settings_mod = @import("font_settings.zig");
+const fnt = @import("rstd").rgl.font.cache;
 const symbol_settings = @import("symbol_settings.zig");
 pub const renderer_setting = @import("renderer_setting.zig");
 const history_mod = @import("history.zig");
@@ -756,6 +758,10 @@ fn openFonts(self: *Frame, s: *State) Allocator.Error!void {
     self.fonts.emphasis = faces.emphasis;
     self.fonts.strong_emphasis = faces.strong_emphasis;
     if (opened.failed) |p| self.setStatus(try s.buildArena().print("The font {s} could not be read; the default is used", .{p}));
+    const others = try fallback_fonts.open(s.buildArena(), cache, io, self.font_settings.fallback_fonts, try self.packages.fonts(s.buildArena()));
+    // setting them drops every glyph and run
+    if (!std.mem.eql(fnt.Tag, others.tags, cache.fallbacks.items)) try cache.setFallbacks(others.tags);
+    if (others.failed) |p| self.setStatus(try s.buildArena().print("The fallback font {s} could not be read", .{p}));
 }
 
 /// Shows `text` in the status bar, cut to fit its buffer.

@@ -27,8 +27,8 @@
             .hash = "N-V-__8AAJsW3QCg3rcJXbMXD_5wEt3pBTPTR8ooTX208MAE",
         },
         .fonts = .{
-            .url = "https://github.com/chasingdaylight/fonts/archive/c66259e48aaca4cc2f948172980141e39e149c41.tar.gz",
-            .hash = "fonts-0.1.0-GSTxUphJGQNFu-yhKGsOAlo2IF_OQFwk1XD-WpgObAaC",
+            .url = "https://github.com/chasingdaylight/fonts/archive/6b0ac7b6e53bb1b7f3eec6c8b96293d5f04b8294.tar.gz",
+            .hash = "fonts-0.1.0-GSTxUqkVnQOJ6d9Aem3d0bLCUDwKbjQ1wBc1fh2oPJzn",
         },
         .zycore = .{
             .url = "https://github.com/zyantific/zycore-c/archive/refs/tags/v1.5.2.tar.gz",
