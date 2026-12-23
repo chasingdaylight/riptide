@@ -76,7 +76,8 @@ const Frame = @This();
 pub const main_font_path = "C:\\Windows\\Fonts\\segoeui.ttf";
 pub const code_font_path = "C:\\Windows\\Fonts\\consola.ttf";
 
-pub const Fonts = struct { main: font.Tag, code: font.Tag };
+/// `icons` is the icon font of `ui.icons`, null where none was opened (tests).
+pub const Fonts = struct { main: font.Tag, code: font.Tag, icons: ?font.Tag = null };
 
 /// Shows the file `path` in a tab (`file_tabs.openFile`).
 pub const openFile = file_tabs.openFile;
@@ -624,7 +625,8 @@ fn openFonts(self: *Frame, s: *State) Allocator.Error!void {
             return;
         },
     };
-    self.fonts = .{ .main = opened.main, .code = opened.code };
+    self.fonts.main = opened.main;
+    self.fonts.code = opened.code;
     if (opened.failed) |p| self.setStatus(try s.buildArena().print("The font {s} could not be read; the default is used", .{p}));
 }
 

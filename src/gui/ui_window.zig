@@ -100,7 +100,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     const debug_job: ?rstd.windows.job.Job = rstd.windows.job.Job.create() catch null;
     defer if (debug_job) |j| j.close();
     var frame_ui: ide.Frame = undefined;
-    try frame_ui.init(gpa, .{ .main = opened.main, .code = opened.code }, user);
+    const icon_font = try ui.icons.open(&cache);
+    try frame_ui.init(gpa, .{ .main = opened.main, .code = opened.code, .icons = icon_font }, user);
     defer frame_ui.deinit();
     frame_ui.io = io;
     frame_ui.user_path = user_path;
@@ -308,6 +309,7 @@ fn frame(hwnd: win32.HWND) !void {
         .double_click_time = @as(f32, @floatFromInt(win32.GetDoubleClickTime())) / 1000,
         .theme = w.ide_frame.theme,
         .animation_info = ui.Input.animationInfo(dt),
+        .icon_info = if (w.ide_frame.fonts.icons) |t| ui.icons.info(t) else .{},
         .clipboard_text = try pastedText(events_arena),
     }));
     w.ide_frame.clipboard_has_text = clipboard.hasText();
