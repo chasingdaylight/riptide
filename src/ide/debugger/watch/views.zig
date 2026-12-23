@@ -66,8 +66,19 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (dbg.last_stop) |ls| if (ls.cause == .user_breakpoint) {
         in.stop_breakpoint = ls.u64_code;
     };
+    // a debug adapter's values, and the lists of its session
+    if (dbg.dap.session) |s| {
+        in.entity_engine = null;
+        in.dap = &s.values;
+    }
     const st = dbg.stopped orelse return in;
     const row = dbg.stack.selectedRow() orelse return in;
+    if (in.dap != null) {
+        in.process = st.process;
+        in.thread = st.thread;
+        in.frames = dbg.stack.rows;
+        return in;
+    }
     in.engine = if (dbg.engine) |*e| e else null;
     in.process = st.process;
     in.thread = st.thread;
@@ -96,6 +107,10 @@ fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
     below.rect.min.y += try filter.build(ctx, fr, fs);
     const out = try table.build(below, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .selected_frame = fr.debugger.stack.selected, .filter = fs.text() });
     if (out.text_input) fr.text_edit_mode = true;
+    // the values the rows asked a debug adapter for come at a later frame
+    if (fr.debugger.dap.session) |ds| {
+        if (ds.values.wanted.items.len != 0) s.is_animating = true;
+    }
     if (out.pressed) {
         fs.query.contents_focused = true;
         try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
@@ -183,6 +198,14 @@ fn changeEntry(fr: *Frame, ref: snapshot.CfgRef, on: ?bool) core.Error!void {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),
     };
+}
+
+/// The message of a view a debug adapter does not fill; whether there was
+/// one.
+pub fn notByAdapter(ctx: Context, fr: *Frame) core.Error!bool {
+    if (fr.debugger.dap.session == null) return false;
+    try text_view.message(ctx, "Not available with a debug adapter.");
+    return true;
 }
 
 /// The message where nothing is stopped, or its frames are still looked
@@ -278,6 +301,7 @@ pub fn buildTargets(ctx: Context) core.Error!void {
 /// The debug info's tables, of the stopped process's modules.
 fn buildInfoTable(ctx: Context, query: []const u8) core.Error!void {
     const fr = frameOf(ctx) orelse return;
+    if (try notByAdapter(ctx, fr)) return;
     if (try notStopped(ctx, fr)) return;
     _ = try build(ctx, fr, query);
 }

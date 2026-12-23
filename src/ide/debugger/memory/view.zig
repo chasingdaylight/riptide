@@ -107,6 +107,7 @@ pub fn columnsOf(set: settings.Settings, width: f32, d: bars.Dims) u64 {
 
 pub fn build(ctx: Context) core.Error!void {
     const fr = watch_views.frameOf(ctx) orelse return;
+    if (try watch_views.notByAdapter(ctx, fr)) return;
     if (try watch_views.notStopped(ctx, fr)) return;
     const s = ctx.ui;
     const a = s.buildArena();
