@@ -288,7 +288,7 @@ pub fn hit(session: *const Session, x: i32, y: i32) ?Hit {
     var topmost: ?usize = null;
     for (controls, 0..) |*control, i| {
         if (!session.shown(i) or !rect(control).contains(x, y)) continue;
-        if (topmost) |t| if (!Form.pages.over(controls, pages.top, i, t)) continue;
+        if (topmost) |t| if (!Form.pages.over(controls, i, t)) continue;
         topmost = i;
     }
     return if (topmost) |i| .{ .index = i, .part = .body } else null;

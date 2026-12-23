@@ -547,6 +547,59 @@ static void tab_order(void) {
     done(&made);
 }
 
+// overlapping controls with no tab order: radio buttons, a text box, and
+// controls that take no focus
+static const RiptideControl order_rows[] = {
+    {.kind = RIPTIDE_GROUPBOX, .text = L"group", .x = 8, .y = 8, .width = 200, .height = 120},
+    {.kind = RIPTIDE_RADIO, .text = L"one", .x = 20, .y = 30, .width = 100, .height = 20},
+    {.kind = RIPTIDE_RADIO, .text = L"two", .x = 20, .y = 55, .width = 100, .height = 20, .disabled = true},
+    {.kind = RIPTIDE_RADIO, .text = L"three", .x = 20, .y = 80, .width = 100, .height = 20},
+    {.kind = RIPTIDE_LABEL, .text = L"note", .x = 20, .y = 140, .width = 80, .height = 20, .hidden = true},
+    {.kind = RIPTIDE_TEXTBOX, .x = 20, .y = 160, .width = 120, .height = 23},
+};
+static const RiptideFormDesc order_desc = {
+    .title = L"rows", .width = 300, .height = 200, .controls = order_rows, .count = 6,
+};
+
+static void stacking(void) {
+    Made made;
+    if (!make(&made, &order_desc)) return;
+    HWND *c = made.controls;
+    CHECK(GetWindow(made.form.hwnd, GW_CHILD) == c[5]);
+    for (int i = 1; i < 6; i++) CHECK(GetWindow(c[i], GW_HWNDNEXT) == c[i - 1]);
+    for (int i = 0; i < 6; i++) CHECK((GetWindowLongW(c[i], GWL_STYLE) & WS_CLIPSIBLINGS) != 0);
+    done(&made);
+}
+
+static void rows_order(void) {
+    Made made;
+    if (!make(&made, &order_desc)) return;
+    RiptideForm *f = &made.form;
+    HWND *c = made.controls;
+    // the group box and the label are no tab stops, the second radio button disabled
+    CHECK(riptide_next_tab_stop(f, NULL, FALSE) == c[1]);
+    CHECK(riptide_next_tab_stop(f, c[1], FALSE) == c[3]);
+    CHECK(riptide_next_tab_stop(f, c[3], FALSE) == c[5]);
+    CHECK(riptide_next_tab_stop(f, c[5], FALSE) == c[1]);
+    CHECK(riptide_next_tab_stop(f, c[5], TRUE) == c[3]);
+    CHECK(riptide_next_tab_stop(f, NULL, TRUE) == c[5]);
+    // one group: the arrows take what is visible and enabled, the group box too, going round
+    CHECK(riptide_next_group_item(f, c[1], FALSE) == c[3]);
+    CHECK(riptide_next_group_item(f, c[3], FALSE) == c[5]);
+    CHECK(riptide_next_group_item(f, c[5], FALSE) == c[0]);
+    CHECK(riptide_next_group_item(f, c[3], TRUE) == c[1]);
+    CHECK(riptide_next_group_item(f, c[0], TRUE) == c[5]);
+    CHECK(riptide_next_group_item(f, NULL, FALSE) == c[0]);
+    // a control with WS_GROUP begins a group of its own
+    SetWindowLongW(c[3], GWL_STYLE, GetWindowLongW(c[3], GWL_STYLE) | WS_GROUP);
+    CHECK(riptide_next_group_item(f, c[1], FALSE) == c[0]);
+    CHECK(riptide_next_group_item(f, c[3], FALSE) == c[5]);
+    CHECK(riptide_next_group_item(f, c[5], FALSE) == c[3]);
+    CHECK(riptide_next_group_item(f, c[3], TRUE) == c[5]);
+    CHECK(riptide_next_group_item(f, c[0], TRUE) == c[1]);
+    done(&made);
+}
+
 static const RiptideControl keys_rows[] = {
     {.kind = RIPTIDE_TEXTBOX, .x = 10, .y = 10, .width = 120, .height = 23, .key_down = pressed, .character = typed},
 };
@@ -606,7 +659,9 @@ static void tabs(void) {
     HWND tab = made.controls[0], first = made.controls[1], second = made.controls[2];
     CHECK(SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0) == 2);
     CHECK(visible(first) && !visible(second));
-    CHECK(GetWindow(second, GW_HWNDNEXT) == tab);
+    // the last row on top, the tab control under the controls on its pages
+    CHECK(GetWindow(second, GW_HWNDNEXT) == first);
+    CHECK(GetWindow(first, GW_HWNDNEXT) == tab);
     // the user chooses the second tab
     SendMessageW(tab, TCM_SETCURSEL, 1, 0);
     NMHDR header = {.hwndFrom = tab, .idFrom = (UINT_PTR)GetDlgCtrlID(tab), .code = TCN_SELCHANGE};
@@ -700,6 +755,8 @@ int main(void) {
     menu();
     shortcuts();
     tab_order();
+    stacking();
+    rows_order();
     owned();
     modal();
     closing();

@@ -48,7 +48,7 @@ pub const c_names = [_][]const u8{
     "RIPTIDE_KEY_DOWN",    "RIPTIDE_KEY_SPACE",     "RIPTIDE_KEY_ENTER",       "RIPTIDE_KEY_ESCAPE",   "RIPTIDE_KEY_BACKSPACE",
     "RIPTIDE_KEY_TAB",     "RIPTIDE_KEY_PLUS",      "RIPTIDE_KEY_MINUS",       "RIPTIDE_KEY_COMMA",    "RIPTIDE_KEY_PERIOD",
     "RIPTIDE_KEY_COUNT",   "RiptideShortcut",       "RiptideMenuItem",         "RiptideFormDesc",      "riptide_create",
-    "riptide_run",         "riptide_next_tab_stop", "riptide_show_modal",      "riptide_close",
+    "riptide_run",         "riptide_next_tab_stop", "riptide_show_modal",      "riptide_close",        "riptide_next_group_item",
 };
 
 /// The standard files of `language`
