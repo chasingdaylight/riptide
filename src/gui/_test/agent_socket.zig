@@ -30,8 +30,8 @@ fn waitFor(e: ide.agents.Endpoint, arena: Allocator, out: *std.ArrayList(Event),
 /// A client as Claude Code's CLI is one.
 const Client = struct {
     stream: net.Stream,
-    rbuf: [4096]u8 = undefined,
-    wbuf: [4096]u8 = undefined,
+    in_buf: [4096]u8 = undefined,
+    out_buf: [4096]u8 = undefined,
     reader: net.Stream.Reader = undefined,
     writer: net.Stream.Writer = undefined,
     frames: ws.Reader = .{ .role = .client },
@@ -39,8 +39,8 @@ const Client = struct {
     fn connect(self: *Client, port: u16, headers: []const std.http.Header) !void {
         const address: net.IpAddress = .{ .ip4 = .loopback(port) };
         self.* = .{ .stream = try address.connect(io, .{ .mode = .stream }) };
-        self.reader = self.stream.reader(io, &self.rbuf);
-        self.writer = self.stream.writer(io, &self.wbuf);
+        self.reader = self.stream.reader(io, &self.in_buf);
+        self.writer = self.stream.writer(io, &self.out_buf);
         var nonce: [16]u8 = undefined;
         io.random(&nonce);
         var host: [32]u8 = undefined;

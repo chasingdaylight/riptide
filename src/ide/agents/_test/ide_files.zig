@@ -52,6 +52,9 @@ test "ide agent claude files: opened with a range, dirty or not, saved after the
     const r = doc.buf.primarySelection().range();
     try testing.expectEqual(@as(u64, 13), r.min);
     try testing.expectEqual(@as(u64, 43), r.max);
+    // the active editor, without the focus
+    const active = f.frame.textTab(f.frame.last_text_tab) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(file, active.expr);
     // to the line's end, and to the front
     const front = (try ask(&f, a, "openFile", try a.print("{{\"filePath\":{s},\"startText\":\"a +=\",\"selectToEndOfLine\":true}}", .{json_path}), 0));
     try testing.expect(std.mem.startsWith(u8, front.string, "Opened file: "));

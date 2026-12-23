@@ -123,10 +123,10 @@ const Socket = struct {
 /// A connection's task: the upgrade, then its messages until it closes.
 fn serve(conn: *Conn) void {
     const self = conn.owner;
-    var rbuf: [64 << 10]u8 = undefined;
-    var wbuf: [4096]u8 = undefined;
-    var reader = conn.stream.reader(self.io, &rbuf);
-    var writer = conn.stream.writer(self.io, &wbuf);
+    var in_buf: [64 << 10]u8 = undefined;
+    var out_buf: [4096]u8 = undefined;
+    var reader = conn.stream.reader(self.io, &in_buf);
+    var writer = conn.stream.writer(self.io, &out_buf);
     var writer_task: ?Io.Future(void) = null;
     defer {
         // the writer stopped, even mid-write, then the socket closed

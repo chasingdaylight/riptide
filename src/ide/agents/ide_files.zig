@@ -82,6 +82,10 @@ fn open(fr: *Frame, arena: Allocator, p: []const u8, args: *tools.Args) Allocato
     const before_panel = fr.tree.focused;
     const before_tab = before_panel.selected_tab;
     try fr.openFile(d.path);
+    // the active editor even without the focus, as VS Code's
+    if (fr.tree.focused.selected_tab) |t| if (fr.textTab(t.id) != null) {
+        fr.last_text_tab = t.id;
+    };
     if (start_text) |st| try select(fr, d, st, end_text, to_line_end);
     if (!frontmost) {
         fr.tree.focusTab(before_panel, before_tab);
