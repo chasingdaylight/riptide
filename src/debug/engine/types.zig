@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
+const exception_codes = @import("exception_codes.zig");
 
 const demon = rstd.demon;
 const Arch = rstd.arch.Arch;
@@ -151,8 +152,9 @@ pub const RunFlags = packed struct(u32) {
     _: u31 = 0,
 };
 
-/// `D_Msg`. `job` and `no_window` are RIPTIDE's: the job a launched
-/// program goes into, and whether it starts without a console window.
+/// `D_Msg`. `job`, `no_window` and `capture_output` are RIPTIDE's: the job a
+/// launched program goes into, whether it starts without a console window,
+/// and whether its standard output and error come back as `output` events.
 pub const Msg = struct {
     kind: MsgKind = .null,
     run_flags: RunFlags = .{},
@@ -172,6 +174,9 @@ pub const Msg = struct {
     traps: []const Trap = &.{},
     job: ?*anyopaque = null,
     no_window: bool = false,
+    capture_output: bool = false,
+    /// `exception_code_filters`: the codes whose first-chance exceptions stop.
+    exception_filters: exception_codes.Filters = exception_codes.defaults(),
 
     /// `d_msg_deep_copy`.
     pub fn clone(m: Msg, arena: std.mem.Allocator) std.mem.Allocator.Error!Msg {
@@ -216,6 +221,9 @@ pub const EventKind = enum(u8) {
     thread_thawed,
     module_debug_info_path_change,
     debug_string,
+    /// RIPTIDE's: what a launched program wrote to its standard output or
+    /// error (`capture_output`), in `string`.
+    output,
     thread_name,
     thread_color,
     set_breakpoint,
