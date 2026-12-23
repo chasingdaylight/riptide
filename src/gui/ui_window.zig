@@ -42,9 +42,9 @@ const ask_close = win32.WM_APP + 1;
 /// Sent by the threads that run processes for the project when they have
 /// something for the interface.
 const wake_message = win32.WM_APP + 2;
-/// Writes the last frame drawn on the GPU to `RIPTIDE_CAPTURE` with the
-/// number `wParam` and `.png` after it, for checks: `PrintWindow` leaves a
-/// swap chain out.
+/// Writes the next frame drawn on the GPU to `RIPTIDE_CAPTURE` with the
+/// number `wParam` and `.png` after it, and with `-shown.png` as presented,
+/// for checks: `PrintWindow` leaves a swap chain out.
 const capture_message = win32.WM_APP + 3;
 /// The timer of a frame a view asked for later (`Frame.redraw_in_us`).
 const redraw_timer: usize = 1;
@@ -395,6 +395,7 @@ fn frame(hwnd: win32.HWND) !void {
         try ui.paint.drawUi(&w.state, arena, &bucket, .{});
         if (g.frame(w.gpa, arena, &w.damage, &bucket, width, height, any_asked)) |_| {
             flush = false;
+            g.writeShown(w.gpa) catch |err| status("The frame was not captured ({s})", err);
         } else |err| switch (err) {
             error.OutOfMemory => return err,
             else => {
@@ -449,14 +450,10 @@ fn closeGpu(err: anyerror) void {
 fn capture(n: usize) !void {
     const prefix = window.capture orelse return;
     const io = window.ide_frame.io orelse return;
-    const g = &(window.gpu orelse return error.NoGpu);
-    var image = try g.presenter.readback(window.gpa);
-    defer image.deinit(window.gpa);
-    const png = try rgl.codecs.png.encode(window.gpa, &image);
-    defer window.gpa.free(png);
-    var buf: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try std.fmt.bufPrint(&buf, "{s}{d}.png", .{ prefix, n });
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = png });
+    const g = if (window.gpu) |*g| g else return error.NoGpu;
+    try g.capture(window.gpa, io, prefix, n);
+    // the next frame presents the image asked for
+    redraw(window.hwnd);
 }
 
 fn status(comptime fmt: []const u8, err: anyerror) void {
