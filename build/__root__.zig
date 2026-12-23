@@ -4,6 +4,7 @@ pub const zon = @import("../build.zig.zon");
 pub const rstd = @import("rstd");
 const debuggees = @import("debuggees.zig");
 const examples = @import("examples.zig");
+const icon_fonts = @import("icon_fonts.zig");
 const standard_tests = @import("standard_tests.zig");
 const tree_sitter = @import("tree_sitter.zig");
 const zydis = @import("zydis.zig");
@@ -19,7 +20,8 @@ pub fn build(b: *std.Build) !void {
 
     // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
     // and disassembles the debuggees' code (src/debug/disasm)
-    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize), .queries = tree_sitter.queriesModule(b), .zydis = zydis.module(b, target, optimize) };
+    // and draws its icons with fonts of chasingdaylight/fonts (src/ui/icons)
+    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize), .queries = tree_sitter.queriesModule(b), .zydis = zydis.module(b, target, optimize), .icon_fonts = icon_fonts.module(b) };
 
     const mod = module(b, target, optimize, imports, commonOptions(b));
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
@@ -73,7 +75,7 @@ fn commonOptions(b: *std.Build) *std.Build.Step.Options {
 }
 
 /// What RIPTIDE's module imports besides its options.
-const Imports = struct { rstd: rstdbuild.DepModule, tree_sitter: *std.Build.Module, queries: *std.Build.Module, zydis: *std.Build.Module };
+const Imports = struct { rstd: rstdbuild.DepModule, tree_sitter: *std.Build.Module, queries: *std.Build.Module, zydis: *std.Build.Module, icon_fonts: *std.Build.Module };
 
 /// RIPTIDE's module, with `options` as its `build_options`.
 fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, imports: Imports, options: *std.Build.Step.Options) *std.Build.Module {
@@ -87,5 +89,6 @@ fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin
     mod.addImport("tree_sitter", imports.tree_sitter);
     mod.addImport("tree_sitter_queries", imports.queries);
     mod.addImport("zydis", imports.zydis);
+    mod.addImport("icon_fonts", imports.icon_fonts);
     return mod;
 }

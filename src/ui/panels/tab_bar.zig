@@ -9,14 +9,14 @@
 //! ("compute tab build tasks", "build tab bar container", "determine tab
 //! drop site", "build tab bar contents", "accept tab drops";
 //! `src/raddbg/raddbg_core.c`), commit d33d0a49 of
-//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. The
-//! reference's icons are the main font's characters here, and its gear
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. Its gear
 //! button is on every view's tabs.
 
 const std = @import("std");
 const cmds = @import("../commands/__root__.zig");
 const core = @import("../core/__root__.zig");
 const draw = @import("rstd").rgl.drawlist;
+const icons = @import("../icons/__root__.zig");
 const leaf = @import("leaf.zig");
 const menus = @import("menus.zig");
 const Frame = @import("Frame.zig");
@@ -29,11 +29,6 @@ const Key = core.Key;
 const State = core.State;
 const Tab = Panel.Tab;
 const flag = core.box_flag;
-
-pub const close_icon = "\u{d7}";
-pub const add_icon = "+";
-/// The reference's gear, which the main font lacks.
-pub const settings_icon = "\u{2026}";
 
 /// A tab to build, with its title and its width this frame (`TabTask`).
 const TabTask = struct { tab: *Tab, title: []const u8, width: f32 };
@@ -159,10 +154,10 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
             try ui.equipDisplayString(name, t.title);
             _ = ui.rowEnd();
             if (hasSettingsButton(frame, panel, t.tab)) {
-                const sig = try tabButton(ui, r, try ui.buildArena().print("{s}###edit_view_{d}", .{ settings_icon, t.tab.id }), close_width, fs);
+                const sig = try tabButton(ui, r, try ui.buildArena().print("{s}###edit_view_{d}", .{ icons.text(.gear), t.tab.id }), close_width, fs);
                 if (sig.pressed()) try frame.push(.tab_settings, .{ .panel = panel.id, .tab = t.tab.id, .ui_key = sig.box.key });
             }
-            const close = try tabButton(ui, r, try ui.buildArena().print("{s}###close_view_{d}", .{ close_icon, t.tab.id }), close_width, fs);
+            const close = try tabButton(ui, r, try ui.buildArena().print("{s}###close_view_{d}", .{ icons.text(.x), t.tab.id }), close_width, fs);
             if (close.clicked() or close.middleClicked()) try frame.push(.close_tab, .{ .tab = t.tab.id });
         }
         const sig = ui.signalFromBox(box);
@@ -244,6 +239,7 @@ fn tabButton(ui: *State, r: leaf.Rects, string: []const u8, close_width: f32, fs
     _ = try ui.push(.pref_width, .px(close_width, 1));
     _ = try ui.push(.text_alignment, .center);
     _ = try ui.push(.font_size, fs * 0.75);
+    try icons.pushFont(ui);
     try pushTags(ui, &.{ ".", "tab", "weak", "implicit" });
     _ = try ui.push(.visual_margin_x, @ceil(fs * 0.5));
     _ = try ui.push(.visual_margin_y, @floor(r.tab_height - close_width + fs * 0.25));
@@ -253,6 +249,7 @@ fn tabButton(ui: *State, r: leaf.Rects, string: []const u8, close_width: f32, fs
         _ = ui.pop(.visual_margin_y);
         _ = ui.pop(.visual_margin_x);
         popTags(ui, 4);
+        icons.popFont(ui);
         _ = ui.pop(.font_size);
         _ = ui.pop(.text_alignment);
         _ = ui.pop(.pref_width);
@@ -284,8 +281,10 @@ fn addButton(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, changing: 
     _ = try ui.push(.visual_margin_x, vh / 5);
     _ = try ui.push(.visual_margin_y, vh / 5);
     try pushTags(ui, &.{ "implicit", "weak" });
+    try icons.pushFont(ui);
     const box = try ui.buildBoxFromPrint(flag.draw_text | flag.draw_border | flag.draw_background | flag.draw_hot_effects |
-        flag.draw_active_effects | flag.clickable | flag.disable_text_trunc, "{s}##add_new_tab_button_{d}", .{ add_icon, panel.id });
+        flag.draw_active_effects | flag.clickable | flag.disable_text_trunc, "{s}##add_new_tab_button_{d}", .{ icons.text(.add), panel.id });
+    icons.popFont(ui);
     popTags(ui, 2);
     _ = ui.pop(.visual_margin_y);
     _ = ui.pop(.visual_margin_x);

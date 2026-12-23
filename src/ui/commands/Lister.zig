@@ -18,6 +18,7 @@ const std = @import("std");
 const binding_buttons = @import("binding_buttons.zig");
 const core = @import("../core/__root__.zig");
 const filter = @import("filter.zig");
+const icons = @import("../icons/__root__.zig");
 const lister_row = @import("lister_row.zig");
 const widgets = @import("../widgets/__root__.zig");
 const Availability = @import("Availability.zig");
@@ -42,9 +43,6 @@ pub const specs = [_]Spec{
     .{ .name = open_palette, .display_name = "Open Palette", .description = "Opens the palette.", .search_tags = "help,cmd,lister" },
     .{ .name = open_tab, .display_name = "Open New Tab", .description = "Opens a new tab." },
 };
-
-/// The find icon, as text until there is an icon font.
-const find_icon = ">";
 
 /// What a lister reads and changes, and its fonts.
 pub const Context = struct {
@@ -255,7 +253,7 @@ fn searchRow(self: *Lister, ui: *State, ctx: Context, height: f32) core.Error!vo
         _ = try ui.spacer(ui.em(0.5, 1));
         _ = try ui.setNext(.text_alignment, .center);
         _ = try ui.setNext(.pref_width, ui.em(2, 1));
-        _ = try widgets.label(ui, find_icon);
+        _ = try icons.label(ui, .find);
     }
     // the line edit has the active focus, as the reference's search cell
     const edit_string = "###search_edit";

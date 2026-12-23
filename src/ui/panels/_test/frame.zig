@@ -6,6 +6,7 @@ const core = @import("../../core/__root__.zig");
 const themes = @import("../../themes/__root__.zig");
 const fonts = @import("../../core/_test/fonts.zig");
 const harness = @import("../../core/_test/harness.zig");
+const icons = @import("../../icons/__root__.zig");
 const widgets = @import("../../widgets/__root__.zig");
 const Frame = @import("../Frame.zig");
 const Panel = @import("../Panel.zig");
@@ -266,15 +267,15 @@ test "frame: the focused panel's zoom button zooms it over the others, which fad
     const c = f.right.tabs.items[0];
     const a = f.left.tabs.items[0];
     // only the focused panel has the button
-    try testing.expectError(error.TestUnexpectedResult, f.box("{s}##zoom_panel_button_{d}", .{ "\u{25A1}", f.right.id }));
-    try f.click(.left, (try f.box("{s}##zoom_panel_button_{d}", .{ "\u{25A1}", f.left.id })).rect.center());
+    try testing.expectError(error.TestUnexpectedResult, f.box("{s}##zoom_panel_button_{d}", .{ icons.text(.window), f.right.id }));
+    try f.click(.left, (try f.box("{s}##zoom_panel_button_{d}", .{ icons.text(.window), f.left.id })).rect.center());
     try testing.expectEqual(f.left, f.tree.zoom_root);
     for (0..60) |_| try f.step();
     // the left panel fills the content, and the right one is not built
     try testing.expectApproxEqAbs(@as(f32, 396), (try f.box("panel_box_{d}", .{f.left.id})).rect.size().x, 8);
     try testing.expectError(error.TestUnexpectedResult, f.box("tab_{d}", .{c.id}));
     try testing.expect((try f.box("tab_{d}", .{a.id})).rect.size().x > 0);
-    try f.click(.left, (try f.box("{s}##zoom_panel_button_{d}", .{ "\u{25A0}", f.left.id })).rect.center());
+    try f.click(.left, (try f.box("{s}##zoom_panel_button_{d}", .{ icons.text(.window_restore), f.left.id })).rect.center());
     try testing.expectEqual(null, f.tree.zoom_root);
     for (0..60) |_| try f.step();
     _ = try f.box("tab_{d}", .{c.id});
