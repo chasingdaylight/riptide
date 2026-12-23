@@ -17,6 +17,14 @@
             .url = "https://github.com/tree-sitter-grammars/tree-sitter-zig/archive/refs/tags/v1.1.2.tar.gz",
             .hash = "N-V-__8AAN6NXgCZxLUnqe4620P_FqHrEY8PHTA1-VlOn4yX",
         },
+        .zydis = .{
+            .url = "https://github.com/zyantific/zydis/archive/refs/tags/v4.1.1.tar.gz",
+            .hash = "N-V-__8AAJsW3QCg3rcJXbMXD_5wEt3pBTPTR8ooTX208MAE",
+        },
+        .zycore = .{
+            .url = "https://github.com/zyantific/zycore-c/archive/refs/tags/v1.5.2.tar.gz",
+            .hash = "N-V-__8AAJe4BwDhgLhC22C6rNfZwfc46h_dlfe00b4_w3dQ",
+        },
     },
 
     // package hash is computed from files in .paths

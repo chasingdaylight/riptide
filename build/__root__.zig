@@ -6,6 +6,7 @@ const debuggees = @import("debuggees.zig");
 const examples = @import("examples.zig");
 const standard_tests = @import("standard_tests.zig");
 const tree_sitter = @import("tree_sitter.zig");
+const zydis = @import("zydis.zig");
 
 const rstdbuild = rstd.buildutils;
 
@@ -17,7 +18,8 @@ pub fn build(b: *std.Build) !void {
     const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none });
 
     // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
-    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize), .queries = tree_sitter.queriesModule(b) };
+    // and disassembles the debuggees' code (src/debug/disasm)
+    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize), .queries = tree_sitter.queriesModule(b), .zydis = zydis.module(b, target, optimize) };
 
     const mod = module(b, target, optimize, imports, commonOptions(b));
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
@@ -71,7 +73,7 @@ fn commonOptions(b: *std.Build) *std.Build.Step.Options {
 }
 
 /// What RIPTIDE's module imports besides its options.
-const Imports = struct { rstd: rstdbuild.DepModule, tree_sitter: *std.Build.Module, queries: *std.Build.Module };
+const Imports = struct { rstd: rstdbuild.DepModule, tree_sitter: *std.Build.Module, queries: *std.Build.Module, zydis: *std.Build.Module };
 
 /// RIPTIDE's module, with `options` as its `build_options`.
 fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, imports: Imports, options: *std.Build.Step.Options) *std.Build.Module {
@@ -84,5 +86,6 @@ fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin
     imports.rstd.addImportToModule(mod);
     mod.addImport("tree_sitter", imports.tree_sitter);
     mod.addImport("tree_sitter_queries", imports.queries);
+    mod.addImport("zydis", imports.zydis);
     return mod;
 }
