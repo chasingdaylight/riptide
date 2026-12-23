@@ -61,6 +61,7 @@ const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
 const terminal = @import("terminal/__root__.zig");
 const terminal_view = @import("terminal_view.zig");
+const agents = @import("agents/__root__.zig");
 const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
 const toolbox_view = @import("toolbox_view.zig");
@@ -503,6 +504,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, "new_terminal")) {
             try terminal_view.newTerminal(self, c.regs.string, c.regs.ui_key);
+            continue;
+        }
+        if (std.mem.eql(u8, c.name, agents.reference.spec.name)) {
+            try agents.reference.send(self, c.regs.tab, arena);
             continue;
         }
         if (std.mem.eql(u8, c.name, "new_agent_terminal")) {
