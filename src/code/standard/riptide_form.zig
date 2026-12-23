@@ -293,11 +293,39 @@ pub const Instance = struct {
         if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
         if (win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0) return false;
         const next = self.nextTabStop(win32.GetFocus(), win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0) orelse return true;
-        _ = win32.SetFocus(next);
-        // as a dialog selects the text of the edit control it tabs to
-        const code: usize = @bitCast(win32.SendMessageW(next, win32.WM_GETDLGCODE, 0, 0));
-        if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(next, win32.EM_SETSEL, 0, -1);
+        focusTabStop(next);
         return true;
+    }
+
+    /// On a label's `&` letter, typed with Alt or where the control with the
+    /// focus takes no characters, moves the focus as `mnemonic` says. Returns
+    /// whether it took the message.
+    fn labelKey(self: *Instance, msg: *const win32.MSG) bool {
+        if (msg.message != win32.WM_SYSCHAR and msg.message != win32.WM_CHAR) return false;
+        const form = self.hwnd orelse return false;
+        if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
+        if (msg.message == win32.WM_CHAR) {
+            const asked: isize = @bitCast(@intFromPtr(msg));
+            const code: usize = @bitCast(win32.SendMessageW(msg.hwnd, win32.WM_GETDLGCODE, msg.wParam, asked));
+            if (code & (win32.DLGC_WANTCHARS | win32.DLGC_WANTMESSAGE) != 0) return false;
+        }
+        const next = self.mnemonic(@truncate(msg.wParam)) orelse return false;
+        focusTabStop(next);
+        return true;
+    }
+
+    /// The control a label's `&` letter `letter` takes the focus to: the
+    /// next tab stop after the first visible, enabled label with that
+    /// letter, by the form's tab order or the rows' order, as a dialog's
+    /// label gives it to the next control in the dialog's own order; null
+    /// for none
+    pub fn mnemonic(self: *const Instance, letter: u16) ?win32.HWND {
+        for (self.desc.controls, 0..) |*row, i| {
+            if (row.kind != .label or !hasLetter(row.text, letter)) continue;
+            const window = self.controlAt(i) orelse continue;
+            if (usable(window, 0)) return self.nextTabStop(window, false);
+        }
+        return null;
     }
 
     /// On an arrow key in a control that does not take the arrows, moves the
@@ -516,6 +544,33 @@ fn styleOf(row: *const Control) u32 {
 fn usable(window: win32.HWND, also: u32) bool {
     const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
     return style & also == also and style & bits(win32.WS_VISIBLE) != 0 and style & bits(win32.WS_DISABLED) == 0;
+}
+
+/// Gives the focus to the tab stop `window`, and selects its text when it
+/// is an edit control, as a dialog does
+fn focusTabStop(window: win32.HWND) void {
+    _ = win32.SetFocus(window);
+    const code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, 0, 0));
+    if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(window, win32.EM_SETSEL, 0, -1);
+}
+
+/// Whether the first `&` letter of `text`, not one of `&&`, is `letter`,
+/// an ASCII letter in either case
+fn hasLetter(text: []const u8, letter: u16) bool {
+    var i: usize = 0;
+    while (i + 1 < text.len) : (i += 1) {
+        if (text[i] != '&') continue;
+        if (text[i + 1] == '&') {
+            i += 1;
+            continue;
+        }
+        const len = std.unicode.utf8ByteSequenceLength(text[i + 1]) catch return false;
+        if (i + 1 + len > text.len) return false;
+        const c = std.unicode.utf8Decode(text[i + 1 ..][0..len]) catch return false;
+        if (c < 0x80 and letter < 0x80) return std.ascii.toLower(@intCast(c)) == std.ascii.toLower(@intCast(letter));
+        return c == letter;
+    }
+    return false;
 }
 
 /// The place in the table of the button Enter presses, if a row says one
@@ -988,15 +1043,16 @@ fn slid(form: *const Instance, lparam: win32.LPARAM, code: u16) ?Handler {
 }
 
 /// Hands a message to the form it is for: a control's key handlers, a menu
-/// item's shortcut, the Tab and arrow keys by the rows' order, which is not
-/// the dialog manager's (the last row is on top), and the other keys of a
-/// dialog; then to its window
+/// item's shortcut, the Tab and arrow keys and a label's & letter by the
+/// rows' order, which is not the dialog manager's (the last row is on top),
+/// and the other keys of a dialog; then to its window
 fn dispatch(msg: *win32.MSG) void {
     if (formOf(msg.hwnd)) |form| {
         if (form.keyed(msg)) return;
         if (form.accel != null and win32.TranslateAcceleratorW(form.hwnd, form.accel, msg) != 0) return;
         if (form.tab(msg)) return;
         if (form.arrow(msg)) return;
+        if (form.labelKey(msg)) return;
         if (win32.IsDialogMessageW(form.hwnd, msg) != 0) return;
     }
     _ = win32.TranslateMessage(msg);

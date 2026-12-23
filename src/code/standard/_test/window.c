@@ -600,6 +600,34 @@ static void rows_order(void) {
     done(&made);
 }
 
+static const RiptideControl letters_rows[] = {
+    {.kind = RIPTIDE_LABEL, .text = L"&Name:", .x = 10, .y = 10, .width = 60, .height = 20},
+    {.kind = RIPTIDE_TEXTBOX, .x = 80, .y = 10, .width = 120, .height = 23},
+    {.kind = RIPTIDE_LABEL, .text = L"A && B, &Code", .x = 10, .y = 40, .width = 60, .height = 20},
+    {.kind = RIPTIDE_TEXTBOX, .x = 80, .y = 40, .width = 120, .height = 23},
+    {.kind = RIPTIDE_LABEL, .text = L"&Hidden", .x = 10, .y = 70, .width = 60, .height = 20, .hidden = true},
+    {.kind = RIPTIDE_BUTTON, .text = L"OK", .x = 80, .y = 70, .width = 80, .height = 26},
+};
+
+static const RiptideFormDesc letters_desc = {.title = L"letters", .width = 220, .height = 110, .controls = letters_rows, .count = 6};
+
+// A label's & letter takes the focus to the next tab stop after it by the
+// rows' order, which the window stacks backward
+static void letters(void) {
+    Made made;
+    if (!make(&made, &letters_desc)) return;
+    RiptideForm *f = &made.form;
+    HWND *c = made.controls;
+    CHECK(riptide_mnemonic(f, L'n') == c[1]);
+    CHECK(riptide_mnemonic(f, L'N') == c[1]);
+    CHECK(riptide_mnemonic(f, L'c') == c[3]);
+    // && is an ampersand; a hidden label has no letter
+    CHECK(riptide_mnemonic(f, L'b') == NULL);
+    CHECK(riptide_mnemonic(f, L'h') == NULL);
+    CHECK(riptide_mnemonic(f, L'x') == NULL);
+    done(&made);
+}
+
 static const RiptideControl keys_rows[] = {
     {.kind = RIPTIDE_TEXTBOX, .x = 10, .y = 10, .width = 120, .height = 23, .key_down = pressed, .character = typed},
 };
@@ -757,6 +785,7 @@ int main(void) {
     tab_order();
     stacking();
     rows_order();
+    letters();
     owned();
     modal();
     closing();

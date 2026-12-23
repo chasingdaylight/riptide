@@ -560,6 +560,34 @@ fn textOf(hwnd: win32.HWND, buffer: []u8) ![]const u8 {
     return buffer[0..n];
 }
 
+const letters_desc: riptide_form.Form = .{
+    .title = "letters",
+    .width = 220,
+    .height = 110,
+    .controls = &.{
+        .{ .kind = .label, .text = "&Name:", .x = 10, .y = 10, .width = 60, .height = 20 },
+        .{ .kind = .textbox, .x = 80, .y = 10, .width = 120, .height = 23 },
+        .{ .kind = .label, .text = "A && B, &Code", .x = 10, .y = 40, .width = 60, .height = 20 },
+        .{ .kind = .textbox, .x = 80, .y = 40, .width = 120, .height = 23 },
+        .{ .kind = .label, .text = "&Hidden", .x = 10, .y = 70, .width = 60, .height = 20, .hidden = true },
+        .{ .kind = .button, .text = "OK", .x = 80, .y = 70, .width = 80, .height = 26 },
+    },
+};
+
+test "a label's & letter takes the focus to the next tab stop after it by the rows' order" {
+    var made: Made = undefined;
+    try made.make(&letters_desc);
+    const f = &made.form;
+    try testing.expectEqual(made.controls[1], f.mnemonic('n'));
+    try testing.expectEqual(made.controls[1], f.mnemonic('N'));
+    try testing.expectEqual(made.controls[3], f.mnemonic('c'));
+    // && is an ampersand; a hidden label has no letter
+    try testing.expectEqual(null, f.mnemonic('b'));
+    try testing.expectEqual(null, f.mnemonic('h'));
+    try testing.expectEqual(null, f.mnemonic('x'));
+    _ = try made.done();
+}
+
 test "a text box's keys and characters go to their handlers first, which may take them" {
     var made: Made = undefined;
     try made.make(&keys_desc);
