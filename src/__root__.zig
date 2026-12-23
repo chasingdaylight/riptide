@@ -34,4 +34,5 @@ test {
     _ = @import("gui/ui_events.zig");
     _ = @import("gui/process_group.zig");
     _ = @import("gui/terminal_pty.zig");
+    _ = @import("gui/agent_pipe.zig");
 }

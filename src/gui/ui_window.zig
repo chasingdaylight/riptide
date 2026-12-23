@@ -18,6 +18,7 @@ const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
 const debug_engine = @import("debug_engine.zig");
 const package_fetch = @import("package_fetch.zig");
+const agent_pipe = @import("agent_pipe.zig");
 const terminal_pty = @import("terminal_pty.zig");
 const preview = @import("preview.zig");
 const process_group = @import("process_group.zig");
@@ -119,6 +120,15 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     frame_ui.terminals.starter = terminal_pty.starter(&pty_base);
     frame_ui.terminals.wake = .{ .func = wake };
     frame_ui.terminals.profiles.found = profiles;
+    // RIPTIDE's MCP server, its endpoint made with the first agent's tab
+    const pipe_base: agent_pipe.Base = .{ .io = io };
+    frame_ui.mcp.starter = agent_pipe.starter(&pipe_base);
+    frame_ui.mcp.wake = .{ .func = wake };
+    frame_ui.mcp.pid = win32.GetCurrentProcessId();
+    frame_ui.mcp.exe = std.process.executablePathAlloc(io, user_arena.allocator()) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => "",
+    };
     // INFINITE: the caret does not blink
     const blink = win32.GetCaretBlinkTime();
     frame_ui.terminals.blink_ms = if (blink == std.math.maxInt(u32)) 0 else blink;

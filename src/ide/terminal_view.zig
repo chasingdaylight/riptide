@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
+const agents_mod = @import("agents/__root__.zig");
 const input = @import("terminal/input.zig");
 const text_view = @import("text_view.zig");
 const ui = @import("../ui/__root__.zig");
@@ -119,11 +120,7 @@ pub fn build(ctx: Context) core.Error!void {
         .columns = @intFromFloat(std.math.clamp(@floor((dim.x - pad * 2) / char_w), 1, 1000)),
         .rows = @intFromFloat(std.math.clamp(@floor((dim.y - pad * 2) / line_h), 1, 1000)),
     };
-    const session = fr.terminals.of(ctx.tab.id) orelse try fr.terminals.open(ctx.tab.id, grid, .{
-        .command = fr.terminals.profiles.commandOf(ctx.tab.expr),
-        .cwd = if (fr.projects.current) |*pr| pr.root else "",
-        .agent = fr.terminals.profiles.agentOf(ctx.tab.expr),
-    });
+    const session = fr.terminals.of(ctx.tab.id) orelse try fr.terminals.open(ctx.tab.id, grid, try agents_mod.launch.start(fr, s.buildArena(), ctx.tab.expr));
     if (session.failed) return text_view.message(ctx, "The shell could not be started.");
     try Terminals.resize(session, grid);
     const screen = &session.screen;

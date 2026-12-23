@@ -154,6 +154,8 @@ git_writes: git_actions.Writes,
 git_blames: git_blame.Blames,
 /// The shells of the Terminal tabs.
 terminals: terminal.Terminals,
+/// RIPTIDE's MCP server, for the agents of the terminal tabs.
+mcp: agents.Mcp,
 /// The package index cached, the packages installed, and the job on them.
 packages: packages_mod.Packages,
 /// The panel that last showed a text or designer tab with the focus, by ID.
@@ -264,6 +266,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .git_writes = .init(gpa),
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
+        .mcp = .{ .gpa = gpa },
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -306,6 +309,8 @@ pub fn deinit(self: *Frame) void {
     self.git_writes.deinit();
     self.git_blames.deinit();
     self.terminals.deinit();
+    // after the agents' tabs
+    self.mcp.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
@@ -421,6 +426,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try git_blame.poll(self, arena);
     _ = try problems.list(self);
     try self.terminals.poll(self.tree);
+    try agents.Mcp.poll(self, arena);
     try self.terminals.takeKeys(&raw, arena);
     try self.rebind.consume(&self.key_map, &raw);
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
