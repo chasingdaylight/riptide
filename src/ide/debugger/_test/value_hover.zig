@@ -70,7 +70,9 @@ test "ide debugger hover: the expression under the mouse, or the selection it is
     var buf: text.Buffer = try .initText(testing.allocator, "int t = s.items[2];\nx;\n");
     defer buf.deinit();
     const items = 10;
-    try testing.expectEqualStrings("s.items", ((try at.mouse(a, &buf, "a.c", items)) orelse return error.TestUnexpectedResult).text);
+    const found = (try at.mouse(a, &buf, "a.c", items)) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("s.items", found.text);
+    try testing.expectEqual(8, found.min);
     // a selection over two lines: its part on the mouse's line
     try buf.setSelections(&.{.{ .cursor = 8, .mark = 21 }}, 0);
     const sel = (try at.mouse(a, &buf, "a.c", items)) orelse return error.TestUnexpectedResult;
@@ -118,8 +120,13 @@ test "ide debugger hover: the value floats once the mouse rests, stays while pre
     try f.step();
     try rest(&f, "6 * 7");
     try testing.expect(has(&f, "42"));
+    // as wide as its row needs, far less than 70 ems, at the place it was set
+    const root = f.h.state.rootBox() orelse return error.TestUnexpectedResult;
+    const box = harness.findKey(root, "###value_hover") orelse return error.TestUnexpectedResult;
+    try testing.expect(box.rect.size().x > 20 and box.rect.size().x < 200);
+    try testing.expectEqual(20, box.rect.min.x);
     // the mouse over it: it stays
-    try f.h.moveMouse(200, 50);
+    try f.h.moveMouse(40, 50);
     for (0..40) |_| try f.step();
     try testing.expect(d.tables.hover.shown and !d.tables.hover.focused);
     // the mouse elsewhere: it closes the delay after
@@ -129,7 +136,7 @@ test "ide debugger hover: the value floats once the mouse rests, stays while pre
 
     // pressed, it stays; Escape ends it
     try rest(&f, "6 * 7");
-    try f.h.moveMouse(200, 50);
+    try f.h.moveMouse(40, 50);
     try f.step();
     try f.h.press(.left);
     try f.step();
@@ -178,4 +185,30 @@ test "ide debugger hover: Alt+W watches the expression at the cursor, and again 
     try doc.buf.setSelections(&.{.{ .cursor = 8, .mark = 18 }}, 0);
     try f.key(.w, alt);
     try testing.expectEqualStrings("s.items[2]", watches(&f)[0]);
+}
+
+test "ide debugger hover: Toggle Watch Expression At Mouse watches what the mouse was on in the last frame" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = testing.io;
+    try f.frame.queue.push("open_project", .{ .string = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}) });
+    try f.step();
+    const h = &f.frame.debugger.tables.hover;
+    try h.setAtMouse("deb_counter");
+    try f.frame.queue.push("toggle_watch_expr_at_mouse", .{});
+    try f.step();
+    try testing.expectEqual(1, watches(&f).len);
+    try testing.expectEqualStrings("deb_counter", watches(&f)[0]);
+    // a frame later the mouse is on nothing
+    try testing.expectEqual(null, h.atMouse());
+    try f.frame.queue.push("toggle_watch_expr_at_mouse", .{});
+    try f.step();
+    try testing.expectEqual(1, watches(&f).len);
+    try testing.expectEqualStrings("No expression at the mouse", f.frame.status);
 }

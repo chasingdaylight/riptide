@@ -12,6 +12,7 @@ const text = @import("rstd").text;
 const Evaluator = @import("../Evaluator.zig");
 const Frame = @import("../../Frame.zig");
 const at = @import("at.zig");
+const tokens = @import("tokens.zig");
 const views = @import("../watch/views.zig");
 
 const core = ui.core;
@@ -28,13 +29,21 @@ pub fn shows(e: *const eval.core.Eval, explicit: bool) bool {
 
 /// Keeps the expression of `buf`, a file named `path`, under `hover`.
 pub fn follow(fr: *Frame, s: *core.State, buf: *const text.Buffer, path: []const u8, hover: ?ui.editor.Hover) core.Error!void {
+    return followIn(fr, s, buf, .fromPath(path), hover);
+}
+
+/// `follow`, of a text in `lang`; the table floats at the start of the
+/// expression, as the reference's (`mouse_expr_baseline_pos`).
+pub fn followIn(fr: *Frame, s: *core.State, buf: *const text.Buffer, lang: tokens.Lang, hover: ?ui.editor.Hover) core.Error!void {
     const hv = hover orelse return;
-    if (fr.debugger.stack.selectedRow() == null) return;
     const a = s.buildArena();
-    const found = try at.mouse(a, buf, path, hv.off) orelse return;
+    const found = try at.mouseIn(a, buf, lang, hv.off) orelse return;
     const tables = &fr.debugger.tables;
+    try tables.hover.setAtMouse(found.text);
+    if (fr.debugger.stack.selectedRow() == null) return;
     const c = try tables.evaluator.scope(s.build_index, views.inputOf(fr));
     const e = try eval.bundles.evalFromString(c, found.text);
     if (!shows(&e, found.explicit)) return;
-    try tables.hover.set(s.input.now_us, false, hv.anchor, found.text);
+    const x = try hv.xOf(s, found.min);
+    try tables.hover.set(s.input.now_us, false, .{ .x = x, .y = hv.anchor.y }, found.text);
 }

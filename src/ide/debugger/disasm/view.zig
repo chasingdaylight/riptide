@@ -27,6 +27,7 @@ const Engine = @import("../Engine.zig");
 const Frame = @import("../../Frame.zig");
 const watch_views = @import("../watch/views.zig");
 const text_view = @import("../../text_view.zig");
+const value_hover = @import("../hover/follow.zig");
 
 const Allocator = std.mem.Allocator;
 const Bounds = core.Bounds;
@@ -134,6 +135,7 @@ pub fn build(ctx: Context) core.Error!void {
         };
         const r = try editor.build(s, buf, &st.ed, .{ .x = dim.x, .y = @max(0, dim.y - bar_h) }, params, try a.print("disasm_{d}", .{ctx.tab.id}));
         if (r.margin_click) |click| try clicked(fr, a, click, shown, info, range);
+        try value_hover.followIn(fr, s, buf, .disasm_x64_intel, r.hover);
         if (r.font_step != 0) {
             const tab = ctx.tree.tabFromId(ctx.tab.id) orelse return;
             try ui.panels.View.setFontSize(ctx.tree, tab, main_size + @as(f32, @floatFromInt(r.font_step)));

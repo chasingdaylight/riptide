@@ -92,7 +92,8 @@ pub fn main(init: std.process.Init) !u8 {
             }
         }
         const user = user_path orelse try ide.user_file.defaultPath(arena, init.environ_map);
-        return ui_window.run(init.gpa, io, out, user, folder, form, try DebugInfo.defaultRdisDir(arena, init.environ_map), try packages.local.folder(arena, init.environ_map));
+        const profiles = try ide.terminal.detect.profiles(arena, init.environ_map, .onDisk(&io));
+        return ui_window.run(init.gpa, io, out, user, folder, form, try DebugInfo.defaultRdisDir(arena, init.environ_map), try packages.local.folder(arena, init.environ_map), profiles);
     }
     const command = args[0];
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);

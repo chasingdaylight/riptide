@@ -1,22 +1,19 @@
 //! The shells of the Terminal tabs (#297), one per tab: each a pseudo
 //! console (`Pty`) whose output draws on a screen (`rstd.vt.Screen`). A
 //! shell is started when its tab is first built, keeps running while the
-//! tab is hidden, and ends when the tab is closed.
+//! tab is hidden, and ends when the tab is closed. Its command line is a
+//! profile's (`Profiles`), and the lines it keeps the user's setting.
 const std = @import("std");
 const vt = @import("rstd").vt;
 const Process = @import("../../project/Process.zig");
 const panels = @import("../../ui/panels/__root__.zig");
+const Profiles = @import("Profiles.zig");
 const Pty = @import("Pty.zig");
 const input = @import("input.zig");
 const core = @import("../../ui/core/__root__.zig");
 
 const Allocator = std.mem.Allocator;
 const Terminals = @This();
-
-/// The shell started in a terminal whose tab names no command line.
-pub const shell = "cmd.exe";
-/// The lines kept above the screen.
-pub const history_lines = 2000;
 
 pub const Session = struct {
     tab: panels.Panel.Id,
@@ -34,6 +31,10 @@ pub const Session = struct {
     selecting: bool = false,
     /// What the press selected and a drag grows it by.
     unit: vt.Selection.Unit = .cell,
+    /// The cell the mouse was last reported at, and the button held, for
+    /// a program that asked for the mouse.
+    mouse_cell: ?[2]u16 = null,
+    mouse_held: ?vt.mouse.Button = null,
     /// When a drag past the view last scrolled it.
     drag_scroll_us: u64 = 0,
     /// When the cursor's blinking began, the last key or output.
@@ -100,6 +101,8 @@ pub const Session = struct {
 
 gpa: Allocator,
 list: std.ArrayList(*Session) = .empty,
+/// The profiles and the lines kept, the user's settings.
+profiles: Profiles,
 /// Given by the window; none in tests that start no shell.
 starter: ?Pty.Starter = null,
 wake: ?Process.Wake = null,
@@ -114,10 +117,11 @@ now_us: u64 = 0,
 blink_ms: u32 = 530,
 
 pub fn init(gpa: Allocator) Terminals {
-    return .{ .gpa = gpa };
+    return .{ .gpa = gpa, .profiles = .init(gpa) };
 }
 
 pub fn deinit(self: *Terminals) void {
+    self.profiles.deinit();
     for (self.list.items) |s| {
         s.deinit(self.gpa);
         self.gpa.destroy(s);
@@ -132,11 +136,12 @@ pub fn of(self: *const Terminals, tab: panels.Panel.Id) ?*Session {
 }
 
 /// The session of `tab`, with `command` (a whole command line) started in
-/// `cwd` on a screen of `size`; `failed` is set if it could not be started.
+/// `cwd` on a screen of `size`, keeping the lines the settings say;
+/// `failed` is set if it could not be started.
 pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, command: []const u8, cwd: []const u8) Allocator.Error!*Session {
     const s = try self.gpa.create(Session);
     errdefer self.gpa.destroy(s);
-    s.* = .{ .tab = tab, .screen = try .init(self.gpa, size.columns, size.rows, history_lines) };
+    s.* = .{ .tab = tab, .screen = try .init(self.gpa, size.columns, size.rows, self.profiles.lines()) };
     errdefer s.screen.deinit();
     s.command = try self.gpa.dupe(u8, command);
     errdefer self.gpa.free(s.command);

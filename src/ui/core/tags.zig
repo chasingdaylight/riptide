@@ -94,6 +94,13 @@ pub fn colorFromName(self: *State, name: []const u8) Allocator.Error!RGBAf32 {
     return colorFromTagsKeyName(self, topTagsKey(self), name);
 }
 
+/// Whether the theme has a color `name` for the tags on the stack; where
+/// it has none, `colorFromName` gives a blank one.
+pub fn hasColorName(self: *const State, name: []const u8) bool {
+    const key_tags = self.tags_cache.get(topTagsKey(self).v) orelse &.{};
+    return bestPattern(self, key_tags, &.{name}) != null;
+}
+
 /// `ui_color_from_tags_key_name`
 pub fn colorFromTagsKeyName(self: *State, key: Key, name: []const u8) Allocator.Error!RGBAf32 {
     return colorFromTagsKeyExtras(self, key, &.{name});
