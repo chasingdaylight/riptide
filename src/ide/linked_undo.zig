@@ -50,7 +50,7 @@ pub fn build(fr: *Frame, s: *core.State, window: core.Bounds) core.Error!void {
         return step(fr, t, asked.which, false);
     };
     const title = try s.buildArena().print("Also {t} the linked change in {s}?", .{ asked.which, std.Io.Dir.path.basename(other.path) });
-    const answer = try popup.ask(s, title, detail, window) orelse return;
+    const answer = try popup.ask(fr, s, title, detail, window) orelse return;
     fr.link_asked = null;
     try step(fr, t, asked.which, answer == .yes);
 }

@@ -56,7 +56,7 @@ test "ide agent control tools: asked in the popup, Yes doing it, No refusing it"
     try testing.expectEqual(@as(usize, 0), fake.sent.items.len);
 
     // Yes: the watch is the project's, the answer its number
-    try f.key(.@"return", 0);
+    try f.popupKey(.@"return");
     try testing.expectEqual(@as(usize, 1), fake.sent.items.len);
     try testing.expect(std.mem.find(u8, fake.sent.items[0].body, "number\\\":1") != null);
     const p = if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult;
@@ -65,7 +65,7 @@ test "ide agent control tools: asked in the popup, Yes doing it, No refusing it"
     // the second asked next; No refuses it
     try f.step();
     try testing.expect(has(&f, "Let the agent add a watch?") and has(&f, "y"));
-    try f.key(.esc, 0);
+    try f.popupKey(.esc);
     try testing.expectEqual(@as(usize, 2), fake.sent.items.len);
     try testing.expect(std.mem.find(u8, fake.sent.items[1].body, "said No") != null);
     try testing.expect(std.mem.find(u8, fake.sent.items[1].body, "\"isError\":true") != null);

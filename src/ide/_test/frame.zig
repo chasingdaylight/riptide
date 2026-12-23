@@ -6,6 +6,7 @@ const core = @import("../../ui/core/__root__.zig");
 const fonts = @import("../../ui/core/_test/fonts.zig");
 const harness = @import("../../ui/core/_test/harness.zig");
 const Frame = @import("../Frame.zig");
+const PopupKeys = @import("../PopupKeys.zig");
 const font = @import("rstd").rgl.font.cache;
 
 const testing = std.testing;
@@ -63,6 +64,13 @@ pub const Fixture = struct {
         try self.h.push(.{ .kind = .release, .key = k, .modifiers = modifiers });
         try self.step();
         try self.step();
+    }
+
+    /// Answers the popup by `k` (Return or Escape), pressed once the popup
+    /// takes keys.
+    pub fn popupKey(self: *Fixture, k: core.wm.Key) !void {
+        self.h.now_us += PopupKeys.delay_us;
+        try self.key(k, 0);
     }
 
     /// Types `string` as one text event, then two frames.
