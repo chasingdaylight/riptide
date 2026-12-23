@@ -185,13 +185,13 @@ const Thread = struct {
         const base = if (module) |m| m.vaddr_range.min else 0;
 
         // the scope's ranges
-        var scope_rngs: std.ArrayList(Range) = .empty;
+        var scope_ranges: std.ArrayList(Range) = .empty;
         if (module) |m| if (!m.dbgi_key.isZero()) if (try t.c.di.rdiFromKey(&access, m.dbgi_key, true, 0)) |p| {
             const scope = p.scopeFromVoff(t.ip - base);
             const voffs = p.table(.scope_voff_data);
             var idx: u64 = scope.voff_range_first;
             while (idx + 1 < scope.voff_range_opl and idx + 1 < voffs.len) : (idx += 1) {
-                try scope_rngs.append(t.arena, .{ .min = voffs.get(idx), .max = voffs.get(idx + 1) });
+                try scope_ranges.append(t.arena, .{ .min = voffs.get(idx), .max = voffs.get(idx + 1) });
             }
         };
 
@@ -199,7 +199,7 @@ const Thread = struct {
         var traps: std.ArrayList(Trap) = .empty;
         const end: TrapFlags = .{ .end_stepping = true, .ignore_stack_pointer_check = true };
         const mask: InstFlags = .{ .branch = true, .unconditional_jump = true, .@"return" = true };
-        for (scope_rngs.items) |voff_rng| {
+        for (scope_ranges.items) |voff_rng| {
             const vaddr_rng = lines.vaddrRange(voff_rng, base);
             const s = try t.code(vaddr_rng, false, read_end);
             if (s.any_byte_bad) {
@@ -208,11 +208,11 @@ const Thread = struct {
             }
             const flow = try disasm.ctrl_flow.fromCode(t.arena, mask, to_exit, t.snap.arch, vaddr_rng.min, s.data);
             for (flow.exit_points) |point| {
-                if (!inScope(scope_rngs.items, point.jump_dest_vaddr -% base)) {
+                if (!inScope(scope_ranges.items, point.jump_dest_vaddr -% base)) {
                     try traps.append(t.arena, .{ .flags = end, .vaddr = if (to_exit) point.vaddr else point.jump_dest_vaddr });
                 }
             }
-            if (!to_exit and !inScope(scope_rngs.items, vaddr_rng.max -% base)) {
+            if (!to_exit and !inScope(scope_ranges.items, vaddr_rng.max -% base)) {
                 try traps.append(t.arena, .{ .flags = end, .vaddr = vaddr_rng.max });
             }
         }
@@ -226,8 +226,8 @@ const Thread = struct {
     }
 };
 
-fn inScope(rngs: []const Range, voff: u64) bool {
-    for (rngs) |r| {
+fn inScope(ranges: []const Range, voff: u64) bool {
+    for (ranges) |r| {
         if (r.contains(voff)) return true;
     }
     return false;

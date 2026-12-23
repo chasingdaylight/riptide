@@ -105,6 +105,8 @@ pub const entries = [_]Entry{
     e("prev_problem", .f8, shift),
     // the debugger's, as the reference binds them
     e("kill_all", .f5, shift),
+    e("step_into_inst", .f11, alt),
+    e("step_over_inst", .f10, alt),
     e("step_out", .f11, shift),
     e("halt", .x, ctrl | shift),
     e("halt", .pause, 0),
@@ -114,6 +116,7 @@ pub const entries = [_]Entry{
     e("step_over", .f10, 0),
     e("toggle_breakpoint", .f9, 0),
     e("run_to_line", .f10, ctrl),
+    e("set_next_statement", .f10, ctrl | shift),
     e("toggle_watch_expr_at_cursor", .w, alt),
     // the language server's, as Visual Studio binds them
     e("complete", .space, ctrl),

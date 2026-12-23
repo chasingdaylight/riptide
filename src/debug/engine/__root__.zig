@@ -17,6 +17,7 @@ pub const unwind = @import("unwind.zig");
 pub const call_stack = @import("call_stack.zig");
 pub const trap_net = @import("trap_net.zig");
 pub const lines = @import("lines.zig");
+pub const resolve = @import("resolve.zig");
 
 pub const Handle = types.Handle;
 pub const MsgId = types.MsgId;

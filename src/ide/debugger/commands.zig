@@ -14,6 +14,7 @@ const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const unsaved = @import("../unsaved.zig");
 const Debugger = @import("Debugger.zig");
+const stepping = @import("stepping.zig");
 const target_commands = @import("target_commands.zig");
 const watch_toggle = @import("watch/toggle.zig");
 const Frame = @import("../Frame.zig");
@@ -24,7 +25,24 @@ const Status = ui.commands.Availability.Status;
 const debugging = project_mod.debugging;
 const engine = debug.engine;
 
-pub const Kind = enum { run, kill_all, restart, halt, step_into, step_over, step_out, toggle_breakpoint, run_to_line, toggle_watch_expr_at_cursor };
+pub const Kind = enum {
+    run,
+    kill_all,
+    restart,
+    halt,
+    step_into,
+    step_over,
+    step_out,
+    step_into_inst,
+    step_over_inst,
+    step_into_line,
+    step_over_line,
+    step_to_exit,
+    toggle_breakpoint,
+    run_to_line,
+    set_next_statement,
+    toggle_watch_expr_at_cursor,
+};
 
 pub const specs = [_]Spec{
     .{ .name = "run", .display_name = "Run", .description = "Runs all targets after starting them if they have not been started yet.", .search_tags = "play" },
@@ -34,8 +52,14 @@ pub const specs = [_]Spec{
     .{ .name = "step_into", .display_name = "Step Into", .description = "Steps once, possibly into function calls, for either source lines or instructions (whichever is selected)." },
     .{ .name = "step_over", .display_name = "Step Over", .description = "Steps once, always over function calls, for either source lines or instructions." },
     .{ .name = "step_out", .display_name = "Step Out", .description = "Runs to the first instruction after the current scope is exited." },
+    .{ .name = "step_into_inst", .display_name = "Step Into (Assembly)", .description = "Performs a step that goes into calls, at the instruction level.", .search_tags = "single,step,thread" },
+    .{ .name = "step_over_inst", .display_name = "Step Over (Assembly)", .description = "Performs a step that skips calls, at the instruction level.", .search_tags = "single,step,thread" },
+    .{ .name = "step_into_line", .display_name = "Step Into (Line)", .description = "Performs a step that goes into calls, at the source code line level.", .search_tags = "step,thread" },
+    .{ .name = "step_over_line", .display_name = "Step Over (Line)", .description = "Performs a step that skips calls, at the source code line level.", .search_tags = "step,thread" },
+    .{ .name = "step_to_exit", .display_name = "Step To Exit", .description = "Runs to the first encountered instruction which will exit the current scope." },
     .{ .name = "toggle_breakpoint", .display_name = "Toggle Line Breakpoint", .description = "Places or removes a breakpoint at a given location (file path and line number, address, or symbol name)." },
     .{ .name = "run_to_line", .display_name = "Run To Line", .description = "Runs until a particular source line is hit." },
+    .{ .name = "set_next_statement", .display_name = "Set Next Statement", .description = "Sets the selected thread's instruction pointer to the cursor's position." },
     .{ .name = "toggle_watch_expr_at_cursor", .display_name = "Toggle Watch Expression At Cursor", .description = "Adds or removes the expression that the cursor or selection is currently over to the watches.", .search_tags = "watch" },
 };
 
@@ -44,9 +68,10 @@ comptime {
 }
 
 /// The Debug menu's commands, and their letters: the reference's Control
-/// menu, with the breakpoint's and run to line after them.
-pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "toggle_breakpoint", "run_to_line" };
-pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'b', 'l' };
+/// menu, with the breakpoint's, run to line and set next statement after
+/// them.
+pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
+pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'b', 'l', 'n' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -54,16 +79,25 @@ comptime {
 
 /// Whether `kind` can run now: Kill All while a debuggee is there, Halt
 /// while it runs, Toggle Line Breakpoint and the watch toggle in a text
-/// tab; the steps wait for the engine's (#253).
+/// tab; Step Into and Over while nothing runs, the other steps while a
+/// debuggee is there and stopped, as the reference's buttons; Set Next
+/// Statement in a text tab while stopped.
 pub fn status(fr: *Frame, kind: Kind) Status {
     const d = &fr.debugger;
     return .{ .enabled = switch (kind) {
         .run, .restart => true,
         .kill_all => d.active(),
         .halt => d.running,
-        .step_into, .step_over, .step_out => false,
-        .toggle_breakpoint, .run_to_line, .toggle_watch_expr_at_cursor => if (fr.textTab(ui.panels.commands.regsFromTree(fr.tree).tab)) |t| fr.documents.find(t.expr) != null else false,
+        .step_into, .step_over => !d.running,
+        .step_out, .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_to_exit => d.processes != 0 and !d.running,
+        .set_next_statement => d.stopped != null and !d.running and inTextTab(fr),
+        .toggle_breakpoint, .run_to_line, .toggle_watch_expr_at_cursor => inTextTab(fr),
     } };
+}
+
+fn inTextTab(fr: *Frame) bool {
+    const t = fr.textTab(ui.panels.commands.regsFromTree(fr.tree).tab) orelse return false;
+    return fr.documents.find(t.expr) != null;
 }
 
 /// Runs the command `kind`; Toggle Line Breakpoint at `regs.string`'s
@@ -82,7 +116,19 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         },
         .kill_all => if (d.active()) try d.push(.kill_all) else fr.setStatus("Nothing is being debugged"),
         .halt => if (d.running) try d.push(.halt) else fr.setStatus("Nothing is running"),
-        .step_into, .step_over, .step_out => fr.setStatus("Stepping is not there yet"),
+        .step_into, .step_over => {
+            if (!d.active()) resetHits(fr);
+            if (!d.active() and try buildFirst(fr, arena)) {
+                d.launch_into = true;
+            } else try d.push(if (kind == .step_into) .step_into else .step_over);
+        },
+        .step_out => try d.push(.step_out),
+        .step_into_inst => try d.push(.step_into_inst),
+        .step_over_inst => try d.push(.step_over_inst),
+        .step_into_line => try d.push(.step_into_line),
+        .step_over_line => try d.push(.step_over_line),
+        .step_to_exit => try d.push(.step_to_exit),
+        .set_next_statement => try setNext(fr, regs, arena),
         .toggle_breakpoint => try toggle(fr, regs, arena),
         .run_to_line => try runTo(fr, regs, arena),
         .toggle_watch_expr_at_cursor => try watch_toggle.atCursor(fr, regs, arena),
@@ -151,6 +197,13 @@ fn runTo(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!v
     if (!d.launch_after_build) fr.setStatus(try arena.print("Running to {s}:{d}", .{ std.Io.Dir.path.basename(at.path), at.line }));
 }
 
+/// `set_next_statement`: the stopped thread goes on from the first address
+/// of the cursor's line (`SetThreadIP`).
+fn setNext(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
+    const at = try locationOf(fr, regs, arena) orelse return;
+    if (try stepping.setNextStatement(&fr.debugger, arena, at.path, at.line)) |text| fr.setStatus(text);
+}
+
 /// What the commands are run with: the project's targets and its enabled
 /// breakpoints, their files absolute, in `arena`.
 fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
@@ -179,8 +232,9 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         const ok = if (p.build.end) |e| e == .exited and e.exited == 0 else false;
         if (ok) {
             _ = try target_commands.fromInstall(fr, arena);
-            try d.push(.launch_and_run);
+            try d.push(if (d.launch_into) .launch_and_step_into else .launch_and_run);
         } else fr.setStatus("Not started: the build failed");
+        d.launch_into = false;
     };
     if (d.engine) |e| for (try e.di.takeEvents(arena)) |ev| {
         const name = std.Io.Dir.path.basename(ev.string);
@@ -198,6 +252,10 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         error.OutOfMemory => return error.OutOfMemory,
         error.NoTarget => fr.setStatus("No target to run: add one (Add Target), or enable one in Targets"),
     };
+    if (d.user_error) |text| {
+        fr.setStatus(text);
+        d.user_error = null;
+    }
     try d.flush();
     if (d.place_new) {
         d.place_new = false;
