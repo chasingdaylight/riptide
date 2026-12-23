@@ -45,8 +45,8 @@ comptime {
 }
 
 /// The Code menu's commands, and their letters.
-pub const menu = [_][]const u8{ "complete", "signature_help", "goto_definition", "goto_declaration", "find_references", "rename_symbol", "goto_symbol", "go_back", "go_forward", "format_document", "format_selection", "code_actions", "goto_event_handler", "restart_language_servers" };
-pub const menu_codepoints = [_]u21{ 'w', 'p', 'd', 'e', 'r', 'n', 's', 'b', 'f', 'o', 'c', 'a', 'h', 'l' };
+pub const menu = [_][]const u8{ "complete", "signature_help", "goto_definition", "goto_declaration", "find_references", "rename_symbol", "goto_symbol", "go_back", "go_forward", "format_document", "format_selection", "code_actions", "goto_event_handler", "restart_language_servers", "", "send_reference_to_agent" };
+pub const menu_codepoints = [_]u21{ 'w', 'p', 'd', 'e', 'r', 'n', 's', 'b', 'f', 'o', 'c', 'a', 'h', 'l', 0, 0 };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
