@@ -99,7 +99,7 @@ test "ide agents acp: a session in an Agent tab, an edit asked about and saved, 
     c = try until(&f, ready);
     try typePrompt(&f, a, "servers");
     c = try until(&f, ready);
-    try testing.expectEqual(3, c.session.plan.len);
+    try testing.expectEqual(3, c.session.plans.items[0].value.content.items.len);
     try f.step();
 
     // the file open with a change not saved: read from its buffer, asked about before the write

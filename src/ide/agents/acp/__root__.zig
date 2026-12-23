@@ -11,6 +11,7 @@ pub const options = @import("options.zig");
 pub const files = @import("files.zig");
 pub const rows = @import("rows.zig");
 pub const shell = @import("shell.zig");
+pub const slash = @import("slash.zig");
 pub const terminals = @import("terminals.zig");
 pub const view = @import("view.zig");
 
@@ -23,6 +24,7 @@ test {
     _ = options;
     _ = rows;
     _ = shell;
+    _ = slash;
     _ = terminals;
     _ = Profiles;
 }

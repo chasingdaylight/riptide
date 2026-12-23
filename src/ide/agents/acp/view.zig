@@ -20,6 +20,7 @@ const Connection = @import("Connection.zig");
 const Diffs = @import("Diffs.zig");
 const files = @import("files.zig");
 const rows_mod = @import("rows.zig");
+const slash = @import("slash.zig");
 const attachments = @import("attachments.zig");
 const options = @import("options.zig");
 const heading_mod = @import("heading.zig");
@@ -45,13 +46,15 @@ pub const TabState = parts.TabState;
 
 pub const name = Agents.view_name;
 
-/// The agent's name, and a mark while it asks.
+/// The agent's name with the title it gave the session (#538), and a mark
+/// while it asks.
 pub fn title(arena: Allocator, tab: *const Tab, user: ?*anyopaque) Allocator.Error![]const u8 {
     const base = if (tab.expr.len != 0) tab.expr else "Agent";
     const p = user orelse return base;
     const fr: *Frame = @ptrCast(@alignCast(p));
     const c = fr.acp.connection(tab.id) orelse return base;
     if (c.session.asked.items.len != 0) return arena.print("{s}: asks", .{base});
+    if (c.session.title.len != 0) return arena.print("{s}: {s}", .{ base, try terminals.plain(arena, c.session.title) });
     return base;
 }
 
@@ -97,6 +100,7 @@ pub fn build(ctx: Context) core.Error!void {
         .unfolded = st.unfolded[0..st.unfolded_len],
         .attachments = if (t) |x| x.attachments.items.items.len else 0,
         .terminals = terms,
+        .prompt = st.prompt_buf[0..st.prompt_len],
     });
 
     const n: i64 = @intCast(rows.len);
@@ -129,9 +133,12 @@ pub fn build(ctx: Context) core.Error!void {
     if (!focused) st.begin_edit = false;
     st.was_focused = focused;
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
+    var action: ?Action = null;
+    if (focused) if (conn) |c| if (try prompt_mod.completes(s, c, st)) |k| {
+        action = .{ .complete = k };
+    };
     const sl = try widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
     _ = s.pop(.focus_active);
-    var action: ?Action = null;
     var pressed = false;
     var i = sl.visible_row_range.min;
     while (i < sl.visible_row_range.max) : (i += 1) {
@@ -177,6 +184,7 @@ fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action
             fr.acp.last_tab = tab.id;
             try fr.queue.push("set_agent_option", .{ .tab = tab.id, .string = id });
         },
+        .complete => |k| if (conn) |c| if (k < c.session.commands.len) parts.setPrompt(st, try slash.completed(arena, c.session.commands[k])),
         .show_tab => |id| if (fr.tree.tabFromId(id)) |t| {
             fr.tree.focusTab(t.panel, t);
             fr.tree.focusPanel(t.panel);
@@ -227,7 +235,7 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
     if (selected) _ = try s.setNextTag("pop");
     _ = try s.setNext(.child_layout_axis, .x);
     const clickable = switch (r) {
-        .location => true,
+        .location, .command => true,
         .text => |x| x.fold,
         else => false,
     };
@@ -344,12 +352,41 @@ fn row(fr: *Frame, s: *core.State, conn: ?*Connection, st: *TabState, terms: []c
                 if (try button(s, o.name, "agent_option", tab, i * 64 + n)) out.action = .{ .choose = .{ .tool = try arena.dupe(u8, t.id), .option = try arena.dupe(u8, o.id) } };
             }
         },
-        .plan_heading => {
+        .plan_heading => |k| if (conn) |c| {
+            const file = switch (c.session.plans.items[k].value.content) {
+                .markdown => |m| m.path,
+                .items => null,
+            };
             _ = try s.setNextTag("weak");
-            try fill(s, "Plan");
+            try fill(s, if (file) |f| try arena.print("Plan ({s})", .{shortPath(fr, f)}) else "Plan");
+            if (file) |f| if (try button(s, "Open", "agent_plan", tab, k)) {
+                out.action = .{ .open = .{ .path = try arena.dupe(u8, f), .line = 1 } };
+            };
+        },
+        .plan_text => |x| {
+            if (x.code) _ = try s.setNext(.font, fr.fonts.code);
+            try fill(s, x.line);
+        },
+        .said => |k| if (conn) |c| {
+            const n = c.session.notices.items[k].value;
+            _ = try s.setNextTag(switch (n.severity) {
+                .@"error" => "bad",
+                .warning => "pop",
+                .info, .other => "weak",
+            });
+            try fill(s, if (n.description.len != 0) try arena.print("{s}: {s}", .{ n.title, n.description }) else n.title);
+        },
+        .command => |k| if (conn) |c| {
+            const x = c.session.commands[k];
+            _ = try s.spacer(s.em(6, 1));
+            _ = try s.setNext(.pref_width, .textDim(1, 1));
+            _ = try widgets.label(s, try slash.label(arena, x));
+            _ = try s.setNextTag("weak");
+            try fill(s, x.description);
+            if (s.signalFromBox(box).clicked()) out.action = .{ .complete = k };
         },
         .plan => |k| if (conn) |c| {
-            const e = c.session.plan[k];
+            const e = c.session.plans.items[k.plan].value.content.items[k.entry];
             const mark: []const u8 = switch (e.status) {
                 .pending => "[ ]",
                 .in_progress => "[>]",

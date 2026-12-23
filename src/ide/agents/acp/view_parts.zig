@@ -26,6 +26,11 @@ pub const TabState = struct {
     was_focused: bool = false,
     last_build: u64 = 0,
     begin_edit: bool = false,
+    /// Whether the prompt was typed into at the last build.
+    editing: bool = false,
+    /// Set where the prompt's text was changed for the user, who goes on
+    /// typing at its end.
+    retype: bool = false,
 };
 
 /// What a row's button asks, done after the rows are built.
@@ -44,11 +49,20 @@ pub const Action = union(enum) {
     detach: usize,
     /// An option clicked (#537), by its ID.
     set_option: []const u8,
+    /// The prompt completed to a slash command (#538), by its index.
+    complete: usize,
     /// A tab shown, by its ID.
     show_tab: u64,
 };
 
 pub const Outcome = struct { pressed: bool = false, editing: bool = false, action: ?Action = null };
+
+/// Puts `text` in the prompt, for the user to go on typing.
+pub fn setPrompt(st: *TabState, text: []const u8) void {
+    st.prompt_len = @min(text.len, st.prompt_buf.len);
+    @memcpy(st.prompt_buf[0..st.prompt_len], text[0..st.prompt_len]);
+    st.retype = true;
+}
 
 /// A label filling what is left of the row.
 pub fn fill(s: *core.State, text: []const u8) core.Error!void {

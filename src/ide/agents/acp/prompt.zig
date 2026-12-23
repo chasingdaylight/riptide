@@ -8,6 +8,7 @@ const Frame = @import("../../Frame.zig");
 const Connection = @import("Connection.zig");
 const attachments = @import("attachments.zig");
 const parts = @import("view_parts.zig");
+const slash = @import("slash.zig");
 
 const core = ui.core;
 const flag = core.box_flag;
@@ -33,18 +34,42 @@ pub fn prompt(s: *core.State, conn: ?*Connection, st: *TabState, tab: u64) core.
     const sig = try widgets.lineEdit(s, &st.edit, st.prompt_buf[0..st.prompt_len], try s.buildArena().print("###agent_prompt_{d}", .{tab}));
     var editing = sig.box.has(flag.clip);
     // a click starts typing, as in a chat's prompt, not only a double click
-    if (!editing and (sig.pressed() or st.begin_edit)) {
+    if (st.retype or !editing and (sig.pressed() or st.begin_edit)) {
         widgets.beginEdit(s, &st.edit, st.prompt_buf[0..st.prompt_len], sig.box.key);
+        if (st.retype) st.edit.mark = st.edit.cursor;
         s.is_animating = true;
         editing = true;
     }
     st.begin_edit = false;
+    st.retype = false;
     if (editing or sig.committed()) {
         const t = st.edit.text();
+        // the commands above follow what is typed at the next build
+        if (!std.mem.eql(u8, t, st.prompt_buf[0..st.prompt_len])) s.is_animating = true;
         st.prompt_len = @min(t.len, st.prompt_buf.len);
         @memcpy(st.prompt_buf[0..st.prompt_len], t[0..st.prompt_len]);
     }
+    st.editing = editing;
     return .{ .editing = editing, .pressed = sig.pressed(), .action = if (sig.committed()) .prompt else null };
+}
+
+/// The slash command that Tab, eaten here, completes: the first the text
+/// typed may mean. Asked before the rows, whose list would take the key.
+pub fn completes(s: *core.State, c: *const Connection, st: *const TabState) core.Error!?usize {
+    if (!st.editing) return null;
+    const found = try slash.matches(s.buildArena(), c.session.commands, st.prompt_buf[0..st.prompt_len]);
+    if (found.len == 0) return null;
+    const ef = core.event_flag;
+    var it: ?*core.EventNode = null;
+    while (s.nextEvent(it)) |n| {
+        it = n;
+        // Tab moves on to the next field, as the editor's completion list has it
+        if (n.v.kind != .navigate or n.v.flags & ef.secondary == 0 or n.v.flags & ef.explicit_directional != 0) continue;
+        if (n.v.delta_unit != .char or n.v.delta_2s32.y <= 0) continue;
+        s.eatEvent(n);
+        return found[0];
+    }
+    return null;
 }
 
 /// The attachment `k` of the tab's prompt, by its name and path, with
