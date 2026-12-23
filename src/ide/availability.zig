@@ -4,7 +4,7 @@
 //! designer window grayed them (#160), and so are Stop Build while nothing
 //! builds, the problems' commands while there is no error or warning, and
 //! Clear Output while there is none (#204), the line and whitespace
-//! commands outside a text tab, and Go Back and Go Forward with no place
+//! commands outside a text tab (Duplicate in one copies the lines), and Go Back and Go Forward with no place
 //! that way (#293), and the debugger's as `debugger/commands.zig` says
 //! (#250); and Show Hidden and Ignored Files is checked while the
 //! Files view shows them (#290). Other commands always can.
@@ -20,6 +20,7 @@ const files_view = @import("files_view.zig");
 const find_in_files = @import("find_in_files.zig");
 const git_blame = @import("git_blame.zig");
 const line_commands = @import("line_commands.zig");
+const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
 const properties_view = @import("properties_view.zig");
 const tests_view = @import("tests_view.zig");
@@ -64,7 +65,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     }
     if (std.meta.stringToEnum(find_in_files.Kind, name)) |f| return findStatus(frame, f);
     // the line commands act on a text tab's file
-    if (std.meta.stringToEnum(line_commands.Kind, name) != null or std.meta.stringToEnum(whitespace.Kind, name) != null) {
+    if (std.meta.stringToEnum(line_commands.Kind, name) != null or std.meta.stringToEnum(cursor_commands.Kind, name) != null or std.meta.stringToEnum(whitespace.Kind, name) != null) {
         const t = frame.textTab(id) orelse return .{ .enabled = false };
         return .{ .enabled = frame.documents.find(t.expr) != null };
     }
@@ -75,7 +76,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
         const d = frame.documents.find(t.expr) orelse return .{ .enabled = false, .checked = checkable };
         if (history) return .{ .enabled = if (std.mem.eql(u8, name, "undo")) d.buf.history.done() > 0 else d.buf.history.undone > 0 };
         if (editing == .paste) return .{ .enabled = frame.clipboard_has_text };
-        return .{ .enabled = editing != null or kind == .view_designer or kind == .new_form, .checked = checkable };
+        return .{ .enabled = editing != null or kind == .view_designer or kind == .new_form or kind == .duplicate, .checked = checkable };
     }
     if (frame.commandDesign(id)) |d| {
         // the toolbox's and the properties' fields take the editing commands

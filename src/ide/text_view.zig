@@ -38,6 +38,8 @@ pub const name = "text";
 pub const TabState = struct {
     ed: editor.State = .{},
     query: query_bar.Query = .{},
+    /// The column selection the keyboard makes (`cursor_commands.zig`).
+    column: ?text.cursors.ColumnMode = null,
 };
 
 /// The document of `tab`: its file, read when first shown; null while a
