@@ -15,9 +15,11 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    // rstd (vendor/rstd): rgl draws the interface; no Vulkan back end yet;
-    // Unicode's data for the terminal's character widths (rstd.vt)
-    const rstd_mod = try rstdbuild.addRstd(b, target, null, false, .{ .optimize = optimize, .blas_cores = .none, .unicode_data = true });
+    // rstd (vendor/rstd): rgl draws the interface, on Vulkan where it can
+    // (#494), which brings vulkan-zig and Vulkan-Headers, pinned by rstd's
+    // hashes (approved by emanspeaks, 2026-12-23); Unicode's data for the
+    // terminal's character widths (rstd.vt)
+    const rstd_mod = try rstdbuild.addRstd(b, target, null, true, .{ .optimize = optimize, .blas_cores = .none, .unicode_data = true });
 
     // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
     // and disassembles the debuggees' code (src/debug/disasm)
@@ -67,7 +69,7 @@ pub fn build(b: *std.Build) !void {
     run_bench.has_side_effects = true;
     run_bench.setEnvironmentVariable("RIPTIDE_BENCH", "1");
     if (b.option(u32, "bench-frames", "Frames a scene of the bench draws")) |n| run_bench.setEnvironmentVariable("RIPTIDE_BENCH_FRAMES", b.fmt("{d}", .{n}));
-    b.step("bench", "Time the window's frames on the software surface into .zig-cache/tmp/frame-bench.txt (with -Doptimize=fast)").dependOn(&run_bench.step);
+    b.step("bench", "Time the window's frames on the software surface and the GPU into .zig-cache/tmp/frame-bench*.txt (with -Doptimize=fast)").dependOn(&run_bench.step);
 
     try examples.add(b, optimize);
 }

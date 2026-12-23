@@ -1,5 +1,6 @@
-//! `riptide ui`: a window whose whole client area the interface draws on
-//! rgl's software surface; it shows the IDE's window frame (`src/ide`).
+//! `riptide ui`: a window whose whole client area the interface draws on,
+//! through Vulkan where it can (`gpu_frame.zig`, #494) and on rgl's
+//! software surface elsewhere; it shows the IDE's window frame (`src/ide`).
 //! Frames run in `WM_PAINT`, for input, a resize or an animation, and draw
 //! and present only what changed; between them the loop sleeps in
 //! `GetMessageW`.
@@ -24,6 +25,7 @@ const terminal_pty = @import("terminal_pty.zig");
 const preview = @import("preview.zig");
 const process_group = @import("process_group.zig");
 const ui_events = @import("ui_events.zig");
+const GpuFrame = @import("gpu_frame.zig");
 
 const core = ui.core;
 const font = rstd.rgl.font.cache;
@@ -41,6 +43,10 @@ const ask_close = win32.WM_APP + 1;
 /// Sent by the threads that run processes for the project when they have
 /// something for the interface.
 const wake_message = win32.WM_APP + 2;
+/// Writes the last frame drawn on the GPU to `RIPTIDE_CAPTURE` with the
+/// number `wParam` and `.png` after it, for checks: `PrintWindow` leaves a
+/// swap chain out.
+const capture_message = win32.WM_APP + 3;
 /// The timer of a frame a view asked for later (`Frame.redraw_in_us`).
 const redraw_timer: usize = 1;
 
@@ -48,8 +54,8 @@ const redraw_timer: usize = 1;
 /// reference does (#278), but too slowly in a Debug build (a palette's
 /// blur takes about 80 ms there, 8 in a fast build): there floating
 /// backgrounds are made opaque instead (the reference's
-/// `opaque_backgrounds` setting) to stay legible.
-const paint_settings: ui.paint.Settings = if (sysinfo.mode == .debug)
+/// `opaque_backgrounds` setting) to stay legible. The GPU blurs always.
+const software_paint: ui.paint.Settings = if (sysinfo.mode == .debug)
     .{ .background_blur = false, .opaque_backgrounds = true }
 else
     .{};
@@ -71,6 +77,10 @@ const Window = struct {
     qpc_per_s: u64,
     /// The forms' design surfaces, once the window is made
     surfaces: ?Surfaces = null,
+    /// The frames on the GPU, while it draws them.
+    gpu: ?GpuFrame = null,
+    /// Where `capture_message` writes.
+    capture: ?[]const u8 = null,
     /// The close `ask_close` asks about.
     closing: ?ide.unsaved.Closing = null,
     failure: ?anyerror = null,
@@ -165,8 +175,10 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         .frame_arena = .init(gpa),
         .surface = try .init(gpa, 1, 1, .{ .sw = .{} }),
         .qpc_per_s = @intCast(qpc_per_s.QuadPart),
+        .capture = environ.get("RIPTIDE_CAPTURE"),
     };
     defer {
+        if (window.gpu) |*g| g.close(gpa);
         window.surface.deinit(gpa);
         window.damage.deinit(gpa);
         gpa.free(window.bgra);
@@ -190,6 +202,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     }));
     window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), @bitCast(@as(u32, @bitCast(win32.WS_OVERLAPPEDWINDOW)) | @as(u32, @bitCast(win32.WS_CLIPCHILDREN))), win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
     window.surfaces = .init(gpa, instance, window.hwnd);
+    if (frame_ui.renderer != .software) openGpu(instance, frame_ui.renderer);
     frame_ui.designs.on_release = forgetDesign;
     // once the window is there for its threads to wake
     try debug_engine.start(gpa, user_arena.allocator(), io, &frame_ui, debug_job, rdis_dir, wake);
@@ -227,6 +240,10 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         win32.WM_TIMER => if (wparam == redraw_timer) {
             _ = win32.KillTimer(hwnd, redraw_timer);
             redraw(hwnd);
+            return 0;
+        },
+        capture_message => {
+            capture(wparam) catch |err| status("The frame was not captured ({s})", err);
             return 0;
         },
         ask_close => {
@@ -307,9 +324,12 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
 fn frame(hwnd: win32.HWND) !void {
     var ps: win32.PAINTSTRUCT = undefined;
     _ = win32.BeginPaint(hwnd, &ps) orelse return;
+    const w = &window;
+    // the swap chain's present waits for the display; GDI's does not
+    var flush = true;
     defer {
         _ = win32.EndPaint(hwnd, &ps);
-        _ = win32.DwmFlush();
+        if (flush) _ = win32.DwmFlush();
     }
     // not the painting one, which draws only where Windows marked
     const hdc = win32.GetDC(hwnd) orelse return;
@@ -319,14 +339,6 @@ fn frame(hwnd: win32.HWND) !void {
     const width: u32 = @intCast(@max(client.right, 0));
     const height: u32 = @intCast(@max(client.bottom, 0));
     if (width == 0 or height == 0) return;
-    const w = &window;
-    if (w.surface.width != width or w.surface.height != height or w.bgra.len == 0) {
-        const resized: rgl.Surface = try .init(w.gpa, width, height, .{ .sw = .{} });
-        w.surface.deinit(w.gpa);
-        w.surface = resized;
-        w.bgra = try w.gpa.realloc(w.bgra, @as(usize, width) * height * 4);
-    }
-    const surface = &w.surface;
 
     // the events become commands, which run with those asked for last frame
     const events_arena = w.input.events_arena.allocator();
@@ -369,18 +381,41 @@ fn frame(hwnd: win32.HWND) !void {
     _ = w.frame_arena.reset(.retain_capacity);
     const arena = w.frame_arena.allocator();
     var bucket: rgl.drawlist.Bucket = .empty;
-    try ui.paint.drawUi(&w.state, arena, &bucket, paint_settings);
-    const drawn = try w.damage.submit(w.gpa, arena, surface, &bucket, .blank);
-    // what changed, and what Windows asks to have painted again
+    // what Windows asks to have painted again
     const asked: rgl.rect.PixelBox = .{
         .x0 = @intCast(std.math.clamp(ps.rcPaint.left, 0, client.right)),
         .y0 = @intCast(std.math.clamp(ps.rcPaint.top, 0, client.bottom)),
         .x1 = @intCast(std.math.clamp(ps.rcPaint.right, 0, client.right)),
         .y1 = @intCast(std.math.clamp(ps.rcPaint.bottom, 0, client.bottom)),
     };
-    var part = drawn orelse asked;
-    if (asked.x0 < asked.x1 and asked.y0 < asked.y1) part = part.unite(asked);
-    try present.drawPart(hdc, 0, 0, &surface.impl.sw.target, w.bgra, part);
+    const any_asked = asked.x0 < asked.x1 and asked.y0 < asked.y1;
+    if (w.gpu) |*g| {
+        try ui.paint.drawUi(&w.state, arena, &bucket, .{});
+        if (g.frame(w.gpa, arena, &w.damage, &bucket, width, height, any_asked)) |_| {
+            flush = false;
+        } else |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                closeGpu(err);
+                // drawn again on the software surface, with its own settings
+                bucket = .empty;
+            },
+        }
+    }
+    if (w.gpu == null) {
+        if (w.surface.width != width or w.surface.height != height or w.bgra.len == 0) {
+            const resized: rgl.Surface = try .init(w.gpa, width, height, .{ .sw = .{} });
+            w.surface.deinit(w.gpa);
+            w.surface = resized;
+            w.bgra = try w.gpa.realloc(w.bgra, @as(usize, width) * height * 4);
+        }
+        try ui.paint.drawUi(&w.state, arena, &bucket, software_paint);
+        const drawn = try w.damage.submit(w.gpa, arena, &w.surface, &bucket, .blank);
+        // what changed, and what Windows asks for
+        var part = drawn orelse asked;
+        if (any_asked) part = part.unite(asked);
+        try present.drawPart(hdc, 0, 0, &w.surface.impl.sw.target, w.bgra, part);
+    }
 
     if (w.state.output.cursor) |c| if (c != w.cursor) {
         w.cursor = c;
@@ -389,6 +424,42 @@ fn frame(hwnd: win32.HWND) !void {
     if (w.state.animating() or w.ide_frame.queue.pending()) redraw(hwnd);
     // the same timer again, if it still runs
     if (w.ide_frame.redraw_in_us) |us| _ = win32.SetTimer(hwnd, redraw_timer, @intCast(std.math.clamp(us / 1000, 1, std.math.maxInt(u32))), null);
+}
+
+/// Draws the frames on the GPU when it can; the status bar says why not
+/// when the setting asked for it.
+fn openGpu(instance: ?win32.HINSTANCE, renderer: ide.Frame.renderer_setting.Renderer) void {
+    window.gpu = GpuFrame.open(window.gpa, instance orelse return, window.hwnd) catch |err| {
+        if (renderer == .vulkan) status("Vulkan could not be used ({s}); the frames are drawn in software", err);
+        return;
+    };
+}
+
+/// Goes back to the software surface after `err` on the GPU, drawing the
+/// next frame whole.
+fn closeGpu(err: anyerror) void {
+    if (window.gpu) |*g| g.close(window.gpa);
+    window.gpu = null;
+    window.damage.invalidate();
+    status("Vulkan failed ({s}); the frames are drawn in software", err);
+}
+
+fn capture(n: usize) !void {
+    const prefix = window.capture orelse return;
+    const io = window.ide_frame.io orelse return;
+    const g = &(window.gpu orelse return error.NoGpu);
+    var image = try g.presenter.readback(window.gpa);
+    defer image.deinit(window.gpa);
+    const png = try rgl.codecs.png.encode(window.gpa, &image);
+    defer window.gpa.free(png);
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrint(&buf, "{s}{d}.png", .{ prefix, n });
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = png });
+}
+
+fn status(comptime fmt: []const u8, err: anyerror) void {
+    var buf: [160]u8 = undefined;
+    window.ide_frame.setStatus(std.fmt.bufPrint(&buf, fmt, .{@errorName(err)}) catch fmt);
 }
 
 /// Whether the window may close: nothing has changes not saved, or the
