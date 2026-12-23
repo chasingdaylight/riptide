@@ -1,6 +1,6 @@
 //! The views of `riptide ui`: the files, the text editor, the designer, its
 //! toolbox and its properties, the build's output, problems and tests,
-//! what Find in Files found, the outline, the language servers' logs,
+//! what Find in Files found, the outline, a file's undo tree, the language servers' logs,
 //! the project's git status and a file's diff, the debugger's watch,
 //! locals, call stack, registers and memory, the debug info's globals,
 //! thread locals, types and procedures, a terminal, the user's
@@ -22,6 +22,7 @@ const text_settings = @import("text_settings.zig");
 const terminal_view = @import("terminal_view.zig");
 const text_view = @import("text_view.zig");
 const toolbox_view = @import("toolbox_view.zig");
+const undo_tree_view = @import("undo_tree_view.zig");
 const user_settings_view = @import("user_settings_view.zig");
 const watch_views = @import("debugger/watch/views.zig");
 const memory_view = @import("debugger/memory/view.zig");
@@ -35,6 +36,7 @@ pub const rules = [_]Rule{
     .{ .name = toolbox_view.name, .title = "Toolbox", .build = toolbox_view.build },
     .{ .name = properties_view.name, .title = "Properties", .build = properties_view.build },
     .{ .name = symbols_view.name, .title = "Symbols", .build = symbols_view.build },
+    .{ .name = undo_tree_view.name, .title = "Undo Tree", .build = undo_tree_view.build },
     .{ .name = output_view.name, .title = "Output", .build = output_view.build },
     .{ .name = problems_view.name, .title = "Problems", .build = problems_view.build },
     .{ .name = find_view.name, .title = "Find Results", .build = find_view.build },
