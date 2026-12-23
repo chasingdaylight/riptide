@@ -38,15 +38,14 @@ test "ide terminal row: wide characters and marks are pieces of their own" {
     const row = rowOf(screen.row(0));
     const params: rstd.rgl.drawlist.FStrParams = .{ .font = @fromBackingInt(0), .color = row.colors.fg, .size = 10 };
     const pieces = try row.pieces(a, params);
-    try testing.expectEqual(@as(usize, 5), pieces.len);
+    try testing.expectEqual(@as(usize, 4), pieces.len);
     const want = [_]struct { usize, []const u8, []const u8 }{
         .{ 1, "a", "" },
         .{ 2, "\xe4\xb8\x80", "" },
         // the mark is drawn over its character (`RowDraw.Marks`)
         .{ 1, "e", "\xcc\x81" },
-        // the selector draws nothing
-        .{ 1, "b", "" },
-        .{ 3, "cd ", "" },
+        // a selector after a character that has no variants is dropped
+        .{ 4, "bcd ", "" },
     };
     for (want, pieces) |w, p| {
         try testing.expectEqual(w[0], p.cells);
