@@ -147,6 +147,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     frame_ui.claude_ide.core.wake = .{ .func = wake };
     frame_ui.claude_ide.core.pid = frame_ui.mcp.pid;
     frame_ui.claude_ide.config_dir = try ide.agents.ClaudeIde.folderOf(user_arena.allocator(), environ);
+    frame_ui.claude_ide.running = rstd.windows.process.isRunning;
     // INFINITE: the caret does not blink
     const blink = win32.GetCaretBlinkTime();
     frame_ui.terminals.blink_ms = if (blink == std.math.maxInt(u32)) 0 else blink;
