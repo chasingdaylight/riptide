@@ -4,8 +4,10 @@
 //! can open. The endpoint starts with the first agent's tab, with a name
 //! and a token of 128 random bits made then; the tab's environment carries
 //! both, and this process's ID for the relay to check. Each connection is
-//! a client with a server of its own (its era of the protocol), answered
-//! on the interface's thread at the next frame.
+//! a client with a server of its own (its era of the protocol); its tool
+//! calls are answered on the interface's thread at the end of the next
+//! frame's build, from the state the views were built from, and a call
+//! that waits for the engine is asked again for a few frames.
 const std = @import("std");
 const rstd = @import("rstd");
 const Endpoint = @import("Endpoint.zig");
@@ -32,6 +34,13 @@ pub const info: Server.Info = .{
 
 const Session = struct { conn: u32, server: Server };
 
+/// A tool call not answered yet: its message, handled again each frame.
+const Waiting = struct { conn: u32, body: []u8, tries: u32 = 0 };
+
+/// How many frames a call waits for what the engine has not read yet:
+/// about a second.
+pub const max_tries = 60;
+
 gpa: Allocator,
 /// Set by the window; none in tests that start no endpoint.
 starter: ?Endpoint.Starter = null,
@@ -51,10 +60,13 @@ name_len: usize = 0,
 /// 128 bits in hexadecimal.
 token: [32]u8 = undefined,
 sessions: std.ArrayList(Session) = .empty,
+waiting: std.ArrayList(Waiting) = .empty,
 
 pub fn deinit(self: *Mcp) void {
     if (self.endpoint) |e| e.close();
     self.sessions.deinit(self.gpa);
+    for (self.waiting.items) |w| self.gpa.free(w.body);
+    self.waiting.deinit(self.gpa);
 }
 
 /// The endpoint's name, empty until it started.
@@ -100,7 +112,8 @@ pub fn env(self: *const Mcp, arena: Allocator) Allocator.Error![]const Var {
     });
 }
 
-/// Answers what the clients sent since the last frame.
+/// Answers what the clients sent since the last frame, but for the tool
+/// calls, which wait for `answerCalls`.
 pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     const self = &fr.mcp;
     const e = self.endpoint orelse return;
@@ -110,21 +123,78 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         .message => |m| {
             const s = try self.session(m.conn);
             switch (try s.server.handle(arena, m.body)) {
-                .none, .canceled => {},
+                .none => {},
+                .canceled => |id| try self.drop(arena, m.conn, id),
                 .reply => |r| try e.send(m.conn, r),
-                .call => |c| {
-                    const a = try self.answer(fr, arena, c);
-                    try e.send(m.conn, try Server.toolResult(arena, c.id, a.text, a.is_error));
+                .call => {
+                    const body = try self.gpa.dupe(u8, m.body);
+                    errdefer self.gpa.free(body);
+                    try self.waiting.append(self.gpa, .{ .conn = m.conn, .body = body });
                 },
             }
         },
-        .closed => |conn| for (self.sessions.items, 0..) |s, i| {
-            if (s.conn == conn) {
+        .closed => |conn| {
+            for (self.sessions.items, 0..) |s, i| if (s.conn == conn) {
                 _ = self.sessions.swapRemove(i);
                 break;
+            };
+            var i: usize = 0;
+            while (i < self.waiting.items.len) {
+                if (self.waiting.items[i].conn == conn) self.remove(i) else i += 1;
             }
         },
     };
+}
+
+/// Answers the tool calls waiting, at the end of a frame's build; whether
+/// some still wait, for another frame.
+pub fn answerCalls(fr: *Frame, arena: Allocator) Allocator.Error!bool {
+    const self = &fr.mcp;
+    const e = self.endpoint orelse return false;
+    var i: usize = 0;
+    while (i < self.waiting.items.len) {
+        const w = &self.waiting.items[i];
+        const c = try self.callOf(arena, w.*) orelse {
+            self.remove(i);
+            continue;
+        };
+        const last = w.tries + 1 >= max_tries;
+        if (try self.answer(fr, arena, .{ .call = c, .last = last })) |a| {
+            try e.send(w.conn, try Server.toolResult(arena, c.id, a.text, a.is_error));
+            self.remove(i);
+        } else if (last) {
+            try e.send(w.conn, try Server.toolResult(arena, c.id, "The debugger's engine did not answer in time.", true));
+            self.remove(i);
+        } else {
+            w.tries += 1;
+            i += 1;
+        }
+    }
+    return self.waiting.items.len != 0;
+}
+
+/// The call a waiting message makes, handled again; null where it makes
+/// none any more.
+fn callOf(self: *Mcp, arena: Allocator, w: Waiting) Allocator.Error!?Server.Call {
+    const s = try self.session(w.conn);
+    return switch (try s.server.handle(arena, w.body)) {
+        .call => |c| c,
+        else => null,
+    };
+}
+
+/// The call of `id` that `conn` canceled, not answered.
+fn drop(self: *Mcp, arena: Allocator, conn: u32, id: rstd.lsp.jsonrpc.Id) Allocator.Error!void {
+    for (self.waiting.items, 0..) |w, i| {
+        if (w.conn != conn) continue;
+        const c = try self.callOf(arena, w) orelse continue;
+        if (c.id.eql(id)) return self.remove(i);
+    }
+}
+
+fn remove(self: *Mcp, i: usize) void {
+    self.gpa.free(self.waiting.items[i].body);
+    _ = self.waiting.orderedRemove(i);
 }
 
 fn session(self: *Mcp, conn: u32) Allocator.Error!*Session {

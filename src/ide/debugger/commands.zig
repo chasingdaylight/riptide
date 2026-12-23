@@ -282,7 +282,10 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     for (try d.poll(arena)) |ev| {
         if (try said(d, arena, ev)) |text| fr.setStatus(text);
         // what the program writes, to the debugger or on its console (#329)
-        if (ev.kind == .debug_string or ev.kind == .output) try fr.output.write(ev.string);
+        if (ev.kind == .debug_string or ev.kind == .output) {
+            try fr.output.write(ev.string);
+            try d.wrote(ev.string);
+        }
         if (ev.kind == .stopped and ev.cause == .user_breakpoint) countHit(fr, ev.u64_code);
     }
     d.tick(try inputs(fr, arena)) catch |err| switch (err) {
@@ -362,7 +365,7 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
 
 /// Why the debuggees stopped, as the status bar says it; an exception as
 /// the reference explains it (`rd_stop_explanation_fstrs_from_ctrl_event`).
-fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
+pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
     const e = ev orelse return "Stopped";
     return switch (e.cause) {
         .user_breakpoint => "Stopped at a breakpoint",

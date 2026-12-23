@@ -12,7 +12,7 @@ const Evaluator = @import("../Evaluator.zig");
 const collections = @import("../collections.zig");
 const frames = @import("../frames.zig");
 const views = @import("../watch/views.zig");
-const watch_rows = @import("watch_rows.zig");
+const watch_rows = @import("../watch/text_rows.zig");
 const Box = @import("../../../ui/__root__.zig").core.Box;
 
 const testing = std.testing;

@@ -97,6 +97,9 @@ cfgs: []const snapshot.Cfg = &.{},
 stamp: ?u64 = null,
 /// A module's debug info was not there yet.
 pending: bool = false,
+/// Memory read in this scope was not there yet, or was of an older
+/// generation (for the agents' tools, #462).
+stale: bool = false,
 /// The visualizer's rules: those of the views a row can be.
 rules: eval.viz.core.ExpandRuleTable = .empty,
 
@@ -156,6 +159,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     if (self.access) |*a| self.closeAccess(a);
     _ = self.arena.reset(.retain_capacity);
     self.pending = false;
+    self.stale = false;
     const a = self.arena.allocator();
     self.input = in;
     self.rules = .empty;
@@ -315,7 +319,7 @@ fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceR
         },
         space_kind.memory => {
             const e = self.input.engine orelse return false;
-            return spaces.readMemory(e, handleOf(space), out, info, range) catch false;
+            return spaces.readMemory(e, handleOf(space), out, info, range, &self.stale) catch false;
         },
         space_kind.meta_ctrl_entity => return entity_sets.read(self.entities, space, out, range),
         space_kind.meta_cfg => return cfg_sets.read(self.cfgs, space, out, range),

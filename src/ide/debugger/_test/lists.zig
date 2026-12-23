@@ -16,7 +16,7 @@ const table = @import("../watch/table.zig");
 const titles = @import("../titles.zig");
 const ui = @import("../../../ui/__root__.zig");
 const views = @import("../watch/views.zig");
-const watch_rows = @import("watch_rows.zig");
+const watch_rows = @import("../watch/text_rows.zig");
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
