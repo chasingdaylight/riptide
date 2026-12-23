@@ -29,6 +29,9 @@ const file_actions = @import("file_actions.zig");
 const file_tabs = @import("file_tabs.zig");
 const find_in_files = @import("find_in_files.zig");
 const git_blame = @import("git_blame.zig");
+const git_actions = @import("git_actions.zig");
+const git_commands = @import("git_commands.zig");
+const git_hunks = @import("git_hunks.zig");
 const git_diffs_mod = @import("git_diffs.zig");
 const git_status = @import("git_status.zig");
 const form_resources = @import("form_resources.zig");
@@ -139,6 +142,8 @@ tests: tests_view.History,
 git: git_status.Git,
 /// The diffs the Git Diff tabs show.
 git_diffs: git_diffs_mod.Diffs,
+/// The Git view's changes to the repository, one at a time.
+git_writes: git_actions.Writes,
 /// The blames the text tabs show.
 git_blames: git_blame.Blames,
 /// The shells of the Terminal tabs.
@@ -238,6 +243,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .tests = .init(gpa),
         .git = .init(gpa),
         .git_diffs = .init(gpa),
+        .git_writes = .init(gpa),
         .git_blames = .init(gpa),
         .terminals = .init(gpa),
         .packages = .init(gpa),
@@ -279,6 +285,7 @@ pub fn deinit(self: *Frame) void {
     self.tests.deinit();
     self.git.deinit();
     self.git_diffs.deinit();
+    self.git_writes.deinit();
     self.git_blames.deinit();
     self.terminals.deinit();
     self.packages.deinit();
@@ -347,7 +354,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     const settings = try self.panel_frame.buildTabSettings(s, content, window_rect);
     if (settings.editing) self.text_edit_mode = true;
     if (settings.bad_font_size) self.setStatus("A font size is a whole number of points, from 6 to 72.");
-    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open or popup.asking(self) != null;
+    self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open or popup.open(self);
     try value_hover.build(self, s, window_rect);
     try assist_floating.build(self, s, window_rect);
     try top_bar_mod.build(self, s, top_bar);
@@ -386,6 +393,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try self.assist.poll(self, arena);
     try git_status.poll(self, arena);
     try git_diffs_mod.poll(self);
+    try git_actions.poll(self);
     try git_blame.poll(self, arena);
     _ = try problems.list(self);
     try self.terminals.poll(self.tree);
@@ -484,6 +492,14 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.mem.eql(u8, c.name, "refresh_git")) {
             self.git.refresh = true;
+            continue;
+        }
+        if (std.meta.stringToEnum(git_commands.Kind, c.name)) |kind| {
+            try git_commands.run(self, kind, c.regs.tab, c.regs.string, c.regs.ui_key);
+            continue;
+        }
+        if (std.meta.stringToEnum(git_hunks.Kind, c.name)) |kind| {
+            try git_hunks.run(self, kind, c.regs.tab, c.regs.string);
             continue;
         }
         if (std.meta.stringToEnum(whitespace.Kind, c.name)) |kind| {

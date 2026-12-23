@@ -1,7 +1,8 @@
-//! One read-only git command run for a folder (#296): the `git` program on
-//! `PATH` as a `Process`, with no window, told to take no optional lock so
-//! that reading writes nothing to the repository, and to write paths as
-//! they are; its output kept until it ends.
+//! One git command run for a folder (#296): the `git` program on `PATH` as
+//! a `Process`, with no window, told to take no optional lock so that
+//! reading writes nothing to the repository, and to write paths as they
+//! are; its output kept until it ends. The Git view's changes run so too
+//! (#384).
 
 const std = @import("std");
 const Process = @import("../Process.zig");

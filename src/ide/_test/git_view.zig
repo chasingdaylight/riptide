@@ -57,11 +57,11 @@ test "ide git view: the branch and the changed files, read again, a diff, and a 
     try testing.expectEqual(@as(usize, 2), g.status.files.len);
     try testing.expectEqual(@as(usize, 1), g.status.count(.untracked));
 
-    // the branch's row, the group's, then the file's
+    // the branch's row, the buttons', the message's and the new branch's, the group's, then the file's
     const tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings(git_view.name, tab.view);
     const st = try f.frame.panel_frame.states.get(git_view.TabState, tab.id);
-    st.cursor[1] = 3;
+    st.cursor[1] = 3 + 3;
     try f.step();
     try f.key(.@"return", 0);
     const diff_tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;

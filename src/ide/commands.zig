@@ -22,6 +22,8 @@ const views = @import("views.zig");
 const git_blame = @import("git_blame.zig");
 const git_view = @import("git_view.zig");
 const packages = @import("packages.zig");
+const git_commands = @import("git_commands.zig");
+const git_hunks = @import("git_hunks.zig");
 const terminal_view = @import("terminal_view.zig");
 const undo_tree_view = @import("undo_tree_view.zig");
 
@@ -96,7 +98,7 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ target_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ cursor_commands.specs ++ whitespace.specs ++ git_view.specs ++ packages.specs ++ git_blame.specs ++ terminal_view.specs ++ [_]Spec{undo_tree_view.spec} ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ target_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ cursor_commands.specs ++ whitespace.specs ++ git_view.specs ++ git_commands.specs ++ git_hunks.specs ++ packages.specs ++ git_blame.specs ++ terminal_view.specs ++ [_]Spec{undo_tree_view.spec} ++ view_specs;
 
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "new_project", "open_project", "open_recent_project", "project_settings", "", "exit" };

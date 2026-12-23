@@ -24,6 +24,8 @@ pub const Line = struct {
     kind: Kind,
     /// Without its marks.
     text: []const u8,
+    /// As git wrote it, marks and carriage return included, for a patch.
+    raw: []const u8 = "",
     /// From 1; null where the line is not on that side.
     old: ?u32 = null,
     new: ?u32 = null,
@@ -58,6 +60,11 @@ pub fn parse(arena: Allocator, out: []const u8) Allocator.Error![]const Line {
     var new: u32 = 0;
     while (it.next()) |raw| {
         const line = std.mem.trimEnd(u8, raw, "\r");
+        // the line appended below keeps its raw text
+        const start = lines.items.len;
+        defer for (lines.items[start..]) |*l| {
+            l.raw = raw;
+        };
         if (line.len == 0 and it.peek() == null) break;
         if (std.mem.startsWith(u8, line, "@@")) {
             const ats = std.mem.findNone(u8, line, "@") orelse line.len;
