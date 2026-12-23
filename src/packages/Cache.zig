@@ -57,7 +57,8 @@ pub fn fetchWithGit(arena: Allocator, io: Io, parent_path: []const u8, address: 
     defer parent.close(io);
     const index_path = try Io.Dir.path.join(arena, &.{ parent_path, folder });
     if (isClone(io, parent)) {
-        try git(arena, io, index_path, &.{ "fetch", "-q", "--depth", "1", "origin", "main" }, message);
+        // from the address, which may have changed since the clone
+        try git(arena, io, index_path, &.{ "fetch", "-q", "--depth", "1", address, "main" }, message);
         // the cache is RIPTIDE's alone: it takes what was fetched as it is
         try git(arena, io, index_path, &.{ "reset", "-q", "--hard", "FETCH_HEAD" }, message);
         return;
