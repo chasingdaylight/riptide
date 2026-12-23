@@ -91,6 +91,7 @@ fn freeTab(self: *Agents, fr: ?*Frame, t: *Tab) void {
     t.diffs = .init(self.gpa);
     t.texts.deinit();
     t.texts = .init(self.gpa);
+    t.attachments.dropNotes();
 }
 
 /// The agent of the Agent tab `tab`, if one runs or ran there.

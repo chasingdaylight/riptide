@@ -1,5 +1,5 @@
 //! Tests: an attachment's name, URI and block, the list kept without
-//! repeats, and the prompt as the transcript shows it.
+//! repeats, a note first, and the prompt as the transcript shows it.
 
 const std = @import("std");
 const attachments = @import("../attachments.zig");
@@ -25,6 +25,15 @@ test "ide agents acp attachments: names, URIs with the lines, blocks and the sho
     try testing.expectEqualStrings("file:///C:/work/my%20proj/src/main.zig#L3:5", try attachments.uri(a, items[0]));
     try testing.expectEqualStrings("file:///C:/work/my%20proj/a.c#L4:4", try attachments.uri(a, items[1]));
     try testing.expectEqualStrings("file:///C:/work/my%20proj/a.c", try attachments.uri(a, items[2]));
+
+    try list.addNote("C:\\work\\a.c", "Again, less.");
+    const noted = try attachments.blocks(a, "go on", list.items.items, .{}, null);
+    try testing.expectEqual(5, noted.len);
+    try testing.expectEqualStrings("Again, less.", noted[0].text);
+    try testing.expectEqualStrings("go on", noted[1].text);
+    try testing.expectEqualStrings("the hunks kept of a.c", try attachments.name(a, list.items.items[3]));
+    list.dropNotes();
+    try testing.expectEqual(3, list.items.items.len);
 
     const b = try attachments.blocks(a, "fix this", items[0..2], .{}, null);
     try testing.expectEqual(3, b.len);

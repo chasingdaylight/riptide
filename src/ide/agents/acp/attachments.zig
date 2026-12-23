@@ -1,7 +1,8 @@
 //! What an Agent tab's prompt carries besides its text (#539, #535),
 //! listed above it until it is sent: files of the project and their lines,
 //! added by Send Reference to Agent and Attach File to Agent, and images
-//! from the clipboard. How each goes is what the agent takes ("Content" of
+//! from the clipboard; and what the agent is to be told of an edit's hunks
+//! kept (#525), which goes first. How each goes is what the agent takes ("Content" of
 //! the Agent Client Protocol, schema 1.39.1): a file's text as an embedded
 //! `resource` where it offers `embeddedContext`, which the specification
 //! prefers; an image as `image` where it offers that; else a
@@ -31,9 +32,11 @@ pub const Attachment = struct {
     /// The image, as a PNG file, and its number in the prompt.
     png: []u8 = "",
     number: usize = 0,
+    /// Text for the agent about the edit of `path`, sent before the prompt's.
+    note: []u8 = "",
 
     fn same(self: Attachment, p: []const u8, lines: ?[2]u64) bool {
-        if (self.png.len != 0 or !std.ascii.eqlIgnoreCase(self.path, p)) return false;
+        if (self.png.len != 0 or self.note.len != 0 or !std.ascii.eqlIgnoreCase(self.path, p)) return false;
         const a = self.lines orelse return lines == null;
         const b = lines orelse return false;
         return a[0] == b[0] and a[1] == b[1];
@@ -42,6 +45,7 @@ pub const Attachment = struct {
     fn free(self: Attachment, gpa: Allocator) void {
         gpa.free(self.path);
         gpa.free(self.png);
+        gpa.free(self.note);
     }
 };
 
@@ -75,6 +79,24 @@ pub const List = struct {
         try self.items.append(self.gpa, .{ .path = "", .png = png, .number = n });
     }
 
+    /// Adds `text` for the agent about the edit of `p`.
+    pub fn addNote(self: *List, p: []const u8, text: []const u8) Allocator.Error!void {
+        const copy = try self.gpa.dupe(u8, p);
+        errdefer self.gpa.free(copy);
+        const own = try self.gpa.dupe(u8, text);
+        errdefer self.gpa.free(own);
+        try self.items.append(self.gpa, .{ .path = copy, .note = own });
+    }
+
+    /// Drops the notes, which another session knows nothing of.
+    pub fn dropNotes(self: *List) void {
+        var i: usize = self.items.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (self.items.items[i].note.len != 0) self.remove(i);
+        }
+    }
+
     pub fn remove(self: *List, i: usize) void {
         if (i >= self.items.items.len) return;
         self.items.orderedRemove(i).free(self.gpa);
@@ -96,6 +118,7 @@ pub const List = struct {
 pub fn name(arena: Allocator, a: Attachment) Allocator.Error![]const u8 {
     if (a.png.len != 0) return arena.print("image {d}", .{a.number});
     const base = path.basename(a.path);
+    if (a.note.len != 0) return arena.print("the hunks kept of {s}", .{base});
     const l = a.lines orelse return base;
     if (l[0] == l[1]) return arena.print("{s} ({d})", .{ base, l[0] });
     return arena.print("{s} ({d}:{d})", .{ base, l[0], l[1] });
@@ -117,13 +140,15 @@ pub const Reader = struct {
 /// What the agent takes in a prompt beside text and links.
 pub const Takes = struct { image: bool = false, embedded: bool = false };
 
-/// The prompt's blocks: its text, where there is some, then each
+/// The prompt's blocks: the notes, its text, where there is some, then each
 /// attachment. An image of the clipboard's is left out where the agent
 /// takes none.
 pub fn blocks(arena: Allocator, text: []const u8, list: []const Attachment, takes: Takes, reader: ?Reader) Allocator.Error![]const types.PromptBlock {
     var out: std.ArrayList(types.PromptBlock) = .empty;
+    for (list) |a| if (a.note.len != 0) try out.append(arena, .{ .text = a.note });
     if (text.len != 0) try out.append(arena, .{ .text = text });
     for (list) |a| {
+        if (a.note.len != 0) continue;
         if (a.png.len != 0) {
             if (takes.image) try out.append(arena, .{ .image = .{ .data = a.png, .mime = "image/png" } });
         } else try out.append(arena, try embedded(arena, a, takes, reader) orelse .{ .resource_link = .{ .uri = try uri(arena, a), .name = try name(arena, a) } });

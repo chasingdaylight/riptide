@@ -98,7 +98,7 @@ pub fn attachment(fr: *Frame, s: *core.State, k: usize, tab: u64) core.Error!Out
     _ = try s.setNext(.pref_width, s.em(6, 1));
     _ = try s.setNextTag("weak");
     _ = try widgets.label(s, "Attached");
-    const what = if (list[k].png.len != 0) try arena.print("from the clipboard, {d} KB", .{list[k].png.len / 1024 + 1}) else list[k].path;
+    const what = if (list[k].note.len != 0) "told to the agent before the prompt" else if (list[k].png.len != 0) try arena.print("from the clipboard, {d} KB", .{list[k].png.len / 1024 + 1}) else list[k].path;
     try parts.fill(s, try arena.print("@{s}   {s}", .{ try attachments.name(arena, list[k]), what }));
     if (try parts.button(s, "Remove", "agent_detach", tab, k)) return .{ .action = .{ .detach = k } };
     return .{};

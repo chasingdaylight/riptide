@@ -9,6 +9,7 @@ pub const commands = @import("commands.zig");
 pub const again = @import("again.zig");
 pub const attach = @import("attach.zig");
 pub const attachments = @import("attachments.zig");
+pub const hunks = @import("hunks.zig");
 pub const logins = @import("logins.zig");
 pub const markdown = @import("markdown.zig");
 pub const options = @import("options.zig");
@@ -27,6 +28,7 @@ test {
     _ = attach;
     _ = attachments;
     _ = files;
+    _ = hunks;
     _ = logins;
     _ = markdown;
     _ = options;
