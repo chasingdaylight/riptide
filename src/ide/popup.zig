@@ -57,21 +57,26 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
             if (fr.agent_changes.asking != null) return agent_changes_view.buildQuestion(fr, s, window);
             const mcp = if (fr.mcp.asked() != null) &fr.mcp else &fr.claude_ide.core;
             const q = mcp.asked() orelse return;
-            const answer = try ask(s, q.title, q.detail, window) orelse return;
+            const answer = try ask(fr, s, q.title, q.detail, window) orelse return;
             return mcp.answerAsked(answer == .yes);
         }
-        const answer = try ask(s, fr.git_writes.question, git_detail, window) orelse return;
+        const answer = try ask(fr, s, fr.git_writes.question, git_detail, window) orelse return;
         return git_actions.answer(fr, answer == .yes);
     };
     const title = try d.pagesQuestion(s.buildArena()) orelse return d.answerPages(false);
-    const answer = try ask(s, title, detail, window) orelse return;
+    const answer = try ask(fr, s, title, detail, window) orelse return;
     try d.answerPages(answer == .yes);
 }
 
 /// Builds the question `title`, with `desc` under it, over `window`: Yes or
-/// Return, No or Escape; null while it is not answered.
-pub fn ask(s: *State, title: []const u8, desc: []const u8, window: Bounds) core.Error!?Answer {
+/// Return, No or Escape, the keys only once `fr.popup_keys` lets them; null
+/// while it is not answered.
+pub fn ask(fr: *Frame, s: *State, title: []const u8, desc: []const u8, window: Bounds) core.Error!?Answer {
     const fs = s.top(.font_size);
+    // a key meant for something else is eaten, not taken as the answer
+    if (!fr.popup_keys.drawn(s.input.now_us)) {
+        while (s.slotPress(.accept) or s.slotPress(.cancel)) {}
+    }
     const open_t = try s.animate(.fromString(.zero, "popup_t"), 1, .{});
     s.ctxMenuClose();
     var shadow = try s.colorFromName("drop_shadow");
@@ -138,5 +143,6 @@ pub fn ask(s: *State, title: []const u8, desc: []const u8, window: Bounds) core.
     _ = s.signalFromBox(bg);
     if (answer == null and bg.default_nav_focus_hot_key.isZero() and s.slotPress(.accept)) answer = .yes;
     if (answer == null and s.slotPress(.cancel)) answer = .no;
+    if (answer != null) fr.popup_keys.reset();
     return answer;
 }

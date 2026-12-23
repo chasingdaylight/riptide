@@ -105,7 +105,7 @@ test "ide agent changes: the view lists them, a hunk and a file put back after a
     // the second hunk of a.txt: asked, Yes
     try f.click(.left, try a.print("###agent_put_back_{s}_1", .{a_path}));
     try testing.expect(has(&f, "Put back the hunk of a.txt?"));
-    try f.key(.@"return", 0);
+    try f.popupKey(.@"return");
     const after = try tmp.dir.readFileAlloc(testing.io, "a.txt", a, .limited(1 << 10));
     try testing.expectEqualStrings("one\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n", after);
 
@@ -115,10 +115,10 @@ test "ide agent changes: the view lists them, a hunk and a file put back after a
     const b_path = f.frame.agent_changes.files[1].path;
     try f.click(.left, try a.print("###agent_put_back_{s}", .{b_path}));
     try testing.expect(has(&f, "Put back b.txt?"));
-    try f.key(.esc, 0);
+    try f.popupKey(.esc);
     try testing.expectEqualStrings("bb\n", try tmp.dir.readFileAlloc(testing.io, "b.txt", a, .limited(1 << 10)));
     try f.click(.left, try a.print("###agent_put_back_{s}", .{b_path}));
-    try f.key(.@"return", 0);
+    try f.popupKey(.@"return");
     try testing.expectEqualStrings("b\n", try tmp.dir.readFileAlloc(testing.io, "b.txt", a, .limited(1 << 10)));
     try testing.expect(f.frame.agent_changes.asking == null);
 }

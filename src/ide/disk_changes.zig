@@ -45,7 +45,7 @@ pub fn build(fr: *Frame, s: *core.State, window: core.Bounds) core.Error!void {
     // the tab closed meanwhile
     if (std.mem.findScalar(*Document, fr.documents.list.items, d) == null) return done(fr);
     const title = try s.buildArena().print("{s} changed on disk. Read it again?", .{std.Io.Dir.path.basename(d.path)});
-    const answer = try popup.ask(s, title, detail, window) orelse return;
+    const answer = try popup.ask(fr, s, title, detail, window) orelse return;
     if (answer == .yes) try reload(fr, d) else if (fr.io) |io| fr.documents.keep(io, d);
     done(fr);
 }
