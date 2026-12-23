@@ -10,6 +10,7 @@ const Session = @import("Session.zig");
 const Source = @import("../code/Source.zig");
 const files = @import("../code/files.zig");
 const kinds = @import("../form/kinds.zig");
+const page_question = @import("page_question.zig");
 const read = @import("../code/read.zig");
 
 const Allocator = std.mem.Allocator;
@@ -46,6 +47,9 @@ pressed: bool = false,
 handler_asked: bool = false,
 /// Set by the preview command, for the window to show the form's preview
 preview_asked: bool = false,
+/// What to ask about a tab control that came over controls, until it is
+/// answered (`page_question.zig`)
+pages_asked: ?page_question.Question = null,
 
 pub const form_files = "NAME.form.zig, or NAME.form.c with NAME.form.h";
 
@@ -100,6 +104,7 @@ pub fn open(gpa: Allocator, io: Io, file: []const u8) Allocator.Error!Opened {
 }
 
 pub fn deinit(self: *Design) void {
+    if (self.pages_asked) |q| q.deinit(self.gpa);
     self.session.deinit();
     self.file_arena.deinit();
 }
@@ -119,6 +124,30 @@ pub fn sourcePath(self: *const Design) []const u8 {
 /// Notes a change made by anything but the surface, for it to show.
 pub fn changed(self: *Design) void {
     self.changes +%= 1;
+}
+
+/// After a change that added or moved the selected controls, asks whether
+/// the controls a tab control among them came over go onto its page;
+/// `before` is the form's controls before the change.
+pub fn askPages(self: *Design, before: []const Form.Control) Allocator.Error!void {
+    const q = try page_question.after(self.gpa, &self.session, before) orelse return;
+    if (self.pages_asked) |old| old.deinit(self.gpa);
+    self.pages_asked = q;
+}
+
+/// The question `askPages` asks in words, in `arena`; null when none is asked.
+pub fn pagesQuestion(self: *const Design, arena: Allocator) Allocator.Error!?[]const u8 {
+    const q = if (self.pages_asked) |*q| q else return null;
+    return page_question.words(arena, &self.session, q);
+}
+
+/// Answers the question `askPages` asked: with `yes`, the controls go onto the page.
+pub fn answerPages(self: *Design, yes: bool) Allocator.Error!void {
+    const q = self.pages_asked orelse return;
+    self.pages_asked = null;
+    defer q.deinit(self.gpa);
+    if (yes) try page_question.accept(&self.session, &q);
+    self.changed();
 }
 
 /// Makes `file` the form's file, which the next save writes anew.

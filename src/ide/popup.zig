@@ -1,0 +1,112 @@
+//! A question asked over the whole window, answered Yes or No, inside the
+//! window rather than in a message box: the designer's question of a tab
+//! control put over controls (emanspeaks, 2026-12-22; #392).
+//!
+//! After the popup of `rd_window_frame` and its accept and cancel commands
+//! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
+//! MIT, Copyright (c) Epic Games Tools; with Yes and No for OK and Cancel,
+//! and a panel of a fixed size, centered.
+
+const std = @import("std");
+const Design = @import("../designer/Design.zig");
+const Frame = @import("Frame.zig");
+const ui = @import("../ui/__root__.zig");
+
+const Bounds = core.Bounds;
+const State = core.State;
+const core = ui.core;
+const flag = core.box_flag;
+const widgets = ui.widgets;
+
+pub const Answer = enum { yes, no };
+
+const detail = "On a page, a control is drawn over the tab control and moves with it.";
+
+/// The form whose question is asked, if one is: the first with one.
+pub fn asking(fr: *const Frame) ?*Design {
+    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.pages_asked != null) return d;
+    return null;
+}
+
+/// Asks the question of the form `asking` gives, if any, over `window`,
+/// first in the frame so that it takes the events first; an answer given
+/// goes to the form.
+pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
+    const d = asking(fr) orelse return;
+    const title = try d.pagesQuestion(s.buildArena()) orelse return d.answerPages(false);
+    const answer = try ask(s, title, detail, window) orelse return;
+    try d.answerPages(answer == .yes);
+}
+
+/// Builds the question `title`, with `desc` under it, over `window`: Yes or
+/// Return, No or Escape; null while it is not answered.
+pub fn ask(s: *State, title: []const u8, desc: []const u8, window: Bounds) core.Error!?Answer {
+    const fs = s.top(.font_size);
+    const open_t = try s.animate(.fromString(.zero, "popup_t"), 1, .{});
+    s.ctxMenuClose();
+    var shadow = try s.colorFromName("drop_shadow");
+    shadow.a += (1 - shadow.a) * 0.5;
+    _ = try s.push(.text_alignment, .center);
+    _ = try s.push(.focus_hot, .root);
+    _ = try s.push(.focus_active, .root);
+    _ = try s.pushTag("floating");
+    _ = try s.push(.transparency, 1 - open_t);
+    defer {
+        _ = s.pop(.transparency);
+        _ = s.popTag();
+        _ = s.pop(.focus_active);
+        _ = s.pop(.focus_hot);
+        _ = s.pop(.text_alignment);
+    }
+
+    // the whole window darkened, which takes the mouse from what is under it
+    _ = try s.pushRect(window);
+    _ = try s.setNext(.background_color, shadow);
+    const bg = try s.buildBoxFromString(flag.floating | flag.clickable | flag.scroll | flag.default_focus_nav |
+        flag.disable_focus_effects | flag.draw_background, "###popup");
+    _ = s.popRect();
+
+    // the panel, centered
+    const size: core.PointF32 = .{ .x = @min(fs * 48, window.size().x), .y = @min(fs * 15, window.size().y) };
+    const c = window.center();
+    var answer: ?Answer = null;
+    {
+        _ = try s.push(.parent, bg);
+        defer _ = s.pop(.parent);
+        _ = try s.setNextRect(.{ .min = .{ .x = @floor(c.x - size.x / 2), .y = @floor(c.y - size.y / 2) }, .max = .{ .x = @floor(c.x + size.x / 2), .y = @floor(c.y + size.y / 2) } });
+        _ = try s.setNext(.child_layout_axis, .y);
+        _ = try s.setNext(.blur_size, 10 * open_t);
+        try s.pushCornerRadius(fs * 0.5);
+        const panel = try s.buildBoxFromString(flag.floating | flag.draw_background | flag.draw_background_blur | flag.draw_border | flag.draw_drop_shadow, "###popup_panel");
+        s.popCornerRadius();
+        _ = try s.push(.parent, panel);
+        defer _ = s.pop(.parent);
+        _ = try s.push(.pref_width, .pct(1, 0));
+        defer _ = s.pop(.pref_width);
+        _ = try s.spacer(s.em(1.5, 1));
+        _ = try s.setNext(.font_size, fs * 1.5);
+        _ = try s.setNext(.pref_height, s.em(3, 1));
+        _ = try widgets.label(s, title);
+        _ = try s.setNext(.pref_height, s.em(3, 1));
+        _ = try s.setNextTag("weak");
+        _ = try widgets.label(s, desc);
+        _ = try s.spacer(s.em(1.5, 1));
+        _ = try s.setNext(.pref_height, s.em(3.5, 1));
+        _ = try s.rowBegin();
+        defer _ = s.rowEnd();
+        _ = try s.spacer(.pct(1, 0));
+        _ = try s.push(.pref_width, s.em(10, 1));
+        defer _ = s.pop(.pref_width);
+        try s.pushCornerRadius(fs * 0.5);
+        defer s.popCornerRadius();
+        _ = try s.setNextTag("pop");
+        if ((try widgets.button(s, "Yes###popup_yes")).clicked()) answer = .yes;
+        _ = try s.spacer(s.em(1, 1));
+        if ((try widgets.button(s, "No###popup_no")).clicked()) answer = .no;
+        _ = try s.spacer(.pct(1, 0));
+    }
+    _ = s.signalFromBox(bg);
+    if (answer == null and bg.default_nav_focus_hot_key.isZero() and s.slotPress(.accept)) answer = .yes;
+    if (answer == null and s.slotPress(.cancel)) answer = .no;
+    return answer;
+}

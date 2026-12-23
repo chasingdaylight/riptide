@@ -10,6 +10,7 @@ pub const views = @import("views.zig");
 pub const font_settings = @import("font_settings.zig");
 pub const language_servers = @import("language_servers.zig");
 pub const Frame = @import("Frame.zig");
+pub const popup = @import("popup.zig");
 pub const project_commands = @import("project_commands.zig");
 pub const problems = @import("problems.zig");
 pub const projects = @import("projects.zig");
@@ -21,6 +22,7 @@ test {
     _ = @import("_test/frame.zig");
     _ = @import("_test/design_commands.zig");
     _ = @import("_test/designer.zig");
+    _ = @import("_test/popup.zig");
     _ = @import("_test/form_files.zig");
     _ = @import("_test/keys.zig");
     _ = @import("_test/palette.zig");
