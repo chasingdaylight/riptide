@@ -3,10 +3,12 @@
 //! 10 of the launched program's `main.c`, or of the file of the first
 //! breakpoint. After `configurationDone` the program stops at its entry
 //! where asked, else at the first breakpoint, else it writes a line and
-//! exits with code 3, as it does when continued. It has two threads; a frame
+//! exits with code 3; continued, it goes on to the next breakpoint of that
+//! file, then to the one at an address, which is on line 18. It has two threads; a frame
 //! of `main` and one of `start`; scopes of locals (`x` = 3, and `p`, a
 //! struct of two), registers (`rip`) and globals, said to be expensive; it
-//! evaluates `x` and `x + 1`. A step goes a line on. A program named
+//! evaluates `x` and `x + 1`, and sets `x` to a number. A step goes a
+//! line on, and a jump to a line up to 20. A program named
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
 //! adapter ends as it is launched; with `--stuck` it does not answer
 //! `terminate` and `disconnect`. It writes `launch`'s
@@ -29,11 +31,40 @@ const Fake = struct {
     file: []u8 = &.{},
     line: u64 = 10,
     stop_on_entry: bool = false,
-    /// The line of the first breakpoint, and its ID; 0 for none.
-    bp_line: u64 = 0,
-    bp_id: i64 = 0,
+    x: i64 = 3,
+    /// The breakpoints of `file`, and the one at an address, if any.
+    bps: std.ArrayList(Bp) = .empty,
+    at_address: ?i64 = null,
+    /// The breakpoint stopped at.
+    hit: i64 = 0,
     next_bp: i64 = 100,
     stuck: bool = false,
+
+    const Bp = struct { id: i64, verified: bool = true, line: u64 };
+
+    fn newBp(self: *Fake) i64 {
+        defer self.next_bp += 1;
+        return self.next_bp;
+    }
+
+    /// Goes on to the first breakpoint from line `from`, else to the end.
+    fn goOn(self: *Fake, from: u64) !void {
+        var next: ?Bp = null;
+        for (self.bps.items) |b| if (b.line >= from and b.line < (if (next) |n| n.line else std.math.maxInt(u64))) {
+            next = b;
+        };
+        if (next) |b| {
+            self.line = b.line;
+            self.hit = b.id;
+            return self.stop("breakpoint");
+        }
+        if (self.at_address) |id| if (from <= 18) {
+            self.line = 18;
+            self.hit = id;
+            return self.stop("instruction breakpoint");
+        };
+        try self.exit();
+    }
 
     fn send(self: *Fake, body: []u8) !void {
         defer self.gpa.free(body);
@@ -60,7 +91,7 @@ const Fake = struct {
     }
 
     fn stop(self: *Fake, reason: []const u8) !void {
-        const hits: []const i64 = if (std.mem.eql(u8, reason, "breakpoint")) &.{self.bp_id} else &.{};
+        const hits: []const i64 = if (std.mem.endsWith(u8, reason, "breakpoint")) &.{self.hit} else &.{};
         try self.event("stopped", .{ .reason = reason, .threadId = 1, .allThreadsStopped = true, .hitBreakpointIds = hits });
     }
 
@@ -79,7 +110,7 @@ const Fake = struct {
         const args = r.arguments;
         const cmd = r.command;
         if (eq(cmd, "initialize")) {
-            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsTerminateRequest = true });
+            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsEvaluateForHovers = true });
             try self.event("progressStart", .{ .progressId = "p", .title = "Loading" });
             try self.event("initialized", null);
         } else if (eq(cmd, "launch")) {
@@ -103,29 +134,47 @@ const Fake = struct {
         } else if (eq(cmd, "setBreakpoints")) {
             const path = types.optString(types.get(args, "source"), "path") orelse "";
             const list = try types.list(args, "breakpoints");
-            const Bp = struct { id: i64, verified: bool, line: u64 };
             const out = try arena.alloc(Bp, list.len);
-            for (list, out) |b, *o| {
-                o.* = .{ .id = self.next_bp, .verified = true, .line = @intCast(types.optInt(b, "line") orelse 0) };
-                self.next_bp += 1;
-            }
-            if (out.len != 0 and self.bp_line == 0) {
-                self.bp_line = out[0].line;
-                self.bp_id = out[0].id;
+            for (list, out) |b, *o| o.* = .{ .id = self.newBp(), .line = @intCast(types.optInt(b, "line") orelse 0) };
+            if (out.len != 0 and self.bps.items.len == 0) {
                 self.gpa.free(self.file);
                 self.file = try self.gpa.dupe(u8, path);
+            }
+            if (eq(path, self.file)) {
+                self.bps.clearRetainingCapacity();
+                try self.bps.appendSlice(self.gpa, out);
             }
             try self.respond(r.seq, cmd, .{ .breakpoints = out });
         } else if (eq(cmd, "setFunctionBreakpoints")) {
             try self.respond(r.seq, cmd, .{ .breakpoints = &[_]struct { verified: bool }{} });
+        } else if (eq(cmd, "setInstructionBreakpoints")) {
+            const n = (try types.list(args, "breakpoints")).len;
+            self.at_address = if (n != 0) self.newBp() else null;
+            const got: []const Bp = if (self.at_address) |id| &.{.{ .id = id, .line = 18 }} else &.{};
+            try self.respond(r.seq, cmd, .{ .breakpoints = got });
+        } else if (eq(cmd, "gotoTargets")) {
+            const line = types.optInt(args, "line") orelse 0;
+            const T = struct { id: i64, label: []const u8, line: i64 };
+            const got: []const T = if (line <= 20) &.{ .{ .id = 1, .label = "elsewhere", .line = 1 }, .{ .id = line, .label = "main", .line = line } } else &.{};
+            try self.respond(r.seq, cmd, .{ .targets = got });
+        } else if (eq(cmd, "goto")) {
+            try self.respond(r.seq, cmd, null);
+            self.line = @intCast(types.optInt(args, "targetId") orelse 0);
+            try self.stop("goto");
+        } else if (eq(cmd, "setVariable") or eq(cmd, "setExpression")) {
+            const name = types.optString(args, "name") orelse types.optString(args, "expression") orelse "";
+            const n = std.fmt.parseInt(i64, types.optString(args, "value") orelse "", 10) catch null;
+            if (n == null or !eq(name, "x") or (types.optInt(args, "variablesReference") orelse 10) != 10) {
+                try self.fail(r.seq, cmd, "Cannot set this.");
+                return true;
+            }
+            self.x = n orelse 0;
+            try self.respond(r.seq, cmd, .{ .value = try arena.print("{d}", .{self.x}), .type = "int" });
         } else if (eq(cmd, "configurationDone")) {
             try self.respond(r.seq, cmd, null);
             if (self.stop_on_entry) {
                 try self.stop("entry");
-            } else if (self.bp_line != 0) {
-                self.line = self.bp_line;
-                try self.stop("breakpoint");
-            } else try self.exit();
+            } else try self.goOn(10);
         } else if (eq(cmd, "threads")) {
             const T = struct { id: i64, name: []const u8 };
             try self.respond(r.seq, cmd, .{ .threads = &[_]T{ .{ .id = 1, .name = "main" }, .{ .id = 2, .name = "worker" } } });
@@ -147,10 +196,11 @@ const Fake = struct {
                 .{ .name = "Globals", .presentationHint = "globals", .variablesReference = 30, .expensive = true },
             } });
         } else if (eq(cmd, "variables")) {
-            const V = struct { name: []const u8, value: []const u8, type: []const u8, variablesReference: i64 };
+            const V = struct { name: []const u8, value: []const u8, type: []const u8, variablesReference: i64, evaluateName: ?[]const u8 = null };
+            const x = try arena.print("{d}", .{self.x});
             const ref = types.optInt(args, "variablesReference") orelse 0;
             const vars: []const V = switch (ref) {
-                10 => &.{ .{ .name = "x", .value = "3", .type = "int", .variablesReference = 0 }, .{ .name = "p", .value = "{x=1, y=2}", .type = "struct point", .variablesReference = 11 } },
+                10 => &.{ .{ .name = "x", .value = x, .type = "int", .variablesReference = 0, .evaluateName = "x" }, .{ .name = "p", .value = "{x=1, y=2}", .type = "struct point", .variablesReference = 11 } },
                 11 => &.{ .{ .name = "x", .value = "1", .type = "int", .variablesReference = 0 }, .{ .name = "y", .value = "2", .type = "int", .variablesReference = 0 } },
                 20 => &.{.{ .name = "rip", .value = "0x140001010", .type = "unsigned long long", .variablesReference = 0 }},
                 else => &.{},
@@ -159,9 +209,9 @@ const Fake = struct {
         } else if (eq(cmd, "evaluate")) {
             const expr = types.optString(args, "expression") orelse "";
             if (eq(expr, "x")) {
-                try self.respond(r.seq, cmd, .{ .result = "3", .type = "int", .variablesReference = 0 });
+                try self.respond(r.seq, cmd, .{ .result = try arena.print("{d}", .{self.x}), .type = "int", .variablesReference = 0 });
             } else if (eq(expr, "x + 1")) {
-                try self.respond(r.seq, cmd, .{ .result = "4", .type = "int", .variablesReference = 0 });
+                try self.respond(r.seq, cmd, .{ .result = try arena.print("{d}", .{self.x + 1}), .type = "int", .variablesReference = 0 });
             } else try self.fail(r.seq, cmd, "Cannot evaluate this.");
         } else if (eq(cmd, "next") or eq(cmd, "stepIn") or eq(cmd, "stepOut")) {
             try self.respond(r.seq, cmd, null);
@@ -169,7 +219,7 @@ const Fake = struct {
             try self.stop("step");
         } else if (eq(cmd, "continue")) {
             try self.respond(r.seq, cmd, .{ .allThreadsContinued = true });
-            try self.exit();
+            try self.goOn(self.line + 1);
         } else if (eq(cmd, "pause")) {
             try self.respond(r.seq, cmd, null);
             try self.stop("pause");
@@ -195,6 +245,7 @@ pub fn main(init: std.process.Init) !u8 {
     defer {
         gpa.free(fake.program);
         gpa.free(fake.file);
+        fake.bps.deinit(gpa);
     }
     var reader: dap.base.Reader = .{};
     defer reader.deinit(gpa);

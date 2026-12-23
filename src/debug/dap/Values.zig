@@ -20,6 +20,10 @@ pub const Entry = struct {
     type: []const u8 = "",
     /// The adapter's reference of its children; 0 for none.
     ref: i64 = 0,
+    /// The adapter's reference of what it is a child of; 0 for none.
+    container: i64 = 0,
+    /// An expression the adapter takes for it; empty for none.
+    expr: []const u8 = "",
     /// Its children once had.
     children: ?[]const Id = null,
     /// `value` says why it has none.
@@ -46,6 +50,11 @@ locals: ?[]const Id = null,
 registers: ?[]const Id = null,
 watches: std.ArrayList(Watch) = .empty,
 scopes: std.ArrayList(Scope) = .empty,
+/// What the mouse rested on, evaluated.
+hovers: std.ArrayList(Watch) = .empty,
+/// Whether the adapter sets a child's value, and an expression's.
+set_variable: bool = false,
+set_expression: bool = false,
 /// The entries whose children the views asked for, not yet asked of the
 /// adapter.
 wanted: std.ArrayList(Id) = .empty,
@@ -61,7 +70,7 @@ pub fn deinit(self: *Values) void {
 /// Nothing had: a new stop, or another frame.
 pub fn reset(self: *Values) void {
     _ = self.arena.reset(.retain_capacity);
-    self.* = .{ .arena = self.arena, .gen = self.gen +% 1 };
+    self.* = .{ .arena = self.arena, .gen = self.gen +% 1, .set_variable = self.set_variable, .set_expression = self.set_expression };
 }
 
 pub fn allocator(self: *Values) Allocator {
@@ -75,6 +84,7 @@ pub fn add(self: *Values, e: Entry) Allocator.Error!Id {
     copy.name = try a.dupe(u8, e.name);
     copy.value = try a.dupe(u8, e.value);
     copy.type = try a.dupe(u8, e.type);
+    copy.expr = try a.dupe(u8, e.expr);
     const id: Id = @intCast(self.entries.items.len);
     try self.entries.append(a, copy);
     return id;
@@ -93,6 +103,12 @@ pub fn ref(self: *const Values, id: Id) Ref {
 pub fn live(self: *Values, r: Ref) ?*Entry {
     if (r.gen != self.gen or r.id >= self.entries.items.len) return null;
     return &self.entries.items[r.id];
+}
+
+/// Whether the adapter can be asked to give `e` another value.
+pub fn canSet(self: *const Values, e: *const Entry) bool {
+    if (e.pending or e.failed) return false;
+    return (self.set_variable and e.container != 0) or (self.set_expression and e.expr.len != 0);
 }
 
 /// The children of `id`: what is had, asked for where they are not.
@@ -123,9 +139,23 @@ pub fn watch(self: *const Values, text: []const u8) ?Id {
 
 /// A watch of `text`, waiting for its value.
 pub fn addWatch(self: *Values, text: []const u8) Allocator.Error!Id {
-    const id = try self.add(.{ .name = text, .pending = true });
+    const id = try self.add(.{ .name = text, .expr = text, .pending = true });
     try self.watches.append(self.arena.allocator(), .{ .text = self.entries.items[id].name, .id = id });
     return id;
+}
+
+/// The hover of `text`, if one was made.
+pub fn hover(self: *const Values, text: []const u8) ?Id {
+    for (self.hovers.items) |w| if (std.mem.eql(u8, w.text, text)) return w.id;
+    return null;
+}
+
+/// A hover of `text`: `id`, or one waiting for its value.
+pub fn addHover(self: *Values, text: []const u8, id: ?Id) Allocator.Error!Id {
+    const a = self.arena.allocator();
+    const at = id orelse try self.add(.{ .name = text, .expr = text, .pending = true });
+    try self.hovers.append(a, .{ .text = try a.dupe(u8, text), .id = at });
+    return at;
 }
 
 /// Whether anything waits for the adapter.

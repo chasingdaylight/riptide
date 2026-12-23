@@ -366,7 +366,7 @@ pub fn setRunToAddress(self: *Debugger, vaddr: u64) void {
 }
 
 /// The run to a line is over.
-fn endRunTo(self: *Debugger) void {
+pub fn endRunTo(self: *Debugger) void {
     self.run_to_file.clearRetainingCapacity();
     self.run_to_line = 0;
     self.run_to_vaddr = 0;

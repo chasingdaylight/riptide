@@ -60,6 +60,12 @@ pub fn entryOf(c: *const eval.Ctx, e: core.Eval) ?*const Values.Entry {
     return v.get(@intCast(e.space.u64s[0]));
 }
 
+/// Whether the adapter can give `e` another value.
+pub fn canSet(c: *const eval.Ctx, e: *const Values.Entry) bool {
+    const v = valuesOf(c) orelse return false;
+    return v.canSet(e);
+}
+
 /// `dap[ID]`: the entry, as its text, expanding into its children.
 fn dapAccess(c: *eval.Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *core.Expr, lhs: *const IrTreeAndType) Error!IrTreeAndType {
     _ = .{ overridden, lhs };

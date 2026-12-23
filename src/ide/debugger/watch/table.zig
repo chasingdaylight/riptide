@@ -397,7 +397,8 @@ fn beginEdit(c: *eval.Ctx, a: Allocator, st: *TabState, row: *const viz.Row, cel
     @memcpy(st.buf[0..len], pre[0..len]);
     st.edit = .{ .buffer = &st.buf, .len = len, .cursor = len, .mark = if (typed.len != 0) len else 0 };
     st.editing = true;
-    st.edit_watch = watch;
+    // the value of a watch is the debuggee's
+    st.edit_watch = if (cc.flags.expr) watch else null;
     st.cursor_key = row.key;
 }
 

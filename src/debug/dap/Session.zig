@@ -59,8 +59,13 @@ pub const Purpose = union(enum) {
     scopes: Values.Ref,
     /// The children of an entry.
     children: Values.Ref,
-    /// A watch's value, into its entry.
+    /// A watch's or a hover's value, into its entry.
     evaluate: Values.Ref,
+    /// A value given.
+    set,
+    /// The places a thread can go to on a line.
+    goto_targets: u64,
+    goto,
     end,
 };
 
@@ -339,6 +344,50 @@ pub fn selectThread(self: *Session, thread: i64) Allocator.Error!void {
     if (self.state != .stopped or self.frames_thread == thread) return;
     self.thread = thread;
     try answers.askStack(self, thread);
+}
+
+/// Gives entry `id` the value `text`; false where the adapter cannot be
+/// asked to.
+pub fn setValue(self: *Session, id: Values.Id, text: []const u8) Allocator.Error!bool {
+    if (self.state != .stopped) return false;
+    const e = self.values.get(id) orelse return false;
+    if (!self.values.canSet(e)) return false;
+    const c = &self.adapter.client;
+    try self.ask(.set, if (self.caps.set_variable and e.container != 0)
+        try c.setVariable(self.gpa, e.container, e.name, text)
+    else
+        try c.setExpression(self.gpa, e.expr, text, self.frameId()));
+    return true;
+}
+
+/// The adapter's ID of the selected frame.
+pub fn frameId(self: *const Session) ?i64 {
+    return if (self.selected < self.frames.len) self.frames[self.selected].id else null;
+}
+
+/// The entry of `text`, which the mouse rests on, in the selected frame:
+/// evaluated where the adapter evaluates for hovers without side effects,
+/// else the local of that name; null for none.
+pub fn hover(self: *Session, text: []const u8) Allocator.Error!?Values.Id {
+    const v = &self.values;
+    if (!self.framesReady() or text.len == 0) return null;
+    if (v.hover(text)) |id| return id;
+    if (self.caps.evaluate_for_hovers) {
+        const id = try v.addHover(text, null);
+        try self.ask(.{ .evaluate = v.ref(id) }, try self.adapter.client.evaluate(self.gpa, text, self.frameId(), .hover));
+        return id;
+    }
+    for (v.locals orelse return null) |id| {
+        const e = v.get(id) orelse continue;
+        if (std.mem.eql(u8, e.name, text)) return try v.addHover(text, id);
+    }
+    return null;
+}
+
+/// Moves the stopped thread to line `line` of `file`, running nothing.
+pub fn setNext(self: *Session, file: []const u8, line: u32) Allocator.Error!void {
+    if (self.state != .stopped or !self.caps.goto_targets) return;
+    try self.ask(.{ .goto_targets = line }, try self.adapter.client.gotoTargets(self.gpa, file, line));
 }
 
 /// The project's watch expressions, evaluated where they are new.

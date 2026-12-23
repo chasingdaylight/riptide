@@ -163,8 +163,11 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         info.style = "normal";
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
         // a value in memory or a register is edited as the reference's
-        // editable types are; of the debugger's own, a settings entry's text
-        const can_edit = if (isMeta(space.kind))
+        // editable types are; of the debugger's own, a settings entry's text,
+        // and a debug adapter's value where it sets it
+        const can_edit = if (dap_sets.entryOf(c, row.eval)) |entry|
+            dap_sets.canSet(c, entry)
+        else if (isMeta(space.kind))
             own_text and space.kind == Evaluator.space_kind.meta_cfg
         else
             row.eval.irtree.mode == .offset and try eval.viz.type_info.typeKeyIsEditable(c, row.eval.irtree.type_key);

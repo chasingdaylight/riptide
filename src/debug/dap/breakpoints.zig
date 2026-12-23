@@ -1,8 +1,7 @@
 //! The project's breakpoints as a debug adapter is given them: each file's
 //! by `setBreakpoints` (a file whose last was taken out given none), those
-//! on a function's name by `setFunctionBreakpoints` where the adapter has
-//! it; a breakpoint at an address is not given, as the adapter is asked for
-//! no instruction breakpoints. The adapter's IDs of them are kept, so that a
+//! on a function's name by `setFunctionBreakpoints` and those at an address
+//! by `setInstructionBreakpoints`, where the adapter has them. The adapter's IDs of them are kept, so that a
 //! stop names the project's breakpoint it hit.
 
 const std = @import("std");
@@ -16,9 +15,10 @@ pub const Breakpoint = struct {
     /// Absolute; empty for one on a function.
     file: []const u8 = "",
     line: u32 = 0,
-    /// A function's name, for one not in a file.
+    /// A function's name, or an address, for one not in a file.
     function: []const u8 = "",
     condition: []const u8 = "",
+    /// 0 for one that is not the project's (Run To Line).
     number: u64,
 };
 
@@ -32,6 +32,7 @@ pub const Sent = struct {
     /// The files given breakpoints, in `gpa`.
     files: std.ArrayList([]u8) = .empty,
     functions_sent: bool = false,
+    addresses_sent: bool = false,
     ids: std.ArrayList(IdNumber) = .empty,
 
     pub fn init(gpa: Allocator) Sent {
@@ -98,7 +99,7 @@ pub fn send(s: *Session, list: []const Breakpoint) Allocator.Error!void {
 }
 
 /// Each file's breakpoints, a file that had some and has none given none,
-/// and those on functions.
+/// and those on functions and at addresses.
 fn give(s: *Session, list: []const Breakpoint, first: bool) Allocator.Error!void {
     const sent = &s.bps;
     var files: std.ArrayList([]u8) = .empty;
@@ -122,17 +123,33 @@ fn give(s: *Session, list: []const Breakpoint, first: bool) Allocator.Error!void
     for (sent.files.items) |f| s.gpa.free(f);
     sent.files.deinit(s.gpa);
     sent.files = files;
-    if (!s.caps.function_breakpoints) return;
+    if (s.caps.function_breakpoints) try giveNamed(s, list, false);
+    if (s.caps.instruction_breakpoints) try giveNamed(s, list, true);
+}
+
+/// The breakpoints on functions, or those at addresses; none given where
+/// none were.
+fn giveNamed(s: *Session, list: []const Breakpoint, addresses: bool) Allocator.Error!void {
+    const pa = s.purposeAllocator();
+    const sent = if (addresses) &s.bps.addresses_sent else &s.bps.functions_sent;
+    var ats: std.ArrayList(dap.Client.InstructionBreakpoint) = .empty;
     var fns: std.ArrayList(dap.Client.FunctionBreakpoint) = .empty;
     var numbers: std.ArrayList(u64) = .empty;
     for (list) |b| {
-        if (b.file.len != 0 or b.function.len == 0 or isAddress(b.function)) continue;
-        try fns.append(pa, .{ .name = b.function, .condition = if (b.condition.len == 0) null else b.condition });
+        if (b.file.len != 0 or b.function.len == 0 or isAddress(b.function) != addresses) continue;
+        const condition: ?[]const u8 = if (b.condition.len == 0) null else b.condition;
+        if (addresses) {
+            try ats.append(pa, .{ .instructionReference = b.function, .condition = condition });
+        } else try fns.append(pa, .{ .name = b.function, .condition = condition });
         try numbers.append(pa, b.number);
     }
-    if (fns.items.len == 0 and !sent.functions_sent) return;
-    sent.functions_sent = fns.items.len != 0;
-    try s.ask(.{ .set_breakpoints = numbers.items }, try s.adapter.client.setFunctionBreakpoints(s.gpa, fns.items));
+    if (numbers.items.len == 0 and !sent.*) return;
+    sent.* = numbers.items.len != 0;
+    const c = &s.adapter.client;
+    try s.ask(.{ .set_breakpoints = numbers.items }, if (addresses)
+        try c.setInstructionBreakpoints(s.gpa, ats.items)
+    else
+        try c.setFunctionBreakpoints(s.gpa, fns.items));
 }
 
 fn giveFile(s: *Session, list: []const Breakpoint, file: []const u8, pa: Allocator) Allocator.Error!void {

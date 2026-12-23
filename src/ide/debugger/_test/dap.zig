@@ -9,6 +9,8 @@ const std = @import("std");
 const build_options = @import("build_options");
 const frame_test = @import("../../_test/frame.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
+const follow = @import("../hover/follow.zig");
+const harness = @import("../../../ui/core/_test/harness.zig");
 const watch_views = @import("../watch/views.zig");
 const watch_rows = @import("../watch/text_rows.zig");
 const Settings = @import("../../../project/Settings.zig");
@@ -135,6 +137,80 @@ test "ide debugger: through a debug adapter, Run stops at a breakpoint, the view
     try stepUntil(&f, ended);
     try testing.expectEqualStrings("The program exited with code 3", f.frame.status);
     try testing.expect(std.mem.find(u8, d.output.items, "bye") != null);
+}
+
+/// Steps until the stop is at line `line`.
+fn atLine(f: *Fixture, line: u32) !void {
+    for (0..1000) |_| {
+        try f.step();
+        if (stopped(f)) if (f.frame.debugger.stack.selectedRow()) |r| if (r.place.line == line) return;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.TestTimedOut;
+}
+
+fn has(f: *Fixture, string: []const u8) bool {
+    const root = f.h.state.rootBox() orelse return false;
+    return harness.findString(root, string) != null;
+}
+
+test "ide debugger: through a debug adapter, a value edited, the value hover, Run To Line and Set Next Statement" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    _ = try project(&f, &tmp, a, "");
+    const main = try Io.Dir.path.resolveAlloc(a, &.{ try std.process.currentPathAlloc(testing.io, a), ".zig-cache", "tmp", &tmp.sub_path, "main.c" });
+    try (try f.frame.projects.get(testing.io)).setWatch(testing.io, 0, "x");
+    try f.frame.queue.push("run", .{});
+    try atLine(&f, 12);
+
+    // the value of a watch, edited in the Watch view, is the debuggee's;
+    // the watch stays
+    try f.frame.queue.push(watch_views.watch_name, .{ .panel = f.frame.tree.focused.id });
+    for (0..1000) |_| {
+        try f.step();
+        if (has(&f, "3")) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    try f.key(.down, 0);
+    try f.key(.right, 0);
+    try f.key(.@"return", 0);
+    try f.typeText("41");
+    try f.key(.@"return", 0);
+    for (0..1000) |_| {
+        try f.step();
+        if (has(&f, "41")) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    const p = if (f.frame.projects.current) |*pr| pr else return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(usize, 1), p.settings.debugging.watches.items.len);
+    try testing.expectEqualStrings("x", p.settings.debugging.watches.items[0]);
+
+    // the mouse rests on an expression only the adapter evaluates
+    const h = &f.frame.debugger.tables.hover;
+    for (0..1000) |_| {
+        if (try follow.dapQuery(&f.frame, a, "x + 1")) |_| try h.set(f.h.now_us, false, .{ .x = 20, .y = 40 }, "x + 1");
+        try f.step();
+        if (h.shown) break;
+        try testing.io.sleep(.fromMilliseconds(5), .awake);
+    } else return error.TestTimedOut;
+    try testing.expect(has(&f, "42"));
+    h.clear();
+
+    // the line given for one run, then no more
+    try f.frame.queue.push("run_to_line", .{ .string = try a.print("{s}:15", .{main}) });
+    try atLine(&f, 15);
+    try testing.expectEqual(@as(u32, 0), f.frame.debugger.run_to_line);
+    try f.frame.queue.push("set_next_statement", .{ .string = try a.print("{s}:14", .{main}) });
+    try atLine(&f, 14);
+    try f.frame.queue.push("run", .{});
+    try stepUntil(&f, ended);
+    try testing.expectEqualStrings("The program exited with code 3", f.frame.status);
 }
 
 test "ide debugger: a debug adapter that ends before the program is said, and let go" {

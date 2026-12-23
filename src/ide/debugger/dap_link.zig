@@ -77,15 +77,37 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error![]const Event {
 /// breakpoints, watches and the views' thread and frame given to it.
 pub fn tick(fr: *Frame, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
+    // before a run, so that it stops at them
+    if (d.dap.session) |s| try s.setBreakpoints(try breakpointsOf(fr, arena));
     var i: usize = 0;
     while (i < d.cmds.items.len) : (i += 1) try run(fr, arena, d.cmds.items[i]);
     d.cmds.clearRetainingCapacity();
     d.deferred.clearRetainingCapacity();
-    const s = d.dap.session orelse return;
+    const s = d.dap.session orelse {
+        // nothing was started to run to it
+        if (!d.launch_after_build) d.endRunTo();
+        return;
+    };
     try s.setBreakpoints(try breakpointsOf(fr, arena));
     if (fr.projects.current) |*p| try s.setWatches(p.settings.debugging.watches.items);
     if (d.stopped) |st| if (Session.threadOf(st.thread)) |t| try s.selectThread(t);
     if (d.stack.done) try s.selectFrame(d.stack.selected);
+}
+
+/// Set Next Statement: the stopped thread moved to line `line` of `file`
+/// (absolute); what the status says where it cannot be.
+pub fn setNext(fr: *Frame, file: []const u8, line: u32) Allocator.Error!?[]const u8 {
+    const s = live(&fr.debugger) orelse return "Must have a selected thread to set its next statement.";
+    if (!s.isStopped()) return "Must halt before setting the next statement.";
+    if (!s.caps.goto_targets) return "The debug adapter does not set the next statement";
+    try s.setNext(file, line);
+    return null;
+}
+
+/// Whether the adapter of the session that goes on says it does `what`.
+pub fn can(fr: *const Frame, comptime what: []const u8) bool {
+    const s = fr.debugger.dap.session orelse return false;
+    return @field(s.caps, what);
 }
 
 /// The session, where it has not begun to end.
@@ -165,21 +187,46 @@ fn unquoted(text: []const u8) []const u8 {
 }
 
 /// The project's enabled breakpoints, by their numbers from 1, their files
-/// absolute; one at an address that is no number is on a function.
+/// absolute; one at an address that is no number is on a function. The
+/// line or address a run goes to is another, of no number, unless one that
+/// always stops is there.
 fn breakpointsOf(fr: *Frame, arena: Allocator) Allocator.Error![]const Session.Breakpoint {
     const p = if (fr.projects.current) |*p| p else return &.{};
+    const d = &fr.debugger;
     var out: std.ArrayList(Session.Breakpoint) = .empty;
+    var run_to: ?Session.Breakpoint = null;
+    if (d.run_to_line != 0) {
+        run_to = .{ .file = d.run_to_file.items, .line = d.run_to_line, .number = 0 };
+    } else if (d.run_to_vaddr != 0) {
+        run_to = .{ .function = try arena.print("0x{x}", .{d.run_to_vaddr}), .number = 0 };
+    }
     for (p.settings.debugging.breakpoints.items, 0..) |b, i| {
         if (!b.enabled) continue;
         try out.append(arena, .{
-            .file = if (b.file.len != 0) try project.debugging.absolute(arena, p.root, b.file) else "",
+            .file = if (b.file.len != 0) try spelled(arena, out.items, try project.debugging.absolute(arena, p.root, b.file)) else "",
             .line = b.line,
             .function = if (b.file.len == 0) std.mem.trim(u8, b.address, " \t") else "",
             .condition = b.condition,
             .number = i + 1,
         });
+        const x = out.items[out.items.len - 1];
+        if (run_to) |*to| {
+            if (to.file.len != 0) to.file = try spelled(arena, &.{x}, to.file);
+            if (x.file.len != 0 and x.line == to.line and x.condition.len == 0 and std.mem.eql(u8, x.file, to.file)) run_to = null;
+        }
     }
+    if (run_to) |b| try out.append(arena, b);
     return out.items;
+}
+
+/// `file` as `list` spells it, if it does: an adapter given a file's
+/// breakpoints under two spellings may keep the last only.
+fn spelled(arena: Allocator, list: []const Session.Breakpoint, file: []const u8) Allocator.Error![]const u8 {
+    const want = try project.debugging.normalized(arena, "", file);
+    for (list) |b| {
+        if (b.file.len != 0 and std.mem.eql(u8, try project.debugging.normalized(arena, "", b.file), want)) return b.file;
+    }
+    return file;
 }
 
 /// The stopped thread's call stack, once the session has it, as the

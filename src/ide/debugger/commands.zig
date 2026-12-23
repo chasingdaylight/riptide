@@ -106,9 +106,8 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .halt => d.running,
         .step_into, .step_over => !d.running,
         .step_out, .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_to_exit => d.processes != 0 and !d.running,
-        .set_next_statement => !adapter and d.stopped != null and !d.running and inTextTab(fr),
-        .run_to_line => !adapter and inTextTab(fr),
-        .toggle_breakpoint, .toggle_watch_expr_at_cursor => inTextTab(fr),
+        .set_next_statement => (!adapter or dap_link.can(fr, "goto_targets")) and d.stopped != null and !d.running and inTextTab(fr),
+        .run_to_line, .toggle_breakpoint, .toggle_watch_expr_at_cursor => inTextTab(fr),
         .toggle_watch_expr_at_mouse => true,
         .goto_address => !adapter and addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
         .go_to_memory, .download_debug_info => !adapter and d.stopped != null and !d.running,
@@ -240,6 +239,10 @@ fn runTo(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!v
 /// of the cursor's line (`SetThreadIP`).
 fn setNext(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     const at = try locationOf(fr, regs, arena) orelse return;
+    if (fr.debugger.dap.session != null) {
+        if (try dap_link.setNext(fr, at.path, at.line)) |text| fr.setStatus(text);
+        return;
+    }
     if (try stepping.setNextStatement(&fr.debugger, arena, at.path, at.line)) |text| fr.setStatus(text);
 }
 
@@ -401,7 +404,9 @@ pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
     };
 }
 
-/// Whether frames must go on: the stopped thread's place is looked up.
+/// Whether frames must go on: the stopped thread's place is looked up. A
+/// debug adapter's answers draw a frame as they come.
 pub fn animating(fr: *const Frame) bool {
+    if (fr.debugger.dap.session != null) return false;
     return fr.debugger.place_pending or !fr.debugger.stack.done;
 }
