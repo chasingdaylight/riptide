@@ -99,7 +99,37 @@ pub const Breakpoint = struct {
     size: u64 = 0,
 };
 
-/// `D_MsgKind`, without remote servers, crash dumps and single steps.
+/// `D_TrapFlags`: what a trap of a step's trap net does when its thread
+/// hits it.
+pub const TrapFlags = packed struct(u32) {
+    ignore_stack_pointer_check: bool = false,
+    single_step_after_hit: bool = false,
+    save_stack_pointer_before: bool = false,
+    save_stack_pointer_after: bool = false,
+    begin_spoof_mode: bool = false,
+    end_stepping: bool = false,
+    _: u26 = 0,
+
+    pub fn with(a: TrapFlags, b: TrapFlags) TrapFlags {
+        return @bitCast(@as(u32, @bitCast(a)) | @as(u32, @bitCast(b)));
+    }
+};
+
+/// `D_Trap`.
+pub const Trap = struct {
+    flags: TrapFlags = .{},
+    vaddr: u64 = 0,
+};
+
+/// `D_TrapNet`: a step's traps, and whether what they were made from was
+/// read well.
+pub const TrapNet = struct {
+    traps: []const Trap = &.{},
+    good_line_info: bool = false,
+    good_read: bool = false,
+};
+
+/// `D_MsgKind`, without remote servers and crash dumps.
 pub const MsgKind = enum(u8) {
     null,
     launch,
@@ -108,6 +138,7 @@ pub const MsgKind = enum(u8) {
     kill_all,
     detach,
     run,
+    single_step,
     set_user_entry_points,
     set_module_debug_info_path,
     freeze_thread,
@@ -137,6 +168,8 @@ pub const Msg = struct {
     env: []const []const u8 = &.{},
     entry_points: []const []const u8 = &.{},
     user_bps: []const Breakpoint = &.{},
+    /// A step's trap net, in the target thread's process (`parent`).
+    traps: []const Trap = &.{},
     job: ?*anyopaque = null,
     no_window: bool = false,
 
@@ -155,6 +188,7 @@ pub const Msg = struct {
             d.condition = try arena.dupe(u8, s.condition);
         }
         r.user_bps = bps;
+        r.traps = try arena.dupe(Trap, m.traps);
         return r;
     }
 };

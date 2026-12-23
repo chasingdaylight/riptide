@@ -51,21 +51,10 @@ pub fn rdiForModule(c: *Ctrl, access: *artifact.Access, module: *const Entity, b
 /// `d_ctrl_thread__append_resolved_module_user_bp_traps`.
 pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, process: Handle, module: *const Entity, bps: []const Breakpoint, out: *std.ArrayList(demon.Trap)) Allocator.Error!void {
     const p = try rdiForModule(c, access, module, bps) orelse return;
-    const dbgi_path = if (module.childFromKind(.debug_info_path)) |e| e.string else "";
     const base = module.vaddr_range.min;
     for (bps, 0..) |bp, idx| {
         if (bp.file_path.len != 0) {
-            const normal = try paths.lowerSlashes(arena, bp.file_path);
-            const candidates = [_][]const u8{
-                normal,
-                try paths.relativeFrom(arena, normal, paths.folder(dbgi_path)),
-                try paths.relativeFrom(arena, normal, paths.folder(module.string)),
-            };
-            var src_id: u32 = 0;
-            for (candidates) |cand| {
-                src_id = p.sourceFileIdxFromNormalPath(cand);
-                if (src_id != 0) break;
-            }
+            const src_id = try sourceFileIdx(arena, p, module, bp.file_path);
             if (src_id == 0) continue;
             const src = p.element(.source_files, src_id);
             const map = p.sourceLineMap(p.sourceLineMapFromSourceFile(src));
@@ -87,6 +76,48 @@ pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, p
             });
         }
     }
+}
+
+/// The source file of `module`'s debug info `p` that `file_path` names:
+/// as it is, or relative to the debug info's folder or the module's; 0
+/// where none is.
+pub fn sourceFileIdx(arena: Allocator, p: *const rdi.Parsed, module: *const Entity, file_path: []const u8) Allocator.Error!u32 {
+    const dbgi_path = if (module.childFromKind(.debug_info_path)) |e| e.string else "";
+    const normal = try paths.lowerSlashes(arena, file_path);
+    const candidates = [_][]const u8{
+        normal,
+        try paths.relativeFrom(arena, normal, paths.folder(dbgi_path)),
+        try paths.relativeFrom(arena, normal, paths.folder(module.string)),
+    };
+    for (candidates) |cand| {
+        const src_id = p.sourceFileIdxFromNormalPath(cand);
+        if (src_id != 0) return src_id;
+    }
+    return 0;
+}
+
+/// The first address of line `line` of `file_path` (or of the next line
+/// with code) in a module of `process` whose debug info is loaded; null
+/// where none has it. For `set_next_statement`, from any thread.
+pub fn vaddrFromFileLine(c: *Ctrl, arena: Allocator, process: Handle, file_path: []const u8, line: u32) Allocator.Error!?u64 {
+    var access: artifact.Access = .init(c.gpa);
+    defer access.close(c.io);
+    const store = c.lockEntities();
+    defer c.unlockEntities();
+    const p = store.fromHandle(process) orelse return null;
+    var it = p.first;
+    while (it) |m| : (it = m.next) {
+        if (m.kind != .module) continue;
+        const key = try c.dbgiKeyFromModule(m);
+        if (key.isZero()) continue;
+        const r = try c.di.rdiFromKey(&access, key, true, 0) orelse continue;
+        const src_id = try sourceFileIdx(arena, r, m, file_path);
+        if (src_id == 0) continue;
+        const map = r.sourceLineMap(r.sourceLineMapFromSourceFile(r.element(.source_files, src_id)));
+        const voffs = rdi.lines.lineVoffsFromNum(map, line);
+        if (voffs.len != 0) return m.vaddr_range.min + voffs.get(0);
+    }
+    return null;
 }
 
 /// `d_ctrl_thread__append_resolved_process_user_bp_traps`: breakpoints

@@ -134,6 +134,20 @@ pub const Harness = struct {
         return h.waitStopped(try h.push(.{ .kind = .run, .user_bps = bps }));
     }
 
+    /// `d_tick`'s step commands for `thread` of `process`: its trap net
+    /// made again while its read is not good, up to 100 times, then a run
+    /// with the net and `bps`, or a single step where it has no traps.
+    pub fn step(h: *Harness, kind: engine.trap_net.Kind, thread: engine.Handle, process: engine.Handle, bps: []const engine.Breakpoint) !Event {
+        var tries: usize = 0;
+        const net = while (true) : (tries += 1) {
+            const n = try engine.trap_net.fromThread(h.ctrl, h.arena(), kind, thread);
+            if (n.good_read or !n.good_line_info) break n;
+            if (tries >= 100) return error.CouldNotStep;
+        };
+        const msg_kind: engine.MsgKind = if (net.traps.len == 0) .single_step else .run;
+        return h.waitStopped(try h.push(.{ .kind = msg_kind, .entity = thread, .parent = process, .traps = net.traps, .user_bps = bps }));
+    }
+
     pub fn countSeen(h: *Harness, kind: engine.EventKind) usize {
         var n: usize = 0;
         for (h.seen.items) |e| {

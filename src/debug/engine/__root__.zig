@@ -15,6 +15,8 @@ pub const memory = @import("memory.zig");
 pub const tls = @import("tls.zig");
 pub const unwind = @import("unwind.zig");
 pub const call_stack = @import("call_stack.zig");
+pub const trap_net = @import("trap_net.zig");
+pub const lines = @import("lines.zig");
 
 pub const Handle = types.Handle;
 pub const MsgId = types.MsgId;
@@ -25,6 +27,9 @@ pub const BreakpointFlags = types.BreakpointFlags;
 pub const MsgKind = types.MsgKind;
 pub const RunFlags = types.RunFlags;
 pub const Msg = types.Msg;
+pub const Trap = types.Trap;
+pub const TrapFlags = types.TrapFlags;
+pub const TrapNet = types.TrapNet;
 pub const EventKind = types.EventKind;
 pub const EventCause = types.EventCause;
 pub const Event = types.Event;
@@ -36,4 +41,5 @@ test {
     _ = @import("_test/engine.zig");
     _ = @import("_test/stack.zig");
     _ = @import("_test/paths.zig");
+    _ = @import("_test/step.zig");
 }
