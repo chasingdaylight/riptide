@@ -194,7 +194,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
         .spaces = .{ .user = self, .gen = genHook, .read = readHook, .write = writeHook },
         .tls_base = tls_base,
         .cfa = in.cfa,
-    }, .{});
+    }, .{ .type_views = &eval.zig_types.type_views, .hook_fallback = eval.zig_types.hookFromType });
     // zwanzig-disable-next-line optional-unwrap -- `scope.begin` always makes the macro map
     const macro_map = s.ir.macro_map.?;
     try collections.insert(&self.ctx, a, macro_map);

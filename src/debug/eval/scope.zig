@@ -56,6 +56,8 @@ pub const Options = struct {
     lenses: []const lenses_.Lens = &lenses_.table,
     /// Each an auto hook.
     type_views: []const lenses_.TypeView = &.{},
+    /// The hook of a type no type view matched (`maps.AutoHookMap.fallback`).
+    hook_fallback: @FieldType(maps.AutoHookMap, "fallback") = null,
 };
 
 /// `D_EvalScope`: what the selected contexts point at, in its allocator.
@@ -142,7 +144,7 @@ pub fn begin(c: *Ctx, a: Allocator, thread: Thread, options: Options) core.Error
     const macro_map = try a.create(maps.ExprMap);
     macro_map.* = .{};
     const auto_hook_map = try a.create(maps.AutoHookMap);
-    auto_hook_map.* = .{};
+    auto_hook_map.* = .{ .fallback = options.hook_fallback };
     try lenses_.insertMacros(c, a, macro_map, options.lenses);
     try lenses_.insertTypeViews(c, a, auto_hook_map, options.type_views);
     scope.ir = .{
