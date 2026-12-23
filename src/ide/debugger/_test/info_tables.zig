@@ -1,7 +1,6 @@
 //! Tests: the debug info's tables (#258), Globals, Thread Locals, Types and
 //! Procedures, as rows from the RDI of rstd's C test program (never run),
 //! filtered as typed; and the Globals view's query row, opened by Search.
-// cspell:ignore frompdb vaddr
 
 const std = @import("std");
 const bins = @import("rstd_test_bins");

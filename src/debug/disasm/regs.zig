@@ -2,7 +2,6 @@
 //! those the debugger has. Ported from the register switch of
 //! `x64_dasm_inst_from_code` in the RAD Debugger's
 //! `x64/disasm/x64_disasm.c` at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore dasm rflags
 
 const rstd = @import("rstd");
 const c = @import("zydis");

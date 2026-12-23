@@ -5,8 +5,6 @@
 //! `D_CmdKind_StepIntoInst` to `D_CmdKind_StepToExit`, `D_CmdKind_StepInto`
 //! and `D_CmdKind_StepOver`) at d33d0a49 (MIT; Epic Games Tools).
 
-// cspell:ignore vaddr
-
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const Debugger = @import("Debugger.zig");

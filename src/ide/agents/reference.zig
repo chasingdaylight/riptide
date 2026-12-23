@@ -8,8 +8,6 @@
 //! from the project's folder, with forward slashes; 1-based lines, a
 //! selection ending at a line's start not counting that line.
 
-// cspell:ignore opencode LSTART
-
 const std = @import("std");
 const rstd = @import("rstd");
 const input = @import("../terminal/input.zig");

@@ -3,7 +3,6 @@
 //! at a breakpoint, following its thread and stepping by instructions
 //! while it has the focus (#256); Go To Address, and a line breakpoint's
 //! addresses for the margin (#427).
-// cspell:ignore vaddr debuggee rdis
 const std = @import("std");
 const build_options = @import("build_options");
 const rstd = @import("rstd");

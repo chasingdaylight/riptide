@@ -7,7 +7,6 @@
 //! Each event acts at the cursor it leaves, where the reference's act at
 //! the frame's first; a character that is not a hexadecimal digit types
 //! nothing.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

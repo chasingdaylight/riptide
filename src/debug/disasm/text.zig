@@ -7,7 +7,6 @@
 //! `dasm_artifact_create`, `dasm_line_array_idx_from_code_off__linear_scan`,
 //! `dasm_line_array_code_off_from_idx`) at d33d0a49 (MIT; Epic Games
 //! Tools). The artifact cache around it is `Cache.zig`.
-// cspell:ignore vaddr voff rdis dasm
 
 const std = @import("std");
 const rstd = @import("rstd");

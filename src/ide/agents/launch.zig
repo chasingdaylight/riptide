@@ -9,8 +9,6 @@ const Terminals = @import("../terminal/Terminals.zig");
 
 const Allocator = std.mem.Allocator;
 
-// cspell:ignore opencode
-
 /// The tab of the profile `expr`: an agent's with the server's variables.
 pub fn start(fr: *Frame, arena: Allocator, expr: []const u8) Allocator.Error!Terminals.Start {
     const command = fr.terminals.profiles.commandOf(expr);

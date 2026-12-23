@@ -3,7 +3,6 @@
 //! pointer arithmetic), and the ternary. Ported from the RAD Debugger's
 //! `eval/eval_ir.c` (their cases of `e_push_irtree_and_type_from_expr`)
 //! at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irtree vaddr voff lref rptr rref symbolof
 
 const std = @import("std");
 const rstd = @import("rstd");

@@ -4,8 +4,6 @@
 //! not installed, the repository's archive of `main` unpacked there. Either
 //! way the manifests are in `index/packages`.
 
-// cspell:ignore pkgs
-
 const std = @import("std");
 const Index = @import("Index.zig");
 

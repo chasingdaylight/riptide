@@ -4,7 +4,6 @@
 //! `dbg_engine/dbg_engine_ctrl.c` ("Entity Functions",
 //! `d_entity_store_apply_events`) at d33d0a49 (MIT; Epic Games Tools). The
 //! tree has no server level: processes hang off the root.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const rstd = @import("rstd");

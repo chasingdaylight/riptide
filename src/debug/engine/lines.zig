@@ -7,7 +7,6 @@
 //! d33d0a49 (MIT; Epic Games Tools). The file is the line's own source
 //! file, where the reference looks its path up again through the path
 //! maps.
-// cspell:ignore vaddr voff voffs dbgi
 const std = @import("std");
 const rstd = @import("rstd");
 

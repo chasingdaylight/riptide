@@ -2,7 +2,6 @@
 //! pointers) seen as the array they describe. Ported from the RAD
 //! Debugger's `eval/eval_types.c` ("(Built-In Type Hooks) `slice` lens")
 //! at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irext irtree oplist
 
 const std = @import("std");
 const core = @import("../core.zig");

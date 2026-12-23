@@ -5,8 +5,6 @@
 //! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
 //! Tools.
 
-// cspell:ignore abgr irtree
-
 const std = @import("std");
 const rgl = @import("rstd").rgl;
 const eval = @import("../../../debug/eval/__root__.zig");

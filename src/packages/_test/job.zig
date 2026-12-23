@@ -1,5 +1,3 @@
-// cspell:ignore pkgs
-
 const std = @import("std");
 const rstd = @import("rstd");
 const Cache = @import("../Cache.zig");

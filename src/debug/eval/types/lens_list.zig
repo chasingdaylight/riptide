@@ -5,7 +5,6 @@
 //! addresses in its asynchronous artifact cache, through the engine's
 //! process reads; here they are gathered when the IR is made, through the
 //! context's space reads.
-// cspell:ignore irext irtree oplist ptee
 
 const std = @import("std");
 const core = @import("../core.zig");

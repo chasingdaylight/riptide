@@ -4,7 +4,6 @@
 //! `eval/eval_types.c` ("key constructors", "constructed type
 //! construction", "type key -> info extraction") at d33d0a49 (MIT; Epic
 //! Games Tools).
-// cspell:ignore wyhash
 
 const std = @import("std");
 const rstd = @import("rstd");

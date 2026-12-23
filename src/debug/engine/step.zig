@@ -4,7 +4,6 @@
 //! `dbg_engine/dbg_engine_ctrl.c` (the single-step loops of
 //! `d_ctrl_thread__run`, `d_ctrl_thread__single_step`, and the stop event
 //! both record) at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore vaddr ctrls
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");

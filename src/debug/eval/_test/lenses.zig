@@ -1,7 +1,6 @@
 //! Expansions and lenses: a struct's members, an enum's values, a
 //! pointer's elements by range, `array`, `slice`, `rows`, `omit`,
 //! `sequence`, type views, and the debug log, over the made-up process.
-// cspell:ignore irtree
 
 const std = @import("std");
 const bins = @import("rstd_test_bins");

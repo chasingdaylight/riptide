@@ -15,8 +15,6 @@
 //! `results`, `log` and `end` under `mutex`; the interface takes them with
 //! `snapshot` and `takeLog`.
 
-// cspell:ignore Uncancelable
-
 const std = @import("std");
 const results_mod = @import("test_results.zig");
 const binary = @import("test_run/binary.zig");

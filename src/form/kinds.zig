@@ -1,5 +1,4 @@
 //! The kinds of control a form can hold, and what the designer shows of each
-// cspell:ignore msctls
 
 const std = @import("std");
 

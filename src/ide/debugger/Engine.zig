@@ -1,7 +1,6 @@
 //! The debugger's engine as the window runs it: the debug-info cache and
 //! the control thread, started with the window and ended with it, which
 //! kills what it still debugs (design, "Threads").
-// cspell:ignore rdis
 
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");

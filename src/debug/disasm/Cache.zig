@@ -4,7 +4,6 @@
 //! d33d0a49; MIT, Epic Games Tools). The code of a view is a few
 //! kilobytes, made on the caller's thread where the reference makes it on
 //! a lane; one not looked up for `evict_after` calls of `endFrame` goes.
-// cspell:ignore vaddr Wyhash dasm
 
 const std = @import("std");
 const text = @import("text.zig");

@@ -7,7 +7,6 @@
 //! `rd_watch_row_info_from_row` (`take_pct`, "normalize all cell widths",
 //! `src/raddbg/raddbg_views.c`), commit d33d0a49 of EpicGames/raddebugger;
 //! MIT, Copyright (c) Epic Games Tools.
-// cspell:ignore Wyhash
 
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");

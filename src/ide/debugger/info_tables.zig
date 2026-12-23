@@ -9,7 +9,6 @@
 //! (c) Epic Games Tools. The reference searches every debug info loaded,
 //! on its own threads; here, the modules of the stopped process, as the
 //! tables are built.
-// cspell:ignore udts irtree
 
 const std = @import("std");
 const eval = @import("../../debug/eval/__root__.zig");

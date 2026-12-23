@@ -1,6 +1,5 @@
 //! For the tests: a made-up process's memory, 64 bytes at `base`, and a
 //! scope whose process space reads and writes it.
-// cspell:ignore vaddr
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");

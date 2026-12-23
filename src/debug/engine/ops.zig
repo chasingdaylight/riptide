@@ -5,7 +5,6 @@
 //! `__detach`, and `D_MsgKind_SetModuleDebugInfoPath` in
 //! `d_ctrl_thread__entry_point`) at d33d0a49 (MIT; Epic Games Tools), on
 //! the local demon only.
-// cspell:ignore dbgi ctrls
 
 const std = @import("std");
 const rstd = @import("rstd");

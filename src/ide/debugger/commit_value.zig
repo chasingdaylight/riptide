@@ -6,7 +6,6 @@
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 //! The settings' entries, which that function also writes, are the
 //! views' (`watch/views.zig`).
-// cspell:ignore uchar irtree
 
 const std = @import("std");
 const eval = @import("../../debug/eval/__root__.zig");

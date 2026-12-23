@@ -9,8 +9,6 @@
 //! of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools, as text
 //! and, apart, the icons before it, without their colors.
 
-// cspell:ignore vaddr
-
 const std = @import("std");
 const Evaluator = @import("Evaluator.zig");
 const project = @import("../../project/__root__.zig");

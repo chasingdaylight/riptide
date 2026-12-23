@@ -1,7 +1,6 @@
 //! Tests: the step commands made messages from made-up state, what they
 //! say when they cannot step, and a C debuggee stepped over, into and out
 //! of lines through the window's frame, then its next statement set (#253).
-// cspell:ignore debuggee rdis
 const std = @import("std");
 const build_options = @import("build_options");
 const rstd = @import("rstd");

@@ -1,7 +1,6 @@
 //! A type key written as C writes types (`int *`, `char (*)[4]`,
 //! `struct point`). Ported from the RAD Debugger's `eval/eval_types.c`
 //! ("key -> string") at d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore lref rref
 
 const std = @import("std");
 const core = @import("../core.zig");

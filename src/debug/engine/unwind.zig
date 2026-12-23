@@ -3,7 +3,6 @@
 //! (`d_unwind_from_thread`, and the copy of the entities that
 //! `d_call_stack_artifact_create` makes) at d33d0a49 (MIT; Epic Games
 //! Tools), for x64 threads. The unwinding itself is rstd's `unwind`.
-// cspell:ignore vaddr pdatas dbgi
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");

@@ -6,7 +6,6 @@
 // (`RD_IconTable`, `src/raddbg/raddbg.mdesk` at d33d0a49). In place of
 // the reference's six own drawings, the glyphs emanspeaks picked (#395).
 // The sets' authors and file names as their upstreams write them:
-// cspell:ignore Gandy Onori Caserta Hutchings LICENCE
 .{
     .fonts = .{
         .{ .file = "riptide-icons", .family = "RIPTIDE Icons", .version = "1.0", .url = "https://github.com/chasingdaylight/riptide" },

@@ -1,7 +1,6 @@
 //! The disassembler on rstd's C test program, compiled for x86_64-windows
 //! and never run: the control-flow points of `main`, and its text with
 //! symbols and source lines from its debug info.
-// cspell:ignore vaddr voff frompdb
 
 const std = @import("std");
 const rstd = @import("rstd");

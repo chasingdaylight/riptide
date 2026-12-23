@@ -2,7 +2,6 @@
 //! member access. Ported from the RAD Debugger's `eval/eval_ir.c` ("irtree
 //! -> linear ops/bytecode", "leaf-bytecode expression extensions") at
 //! d33d0a49 (MIT; Epic Games Tools).
-// cspell:ignore irext irtree oplist
 
 const std = @import("std");
 const core = @import("../core.zig");

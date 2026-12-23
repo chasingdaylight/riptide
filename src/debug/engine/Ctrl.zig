@@ -6,7 +6,6 @@
 //! Tools). The queues hold copies of messages and events in arenas rather
 //! than serialized in ring buffers; one entity store serves both threads,
 //! under a lock, where the reference keeps one for each.
-// cspell:ignore vaddr dbgi Uncancelable
 
 const std = @import("std");
 const rstd = @import("rstd");

@@ -1,4 +1,3 @@
-// cspell:ignore zycore zyan
 // What RIPTIDE calls of Zydis, for Zig's translation: its API, as
 // build/zydis.zig builds it. Zig 0.17.1 translates Zycore's static
 // assertions wrongly, so they are left out here; the library's own

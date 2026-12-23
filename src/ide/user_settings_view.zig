@@ -38,8 +38,6 @@ pub const project_name = "project_theme";
 
 const Target = theme_commands.Target;
 
-// cspell:ignore opencode
-
 pub const TabState = struct {
     scroll_pt: core.ScrollPt = .{},
     cursor: widgets.ScrollListPoint = .{ 0, 0 },
