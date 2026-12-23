@@ -17,6 +17,7 @@ const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
 const debug_engine = @import("debug_engine.zig");
+const package_fetch = @import("package_fetch.zig");
 const terminal_pty = @import("terminal_pty.zig");
 const preview = @import("preview.zig");
 const process_group = @import("process_group.zig");
@@ -79,8 +80,9 @@ var window: Window = undefined;
 /// written back to it at the end, with the theme and the fonts, which are
 /// read from it too. The folder `project` is opened as the project, and
 /// the file `open` is shown in a tab. The debugger keeps its RDIs in
-/// `rdis_dir`, and has none without it.
-pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8) !u8 {
+/// `rdis_dir`, and has none without it; the packages are in `local_dir`
+/// (RIPTIDE's local folder), none without it.
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     var user_arena: std.heap.ArenaAllocator = .init(gpa);
@@ -114,6 +116,9 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     const blink = win32.GetCaretBlinkTime();
     frame_ui.terminals.blink_ms = if (blink == std.math.maxInt(u32)) 0 else blink;
     frame_ui.shell = .{ .recycle = rstd.windows.shell.recycle, .open = rstd.windows.shell.openWithDefault, .reveal = rstd.windows.shell.showInExplorer };
+    frame_ui.packages.local = local_dir;
+    frame_ui.packages.fetcher = package_fetch.fetcher;
+    frame_ui.packages.wake = .{ .func = wake };
     if (project) |folder| try ide.project_commands.openProject(&frame_ui, folder);
     if (open) |path| try frame_ui.openFile(path);
     var qpc_per_s: win32.LARGE_INTEGER = undefined;
