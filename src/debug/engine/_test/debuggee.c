@@ -19,6 +19,12 @@ __attribute__((noinline)) int deb_middle(int v) {
   return r + 1;
 }
 
+__attribute__((noinline)) int deb_count(int n) {
+  if (n == 0) return 0;
+  int r = deb_count(n - 1); // mark: count_call
+  return r + 1; // mark: count_return
+}
+
 __attribute__((noinline)) int deb_outer(int v) {
   int r = deb_middle(v + 1); // mark: outer_call
   return r + 1;
@@ -28,5 +34,6 @@ int main(void) {
   int v = 1; // mark: main_first
   // mark: main_no_code
   deb_counter = deb_outer(v); // mark: main_call
+  deb_counter += deb_count(3) - 3; // mark: main_count
   return deb_counter; // mark: main_return
 }

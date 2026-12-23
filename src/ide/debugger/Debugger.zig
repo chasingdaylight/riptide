@@ -14,6 +14,7 @@ const project = @import("../../project/__root__.zig");
 const Engine = @import("Engine.zig");
 const frames = @import("frames.zig");
 const place_mod = @import("place.zig");
+const stepping = @import("stepping.zig");
 const Tables = @import("watch/Tables.zig");
 
 const Allocator = std.mem.Allocator;
@@ -25,7 +26,27 @@ const Target = project.debugging.Target;
 const Debugger = @This();
 
 /// `D_CmdKind`, for what RIPTIDE has.
-pub const Cmd = enum { run, launch_and_run, kill_all, restart, halt, @"continue", soft_halt_refresh };
+pub const Cmd = enum {
+    run,
+    launch_and_run,
+    launch_and_step_into,
+    kill_all,
+    restart,
+    halt,
+    @"continue",
+    soft_halt_refresh,
+    step_into,
+    step_over,
+    step_into_inst,
+    step_over_inst,
+    step_into_line,
+    step_over_line,
+    step_out,
+    step_to_exit,
+};
+
+/// `D_RunKind`.
+pub const RunKind = enum { run, single_step, step };
 
 /// What the commands are run with: the project's targets, its enabled
 /// breakpoints made the engine's, and the folder a relative path is from.
@@ -81,8 +102,20 @@ launch_error: std.ArrayList(u8) = .empty,
 /// for the selected thread alone, until the next stop.
 run_to_file: std.ArrayList(u8) = .empty,
 run_to_line: u32 = 0,
-/// A launch waits for the build to end well.
+/// A launch waits for the build to end well; `launch_into` stops it at
+/// the entry point, for Step Into and Step Over.
 launch_after_build: bool = false,
+launch_into: bool = false,
+/// `ctrl_last_run_kind` and `ctrl_last_run_traps`, for a refresh.
+last_run_kind: RunKind = .run,
+last_run_traps: std.ArrayList(dbg_engine.Trap) = .empty,
+/// Steps whose trap net was not read well, tried again at the next tick.
+deferred: std.ArrayList(Cmd) = .empty,
+step_retries: u8 = 0,
+/// Step Into and Step Over go by instructions (`prefer_disasm`).
+prefer_disasm: bool = false,
+/// What the last command that could not run says, for the window to show.
+user_error: ?[]const u8 = null,
 
 pub fn init(gpa: Allocator) Debugger {
     return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa) };
@@ -99,6 +132,8 @@ pub fn deinit(self: *Debugger) void {
     self.stack.deinit();
     self.launch_error.deinit(self.gpa);
     self.run_to_file.deinit(self.gpa);
+    self.last_run_traps.deinit(self.gpa);
+    self.deferred.deinit(self.gpa);
 }
 
 pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
@@ -141,13 +176,17 @@ pub const TickError = Allocator.Error || error{NoTarget};
 pub fn tick(self: *Debugger, in: Inputs) TickError!void {
     var no_target = false;
     if (self.running and hashBreakpoints(in.breakpoints) != self.run_hash) try self.push(.soft_halt_refresh);
+    // the steps put off at the last tick, after this tick's commands
+    try self.cmds.appendSlice(self.gpa, self.deferred.items);
+    self.deferred.clearRetainingCapacity();
     const a = self.msg_arena.allocator();
     var i: usize = 0;
     while (i < self.cmds.items.len) : (i += 1) {
         const cmd = self.cmds.items[i];
         var need_run = false;
+        var run: stepping.Run = .{};
         switch (cmd) {
-            .launch_and_run => {
+            .launch_and_run, .launch_and_step_into => {
                 self.launch_error.clearRetainingCapacity();
                 var launched = false;
                 const list = launchable(in.targets);
@@ -160,17 +199,34 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                     launched = true;
                 }
                 if (launched) need_run = true else no_target = true;
+                run.flags.stop_on_entry_point = cmd == .launch_and_step_into;
             },
             .kill_all => try self.msgs.append(self.gpa, .{ .kind = .kill_all, .exit_code = 1, .msg_id = self.newId() }),
             .@"continue" => need_run = self.processes != 0,
             .halt => if (self.running) self.halt(),
-            .soft_halt_refresh => need_run = self.running,
+            .soft_halt_refresh => if (self.running) {
+                need_run = true;
+                run.kind = self.last_run_kind;
+                run.traps = self.last_run_traps.items;
+            },
             .run => if (self.processes != 0) {
                 try self.push(.@"continue");
             } else if (!self.running) try self.push(.launch_and_run),
             .restart => {
                 if (self.processes != 0) try self.push(.kill_all);
                 try self.push(.launch_and_run);
+            },
+            .step_into, .step_over => if (self.processes != 0) {
+                try self.push(stepping.lineOrInst(cmd, self.prefer_disasm));
+            } else if (!self.running) try self.push(.launch_and_step_into),
+            .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_out, .step_to_exit => switch (try stepping.plan(self, a, cmd)) {
+                .none => {},
+                .run => |r| {
+                    need_run = true;
+                    run = r;
+                },
+                .retry => try self.deferred.append(self.gpa, cmd),
+                .fail => |text| self.user_error = text,
             },
         }
         if (need_run) {
@@ -191,7 +247,20 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 .line = self.run_to_line,
             };
             const thread: dbg_engine.Handle = if (self.stopped) |s| s.thread else .zero;
-            try self.msgs.append(self.gpa, .{ .kind = .run, .msg_id = self.newId(), .user_bps = bps, .entity = thread });
+            const process: dbg_engine.Handle = if (self.stopped) |s| s.process else .zero;
+            const traps = try a.dupe(dbg_engine.Trap, run.traps);
+            try self.msgs.append(self.gpa, .{
+                .kind = if (run.kind == .single_step) .single_step else .run,
+                .run_flags = run.flags,
+                .msg_id = self.newId(),
+                .user_bps = bps,
+                .entity = thread,
+                .parent = process,
+                .traps = traps,
+            });
+            self.last_run_kind = run.kind;
+            self.last_run_traps.clearRetainingCapacity();
+            try self.last_run_traps.appendSlice(self.gpa, traps);
             self.running = true;
         }
     }
