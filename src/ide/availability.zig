@@ -51,6 +51,11 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     if (std.meta.stringToEnum(target_commands.Kind, name)) |t| return target_commands.status(frame, t);
     if (std.mem.eql(u8, name, "go_back")) return .{ .enabled = frame.history.canGoBack() };
     if (std.mem.eql(u8, name, "go_forward")) return .{ .enabled = frame.history.canGoForward() };
+    if (std.mem.eql(u8, name, "older_text_state") or std.mem.eql(u8, name, "newer_text_state")) {
+        const t = frame.textTab(id) orelse return .{ .enabled = false };
+        const h = &(frame.documents.find(t.expr) orelse return .{ .enabled = false }).buf.history;
+        return .{ .enabled = if (std.mem.eql(u8, name, "older_text_state")) h.currentId() != 0 else h.currentId() < h.last() };
+    }
     if (std.mem.eql(u8, name, "toggle_blame")) {
         const t = frame.textTab(id) orelse return .{ .enabled = false };
         return .{ .checked = git_blame.shown(t) };
@@ -74,7 +79,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     if (history and properties_view.fieldEdited(frame, id)) return .{ .enabled = false };
     if (frame.textTab(id)) |t| {
         const d = frame.documents.find(t.expr) orelse return .{ .enabled = false, .checked = checkable };
-        if (history) return .{ .enabled = if (std.mem.eql(u8, name, "undo")) d.buf.history.done() > 0 else d.buf.history.undone > 0 };
+        if (history) return .{ .enabled = if (std.mem.eql(u8, name, "undo")) d.buf.history.canUndo() else d.buf.history.canRedo() };
         if (editing == .paste) return .{ .enabled = frame.clipboard_has_text };
         return .{ .enabled = editing != null or kind == .view_designer or kind == .new_form or kind == .duplicate, .checked = checkable };
     }
