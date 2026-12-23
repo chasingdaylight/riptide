@@ -80,3 +80,13 @@ test "resources: a form's icon reads and is written in both languages" {
     try testing.expectError(error.Unreadable, read.read(a, .zig, .{ bad, "" }, &diagnostic));
     try testing.expect(std.mem.find(u8, diagnostic.message, "the icon is not the path of an .ico file") != null);
 }
+
+test "resources: the script takes in the forms of the project's folders but those it skips" {
+    const covers = @import("../resource_script.zig").covers;
+    try testing.expect(covers("C:\\p", "C:\\p\\a.form.zig"));
+    try testing.expect(covers("C:\\p\\", "c:\\P\\ui\\a.form.zig"));
+    try testing.expect(!covers("C:\\p", "C:\\pq\\a.form.zig"));
+    try testing.expect(!covers("C:\\p", "C:\\p\\.zig-cache\\tmp\\a.form.zig"));
+    try testing.expect(!covers("C:\\p", "C:\\p\\zig-out\\a.form.zig"));
+    try testing.expect(!covers("/p", "/q/a.form.zig"));
+}

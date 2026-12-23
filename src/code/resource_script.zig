@@ -84,6 +84,18 @@ pub fn update(arena: Allocator, io: Io, root: []const u8) Allocator.Error!Outcom
     return .{ .written = list.len };
 }
 
+/// Whether the script of the project in `root` takes in the form in `file`,
+/// both absolute: it is in the folder or one of its folders, but those
+/// `update` skips
+pub fn covers(root: []const u8, file: []const u8) bool {
+    const r = std.mem.trimEnd(u8, root, "/\\");
+    if (file.len <= r.len + 1 or !std.ascii.eqlIgnoreCase(file[0..r.len], r)) return false;
+    if (file[r.len] != '/' and file[r.len] != '\\') return false;
+    var it = std.mem.tokenizeAny(u8, Io.Dir.path.dirname(file[r.len + 1 ..]) orelse "", "/\\");
+    while (it.next()) |folder| if (skipped(folder)) return false;
+    return true;
+}
+
 fn skipped(name: []const u8) bool {
     return name.len == 0 or name[0] == '.' or std.mem.eql(u8, name, "zig-out") or std.mem.eql(u8, name, "zig-pkg");
 }

@@ -1,5 +1,6 @@
 //! Saving a form, and then the project's resources.rc when the form is in
-//! the project's folder (`code/resource_script.zig`; #21).
+//! the project's folder and not in one the script skips
+//! (`code/resource_script.zig`; #21).
 
 const std = @import("std");
 
@@ -18,16 +19,9 @@ pub fn save(fr: *Frame, d: *Design, io: Io, arena: Allocator) Allocator.Error!?[
     const p = &(fr.projects.current orelse return null);
     const root = try fr.projects.absolute(arena, io, p.root);
     const file = try fr.projects.absolute(arena, io, d.sourcePath());
-    if (!within(root, file)) return null;
+    if (!resource_script.covers(root, file)) return null;
     const outcome = try resource_script.update(arena, io, root);
     if (outcome == .written) fr.projects.markStale();
     if (try outcome.say(arena)) |why| fr.setStatus(why);
     return null;
-}
-
-/// Whether `file` is in the folder `root` or a folder of it, both absolute
-pub fn within(root: []const u8, file: []const u8) bool {
-    const r = std.mem.trimEnd(u8, root, "/\\");
-    if (file.len <= r.len + 1 or !std.ascii.eqlIgnoreCase(file[0..r.len], r)) return false;
-    return file[r.len] == '/' or file[r.len] == '\\';
 }
