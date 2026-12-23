@@ -1,7 +1,8 @@
 //! Claude Code's `ide` endpoint as the window makes it (#464): a WebSocket
-//! server on `127.0.0.1` alone, on a random port from 10000 up (as VS
-//! Code's extension takes one), framed by `rstd.websocket`. An upgrade is
-//! refused unless its `X-Claude-Code-Ide-Authorization` is the token
+//! server on `127.0.0.1` alone, on a random port from 10000 to 49151 (VS
+//! Code's extension takes one from 10000 up), framed by `rstd.websocket`.
+//! An upgrade is refused unless its `X-Claude-Code-Ide-Authorization` is
+//! the token
 //! (compared in constant time), and refused when it has an `Origin`, as a
 //! web page's always does. Each connection is a task of `io`'s with a
 //! writer task of its own, so that a client that does not read holds up no
@@ -20,8 +21,10 @@ const ws = rstd.websocket;
 /// The header that carries the token.
 pub const token_header = "x-claude-code-ide-authorization";
 
-/// The ports tried, as VS Code's extension takes them.
+/// The ports tried: from VS Code's extension's first, up to Windows'
+/// dynamic range, where its excluded port ranges mostly lie (#528).
 pub const first_port = 10000;
+pub const end_port = 49152;
 const tries = 32;
 
 /// What endpoints start with: the `io` their tasks run on.
@@ -256,16 +259,17 @@ fn start(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const u8, 
     return .{ .ctx = self, .vtable = &vtable, .port = self.server.socket.address.getPort() };
 }
 
-/// A server on the loopback at a random port from `first_port`; null
-/// where none could be had.
+/// A server on the loopback at a random port in `first_port..end_port`;
+/// null where none could be had.
 fn listen(io: Io) ?net.Server {
     for (0..tries) |_| {
         var r: [2]u8 = undefined;
         io.random(&r);
-        const port: u16 = @intCast(first_port + @as(u32, std.mem.readInt(u16, &r, .little)) % (65536 - first_port));
+        const port: u16 = @intCast(first_port + @as(u32, std.mem.readInt(u16, &r, .little)) % (end_port - first_port));
         const address: net.IpAddress = .{ .ip4 = .loopback(port) };
         return address.listen(io, .{}) catch |err| switch (err) {
-            error.AddressInUse, error.AccessDenied => continue,
+            // Zig 0.17.1 reports a port in an excluded range as Unexpected (#528).
+            error.AddressInUse, error.AccessDenied, error.Unexpected => continue,
             else => return null,
         };
     }
