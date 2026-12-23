@@ -1,0 +1,116 @@
+//! Tests: symbol stores' entries, fetches from a server on the loopback in
+//! the order of the symbol path, and a missing PDB fetched into the cache
+//! and converted when its key loads (#387). Nothing is downloaded from
+//! elsewhere.
+// cspell:ignore rdis
+
+const std = @import("std");
+const rstd = @import("rstd");
+const bins = @import("rstd_test_bins");
+const info = @import("../__root__.zig");
+const harness = @import("harness.zig");
+const fake = @import("fake_symbol_server.zig");
+
+const testing = std.testing;
+const Io = std.Io;
+const symbols = info.symbols;
+const artifact = rstd.artifact;
+
+const guid = [16]u8{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+const entry = "x.pdb/0403020106050807090A0B0C0D0E0F101a/x.pdb";
+
+test "symbols: a PDB's entry in a store, as the reference names it" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    try testing.expectEqualStrings(entry, try symbols.storeEntry(arena.allocator(), "x.pdb", guid, 0x1a));
+    try testing.expect(symbols.isServer("HTTPS://example.invalid/s"));
+    try testing.expect(!symbols.isServer("C:/symbols"));
+}
+
+test "symbols: the folders' entries, then the cache's" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var s: symbols.Symbols = try .init(testing.allocator, testing.io, "C:\\cache\\symbols\\");
+    defer s.deinit();
+    try s.set(.{ .path = &.{ "https://example.invalid/s", "D:\\store\\", " E:/other " } });
+    const p = try s.places(a, "x.pdb", guid, 0x1a);
+    try testing.expectEqual(@as(usize, 2), p.folders.len);
+    try testing.expectEqualStrings("D:/store/" ++ entry, p.folders[0]);
+    try testing.expectEqualStrings("E:/other/" ++ entry, p.folders[1]);
+    try testing.expectEqualStrings("C:/cache/symbols/" ++ entry, p.cache);
+    try testing.expect(p.download);
+    try s.set(.{ .download = false });
+    try testing.expect(!(try s.places(a, "x.pdb", guid, 0x1a)).download);
+    try testing.expectEqual(@as(usize, 0), (try s.places(a, "", guid, 0x1a)).folders.len);
+}
+
+test "symbols: a fetch tries the servers in order, writes the file whole, and is not asked again" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const body = "not a real PDB, served by the test";
+    var server: fake.Server = undefined;
+    try server.start("/good/" ++ entry, body);
+    defer server.deinit();
+
+    const cache = try a.print(".zig-cache/tmp/{s}/symbols", .{tmp.sub_path});
+    var s: symbols.Symbols = try .init(testing.allocator, testing.io, cache);
+    defer s.deinit();
+    s.proxy = .none;
+    try s.set(.{ .path = &.{ try server.url(a, "bad"), "C:/no/such/folder", try server.url(a, "good/") } });
+    const p = try s.places(a, "x.pdb", guid, 0x1a);
+    try testing.expect(try s.fetch(p.cache, null));
+    try testing.expectEqualStrings(body, try Io.Dir.cwd().readFileAlloc(testing.io, p.cache, a, .limited(1024)));
+    try testing.expectEqual(@as(usize, 2), server.count());
+    try testing.expectEqualStrings("/bad/" ++ entry, server.asked.items[0]);
+    try testing.expectEqualStrings("/good/" ++ entry, server.asked.items[1]);
+    // no partial file is left
+    try testing.expectError(error.FileNotFound, Io.Dir.cwd().statFile(testing.io, try std.mem.concat(a, u8, &.{ p.cache, ".download" }), .{}));
+
+    // a PDB no server has: asked once
+    const other = try s.places(a, "y.pdb", guid, 1);
+    try testing.expect(!try s.fetch(other.cache, null));
+    try testing.expectEqual(@as(usize, 4), server.count());
+    try testing.expect(!try s.fetch(other.cache, null));
+    try testing.expectEqual(@as(usize, 4), server.count());
+    try testing.expectError(error.FileNotFound, Io.Dir.cwd().statFile(testing.io, other.cache, .{}));
+
+    // a file outside the cache, and downloads off: never asked
+    try testing.expect(!try s.fetch("C:/elsewhere/" ++ entry, null));
+    try s.set(.{ .download = false, .path = &.{try server.url(a, "good")} });
+    try testing.expect(!try s.fetch(try std.mem.concat(a, u8, &.{ cache, "/z.pdb/1/z.pdb" }), null));
+    try testing.expectEqual(@as(usize, 4), server.count());
+}
+
+test "symbols: a module's missing PDB is fetched into the cache when its key loads, then converted" {
+    var h: harness.Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    const a = h.arena();
+    var server: fake.Server = undefined;
+    try server.start("/s/" ++ entry, bins.prog_c_pdb);
+    defer server.deinit();
+    h.di.deinit();
+    h.di = try h.newCache(try h.path("symbols"));
+    const s = if (h.di.symbols) |*p| p else return error.TestUnexpectedResult;
+    s.proxy = .none;
+    try s.set(.{ .path = &.{try server.url(a, "s")} });
+
+    const p = try s.places(a, "x.pdb", guid, 0x1a);
+    const key = try h.di.keyFromPathTimestamp(p.cache, 0);
+    try h.di.open(key);
+    {
+        var access: artifact.Access = .init(testing.allocator);
+        defer access.close(testing.io);
+        try harness.expectMain(try h.load(&access, key));
+    }
+    const events = try h.di.takeEvents(a);
+    try testing.expectEqual(1, h.count(events, .download_started));
+    try testing.expectEqual(1, h.count(events, .download_ended));
+    try testing.expectEqual(0, h.count(events, .download_failed));
+    try testing.expectEqual(1, h.count(events, .conversion_ended));
+    try testing.expectEqual(@as(usize, 1), server.count());
+}

@@ -243,6 +243,9 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             .conversion_started => arena.print("Converting the debug info {s}", .{name}),
             .conversion_ended => arena.print("Converted the debug info {s}", .{name}),
             .conversion_failed => arena.print("The debug info {s} could not be had", .{name}),
+            .download_started => arena.print("Downloading the debug info {s}", .{name}),
+            .download_ended => arena.print("Downloaded the debug info {s}", .{name}),
+            .download_failed => arena.print("The debug info {s} could not be downloaded", .{name}),
         });
     };
     for (try d.poll(arena)) |ev| {

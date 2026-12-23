@@ -39,6 +39,11 @@ pub const EventKind = enum {
     /// Not the reference's: a file that is missing, or whose converter
     /// failed, so that a caller waiting for it learns why it got nothing.
     conversion_failed,
+    /// Not the reference's: a missing PDB of the symbol cache asked of the
+    /// servers (#387), in `string` its path; then it came, or no server had it.
+    download_started,
+    download_ended,
+    download_failed,
 };
 
 /// `DI_Event`: what happened, and to which RDI path.
