@@ -32,10 +32,19 @@ pub const Files = struct {
     }
 };
 
-/// A manifest of `zls`'s shape whose download is `data`.
+/// A font package's manifest, `noto-sans-jp`.
+pub const font = @embedFile("manifests/font.riptide_package");
+pub const font_url = "https://example.com/fonts/NotoSansJP-Regular.otf";
+
+/// `zls`'s manifest, whose download is `data`.
 pub fn fakeManifest(a: Allocator, data: []const u8) ![]const u8 {
+    return withDownload(a, zls, data);
+}
+
+/// `manifest`, of the same hash and size as `zls`'s, whose download is `data`.
+pub fn withDownload(a: Allocator, manifest: []const u8, data: []const u8) ![]const u8 {
     var hash: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(data, &hash, .{});
-    const t1 = try std.mem.replaceOwned(u8, a, zls, "4944ca5a49d77f9728ed3e30eb052e91e102daab4f70c8a2399e12fabe86533f", &std.fmt.bytesToHex(hash, .lower));
+    const t1 = try std.mem.replaceOwned(u8, a, manifest, "4944ca5a49d77f9728ed3e30eb052e91e102daab4f70c8a2399e12fabe86533f", &std.fmt.bytesToHex(hash, .lower));
     return std.mem.replaceOwned(u8, a, t1, "size: 4884740", try a.print("size: {d}", .{data.len}));
 }

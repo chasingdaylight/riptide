@@ -1,7 +1,7 @@
 //! A package's manifest: one package at one version, as config text
 //! (`packages/NAME/VERSION.riptide_package` in the index): where its file
 //! is for each platform, its SHA-256 and size, and what it gives, a
-//! language server or a theme (`docs/design.md`, "Packages").
+//! language server, a theme or a font (`docs/design.md`, "Packages").
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -20,7 +20,7 @@ pub const Format = enum { zip, file };
 
 /// The package's file for one platform.
 pub const Download = struct {
-    /// Zig's names: `x86_64-windows`.
+    /// Zig's names: `x86_64-windows`; or `any`, for a file that is not a program.
     platform: []const u8,
     /// `https://` only.
     url: []const u8,
@@ -44,6 +44,11 @@ pub const Theme = struct {
     file: []const u8,
 };
 
+pub const Font = struct {
+    /// The font file, a path in the package's folder.
+    file: []const u8,
+};
+
 name: []const u8,
 /// As written, which is the manifest's file name.
 version_text: []const u8,
@@ -57,6 +62,7 @@ riptide: Version,
 downloads: []const Download,
 language_server: ?LanguageServer = null,
 theme: ?Theme = null,
+font: ?Font = null,
 
 /// Why a manifest cannot be read, and where.
 pub const Problem = struct {
@@ -70,9 +76,11 @@ pub const Result = union(enum) {
     bad: Problem,
 };
 
-/// The download for `platform`; null when the package has none.
+/// The download for `platform`, else the one for any; null when the
+/// package has neither.
 pub fn download(self: *const Manifest, platform: []const u8) ?Download {
     for (self.downloads) |d| if (std.mem.eql(u8, d.platform, platform)) return d;
+    for (self.downloads) |d| if (std.mem.eql(u8, d.platform, rules.any_platform)) return d;
     return null;
 }
 
@@ -80,6 +88,7 @@ pub fn download(self: *const Manifest, platform: []const u8) ?Download {
 pub fn kindName(self: *const Manifest) []const u8 {
     if (self.language_server != null) return "language server";
     if (self.theme != null) return "theme";
+    if (self.font != null) return "font";
     return "package";
 }
 
@@ -136,7 +145,8 @@ const Reader = struct {
         };
         if (p.childFromString("language_server")) |n| m.language_server = try self.languageServer(n);
         if (p.childFromString("theme")) |n| m.theme = try self.theme(n);
-        if (m.language_server == null and m.theme == null) return self.fail(p.offset, "it gives nothing: no language_server or theme", .{});
+        if (p.childFromString("font")) |n| m.font = .{ .file = try self.path(n, "file") };
+        if (m.language_server == null and m.theme == null and m.font == null) return self.fail(p.offset, "it gives nothing: no language_server, theme or font", .{});
         return m;
     }
 
@@ -155,7 +165,7 @@ const Reader = struct {
 
     fn oneDownload(self: *Reader, n: *const Node) Error!Download {
         const platform = try self.required(n, "platform");
-        if (!rules.isPlatform(platform)) return self.fail(at(n, "platform"), "the platform \"{s}\" is not ARCH-OS, as x86_64-windows", .{platform});
+        if (!rules.isPlatform(platform)) return self.fail(at(n, "platform"), "the platform \"{s}\" is neither ARCH-OS, as x86_64-windows, nor any", .{platform});
         const url = try self.required(n, "url");
         if (!rules.isHttpsUrl(url)) return self.fail(at(n, "url"), "the url \"{s}\" is not https://HOST/PATH", .{url});
         const hash_text = try self.required(n, "sha256");
