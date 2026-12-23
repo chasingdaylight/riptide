@@ -83,6 +83,29 @@ test "symbols: a fetch tries the servers in order, writes the file whole, and is
     try s.set(.{ .download = false, .path = &.{try server.url(a, "good")} });
     try testing.expect(!try s.fetch(try std.mem.concat(a, u8, &.{ cache, "/z.pdb/1/z.pdb" }), null));
     try testing.expectEqual(@as(usize, 4), server.count());
+
+    // asked for by hand (Download Debug Info): fetched once though downloads are off
+    try testing.expect(try s.ask(p.cache));
+    try testing.expect(try s.fetch(p.cache, null));
+    try testing.expectEqual(@as(usize, 5), server.count());
+    try testing.expect(!try s.fetch(p.cache, null));
+    try testing.expectEqual(@as(usize, 5), server.count());
+    try testing.expect(!try s.ask("C:/elsewhere/" ++ entry));
+}
+
+test "symbols: _NT_SYMBOL_PATH's servers and folders, Microsoft's server last" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const got = try symbols.fromNtSymbolPath(a, "srv*C:\\sym*https://example.invalid/s; D:\\local ;cache*E:\\c");
+    try testing.expectEqual(@as(usize, 5), got.len);
+    try testing.expectEqualStrings("C:\\sym", got[0]);
+    try testing.expectEqualStrings("https://example.invalid/s", got[1]);
+    try testing.expectEqualStrings("D:\\local", got[2]);
+    try testing.expectEqualStrings("E:\\c", got[3]);
+    try testing.expectEqualStrings(symbols.microsoft, got[4]);
+    const ms = try symbols.fromNtSymbolPath(a, "SRV*" ++ symbols.microsoft);
+    try testing.expectEqual(@as(usize, 1), ms.len);
 }
 
 test "symbols: a module's missing PDB is fetched into the cache when its key loads, then converted" {

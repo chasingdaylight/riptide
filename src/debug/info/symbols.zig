@@ -31,6 +31,32 @@ pub const Settings = struct {
     path: []const []const u8 = &.{microsoft},
 };
 
+/// The `symbol_path` that `_NT_SYMBOL_PATH`'s `value` gives, in `arena`,
+/// as `smsv_init` reads it: in a `srv*` entry, the `http://` and
+/// `https://` parts are servers and the others folders; another entry is
+/// a folder; Microsoft's server goes last where it is not there. Not the
+/// reference's: entries are split at `;` too, a `cache*` entry is read as
+/// `srv*` is, and `srv*`'s folder is taken (the reference never sets it).
+pub fn fromNtSymbolPath(arena: Allocator, value: []const u8) Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    var entries = std.mem.splitScalar(u8, value, ';');
+    while (entries.next()) |raw| {
+        const entry = std.mem.trim(u8, raw, " \t");
+        if (entry.len == 0) continue;
+        const starred = std.ascii.startsWithIgnoreCase(entry, "srv*") or std.ascii.startsWithIgnoreCase(entry, "cache*");
+        if (!starred) {
+            try out.append(arena, try arena.dupe(u8, entry));
+            continue;
+        }
+        var parts = std.mem.splitScalar(u8, entry, '*');
+        _ = parts.next();
+        while (parts.next()) |p| if (p.len != 0) try out.append(arena, try arena.dupe(u8, p));
+    }
+    for (out.items) |p| if (std.mem.eql(u8, p, microsoft)) return out.items;
+    try out.append(arena, microsoft);
+    return out.items;
+}
+
 /// Whether a `symbol_path` entry is a server rather than a folder.
 pub fn isServer(source: []const u8) bool {
     return std.ascii.startsWithIgnoreCase(source, "http://") or std.ascii.startsWithIgnoreCase(source, "https://");
@@ -64,6 +90,9 @@ pub const Symbols = struct {
     settings: Settings = .{},
     /// Files no server had, this session, not asked for again.
     missing: std.StringHashMapUnmanaged(void) = .empty,
+    /// Files asked for by hand (Download Debug Info), fetched once though
+    /// downloads are off or no server had them.
+    asked: std.StringHashMapUnmanaged(void) = .empty,
 
     pub fn init(gpa: Allocator, io: Io, cache_dir: []const u8) Allocator.Error!Symbols {
         var s: Symbols = .{ .gpa = gpa, .io = io, .cache_dir = "", .settings_arena = .init(gpa) };
@@ -76,6 +105,9 @@ pub const Symbols = struct {
         var it = s.missing.keyIterator();
         while (it.next()) |k| s.gpa.free(k.*);
         s.missing.deinit(s.gpa);
+        var asked = s.asked.keyIterator();
+        while (asked.next()) |k| s.gpa.free(k.*);
+        s.asked.deinit(s.gpa);
         s.settings_arena.deinit();
     }
 
@@ -125,10 +157,29 @@ pub const Symbols = struct {
         return s.entryOf(full) != null;
     }
 
-    /// `full`'s entry in the cache folder, where downloads are on and no
-    /// server lacked it before; the caller holds the lock.
+    /// `path`, an entry of the cache folder, fetched at its next load
+    /// though downloads are off or no server had it before (Download Debug
+    /// Info); whether it is the cache's.
+    pub fn ask(s: *Symbols, path: []const u8) Allocator.Error!bool {
+        const full = try slashes(s.gpa, path);
+        s.mutex.lockUncancelable(s.io);
+        defer s.mutex.unlock(s.io);
+        const got = s.asked.getOrPut(s.gpa, full) catch |err| {
+            s.gpa.free(full);
+            return err;
+        };
+        if (got.found_existing) s.gpa.free(full);
+        if (s.entryOf(got.key_ptr.*) != null) return true;
+        if (s.asked.fetchRemove(got.key_ptr.*)) |kv| s.gpa.free(kv.key);
+        return false;
+    }
+
+    /// `full`'s entry in the cache folder, where it was asked for, or
+    /// downloads are on and no server lacked it before; the caller holds
+    /// the lock.
     fn entryOf(s: *const Symbols, full: []const u8) ?[]const u8 {
-        if (!s.settings.download or s.cache_dir.len == 0 or s.missing.contains(full)) return null;
+        if (s.cache_dir.len == 0) return null;
+        if (!s.asked.contains(full) and (!s.settings.download or s.missing.contains(full))) return null;
         const n = s.cache_dir.len;
         if (full.len <= n + 1 or !std.ascii.eqlIgnoreCase(full[0..n], s.cache_dir) or full[n] != '/') return null;
         return full[n + 1 ..];
@@ -136,7 +187,8 @@ pub const Symbols = struct {
 
     /// `smsv_fill_local_path`: fetches `path`, an entry of the cache
     /// folder, from the servers in order, unless downloads are off, it is
-    /// not the cache's, or no server had it before; whether it is there
+    /// not the cache's, or no server had it before, unless it was asked
+    /// for; whether it is there
     /// now. A file is written whole or not at all.
     pub fn fetch(s: *Symbols, path: []const u8, cancel: ?*const Atomic(bool)) Allocator.Error!bool {
         var arena_state: std.heap.ArenaAllocator = .init(s.gpa);
@@ -148,6 +200,7 @@ pub const Symbols = struct {
             s.mutex.lockUncancelable(s.io);
             defer s.mutex.unlock(s.io);
             const e = s.entryOf(full) orelse return false;
+            if (s.asked.fetchRemove(full)) |kv| s.gpa.free(kv.key);
             for (s.settings.path) |p| if (isServer(p)) try servers.append(a, try a.dupe(u8, std.mem.trimEnd(u8, p, "/")));
             break :blk e;
         };

@@ -6,7 +6,8 @@
 //! schemas in `src/raddbg/raddbg.mdesk`, with their display names, and the
 //! `theme_color` collection with its commands; commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
-//! Tools). The theme's row lists the presets and the theme files; a font
+//! Tools), with the symbol settings (#387) and the project's `win32_*`
+//! exception settings, each by its kind's name. The theme's row lists the presets and the theme files; a font
 //! is a file's path or a font's name, opened again when it is set; a
 //! color is its tags and its value, a hexadecimal number with red in the
 //! high byte (`0xff8000ff`). A line edit is edited after a double click
@@ -15,6 +16,7 @@
 const std = @import("std");
 const packages = @import("../packages/__root__.zig");
 const theme_commands = @import("theme_commands.zig");
+const exception_codes = @import("../debug/__root__.zig").engine.exception_codes;
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -49,6 +51,9 @@ const Row = union(enum) {
     alternative_font,
     font: FontField,
     package_index,
+    auto_download,
+    symbol_path,
+    exception: usize,
     color: usize,
     color_buttons,
     save_name,
@@ -83,13 +88,18 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
             if (fonts.use_alternative_font_for_ui orelse true) {
                 try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
             } else try rows.append(arena, .{ .font = .font });
-            try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path });
         },
         .project => try rows.appendSlice(arena, &.{ .{ .heading = "Theme" }, .theme }),
     }
     try rows.append(arena, .{ .heading = "Theme colors" });
     for (0..theme.colors.items.len) |i| try rows.append(arena, .{ .color = i });
     try rows.appendSlice(arena, &.{ .color_buttons, .save_name, .save_buttons });
+    // the project's exception filters after its theme
+    if (target == .project and fr.projects.current != null) {
+        try rows.append(arena, .{ .heading = "Break on Win32 exceptions" });
+        for (0..exception_codes.kinds.len) |i| try rows.append(arena, .{ .exception = i });
+    }
 
     // the line edits' navigating parent
     _ = try s.setNext(.focus_hot, .on);
@@ -197,6 +207,27 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             }
             return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
         },
+        .auto_download => {
+            try nameCell(s, "Auto Download Debug Info");
+            const on = fr.symbols.value.download;
+            const sig = try widgets.toggleSwitch(s, on, "###auto_download_debug_info");
+            if (sig.pressed()) {
+                fr.symbols.value.download = !on;
+                try applySymbols(fr);
+            }
+            return .{ .pressed = sig.pressed() };
+        },
+        .symbol_path => {
+            try nameCell(s, "Symbol Path");
+            _ = try s.setNext(.pref_width, .pct(1, 0));
+            const sig = try widgets.lineEdit(s, &st.edit, try fr.symbols.pathText(arena), "###symbol_path");
+            if (sig.committed()) {
+                try fr.symbols.setPath(st.edit.text());
+                try applySymbols(fr);
+            }
+            return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
+        },
+        .exception => |i| return exceptionRow(fr, s, i),
         .color => |i| return colorRow(fr, s, st, target, i),
         .color_buttons => return buttons(fr, s, tab, &.{ themes.commands.add_theme_color, themes.commands.fork_theme }, ""),
         .save_name => {
@@ -251,6 +282,34 @@ fn colorRow(fr: *Frame, s: *core.State, st: *TabState, target: Target, i: usize)
     }
     out.pressed = out.pressed or remove.pressed();
     return out;
+}
+
+/// The symbol settings put in force in the engine, if it is running.
+fn applySymbols(fr: *Frame) core.Error!void {
+    const e = if (fr.debugger.engine) |*e| e else return;
+    if (e.di.symbols) |*sym| try sym.set(fr.symbols.value);
+}
+
+/// Exception kind `i`'s row: its name and whether its first chance stops the
+/// program; a change is written to the project's settings.
+fn exceptionRow(fr: *Frame, s: *core.State, i: usize) core.Error!Outcome {
+    const p = if (fr.projects.current) |*p| p else return .{};
+    const k = exception_codes.kinds[i];
+    // its names are longer than the other settings'
+    _ = try s.setNext(.pref_width, s.em(28, 1));
+    _ = try s.setNextTag("weak");
+    _ = try widgets.label(s, k.display);
+    const filters = &p.settings.debugging.exception_filters;
+    const on = filters.isSet(i);
+    const sig = try widgets.toggleSwitch(s, on, try s.buildArena().print("###{s}{s}", .{ exception_codes.setting_prefix, k.name }));
+    if (sig.pressed()) {
+        filters.setValue(i, !on);
+        if (fr.io) |io| p.saveSettings(io) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),
+        };
+    }
+    return .{ .pressed = sig.pressed() };
 }
 
 /// A button per command of `names`, each queued with `string` for the

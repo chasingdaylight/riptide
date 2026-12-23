@@ -81,8 +81,9 @@ var window: Window = undefined;
 /// read from it too. The folder `project` is opened as the project, and
 /// the file `open` is shown in a tab. The debugger keeps its RDIs in
 /// `rdis_dir`, and has none without it; the packages are in `local_dir`
-/// (RIPTIDE's local folder), none without it.
-pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8) !u8 {
+/// (RIPTIDE's local folder), none without it. `_NT_SYMBOL_PATH`'s value
+/// gives the symbol path where the user file has none.
+pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8, nt_symbol_path: ?[]const u8) !u8 {
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     var user_arena: std.heap.ArenaAllocator = .init(gpa);
@@ -107,6 +108,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     defer frame_ui.deinit();
     frame_ui.io = io;
     frame_ui.user_path = user_path;
+    try frame_ui.symbols.fromEnvironment(nt_symbol_path);
     // the theme file the user's theme names, which needs the two above
     try frame_ui.applyTheme();
     frame_ui.projects.process_options.wake = .{ .func = wake };
