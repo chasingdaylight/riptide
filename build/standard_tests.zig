@@ -22,14 +22,14 @@ pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarge
     const zig_tests = b.addTest(.{ .name = "standard-zig-test", .root_module = zig_mod });
     step.dependOn(&b.addRunArtifact(zig_tests).step);
 
-    // the icon tests, with the resource script that names their icon
+    // the image tests, with the resource script that names their images
     const resources: std.Build.Module.RcSourceFile = .{ .file = b.path(standard_dir ++ "/_test/resources.rc") };
-    const icon_mod = b.createModule(.{ .root_source_file = b.path(standard_dir ++ "/_test/icon.zig"), .target = target, .optimize = optimize });
-    rstd_mod.addImportToModule(icon_mod);
-    icon_mod.addImport("riptide_form", form_mod);
-    icon_mod.addWin32ResourceFile(resources);
-    const icon_tests = b.addTest(.{ .name = "standard-zig-icon-test", .root_module = icon_mod });
-    step.dependOn(&b.addRunArtifact(icon_tests).step);
+    const images_mod = b.createModule(.{ .root_source_file = b.path(standard_dir ++ "/_test/images.zig"), .target = target, .optimize = optimize });
+    rstd_mod.addImportToModule(images_mod);
+    images_mod.addImport("riptide_form", form_mod);
+    images_mod.addWin32ResourceFile(resources);
+    const images_tests = b.addTest(.{ .name = "standard-zig-images-test", .root_module = images_mod });
+    step.dependOn(&b.addRunArtifact(images_tests).step);
 
     const c_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
     c_mod.addCSourceFiles(.{
@@ -43,11 +43,11 @@ pub fn add(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarge
     run_c.expectExitCode(0);
     step.dependOn(&run_c.step);
 
-    const c_icon_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
-    c_icon_mod.addCSourceFiles(.{ .root = b.path(standard_dir), .files = &.{ "_test/icon.c", "riptide_form.c" }, .flags = c_flags });
-    c_icon_mod.addWin32ResourceFile(resources);
-    for (c_libraries) |library| c_icon_mod.linkSystemLibrary(library, .{ .use_pkg_config = .no });
-    const run_c_icon = b.addRunArtifact(b.addExecutable(.{ .name = "standard-c-icon-test", .root_module = c_icon_mod }));
-    run_c_icon.expectExitCode(0);
-    step.dependOn(&run_c_icon.step);
+    const c_images_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    c_images_mod.addCSourceFiles(.{ .root = b.path(standard_dir), .files = &.{ "_test/images.c", "riptide_form.c" }, .flags = c_flags });
+    c_images_mod.addWin32ResourceFile(resources);
+    for (c_libraries) |library| c_images_mod.linkSystemLibrary(library, .{ .use_pkg_config = .no });
+    const run_c_images = b.addRunArtifact(b.addExecutable(.{ .name = "standard-c-images-test", .root_module = c_images_mod }));
+    run_c_images.expectExitCode(0);
+    step.dependOn(&run_c_images.step);
 }

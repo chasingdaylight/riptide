@@ -72,6 +72,7 @@ pub const setText = properties.setText;
 pub const resizeForm = properties.resizeForm;
 pub const setMinSize = properties.setMinSize;
 pub const setIcon = properties.setIcon;
+pub const setImage = properties.setImage;
 pub const handler = properties.handler;
 pub const setHandler = properties.setHandler;
 pub const formHandler = properties.formHandler;

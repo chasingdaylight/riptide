@@ -20,6 +20,7 @@ pub const Kind = enum {
     treeview,
     tabs,
     statusbar,
+    picture,
 
     pub fn info(kind: Kind) *const Info {
         return &table[@backingInt(kind)];
@@ -176,6 +177,8 @@ pub const Info = struct {
     bottom: bool = false,
     /// Whether it holds a value in a range (`minimum`, `maximum`, `value`)
     ranged: bool = false,
+    /// Whether it shows an image its row names by its file (`image`)
+    shows_image: bool = false,
     /// The size of a new control, in pixels at 96 DPI
     width: u16,
     height: u16,
@@ -199,9 +202,9 @@ const ws_vscroll = 0x00200000;
 const ws_clipsiblings = 0x04000000;
 const ws_ex_clientedge = 0x00000200;
 
-/// The window styles of a control of `kind` with `flags` and `alignment`,
-/// besides WS_CHILD and WS_VISIBLE, as the standard files give them
-pub fn style(kind: Kind, flags: Flags, alignment: Alignment) u32 {
+/// The window styles of a control of `kind` with `flags`, `alignment` and
+/// `image`, besides WS_CHILD and WS_VISIBLE, as the standard files give them
+pub fn style(kind: Kind, flags: Flags, alignment: Alignment, image: []const u8) u32 {
     // every control clips its siblings, drawn in the order they are stacked
     var s = kind.info().style | ws_clipsiblings;
     if (flags.contains(.disabled)) s |= ws_disabled;
@@ -225,6 +228,8 @@ pub fn style(kind: Kind, flags: Flags, alignment: Alignment) u32 {
         .combobox => if (flags.contains(.sorted)) {
             s |= 0x0100;
         },
+        // SS_ICON for an icon, SS_BITMAP for a bitmap
+        .picture => s |= if (std.ascii.endsWithIgnoreCase(image, ".ico")) 0x0003 else 0x000E,
         else => {},
     }
     return s;
@@ -261,4 +266,6 @@ const table = [_]Info{
     .{ .label = "Tab control", .caption = false, .class = "SysTabControl32", .style = ws_tabstop, .events = &.{.select}, .width = 320, .height = 200 },
     // STATUSCLASSNAME
     .{ .label = "Status bar", .class = "msctls_statusbar32", .style = 0, .bottom = true, .width = 200, .height = 22 },
+    // STATIC, SS_REALSIZECONTROL: the image fills the control
+    .{ .label = "Picture", .caption = false, .class = "STATIC", .style = 0x0040, .shows_image = true, .width = 64, .height = 64 },
 };

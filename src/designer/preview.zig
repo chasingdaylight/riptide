@@ -19,6 +19,8 @@ pub const Child = struct {
     kind: kinds.Kind,
     class: []const u8,
     text: []const u8,
+    /// A picture's image, by its path relative to the form's file
+    image: []const u8,
     style: u32,
     ex_style: u32,
     x: i32,
@@ -60,13 +62,14 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
     const children = try arena.alloc(Child, form.controls.len);
     for (form.controls, children, 0..) |*control, *child, i| {
         const info = control.kind.info();
-        var style = ws_child | kinds.style(control.kind, control.flags, control.alignment);
+        var style = ws_child | kinds.style(control.kind, control.flags, control.alignment, control.image);
         const hidden = control.flags.contains(.hidden);
         if (!hidden and onFirstPages(form, i)) style |= ws_visible;
         child.* = .{
             .kind = control.kind,
             .class = info.class,
             .text = control.text,
+            .image = control.image,
             .style = style,
             .ex_style = info.ex_style,
             .x = geometry.scale(control.x, dpi),

@@ -10,6 +10,7 @@ const rstd = @import("rstd");
 const Form = @import("../form/Form.zig");
 const Host = @import("Host.zig");
 const controls = @import("controls.zig");
+const images = @import("images.zig");
 const layout = @import("../form/layout.zig");
 const plans = @import("../designer/preview.zig");
 
@@ -44,8 +45,9 @@ const Open = struct {
 
 var open: ?*Open = null;
 
-/// Shows `form` in a new preview, owned by `owner`, closing the one open
-pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form: *const Form) Allocator.Error!void {
+/// Shows `form`, whose file is `form_path`, in a new preview, owned by
+/// `owner`, closing the one open
+pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form: *const Form, form_path: []const u8) Allocator.Error!void {
     close();
     const p = try gpa.create(Open);
     p.* = .{ .gpa = gpa, .arena = .init(gpa), .plan = undefined };
@@ -90,6 +92,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         const w = window.* orelse continue;
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
         controls.setRange(w, child.kind, child.range);
+        if (child.kind == .picture) images.set(w, try images.load(gpa, form_path, child.image, child.width, child.height));
     }
     // a tab control's tabs
     for (p.plan.children, p.children) |child, window| {
@@ -327,6 +330,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_NOTIFY => {
             const header: *const win32.NMHDR = @ptrFromInt(@as(usize, @bitCast(lparam)));
             if (header.code == rstd.windows.commctrl.TCN_SELCHANGE) showPages(p);
+        },
+        // the pictures let go of their images before their windows go
+        win32.WM_DESTROY => for (p.plan.children, p.children) |child, window| {
+            if (child.kind == .picture) if (window) |w| images.set(w, null);
         },
         win32.WM_NCDESTROY => {
             open = null;
