@@ -48,9 +48,10 @@ pub const Output = struct {
             self.shown = 0;
             self.ended = false;
             if (build.argv.len != 0) {
-                const line = try std.mem.join(gpa, " ", build.argv);
-                defer gpa.free(line);
-                try self.append(line);
+                var arena: std.heap.ArenaAllocator = .init(gpa);
+                defer arena.deinit();
+                // quoted, so that it can be run again in a terminal
+                try self.append(try project_mod.CompileCommands.join(arena.allocator(), build.argv));
                 try self.append("\n");
             }
             changed = true;
