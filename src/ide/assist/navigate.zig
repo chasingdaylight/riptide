@@ -7,6 +7,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const ask = @import("ask.zig");
+const DiskTexts = @import("DiskTexts.zig");
 const file_edits = @import("../file_edits.zig");
 const file_tabs = @import("../file_tabs.zig");
 const lsp = @import("../../lsp/__root__.zig");
@@ -164,24 +165,28 @@ fn answered(fr: *Frame, arena: Allocator, got: Answer) Allocator.Error!void {
     fr.lister.openItems(locations_tag, .zero);
 }
 
-/// A place as `path:line:column`, the column in bytes where the file is
-/// open, with the text of its line, in `arena`.
-fn place(fr: *Frame, arena: Allocator, uri: []const u8, p: types.Position) Allocator.Error!?struct { path: []const u8, line: u32, column: u64, text: []const u8 } {
+/// A place as `path:line:column`, with the text of its line, in `arena`; a
+/// file not open is read from `disk`. Where it is not, the column is not in
+/// bytes and there is no text.
+fn place(fr: *Frame, arena: Allocator, disk: ?*DiskTexts, uri: []const u8, p: types.Position) Allocator.Error!?struct { path: []const u8, line: u32, column: u64, text: []const u8 } {
     const path = (try types.pathFromUri(arena, uri)) orelse return null;
-    const doc = fr.documents.find(try problems.openPath(fr, arena, path)) orelse
+    const doc = fr.documents.find(try problems.openPath(fr, arena, path));
+    const buf = if (doc) |d| &d.buf else (if (disk) |t| try t.get(path) else null) orelse
         return .{ .path = path, .line = p.line + 1, .column = p.character + 1, .text = "" };
-    const off = try positions.offsetAt(arena, &doc.buf, p);
-    const row = doc.buf.lineOf(off);
-    const line = doc.buf.lineRange(row);
-    const line_text = std.mem.trim(u8, try doc.buf.slice(arena, line), " \t");
-    return .{ .path = doc.path, .line = @intCast(row + 1), .column = off - line.min + 1, .text = line_text };
+    const off = try positions.offsetAt(arena, buf, p);
+    const row = buf.lineOf(off);
+    const line = buf.lineRange(row);
+    const line_text = std.mem.trim(u8, try buf.slice(arena, line), " \t");
+    return .{ .path = if (doc) |d| d.path else path, .line = @intCast(row + 1), .column = off - line.min + 1, .text = line_text };
 }
 
 /// The rows of `places`, in `arena`.
 fn locationItems(fr: *Frame, arena: Allocator, places: []const nav.Location) Allocator.Error![]const Item {
     var out: std.ArrayList(Item) = .empty;
+    var disk: DiskTexts = .{ .gpa = fr.assist.gpa, .io = fr.io };
+    defer disk.deinit();
     for (places) |l| {
-        const at = (try place(fr, arena, l.uri, l.range.start)) orelse continue;
+        const at = (try place(fr, arena, &disk, l.uri, l.range.start)) orelse continue;
         try out.append(arena, .{
             .name = try arena.print("{s}:{d}", .{ std.Io.Dir.path.basename(at.path), at.line }),
             .detail = at.text,
@@ -192,11 +197,12 @@ fn locationItems(fr: *Frame, arena: Allocator, places: []const nav.Location) All
     return out.items;
 }
 
-/// The rows of a workspace's `symbols`, in `arena`.
+/// The rows of a workspace's `symbols`, in `arena`; no file is read for
+/// them, as they come again with each letter typed.
 fn symbolItems(fr: *Frame, arena: Allocator, symbols: []const nav.Symbol) Allocator.Error![]const Item {
     var out: std.ArrayList(Item) = .empty;
     for (symbols) |s| {
-        const at = (try place(fr, arena, s.uri, s.range.start)) orelse continue;
+        const at = (try place(fr, arena, null, s.uri, s.range.start)) orelse continue;
         const where = try arena.print("{s}:{d}", .{ std.Io.Dir.path.basename(at.path), at.line });
         try out.append(arena, .{
             .name = s.name,
