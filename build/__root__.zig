@@ -35,8 +35,8 @@ pub fn build(b: *std.Build) !void {
     const mod = module(b, target, optimize, imports, commonOptions(b));
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
     b.installArtifact(exe);
-    // the terminal's console host, Microsoft's, in the folder `conpty` beside
-    // the program (rstd.pty, #522); without it the terminal runs on Windows' own
+    // Microsoft's console host, in the folder `conpty` beside the program, for
+    // `terminal_host: packaged` (rstd.pty, #522); without it that is Windows' own
     const with_conpty = b.option(bool, "conpty", "Fetch Microsoft's newer console host and install it beside riptide.exe (default: on)") orelse true;
     if (with_conpty) if (rstd_mod.dep) |dep| rstd.buildroot.conpty.install(b, dep.builder, target);
 

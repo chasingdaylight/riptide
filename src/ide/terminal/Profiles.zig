@@ -6,8 +6,8 @@
 //! `terminal_profile: {name: "Zsh", command: "C:/msys64/usr/bin/zsh.exe -l"}`,
 //! `terminal_default_profile: "Git Bash"`, `terminal_scrollback: 5000`;
 //! and the console host of the terminals started from then on:
-//! `terminal_host: packaged` (Microsoft's, beside `riptide.exe`; the
-//! default), `system` (Windows' own) or `server` (rstd's, in this process).
+//! `terminal_host: server` (rstd's, in this process; the default),
+//! `packaged` (Microsoft's, beside `riptide.exe`) or `system` (Windows' own).
 //! A user's profile named as a found one takes its place. A profile that
 //! runs a coding agent (#457) names its kind:
 //! `terminal_profile: {name: "Claude Code", command: "claude", agent: "claude"}`.
@@ -35,6 +35,8 @@ pub const Profile = struct {
 
 /// The lines kept where the user's file sets none.
 pub const default_scrollback = 2000;
+/// The console host where the user's file names none (#576).
+pub const default_host: Host = .server;
 /// The most lines kept, Windows Terminal's most for `historySize`.
 pub const max_scrollback = 32767;
 /// The profile where none is found.
@@ -50,7 +52,7 @@ own: std.ArrayList(Profile) = .empty,
 default_name: []const u8 = "",
 /// The user's `terminal_scrollback`; null where the file sets none.
 scrollback: ?usize = null,
-host: Host = .packaged,
+host: Host = default_host,
 
 pub fn init(gpa: Allocator) Profiles {
     return .{ .gpa = gpa };
@@ -72,8 +74,8 @@ pub fn lines(self: *const Profiles) usize {
     return self.scrollback orelse default_scrollback;
 }
 
-/// The host a terminal started now is given; none for the default, which
-/// falls back on Windows' own where its files are not there.
+/// The host a terminal started now is given; none for the packaged one, so
+/// that Windows' own takes its place where its files are not there.
 pub fn hostWanted(self: *const Profiles) ?Host {
     return if (self.host == .packaged) null else self.host;
 }
@@ -219,7 +221,7 @@ pub fn write(self: *const Profiles, gpa: Allocator) Allocator.Error![]u8 {
     var parts: std.ArrayList([]const u8) = .empty;
     if (self.default_name.len != 0) try parts.append(arena, try settings_text.setting(arena, "terminal_default_profile", self.default_name));
     if (self.scrollback) |n| try parts.append(arena, try settings_text.setting(arena, "terminal_scrollback", try arena.print("{d}", .{n})));
-    if (self.host != .packaged) try parts.append(arena, try settings_text.setting(arena, "terminal_host", @tagName(self.host)));
+    if (self.host != default_host) try parts.append(arena, try settings_text.setting(arena, "terminal_host", @tagName(self.host)));
     for (self.own.items) |p| {
         const n = try Node.new(arena, null, "terminal_profile");
         _ = try Node.new(arena, try Node.new(arena, n, "name"), p.name);
