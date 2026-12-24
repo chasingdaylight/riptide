@@ -80,7 +80,6 @@ static int riptide_scale(int value, UINT dpi) {
     return MulDiv(value, (int)dpi, 96);
 }
 
-// The window styles of the control in `row`
 // Whether `path` names an icon: it ends in .ico, in any case
 static BOOL riptide_is_icon(const WCHAR *path) {
     static const WCHAR ending[] = L".ico";
@@ -94,6 +93,7 @@ static BOOL riptide_is_icon(const WCHAR *path) {
     return TRUE;
 }
 
+// The window styles of the control in `row`
 static DWORD riptide_style_of(const RiptideControl *row) {
     // overlapping controls are drawn in the order they are stacked
     DWORD style = WS_CHILD | WS_CLIPSIBLINGS | riptide_infos[row->kind].style;
@@ -138,6 +138,40 @@ static int riptide_default_button(const RiptideForm *form) {
     return -1;
 }
 
+// The place in the table of the button Enter presses: the one with the focus,
+// as in a dialog, or the default one, or -1
+static int riptide_enter_button(const RiptideForm *form) {
+    HWND focus = GetFocus();
+    for (int i = 0; i < form->desc->count && focus != NULL; i++) {
+        if (form->desc->controls[i].kind == RIPTIDE_BUTTON && form->controls[i] == focus) return i;
+    }
+    return riptide_default_button(form);
+}
+
+// Gives the focus to the form's control `window`, and the look of the default
+// button to the one Enter then presses. A radio button that takes the focus
+// would click itself.
+static void riptide_focus(const RiptideForm *form, HWND window) {
+    BOOL radio = (SendMessageW(window, WM_GETDLGCODE, 0, 0) & DLGC_RADIOBUTTON) != 0;
+    if (radio) SendMessageW(window, BM_SETDONTCLICK, TRUE, 0);
+    SetFocus(window);
+    if (radio) SendMessageW(window, BM_SETDONTCLICK, FALSE, 0);
+    // a handler of the focus may have closed the form
+    if (form->hwnd == NULL) return;
+    int button = riptide_enter_button(form);
+    for (int i = 0; i < form->desc->count; i++) {
+        if (form->desc->controls[i].kind != RIPTIDE_BUTTON) continue;
+        DWORD style = (DWORD)GetWindowLongW(form->controls[i], GWL_STYLE);
+        DWORD type = i == button ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON;
+        if ((style & BS_TYPEMASK) != type) SendMessageW(form->controls[i], BM_SETSTYLE, LOWORD((style & ~(DWORD)BS_TYPEMASK) | type), TRUE);
+    }
+}
+
+// Shows which control has the focus, once a key moves it, as a dialog does
+static void riptide_show_focus(const RiptideForm *form) {
+    SendMessageW(form->hwnd, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS), 0);
+}
+
 // The controls' font at `dpi`
 static HFONT riptide_font(UINT dpi) {
     return CreateFontW(-MulDiv(RIPTIDE_FONT_POINTS, (int)dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
@@ -159,8 +193,10 @@ static BOOL riptide_within(const RiptideFormDesc *desc, int i, int tab) {
 }
 
 // Shows the controls on the selected pages of the tab control at `place` in
-// the table and of the tab controls on those, and hides the others on its pages
+// the table and of the tab controls on those, and hides the others on its
+// pages; the tab control takes the focus of one it hides
 static void riptide_show_page(const RiptideForm *form, int place) {
+    HWND focus = GetFocus();
     for (int i = 0; i < form->desc->count; i++) {
         if (!riptide_within(form->desc, i, place)) continue;
         // shown when each page it is on, and each those are on, is selected
@@ -172,6 +208,7 @@ static void riptide_show_page(const RiptideForm *form, int place) {
             shown = SendMessageW(form->controls[r->tab], TCM_GETCURSEL, 0, 0) + 1 == r->page;
             at = r->tab;
         }
+        if (!shown && focus != NULL && (focus == form->controls[i] || IsChild(form->controls[i], focus))) riptide_focus(form, form->controls[place]);
         ShowWindow(form->controls[i], shown ? SW_SHOWNA : SW_HIDE);
     }
 }
@@ -607,8 +644,8 @@ static BOOL riptide_usable(HWND window, DWORD also) {
 
 // Gives the focus to the tab stop `window`, and selects its text when it is an
 // edit control, as a dialog does
-static void riptide_focus_tab_stop(HWND window) {
-    SetFocus(window);
+static void riptide_focus_tab_stop(const RiptideForm *form, HWND window) {
+    riptide_focus(form, window);
     if ((SendMessageW(window, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL) != 0) SendMessageW(window, EM_SETSEL, 0, -1);
 }
 
@@ -674,7 +711,8 @@ static BOOL riptide_arrow(RiptideForm *form, const MSG *msg) {
     if ((SendMessageW(msg->hwnd, WM_GETDLGCODE, msg->wParam, (LPARAM)msg) & (DLGC_WANTARROWS | DLGC_WANTMESSAGE)) != 0) return FALSE;
     HWND next = riptide_next_group_item(form, GetFocus(), back);
     if (next == NULL) return TRUE;
-    SetFocus(next);
+    riptide_show_focus(form);
+    riptide_focus(form, next);
     LRESULT code = SendMessageW(next, WM_GETDLGCODE, msg->wParam, (LPARAM)msg);
     if ((code & DLGC_RADIOBUTTON) != 0) {
         BOOL automatic = (GetWindowLongW(next, GWL_STYLE) & BS_TYPEMASK) == BS_AUTORADIOBUTTON;
@@ -693,7 +731,8 @@ static BOOL riptide_tab(RiptideForm *form, const MSG *msg) {
     if (GetKeyState(VK_CONTROL) < 0) return FALSE;
     HWND next = riptide_next_tab_stop(form, GetFocus(), GetKeyState(VK_SHIFT) < 0);
     if (next == NULL) return TRUE;
-    riptide_focus_tab_stop(next);
+    riptide_show_focus(form);
+    riptide_focus_tab_stop(form, next);
     return TRUE;
 }
 
@@ -731,7 +770,8 @@ static BOOL riptide_label_key(RiptideForm *form, const MSG *msg) {
     if (msg->message == WM_CHAR && (SendMessageW(msg->hwnd, WM_GETDLGCODE, msg->wParam, (LPARAM)msg) & (DLGC_WANTCHARS | DLGC_WANTMESSAGE)) != 0) return FALSE;
     HWND next = riptide_mnemonic(form, (WCHAR)msg->wParam);
     if (next == NULL) return FALSE;
-    riptide_focus_tab_stop(next);
+    riptide_show_focus(form);
+    riptide_focus_tab_stop(form, next);
     return TRUE;
 }
 
@@ -801,6 +841,8 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)form);
     }
     if (form == NULL) return DefWindowProcW(hwnd, message, wparam, lparam);
+    // a text box tells of the text it is made with
+    if (!form->made && (message == WM_COMMAND || message == WM_NOTIFY || message == WM_HSCROLL)) return DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
     case WM_CREATE:
         if (!riptide_controls(form)) return -1;
@@ -808,6 +850,7 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         // a window made hidden has no WM_SIZE until it is shown
         riptide_lay_out(form);
         riptide_set_images(form, GetDpiForWindow(hwnd));
+        form->made = true;
         return 0;
     case WM_COMMAND: {
         // Escape in a modal form, as in a dialog box
@@ -831,9 +874,23 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
     }
     // IsDialogMessage asks which button Enter presses
     case DM_GETDEFID: {
-        int button = riptide_default_button(form);
+        int button = riptide_enter_button(form);
         if (button >= 0) return MAKELRESULT(RIPTIDE_FIRST_ID + button, DC_HASDEFID);
         break;
+    }
+    // the window has the focus as the form is activated or restored, or as
+    // the control that had it is hidden: the control that had it takes it
+    // back, or else the first
+    case WM_ACTIVATE:
+        if (LOWORD(wparam) == WA_INACTIVE && IsChild(hwnd, GetFocus())) form->focus = GetFocus();
+        break;
+    case WM_SETFOCUS: {
+        if (!form->made) break;
+        HWND focus = form->focus != NULL ? form->focus : (HWND)wparam;
+        form->focus = NULL;
+        if (focus == NULL || !IsChild(hwnd, focus) || !riptide_usable(focus, 0)) focus = riptide_next_tab_stop(form, NULL, FALSE);
+        if (focus != NULL) riptide_focus(form, focus);
+        return 0;
     }
     case WM_DPICHANGED:
         riptide_rescale(form, LOWORD(wparam), (const RECT *)lparam);
@@ -871,6 +928,8 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         if (form->accel != NULL) DestroyAcceleratorTable(form->accel);
         form->accel = NULL;
         form->hwnd = NULL;
+        form->made = false;
+        form->focus = NULL;
         if (--riptide_open_forms == 0) PostQuitMessage(0);
         return 0;
     // the close box or Alt+F4: a modal form's owner takes input again first (see riptide_close)
@@ -925,8 +984,12 @@ BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show) {
     if (form->desc->load != NULL) form->desc->load(form);
     ShowWindow(form->hwnd, show);
     UpdateWindow(form->hwnd);
-    // one hidden or shown without activating takes no focus
-    if (GetActiveWindow() == form->hwnd) SetFocus(riptide_next_tab_stop(form, NULL, FALSE));
+    // one hidden or shown without activating takes no focus; one that `load`
+    // gave to a control stays there
+    if (GetActiveWindow() == form->hwnd && !IsChild(form->hwnd, GetFocus())) {
+        HWND first = riptide_next_tab_stop(form, NULL, FALSE);
+        if (first != NULL) riptide_focus(form, first);
+    }
     return TRUE;
 }
 

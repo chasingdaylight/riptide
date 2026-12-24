@@ -214,14 +214,18 @@ struct RiptideForm {
     int result;
     // whether riptide_show_modal shows it
     bool modal;
+    // whether the controls are made; what they tell before that is no event
+    bool made;
+    // the control that had the focus when the form was deactivated
+    HWND focus;
     // for the project's own use
     void *user;
 };
 
 // Makes the form's window and its controls, owned by `owner` if it has one,
 // and shows it as `show` says (SW_SHOWDEFAULT and the like); a window that
-// this makes active gives the focus to its first control. Returns FALSE when
-// Windows refuses.
+// this makes active gives the focus to its first control, unless `load` gave
+// it to another. Returns FALSE when Windows refuses.
 BOOL riptide_create(RiptideForm *form, HINSTANCE instance, int show);
 
 // Runs the message loop of the thread's forms until it is told to quit, when

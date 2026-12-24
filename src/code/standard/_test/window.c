@@ -763,6 +763,25 @@ static void ranges(void) {
     done(&made);
 }
 
+// what the controls tell while they are made is no event: the text box tells
+// of its own text
+static const RiptideControl told_rows[] = {
+    {.kind = RIPTIDE_TEXTBOX, .text = L"text", .x = 10, .y = 10, .width = 160, .height = 23, .change = changed},
+    {.kind = RIPTIDE_BUTTON, .text = L"after", .x = 10, .y = 40, .width = 80, .height = 26},
+};
+static const RiptideFormDesc told_desc = {
+    .title = L"told", .width = 200, .height = 100, .controls = told_rows, .count = 2,
+};
+
+static void told(void) {
+    Made made;
+    if (!make(&made, &told_desc)) return;
+    CHECK(made.log.change == 0);
+    SetWindowTextW(made.controls[0], L"other");
+    CHECK(made.log.change == 1);
+    done(&made);
+}
+
 static void closing(void) {
     Made made;
     if (!make(&made, &desc)) return;
@@ -794,6 +813,7 @@ int main(void) {
     tabs();
     nested();
     ranges();
+    told();
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
     return failures;
 }
