@@ -9,6 +9,7 @@ const eval = @import("../../../debug/eval/__root__.zig");
 const debug = @import("../../../debug/__root__.zig");
 const project = @import("../../../project/__root__.zig");
 const Evaluator = @import("../Evaluator.zig");
+const cells = @import("../watch/cells.zig");
 const frames = @import("../frames.zig");
 const snapshot = @import("../snapshot.zig");
 const table = @import("../watch/table.zig");
@@ -71,7 +72,7 @@ test "ide debugger lists: threads, processes and modules from the engine's entit
     var module_view: eval.viz.View = .init(testing.allocator);
     defer module_view.deinit();
     _ = try watch_rows.of(c, a, &module_view, &ev.rules, "query:modules");
-    try expandFirst(c, a, &module_view, &ev, "query:modules");
+    try expandRow(c, a, &module_view, &ev, "query:modules", 1);
     const expanded = try watch_rows.of(c, a, &module_view, &ev.rules, "query:modules");
     const dbg = watch_rows.find(expanded, ".dbg") orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("C:\\work\\main.pdb", dbg.value);
@@ -121,6 +122,19 @@ test "ide debugger lists: a thread that is not the selected one has its call sta
     };
     try ev.thread_stacks.append(ev.arena.allocator(), .{ .thread = worker, .frames = &stack });
     try testing.expectEqualStrings("unnamed worker_main > work > ???", try titles.entityPlain(a, &ev, &entities[2]));
+
+    // and as the rows of its member, each named by its thread
+    const c = &ev.ctx;
+    var view: eval.viz.View = .init(testing.allocator);
+    defer view.deinit();
+    const own = try watch_rows.of(c, a, &view, &ev.rules, "query:threads[1].call_stack");
+    try testing.expectEqual(@as(usize, 3), own.len);
+    try testing.expectEqual(@as(?u64, 2), own[2].frame);
+    try testing.expect(std.mem.find(u8, own[2].value, "0x140003000") != null);
+    try testing.expectEqualStrings("main.exe", own[2].third);
+    const t = try table.treeOf(c, a, &view, .{ .query = "query:threads[1].call_stack", .rules = &ev.rules });
+    const info = try cells.rowInfo(c, a, &ev.rules, &try eval.viz.rows.rowFromNum(c, a, &view, &t.ranges, 1));
+    try testing.expect((info.frame_thread orelse return error.TestUnexpectedResult).eql(worker));
 }
 
 /// The kinds of `got`, in order, are `want`.
@@ -129,10 +143,10 @@ fn expectIcons(want: []const ui.icons.Kind, got: []const titles.Icon) !void {
     for (want, got) |w, g| try testing.expectEqual(w, g.kind);
 }
 
-/// Expands the first row of `query`'s table.
-fn expandFirst(c: *eval.Ctx, a: std.mem.Allocator, view: *eval.viz.View, ev: *Evaluator, query: []const u8) !void {
+/// Expands row `n` (from 1) of `query`'s table.
+fn expandRow(c: *eval.Ctx, a: std.mem.Allocator, view: *eval.viz.View, ev: *Evaluator, query: []const u8, n: u64) !void {
     const t = try table.treeOf(c, a, view, .{ .query = query, .rules = &ev.rules });
-    const r = try eval.viz.rows.rowFromNum(c, a, view, &t.ranges, 1);
+    const r = try eval.viz.rows.rowFromNum(c, a, view, &t.ranges, n);
     try view.setExpansion(r.block.key, r.key, true);
 }
 
@@ -151,8 +165,14 @@ test "ide debugger lists: breakpoints and targets from the project's settings" {
     var view: eval.viz.View = .init(testing.allocator);
     defer view.deinit();
 
-    const rows = try watch_rows.of(c, a, &view, &ev.rules, "query:breakpoints");
-    try testing.expectEqual(@as(usize, 2), rows.len);
+    // the commands first, whatever the filter keeps
+    const all = try watch_rows.of(c, a, &view, &ev.rules, "query:breakpoints");
+    try testing.expectEqual(@as(usize, 4), all.len);
+    try testing.expectEqualStrings("Add Breakpoint", all[0].expr);
+    try testing.expectEqualStrings("Clear Breakpoints", all[1].expr);
+    try testing.expect(!all[0].can_expand);
+    try testing.expectEqual(@as(usize, 2), (try watch_rows.filtered(c, a, &view, &ev.rules, "query:breakpoints", "zzz")).len);
+    const rows = all[2..];
     // the one the last stop was at marked, with its hits
     try testing.expectEqualStrings("main.c:3:1  (2 hits)", rows[0].expr);
     try expectIcons(&.{ .right_arrow, .circle_filled }, rows[0].icons);
@@ -161,12 +181,14 @@ test "ide debugger lists: breakpoints and targets from the project's settings" {
     try testing.expect((try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:breakpoints[1].enabled"))).value.int == 0);
     try testing.expectEqual(@as(u64, 2), (try eval.bundles.valueEvalFromEval(c, try eval.bundles.evalFromString(c, "query:breakpoints[0].hit_count"))).value.int);
 
-    const ts = try watch_rows.of(c, a, &view, &ev.rules, "query:targets");
-    try testing.expectEqual(@as(usize, 1), ts.len);
+    const with_commands = try watch_rows.of(c, a, &view, &ev.rules, "query:targets");
+    try testing.expectEqual(@as(usize, 2), with_commands.len);
+    try testing.expectEqualStrings("Add Target", with_commands[0].expr);
+    const ts = with_commands[1..];
     try testing.expectEqualStrings("tests  app.exe  --fast", ts[0].expr);
     var target_view: eval.viz.View = .init(testing.allocator);
     defer target_view.deinit();
-    try expandFirst(c, a, &target_view, &ev, "query:targets");
+    try expandRow(c, a, &target_view, &ev, "query:targets", 2);
     const members = try watch_rows.of(c, a, &target_view, &ev.rules, "query:targets");
     const args = watch_rows.find(members, ".arguments") orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("--fast", args.value);
@@ -207,8 +229,31 @@ test "ide debugger lists: a breakpoint disabled from its row in the Breakpoints 
     const text = try tmp.dir.readFileAlloc(io, project.Settings.file_name, a, .limited(1 << 16));
     try testing.expect(std.mem.find(u8, text, "enabled") != null);
 
-    // Delete takes it out
-    try f.key(.down, 0);
+    // Delete takes it out, below the two commands
+    for (0..3) |_| try f.key(.down, 0);
     try f.key(.delete, 0);
     try testing.expectEqual(@as(usize, 0), p.settings.debugging.breakpoints.items.len);
+
+    // Add Breakpoint: a function by its name, once, and a line; Clear Breakpoints
+    const bps = &p.settings.debugging.breakpoints;
+    for (0..2) |_| {
+        try f.frame.queue.push("add_breakpoint", .{ .string = "main" });
+        try f.step();
+    }
+    try testing.expectEqual(@as(usize, 1), bps.items.len);
+    try testing.expectEqualStrings("main", bps.items[0].address);
+    try f.frame.queue.push("add_breakpoint", .{ .string = try a.print("{s}:3", .{try p.pathOf(a, "main.c")}) });
+    try f.step();
+    try testing.expectEqualStrings("main.c", bps.items[1].file);
+    try testing.expectEqual(@as(u32, 3), bps.items[1].line);
+    // its button, after the title and the switch, takes the last one out: the
+    // cursor is on the first, whose key is that of the one deleted
+    try f.key(.down, 0);
+    for (0..2) |_| try f.key(.right, 0);
+    try f.key(.@"return", 0);
+    try testing.expectEqual(@as(usize, 1), bps.items.len);
+    try testing.expectEqualStrings("main", bps.items[0].address);
+    try f.frame.queue.push("clear_breakpoints", .{});
+    try f.step();
+    try testing.expectEqual(@as(usize, 0), bps.items.len);
 }

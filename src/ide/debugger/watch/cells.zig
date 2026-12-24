@@ -6,17 +6,21 @@
 //! Ported from the RAD Debugger's `src/raddbg/raddbg_views.c`
 //! (`rd_watch_row_info_from_row`, `rd_info_from_watch_row_cell`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools,
-//! for the rows RIPTIDE's collections make: the reference's command rows
-//! and buttons and table lenses are not here.
+//! for the rows RIPTIDE's collections make: the reference's table lenses
+//! are not here.
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const debug = @import("../../../debug/__root__.zig");
+const breakpoint_commands = @import("../breakpoint_commands.zig");
+const cmd_sets = @import("../cmd_sets.zig");
 const collections = @import("../collections.zig");
 const dap_sets = @import("../dap_sets.zig");
 const Evaluator = @import("../Evaluator.zig");
 const schemas = @import("../schemas.zig");
+const ui = @import("../../../ui/__root__.zig");
 const snapshot = @import("../snapshot.zig");
+const target_commands = @import("../target_commands.zig");
 const titles = @import("../titles.zig");
 const viz_views = @import("../viz_views/__root__.zig");
 
@@ -45,9 +49,13 @@ pub const Flags = struct {
     toggle: bool = false,
 };
 
+/// What a button of an entry's row does (`@row_commands`).
+pub const Button = enum { launch_and_run, launch_and_step_into, remove };
+
 /// `RD_WatchCell`.
 pub const Cell = struct {
     kind: Kind = .eval,
+    button: ?Button = null,
     flags: Flags = .{},
     eval: core.Eval = .nil,
     /// The share of the table's width left by the cells of fixed width.
@@ -71,10 +79,14 @@ pub const RowInfo = struct {
     watch: ?u64 = null,
     /// The frame of a call stack it is, from 0.
     frame: ?u64 = null,
+    /// The thread that frame is of, where it is in a thread's own row.
+    frame_thread: ?Handle = null,
     /// The process, thread or module whose own row it is.
     entity: ?Handle = null,
     /// The breakpoint or target whose own row it is.
     cfg: ?snapshot.CfgRef = null,
+    /// The command it is.
+    command: ?cmd_sets.Kind = null,
     /// The view the row is drawn by (`view_ui_rule`).
     view: ?viz_views.Kind = null,
 };
@@ -106,6 +118,8 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
     if (!block_is_root and is_set and std.mem.eql(u8, block_type.name, "call_stack")) {
         const num = block.numFromId(row.key.child_id);
         if (num >= 1) info.frame = num - 1;
+        const s = block.eval.space;
+        if (s.kind == Evaluator.space_kind.meta_ctrl_entity) info.frame_thread = snapshot.handleOfSpace(s);
     }
 
     // an entity's or settings entry's own row, not one of its members
@@ -114,16 +128,25 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
     const own_row = row_type.kind == .set and schemas.fromName(row_type.name) != null;
     if (own_row and space.kind == Evaluator.space_kind.meta_ctrl_entity and space.u64s[2] == 0) info.entity = snapshot.handleOfSpace(space);
     if (own_row and space.kind == Evaluator.space_kind.meta_cfg and space.u64s[1] == 0) info.cfg = snapshot.cfgOfSpace(space);
+    info.command = try cmd_sets.of(c, row.eval);
     info.view = viz_views.kindOf(block.viz_expand_rule.string);
 
     var cells: std.ArrayList(Cell) = .empty;
     const query_row = space.kind == Evaluator.space_kind.meta_query;
     const new_watch_row = info.watch == collections.new_row_id and row.eval.expr.isNil();
     const value_type = try typeOf(c, try eval.types.ops.unwrap(c, row.eval.irtree.type_key, eval.types.ops.Unwrap.all_decorative));
-    if (info.cfg != null) {
-        // its title, and the switch of `enable_cfg`
+    if (info.command != null) {
+        info.can_expand = false;
+        try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true, .title = true }, .eval = row.eval, .pct = 1 });
+    } else if (info.cfg) |ref| {
+        // its title, the switch of `enable_cfg`, and its commands
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true, .title = true }, .eval = row.eval, .pct = 1 });
         try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = try eval.bundles.evalWrap(c, row.eval, "$.enabled"), .em = 5.5 });
+        if (ref.schema == .target) {
+            try cells.append(a, .{ .button = .launch_and_run, .em = 3 });
+            try cells.append(a, .{ .button = .launch_and_step_into, .em = 3 });
+        }
+        try cells.append(a, .{ .button = .remove, .em = 3 });
     } else if (info.entity) |h| {
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true, .title = true }, .eval = row.eval, .pct = 1 });
         const kind = if (Evaluator.fromCtx(c)) |ev| if (snapshot.entityOf(ev.entities, h)) |e| e.schema else null else null;
@@ -202,6 +225,11 @@ fn title(c: *eval.Ctx, a: Allocator, e: core.Eval) Error!Text {
         const x = snapshot.entityOf(ev.entities, snapshot.handleOfSpace(e.space)) orelse return .{};
         return .{ .value = try titles.entityPlain(a, ev, x), .icons = try titles.entityIcons(a, ev, x), .after = titles.entityAfter(x) };
     }
+    if (try cmd_sets.of(c, e)) |k| {
+        const table = target_commands.specs ++ breakpoint_commands.specs;
+        const spec = ui.commands.Spec.fromName(&table, @tagName(k)) orelse return .{};
+        return .{ .value = spec.display_name, .icons = if (spec.icon) |i| try a.dupe(titles.Icon, &.{.{ .kind = i }}) else &.{} };
+    }
     const ref = snapshot.cfgOfSpace(e.space) orelse return .{};
     const cfg = snapshot.cfgOf(ev.cfgs, ref.schema, ref.index) orelse return .{};
     return .{ .value = try titles.cfgPlain(a, cfg), .weak = titles.disabled(cfg), .icons = try titles.cfgIcons(a, cfg, ev.input.stop_breakpoint) };
@@ -219,6 +247,11 @@ pub const value_cap = 1024;
 pub fn cellText(c: *eval.Ctx, a: Allocator, row: *const viz.Row, cell: *const Cell, params: *const viz.StringParams) Error!Text {
     var out: Text = .{};
     if (cell.kind != .eval) return out;
+    if (cell.button) |b| return .{ .icons = try a.dupe(titles.Icon, &.{.{ .kind = switch (b) {
+        .launch_and_run => .play,
+        .launch_and_step_into => .play_step_forward,
+        .remove => .trash,
+    } }}) };
     const e = cell.eval;
     if (cell.flags.title) return title(c, a, e);
 

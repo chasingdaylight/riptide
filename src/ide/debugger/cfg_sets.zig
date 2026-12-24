@@ -14,6 +14,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const eval = @import("../../debug/eval/__root__.zig");
 const Evaluator = @import("Evaluator.zig");
+const cmd_sets = @import("cmd_sets.zig");
 const entity_sets = @import("entity_sets.zig");
 const schemas = @import("schemas.zig");
 const snapshot = @import("snapshot.zig");
@@ -73,11 +74,14 @@ fn setAccess(c: *eval.Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr
     return result;
 }
 
-/// The entries an expansion lists, by index.
-const Accel = struct { indices: []const usize };
+/// The commands an expansion lists, then the entries, by index.
+const Accel = struct { cmds: []const cmd_sets.Kind, indices: []const usize };
 
-/// `E_TYPE_EXPAND_INFO_FUNCTION_DEF(cfgs_slice)`: the entries whose title
-/// `filter` matches.
+/// The bit of a command row's ID.
+const cmd_id_bit: u64 = 1 << 63;
+
+/// `E_TYPE_EXPAND_INFO_FUNCTION_DEF(cfgs_slice)`: the commands of the
+/// collection, and the entries whose title `filter` matches.
 fn setInfo(c: *eval.Ctx, a: Allocator, e: core.Eval, filter: []const u8) Error!core.TypeExpandInfo {
     const t = try eval.types.cache.typeFromKey(c, e.irtree.type_key);
     const s = schemaOfSet(t.name) orelse return .{};
@@ -93,15 +97,19 @@ fn setInfo(c: *eval.Ctx, a: Allocator, e: core.Eval, filter: []const u8) Error!c
         try kept.append(a, cfg.index);
     }
     const accel = try a.create(Accel);
-    accel.* = .{ .indices = kept.items };
-    return .{ .user_data = accel, .expr_count = kept.items.len };
+    accel.* = .{ .cmds = cmd_sets.ofSet(s), .indices = kept.items };
+    return .{ .user_data = accel, .expr_count = accel.cmds.len + kept.items.len };
 }
 
 fn setRange(c: *eval.Ctx, a: Allocator, user_data: ?*anyopaque, e: core.Eval, filter: []const u8, idx_range: core.Range, out: []core.Eval) Error!void {
     _ = filter;
     const accel: *const Accel = @ptrCast(@alignCast(user_data orelse return));
     for (out, 0..) |*o, i| {
-        const idx = idx_range.min + i;
+        if (idx_range.min + i < accel.cmds.len) {
+            o.* = try eval.bundles.evalFromString(c, try a.print("query:commands.{t}", .{accel.cmds[@intCast(idx_range.min + i)]}));
+            continue;
+        }
+        const idx = idx_range.min + i - accel.cmds.len;
         if (idx >= accel.indices.len) continue;
         o.* = try eval.bundles.evalWrap(c, e, try a.print("$[{d}]", .{accel.indices[@intCast(idx)]}));
     }
@@ -110,13 +118,15 @@ fn setRange(c: *eval.Ctx, a: Allocator, user_data: ?*anyopaque, e: core.Eval, fi
 /// An entry's ID is its index from 1, as the row keys keep it.
 fn idFromNum(user_data: ?*anyopaque, num: u64) u64 {
     const accel: *const Accel = @ptrCast(@alignCast(user_data orelse return 0));
-    if (num == 0 or num > accel.indices.len) return 0;
-    return accel.indices[@intCast(num - 1)] + 1;
+    if (num != 0 and num <= accel.cmds.len) return num | cmd_id_bit;
+    if (num == 0 or num > accel.cmds.len + accel.indices.len) return 0;
+    return accel.indices[@intCast(num - accel.cmds.len - 1)] + 1;
 }
 
 fn numFromId(user_data: ?*anyopaque, id: u64) u64 {
     const accel: *const Accel = @ptrCast(@alignCast(user_data orelse return 0));
-    for (accel.indices, 1..) |idx, n| if (idx + 1 == id) return n;
+    if (id & cmd_id_bit != 0) return id & ~cmd_id_bit;
+    for (accel.indices, accel.cmds.len + 1..) |idx, n| if (idx + 1 == id) return n;
     return 0;
 }
 

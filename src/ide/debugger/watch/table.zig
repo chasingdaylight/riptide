@@ -20,6 +20,7 @@ const collections = @import("../collections.zig");
 const filter = @import("filter.zig");
 const debug = @import("../../../debug/__root__.zig");
 const snapshot = @import("../snapshot.zig");
+const cmd_sets = @import("../cmd_sets.zig");
 const Evaluator = @import("../Evaluator.zig");
 const viz_views = @import("../viz_views/__root__.zig");
 
@@ -81,6 +82,9 @@ pub const Committed = struct { watch: ?u64 = null, value: eval.core.Eval = .nil,
 /// A switch flipped: the boolean's space, and its new state.
 pub const Toggled = struct { space: eval.core.Space, on: bool };
 
+/// The target to launch, by its index, and whether to stop at its entry.
+pub const Launch = struct { target: usize, into: bool };
+
 /// What the table's rows did, for the view to apply.
 pub const Outcome = struct {
     /// An edit ended: of a watch row, its watch or
@@ -90,12 +94,18 @@ pub const Outcome = struct {
     deleted: ?u64 = null,
     /// A call stack's frame clicked or taken with Return.
     chosen_frame: ?u64 = null,
+    /// The thread it is of, where it is in that thread's row.
+    chosen_frame_thread: ?Handle = null,
     /// A thread's row clicked or taken with Return.
     chosen_thread: ?Handle = null,
     /// A switch flipped.
     toggled: ?Toggled = null,
     /// A breakpoint's or target's row's Delete.
     deleted_cfg: ?snapshot.CfgRef = null,
+    /// A command's row clicked or taken with Return.
+    command: ?cmd_sets.Kind = null,
+    /// A target's button that launches it.
+    launch: ?Launch = null,
     /// A cell is being edited, or would take typing: text goes to the table.
     text_input: bool = false,
     /// A row was pressed: the view's panel takes the focus.
@@ -159,10 +169,11 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     // Return, Delete and typing on the cursor's cell, before the list's moves
     if (focused and !st.editing) if (cursor_row) |*r| if (cursor_info) |ci| {
         if (s.slotPress(.accept)) {
-            if (cursor_editable) {
+            if (try activate(&out, &ci, cursor_cell)) {} else if (cursor_editable) {
                 try beginEdit(c, a, st, r, cursor_cell, ci.watch, "");
             } else if (ci.frame) |f| {
                 out.chosen_frame = f;
+                out.chosen_frame_thread = ci.frame_thread;
             } else if (threadOf(c, &ci)) |h| {
                 out.chosen_thread = h;
             } else if (ci.can_expand) {
@@ -279,7 +290,7 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
                 const on = try cells.toggled(c, cell);
                 _ = try s.setNext(.text_alignment, .center);
                 if ((try widgets.toggleSwitch(s, on, "###toggle")).pressed()) out.toggled = .{ .space = cell.eval.space, .on = !on };
-            } else try cellContents(c, s, a, row, cell, &string_params, opts.selected_frame);
+            } else try cellContents(c, s, a, row, cell, &string_params, isSelectedFrame(c, &info, opts.selected_frame));
             _ = s.pop(.parent);
             const sig = s.signalFromBox(cell_box);
             if (sig.pressed()) {
@@ -304,8 +315,9 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
                 out.eval_menu = cell_box.key;
             }
             if (sig.doubleClicked() and cell.flags.can_edit and !st.editing) try beginEdit(c, a, st, row, cell, info.watch, "");
-            if (sig.clicked()) if (info.frame) |f| {
+            if (sig.clicked()) if (try activate(&out, &info, cell)) {} else if (info.frame) |f| {
                 out.chosen_frame = f;
+                out.chosen_frame_thread = info.frame_thread;
             } else if (cell.flags.title) if (threadOf(c, &info)) |h| {
                 out.chosen_thread = h;
             };
@@ -338,15 +350,36 @@ fn viewCell(s: *core.State, c: *eval.Ctx, st: *TabState, wr: *const viz.Windowed
     return viz_views.build(s, c, kind, cell.eval, .{ .x = width, .y = total * row_h }, slot);
 }
 
+/// Does what a command's row or the button `cell` is for; whether it is one.
+fn activate(out: *Outcome, info: *const cells.RowInfo, cell: ?*const cells.Cell) core.Error!bool {
+    if (info.command) |k| {
+        out.command = k;
+        return true;
+    }
+    const b = (cell orelse return false).button orelse return false;
+    const ref = info.cfg orelse return false;
+    switch (b) {
+        .launch_and_run, .launch_and_step_into => out.launch = .{ .target = ref.index, .into = b == .launch_and_step_into },
+        .remove => out.deleted_cfg = ref,
+    }
+    return true;
+}
+
+/// Whether a row is the frame selected, of the thread selected.
+fn isSelectedFrame(c: *const eval.Ctx, info: *const cells.RowInfo, selected: ?u64) bool {
+    if (info.frame == null or info.frame != selected) return false;
+    const h = info.frame_thread orelse return true;
+    return if (Evaluator.fromCtx(c)) |ev| h.eql(ev.input.thread) else false;
+}
+
 /// What a cell shows: its icons and text, or a call stack's mark.
-fn cellContents(c: *eval.Ctx, s: *core.State, a: Allocator, row: *const viz.Row, cell: *const cells.Cell, params: *const viz.StringParams, selected_frame: ?u64) core.Error!void {
+fn cellContents(c: *eval.Ctx, s: *core.State, a: Allocator, row: *const viz.Row, cell: *const cells.Cell, params: *const viz.StringParams, selected_frame: bool) core.Error!void {
     if (cell.kind == .call_stack_frame) {
-        const num = row.block.numFromId(row.key.child_id);
-        if (selected_frame) |f| if (num == f + 1) {
+        if (selected_frame) {
             _ = try s.setNext(.text_alignment, .center);
             _ = try s.setNext(.pref_width, .pct(1, 0));
             _ = try ui.icons.label(s, .right_arrow);
-        };
+        }
         return;
     }
     const text = try cells.cellText(c, a, row, cell, params);

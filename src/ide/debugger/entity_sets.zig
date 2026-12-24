@@ -11,6 +11,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const eval = @import("../../debug/eval/__root__.zig");
+const call_stack_sets = @import("call_stack_sets.zig");
 const Evaluator = @import("Evaluator.zig");
 const schemas = @import("schemas.zig");
 const snapshot = @import("snapshot.zig");
@@ -153,7 +154,7 @@ fn entityAccess(c: *eval.Ctx, a: Allocator, overridden: ?*const IrTreeAndType, e
         .u64 => keys.basic(.u64),
         .bool => keys.basic(.bool),
         .vaddr_range => try vaddrRangeType(c),
-        .set => try setType(c, name),
+        .set => if (e.schema == .thread) try call_stack_sets.setType(c) else try setType(c, name),
     };
     result.root = try build.setSpace(a, snapshot.entitySpace(Evaluator.space_kind.meta_ctrl_entity, e.handle, n), try build.constU(a, 0));
     result.mode = .offset;

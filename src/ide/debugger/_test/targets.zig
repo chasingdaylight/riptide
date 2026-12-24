@@ -99,8 +99,8 @@ test "ide debugger targets: a target's arguments edited in place in the Targets 
     try f.frame.queue.push(views.targets_name, .{ .panel = f.frame.tree.focused.id });
     try f.step();
     try f.step();
-    // the target's row, opened: label, executable, then arguments
-    try f.key(.down, 0);
+    // the target's row, below Add Target's, opened: label, executable, then arguments
+    for (0..2) |_| try f.key(.down, 0);
     try f.key(.@"return", 0);
     for (0..3) |_| try f.key(.down, 0);
     try f.key(.right, 0);
@@ -110,6 +110,34 @@ test "ide debugger targets: a target's arguments edited in place in the Targets 
     try testing.expectEqualStrings("--fast", p.settings.debugging.targets.items[0].arguments);
     const text = try tmp.dir.readFileAlloc(io, project.Settings.file_name, a, .limited(1 << 16));
     try testing.expect(std.mem.find(u8, text, "--fast") != null);
+
+    // Add Target's row asks for a program
+    for (0..4) |_| try f.key(.up, 0);
+    try f.key(.@"return", 0);
+    try f.step();
+    try testing.expectEqualStrings("Add Target", f.frame.status);
+}
+
+test "ide debugger targets: one launched by its command, though it is not the enabled one" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = project.Settings.file_name, .data = "target: { executable: \"a.exe\", enabled: 1 }\ntarget: { executable: \"b.exe\" }\n" });
+    var f: Fixture = undefined;
+    _ = try openProject(&f, a, &tmp);
+    defer f.deinit();
+    const d = &f.frame.debugger;
+
+    // no engine here: the messages wait
+    try f.frame.queue.push("launch_and_run", .{ .string = "2" });
+    try f.step();
+    try f.step();
+    try testing.expectEqual(@as(usize, 2), d.msgs.items.len);
+    try testing.expect(std.mem.endsWith(u8, d.msgs.items[0].cmd_line[0], "b.exe"));
+    try testing.expect(!d.msgs.items[1].run_flags.stop_on_entry_point);
+    try testing.expect(d.launch_only == null);
 }
 
 test "ide debugger targets: a target made from the program the install step put in zig-out" {

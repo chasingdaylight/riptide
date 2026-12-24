@@ -1,7 +1,8 @@
 //! The commands on the project's targets (#331): `add_target`, which takes
 //! a program's path in a query, and `select_target`, `enable_target`,
-//! `disable_target` and `remove_target`, which take a target from a list;
-//! all write the project's settings. And, where the project has a
+//! `disable_target` and `remove_target`, which take a target from a list,
+//! and write the project's settings; `launch_and_run` and
+//! `launch_and_step_into`, which start the one taken, enabled or not. And, where the project has a
 //! `build.zig` and no target, a target made from what its install step put
 //! in `zig-out/bin`. The commands are the RAD Debugger's
 //! (`src/raddbg/raddbg.mdesk`, `RD_CmdKind_AddTarget` and the `Cfg`
@@ -13,6 +14,7 @@ const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const file_tabs = @import("../file_tabs.zig");
 const Frame = @import("../Frame.zig");
+const commands = @import("commands.zig");
 const Debugger = @import("Debugger.zig");
 
 const Allocator = std.mem.Allocator;
@@ -22,7 +24,7 @@ const Spec = ui.commands.Spec;
 const Status = ui.commands.Availability.Status;
 const debugging = project_mod.debugging;
 
-pub const Kind = enum { add_target, select_target, enable_target, disable_target, remove_target };
+pub const Kind = enum { add_target, select_target, enable_target, disable_target, remove_target, launch_and_run, launch_and_step_into };
 
 pub const specs = [_]Spec{
     .{ .name = "add_target", .display_name = "Add Target", .icon = .target, .description = "Adds a new target.", .search_tags = "application,executable,debug" },
@@ -30,6 +32,8 @@ pub const specs = [_]Spec{
     .{ .name = "enable_target", .display_name = "Enable Target", .icon = .check_filled, .description = "Enables a target, in addition to all targets currently enabled." },
     .{ .name = "disable_target", .display_name = "Disable Target", .icon = .check_hollow, .description = "Disables a target." },
     .{ .name = "remove_target", .display_name = "Remove Target", .icon = .trash, .description = "Removes a target.", .search_tags = "delete" },
+    .{ .name = "launch_and_run", .display_name = "Launch And Run", .icon = .play, .description = "Starts debugging a new instance of a target, then runs.", .search_tags = "launch,start,run,target" },
+    .{ .name = "launch_and_step_into", .display_name = "Launch And Step Into", .icon = .play_step_forward, .description = "Starts debugging a new instance of a target, then stops at the program's entry point.", .search_tags = "launch,start,step,target" },
 };
 
 comptime {
@@ -47,12 +51,16 @@ fn listTag(kind: Kind) []const u8 {
         .enable_target => tag_prefix ++ "enable_target",
         .disable_target => tag_prefix ++ "disable_target",
         .remove_target => tag_prefix ++ "remove_target",
+        .launch_and_run => tag_prefix ++ "launch_and_run",
+        .launch_and_step_into => tag_prefix ++ "launch_and_step_into",
     };
 }
 
 /// Whether `kind` can run now: the ones on a target where there is one.
 pub fn status(fr: *Frame, kind: Kind) Status {
     if (kind == .add_target) return .{ .enabled = true };
+    // an adapter debugs one program
+    if ((kind == .launch_and_run or kind == .launch_and_step_into) and fr.debugger.dap.session != null) return .{ .enabled = false };
     const p = if (fr.projects.current) |*p| p else return .{ .enabled = false };
     return .{ .enabled = p.settings.debugging.targets.items.len != 0 };
 }
@@ -78,6 +86,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
     const i = n - 1;
     const kept = switch (kind) {
         .add_target => unreachable,
+        .launch_and_run, .launch_and_step_into => return commands.launchOnly(fr, i, kind == .launch_and_step_into, arena),
         .select_target => blk: {
             for (0..d.targets.items.len) |j| d.setEnabled(.target, j, j == i);
             break :blk p.saveSettings(io);
