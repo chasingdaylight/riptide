@@ -85,20 +85,17 @@ test "ide trust: the shield asks first, and Yes changes the user's file at once"
     try f.click(.left, trust_button.key);
     try f.step();
     try f.click(.left, "Yes###popup_yes");
-    try testing.expect(trust.trusted(&f.frame) and trust.controlAllowed(&f.frame));
-    try testing.expect(trust_button.open(&f.frame));
+    // which lets agents do nothing yet (#683), so no X
+    try testing.expect(trust.trusted(&f.frame) and !trust.controlAllowed(&f.frame));
+    try testing.expect(trust.allowance(&f.frame) == null and !trust_button.open(&f.frame));
+    f.frame.mcp.allow_control = true;
+    try testing.expect(trust.controlAllowed(&f.frame) and trust_button.open(&f.frame));
     const written = try tmp.dir.readFileAlloc(testing.io, "test.riptide_user", a, .limited(1 << 20));
     var kept: trust.Trust = .init(testing.allocator);
     defer kept.deinit();
     try kept.read(written);
     try testing.expectEqual(1, kept.files.items.len);
     try testing.expectEqualStrings(f.frame.trust.files.items[0], kept.files.items[0]);
-
-    // with nothing allowed unasked, no X
-    f.frame.mcp.allow_control = false;
-    f.frame.acp.profiles.allow_commands = false;
-    try testing.expect(!trust_button.open(&f.frame));
-    f.frame.mcp.allow_control = true;
 
     // the list edited in the file meanwhile is kept, but for this project
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "test.riptide_user", .data = try std.mem.concat(a, u8, &.{ "trusted_projects: { \"C:/other/default.riptide_project\", \"", kept.files.items[0], "\" }\n" }) });
@@ -110,6 +107,42 @@ test "ide trust: the shield asks first, and Yes changes the user's file at once"
     try testing.expect(!trust.trusted(&f.frame));
     try testing.expectEqual(1, f.frame.trust.files.items.len);
     try testing.expect(f.frame.trust.has("C:/other/default.riptide_project"));
+}
+
+test "ide trust: the settings are turned on in User Settings only while a trusted project is open" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    try openProject(&f, &tmp, a, "");
+    f.h.size = .{ .x = 1200, .y = 1100 };
+    try f.frame.queue.push("edit_user_theme", .{});
+    for (0..3) |_| try f.step();
+
+    // not trusted: they stay off, and the window says why
+    try f.click(.left, "###agents_control_debugger");
+    try f.click(.left, "###agents_run_commands");
+    try testing.expect(trust.allowance(&f.frame) == null);
+    try testing.expect(std.mem.startsWith(u8, f.frame.status, "Trust this project first"));
+
+    // trusted: each is turned on by itself
+    const p = if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult;
+    const file = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, try p.settingsPath(a), a);
+    try f.frame.trust.add(file);
+    try testing.expect(trust.trusted(&f.frame) and trust.allowance(&f.frame) == null);
+    try f.click(.left, "###agents_control_debugger");
+    try testing.expectEqualStrings("control the debugger", trust.allowance(&f.frame) orelse "");
+    try f.click(.left, "###agents_run_commands");
+    try testing.expectEqualStrings("run commands and control the debugger", trust.allowance(&f.frame) orelse "");
+
+    // no longer trusted: one that is on is turned off all the same
+    f.frame.trust.remove(file);
+    try f.click(.left, "###agents_run_commands");
+    try testing.expectEqualStrings("control the debugger", trust.allowance(&f.frame) orelse "");
 }
 
 test "ide trust: a question about a project no longer open is withdrawn" {

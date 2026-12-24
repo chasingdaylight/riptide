@@ -10,7 +10,7 @@
 //! waits for the engine is asked again for a few frames, and one that
 //! waits for the user's answer to RIPTIDE's question until it is given.
 //! In a project the user trusts (`trust.zig`, #588), the agents control the
-//! debugger without asking, unless the user's `agents_control_debugger` is 0.
+//! debugger without asking once the user's `agents_control_debugger` is 1.
 const std = @import("std");
 const rstd = @import("rstd");
 const Endpoint = @import("Endpoint.zig");
@@ -77,8 +77,9 @@ next_serial: u64 = 1,
 /// The question asked about a waiting call, if one is.
 question: Question = .{},
 /// The user's `agents_control_debugger`: the debugger's tools that change
-/// something run without asking in a trusted project (`trust.zig`).
-allow_control: bool = true,
+/// something run without asking in a trusted project (`trust.zig`); off by
+/// default (#683).
+allow_control: bool = false,
 
 pub fn deinit(self: *Mcp) void {
     if (self.endpoint) |e| e.close();
@@ -115,10 +116,10 @@ pub fn readUser(self: *Mcp, text: []const u8) Allocator.Error!void {
 
 /// The user's file's setting, in `gpa`; empty for the default.
 pub fn writeUser(self: *const Mcp, gpa: Allocator) Allocator.Error![]u8 {
-    if (self.allow_control) return gpa.dupe(u8, "");
+    if (!self.allow_control) return gpa.dupe(u8, "");
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
-    return gpa.dupe(u8, try settings_text.setting(arena_state.allocator(), allow_setting, "0"));
+    return gpa.dupe(u8, try settings_text.setting(arena_state.allocator(), allow_setting, "1"));
 }
 
 /// The endpoint's name, empty until it started.
