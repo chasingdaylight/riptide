@@ -5,8 +5,9 @@
 //! linked step (#146), a text tab's of its file changed on disk (#443), and
 //! an agent's before it controls the debugger (#463) or saves a file with
 //! changes not saved (#464), an ACP agent's before it reads or writes a
-//! file it asks about (#467), and the Agent Changes view's before it puts a
-//! file back (#458).
+//! file it asks about (#467), the Agent Changes view's before it puts a
+//! file back (#458), and the shield's before a project is trusted or no
+//! longer is (#588).
 //!
 //! After the popup of `rd_window_frame` and its accept and cancel commands
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -20,6 +21,7 @@ const disk_changes = @import("disk_changes.zig");
 const Frame = @import("Frame.zig");
 const git_actions = @import("git_actions.zig");
 const linked_undo = @import("linked_undo.zig");
+const trust = @import("trust.zig");
 const ui = @import("../ui/__root__.zig");
 
 const Bounds = core.Bounds;
@@ -41,12 +43,12 @@ pub fn asking(fr: *const Frame) ?*Design {
 
 /// Whether a question is asked.
 pub fn open(fr: *const Frame) bool {
-    return asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null or fr.disk_asked != null or fr.agent_changes.asking != null or fr.mcp.asked() != null or fr.claude_ide.core.asked() != null or fr.acp.asked() != null;
+    return asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null or fr.disk_asked != null or fr.trust.asked != null or fr.agent_changes.asking != null or fr.mcp.asked() != null or fr.claude_ide.core.asked() != null or fr.acp.asked() != null;
 }
 
 /// Asks the question of the form `asking` gives, if any, else the Git
 /// view's, else a text tab's (`linked_undo.zig`, then `disk_changes.zig`),
-/// else the Agent Changes view's (`agents/changes_view.zig`), else an
+/// else the shield's (`trust.zig`), else the Agent Changes view's (`agents/changes_view.zig`), else an
 /// agent's call's (`agents/Question.zig`), over `window`, first in the
 /// frame so that it takes the events first; an answer given goes to the
 /// form, to git, to the files or to the call.
@@ -55,6 +57,7 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
         if (fr.git_writes.asking == null) {
             if (fr.link_asked != null) return linked_undo.build(fr, s, window);
             if (fr.disk_asked != null) return disk_changes.build(fr, s, window);
+            if (fr.trust.asked != null) return trust.build(fr, s, window);
             if (fr.agent_changes.asking != null) return agent_changes_view.buildQuestion(fr, s, window);
             if (fr.acp.asked()) |q| {
                 const answer = try askMore(fr, s, q.title, q.detail, q.more, window) orelse return;

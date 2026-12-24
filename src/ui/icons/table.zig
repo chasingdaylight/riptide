@@ -93,6 +93,7 @@ pub const Kind = enum {
     diff,
     package,
     terminal,
+    shield,
 };
 
 pub const Icon = struct {
@@ -184,4 +185,5 @@ pub const icons: std.EnumArray(Kind, Icon) = .init(.{
     .diff = .{ .letter = "]" },
     .package = .{ .letter = "=" },
     .terminal = .{ .letter = "$" },
+    .shield = .{ .letter = "%" },
 });

@@ -1,7 +1,7 @@
 //! Tests: the debugger's tools that change something, from a made-up stop
 //! with no engine: each asks in RIPTIDE's popup until it is answered, Yes
 //! doing it through the window's commands and the project, No refusing
-//! it; none asked where the project or the user allows them; a question
+//! it; none asked in a project the user trusts; a question
 //! withdrawn when its client goes; the setting kept in the user's file.
 
 const std = @import("std");
@@ -11,6 +11,7 @@ const project = @import("../../../project/__root__.zig");
 const FakeEndpoint = @import("fake_endpoint.zig");
 const calls = @import("call.zig");
 const control_tools = @import("../control_tools.zig");
+const trust = @import("../../trust.zig");
 
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
@@ -84,7 +85,7 @@ test "ide agent control tools: asked in the popup, Yes doing it, No refusing it"
     try testing.expectEqual(@as(usize, 1), p.settings.debugging.watches.items.len);
 }
 
-test "ide agent control tools: allowed by the project, none asked: breakpoints, watches and the Debug menu's commands" {
+test "ide agent control tools: a trusted project, none asked: breakpoints, watches and the Debug menu's commands" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -93,9 +94,10 @@ test "ide agent control tools: allowed by the project, none asked: breakpoints, 
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
-    try openProject(&f, &tmp, a, "agents_control_debugger: 1\ntarget: { executable: \"a.exe\" }\n");
-    try testing.expect(control_tools.allowed(&f.frame));
+    try openProject(&f, &tmp, a, "target: { executable: \"a.exe\" }\n");
     const p = if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult;
+    try f.frame.trust.add(try p.settingsPath(a));
+    try testing.expect(trust.controlAllowed(&f.frame));
     const d = &p.settings.debugging;
 
     // a line's breakpoint, from the project's folder, with a condition; again, the same one
@@ -145,16 +147,26 @@ test "ide agent control tools: allowed by the project, none asked: breakpoints, 
     try testing.expectError(error.ToolFailed, calls.call(&f, a, "write_value", "{\"expression\":\"n\",\"value\":\"3\"}"));
 }
 
-test "ide agent control tools: the user's file allows them, kept as it was read" {
+test "ide agent control tools: the user's setting has them asked in a trusted project too, and is kept" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
-    try testing.expect(!control_tools.allowed(&f.frame));
+    try openProject(&f, &tmp, arena.allocator(), "");
+    const p = if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult;
+    // on alone, it allows nothing
     try f.frame.mcp.readUser("agents_control_debugger: 1\n");
-    try testing.expect(control_tools.allowed(&f.frame));
+    try testing.expect(!trust.controlAllowed(&f.frame));
+    try f.frame.trust.add(try p.settingsPath(arena.allocator()));
+    try testing.expect(trust.controlAllowed(&f.frame));
+    try f.frame.mcp.readUser("agents_control_debugger: false\n");
+    try testing.expect(!trust.controlAllowed(&f.frame));
     const text = try f.frame.userText(testing.allocator);
     defer testing.allocator.free(text);
-    try testing.expect(std.mem.find(u8, text, "agents_control_debugger: 1") != null);
+    try testing.expect(std.mem.find(u8, text, "agents_control_debugger: 0") != null);
 }
 
 test "ide agent control tools: bytes in hexadecimal" {

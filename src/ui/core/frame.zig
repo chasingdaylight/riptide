@@ -261,7 +261,7 @@ fn pruneBoxes(self: *State) Allocator.Error!void {
     }
 }
 
-/// The menu at its anchor, the tooltip under its anchor, both within the
+/// The menu at its anchor, the tooltip under its anchor or over it, both within the
 /// window (the tooltip unless it may overflow), laid out again.
 fn placeFloatingRoots(self: *State) Allocator.Error!void {
     const menu = self.ctx_menu_root;
@@ -279,7 +279,10 @@ fn placeFloatingRoots(self: *State) Allocator.Error!void {
     if (tip) |t| if (!self.tooltip_anchor_key.isZero()) {
         if (self.boxFromKey(self.tooltip_anchor_key)) |anchor| {
             const d = t.rect.size();
-            t.rect.min = .{ .x = anchor.rect.min.x, .y = anchor.rect.max.y + anchor.font_size * 0.5 };
+            const gap = anchor.font_size * 0.5;
+            t.rect.min = .{ .x = anchor.rect.min.x, .y = anchor.rect.max.y + gap };
+            // above an anchor at the window's bottom, which it would cover (not the reference's)
+            if (t.rect.min.y + d.y > self.input.client_rect.max.y and anchor.rect.min.y - gap >= d.y) t.rect.min.y = anchor.rect.min.y - gap - d.y;
             t.fixed_position = t.rect.min;
             t.rect.max = t.rect.min.add(d);
         } else {

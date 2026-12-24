@@ -9,8 +9,8 @@
 //! frame's build, from the state the views were built from; a call that
 //! waits for the engine is asked again for a few frames, and one that
 //! waits for the user's answer to RIPTIDE's question until it is given.
-//! The user's file may let the agents control the debugger without asking
-//! (`agents_control_debugger`, #463).
+//! In a project the user trusts (`trust.zig`, #588), the agents control the
+//! debugger without asking, unless the user's `agents_control_debugger` is 0.
 const std = @import("std");
 const rstd = @import("rstd");
 const Endpoint = @import("Endpoint.zig");
@@ -43,7 +43,8 @@ const Session = struct { conn: u32, server: Server };
 /// and its number, which RIPTIDE's question about it keeps.
 const Waiting = struct { conn: u32, body: []u8, serial: u64, tries: u32 = 0 };
 
-/// The user's file's setting that lets the agents control the debugger.
+/// The user's file's setting that lets the agents of a trusted project
+/// control the debugger.
 pub const allow_setting = "agents_control_debugger";
 
 /// How many frames a call waits for what the engine has not read yet:
@@ -76,8 +77,8 @@ next_serial: u64 = 1,
 /// The question asked about a waiting call, if one is.
 question: Question = .{},
 /// The user's `agents_control_debugger`: the debugger's tools that change
-/// something run without asking.
-allow_control: bool = false,
+/// something run without asking in a trusted project (`trust.zig`).
+allow_control: bool = true,
 
 pub fn deinit(self: *Mcp) void {
     if (self.endpoint) |e| e.close();
@@ -109,15 +110,15 @@ pub fn readUser(self: *Mcp, text: []const u8) Allocator.Error!void {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const parsed = try rstd.metadesk.parseText(arena, "", text);
-    if (try settings_text.value(arena, parsed.root, allow_setting)) |v| self.allow_control = !std.mem.eql(u8, v, "0");
+    if (try settings_text.value(arena, parsed.root, allow_setting)) |v| self.allow_control = settings_text.flag(v) orelse false;
 }
 
-/// The user's file's setting, in `gpa`; empty where it is not set.
+/// The user's file's setting, in `gpa`; empty for the default.
 pub fn writeUser(self: *const Mcp, gpa: Allocator) Allocator.Error![]u8 {
-    if (!self.allow_control) return gpa.dupe(u8, "");
+    if (self.allow_control) return gpa.dupe(u8, "");
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
-    return gpa.dupe(u8, try settings_text.setting(arena_state.allocator(), allow_setting, "1"));
+    return gpa.dupe(u8, try settings_text.setting(arena_state.allocator(), allow_setting, "0"));
 }
 
 /// The endpoint's name, empty until it started.
