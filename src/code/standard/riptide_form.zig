@@ -194,6 +194,10 @@ pub const Instance = struct {
     result: i32 = 0,
     /// Whether `showModal` shows it
     modal: bool = false,
+    /// Whether the controls are made; what they tell before that is no event
+    made: bool = false,
+    /// The control that had the focus when the form was deactivated
+    focus: ?win32.HWND = null,
     /// For the project's own use
     user: ?*anyopaque = null,
 
@@ -201,7 +205,7 @@ pub const Instance = struct {
 
     /// Makes the form's window and its controls, owned by `owner` if it has
     /// one, and shows it as `show` says; a window that this makes active gives
-    /// the focus to its first control
+    /// the focus to its first control, unless `load` gave it to another
     pub fn create(self: *Instance, instance: ?win32.HINSTANCE, show: win32.SHOW_WINDOW_CMD) CreateError!void {
         if (self.controls.len < self.desc.controls.len) return error.TooFewHandles;
         // the window classes of the common controls
@@ -241,8 +245,11 @@ pub const Instance = struct {
         if (self.desc.load) |load| load(self);
         _ = win32.ShowWindow(self.hwnd, show);
         _ = win32.UpdateWindow(self.hwnd);
-        // one hidden or shown without activating takes no focus
-        if (win32.GetActiveWindow() == self.hwnd) _ = win32.SetFocus(self.nextTabStop(null, false));
+        // one hidden or shown without activating takes no focus; one that
+        // `load` gave to a control stays there
+        if (win32.GetActiveWindow() == self.hwnd and win32.IsChild(self.hwnd, win32.GetFocus()) == 0) {
+            if (self.nextTabStop(null, false)) |first| giveFocus(self, first);
+        }
     }
 
     /// Runs the message loop of the thread's forms until it is told to quit,
@@ -293,7 +300,8 @@ pub const Instance = struct {
         if (msg.hwnd != form and win32.IsChild(form, msg.hwnd) == 0) return false;
         if (win32.GetKeyState(@backingInt(win32.VK_CONTROL)) < 0) return false;
         const next = self.nextTabStop(win32.GetFocus(), win32.GetKeyState(@backingInt(win32.VK_SHIFT)) < 0) orelse return true;
-        focusTabStop(next);
+        showFocus(self);
+        focusTabStop(self, next);
         return true;
     }
 
@@ -310,7 +318,8 @@ pub const Instance = struct {
             if (code & (win32.DLGC_WANTCHARS | win32.DLGC_WANTMESSAGE) != 0) return false;
         }
         const next = self.mnemonic(@truncate(msg.wParam)) orelse return false;
-        focusTabStop(next);
+        showFocus(self);
+        focusTabStop(self, next);
         return true;
     }
 
@@ -344,7 +353,8 @@ pub const Instance = struct {
         const code: usize = @bitCast(win32.SendMessageW(msg.hwnd, win32.WM_GETDLGCODE, msg.wParam, asked));
         if (code & (win32.DLGC_WANTARROWS | win32.DLGC_WANTMESSAGE) != 0) return false;
         const next = self.nextGroupItem(win32.GetFocus(), back) orelse return true;
-        _ = win32.SetFocus(next);
+        showFocus(self);
+        giveFocus(self, next);
         const next_code: usize = @bitCast(win32.SendMessageW(next, win32.WM_GETDLGCODE, msg.wParam, asked));
         if (next_code & win32.DLGC_RADIOBUTTON != 0) {
             const style: u32 = @bitCast(win32.GetWindowLongW(next, win32.GWL_STYLE));
@@ -548,8 +558,8 @@ fn usable(window: win32.HWND, also: u32) bool {
 
 /// Gives the focus to the tab stop `window`, and selects its text when it
 /// is an edit control, as a dialog does
-fn focusTabStop(window: win32.HWND) void {
-    _ = win32.SetFocus(window);
+fn focusTabStop(form: *const Instance, window: win32.HWND) void {
+    giveFocus(form, window);
     const code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, 0, 0));
     if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(window, win32.EM_SETSEL, 0, -1);
 }
@@ -579,6 +589,43 @@ fn defaultButton(form: *const Instance) ?usize {
         if (row.kind == .button and row.default_button) return i;
     }
     return null;
+}
+
+/// The place in the table of the button Enter presses: the one with the
+/// focus, as in a dialog, or the default one, if a row says one
+fn enterButton(form: *const Instance) ?usize {
+    if (win32.GetFocus()) |focus| {
+        for (form.desc.controls, form.controls[0..form.desc.controls.len], 0..) |*row, window, i| {
+            if (row.kind == .button and window == focus) return i;
+        }
+    }
+    return defaultButton(form);
+}
+
+/// Gives the focus to the form's control `window`, and the look of the
+/// default button to the one Enter then presses. A radio button that takes
+/// the focus would click itself.
+fn giveFocus(form: *const Instance, window: win32.HWND) void {
+    const code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, 0, 0));
+    const radio = code & win32.DLGC_RADIOBUTTON != 0;
+    if (radio) _ = win32.SendMessageW(window, win32.BM_SETDONTCLICK, 1, 0);
+    _ = win32.SetFocus(window);
+    if (radio) _ = win32.SendMessageW(window, win32.BM_SETDONTCLICK, 0, 0);
+    // a handler of the focus may have closed the form
+    if (form.hwnd == null) return;
+    const button = enterButton(form);
+    const mask = bits(win32.BS_TYPEMASK);
+    for (form.desc.controls, form.controls[0..form.desc.controls.len], 0..) |*row, hwnd, i| {
+        if (row.kind != .button) continue;
+        const style: u32 = @bitCast(win32.GetWindowLongW(hwnd, win32.GWL_STYLE));
+        const kind = if (button == i) bits(win32.BS_DEFPUSHBUTTON) else bits(win32.BS_PUSHBUTTON);
+        if (style & mask != kind) _ = win32.SendMessageW(hwnd, win32.BM_SETSTYLE, @as(u16, @truncate((style & ~mask) | kind)), 1);
+    }
+}
+
+/// Shows which control has the focus, once a key moves it, as a dialog does
+fn showFocus(form: *const Instance) void {
+    _ = win32.SendMessageW(form.hwnd, win32.WM_CHANGEUISTATE, (win32.UISF_HIDEFOCUS << 16) | win32.UIS_CLEAR, 0);
 }
 
 /// A style or flag as a number, whichever of zigwin32's types it has
@@ -667,8 +714,10 @@ fn within(desc: *const Form, i: usize, tab: usize) bool {
 }
 
 /// Shows the controls on the selected pages of the tab control at `place` in
-/// the table and of the tab controls on those, and hides the others on its pages
+/// the table and of the tab controls on those, and hides the others on its
+/// pages; the tab control takes the focus of one it hides
 fn showPage(form: *const Instance, place: usize) void {
+    const focus = win32.GetFocus();
     for (form.desc.controls, form.controls[0..form.desc.controls.len], 0..) |*row, window, i| {
         if (!within(form.desc, i, place)) continue;
         // shown when each page it is on, and each those are on, is selected
@@ -679,6 +728,9 @@ fn showPage(form: *const Instance, place: usize) void {
             if (r.page == 0 or r.tab >= form.desc.controls.len or !shown) break;
             shown = win32.SendMessageW(form.controls[r.tab], win32.TCM_GETCURSEL, 0, 0) + 1 == r.page;
             at = r.tab;
+        }
+        if (!shown and focus != null and (focus == window or win32.IsChild(window, focus) != 0)) {
+            if (form.controls[place]) |tabs| giveFocus(form, tabs);
         }
         _ = win32.ShowWindow(window, if (shown) win32.SW_SHOWNA else win32.SW_HIDE);
     }
@@ -1084,6 +1136,8 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         break :created made;
     } else stored;
     const form = found orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
+    // a text box tells of the text it is made with
+    if (!form.made and (message == win32.WM_COMMAND or message == win32.WM_NOTIFY or message == win32.WM_HSCROLL)) return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
         win32.WM_CREATE => {
             if (!controls(form)) return -1;
@@ -1091,6 +1145,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             // a window made hidden has no WM_SIZE until it is shown
             layOut(form);
             setImages(form, win32.GetDpiForWindow(hwnd));
+            form.made = true;
             return 0;
         },
         win32.WM_COMMAND => {
@@ -1116,8 +1171,23 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             }
         },
         // IsDialogMessage asks which button Enter presses
-        win32.DM_GETDEFID => if (defaultButton(form)) |i| {
+        win32.DM_GETDEFID => if (enterButton(form)) |i| {
             return @intCast((win32.DC_HASDEFID << 16) | (first_id + i));
+        },
+        // the window has the focus as the form is activated or restored, or
+        // as the control that had it is hidden: the control that had it
+        // takes it back, or else the first
+        win32.WM_ACTIVATE => {
+            const focus = win32.GetFocus();
+            if (@as(u16, @truncate(wparam)) == win32.WA_INACTIVE and win32.IsChild(hwnd, focus) != 0) form.focus = focus;
+        },
+        win32.WM_SETFOCUS => if (form.made) {
+            const lost: ?win32.HWND = @ptrFromInt(wparam);
+            const had = form.focus orelse lost;
+            form.focus = null;
+            const back = if (had) |h| win32.IsChild(hwnd, h) != 0 and usable(h, 0) else false;
+            if (if (back) had else form.nextTabStop(null, false)) |focus| giveFocus(form, focus);
+            return 0;
         },
         win32.WM_DPICHANGED => {
             rescale(form, @as(u16, @truncate(wparam)), @ptrFromInt(@as(usize, @bitCast(lparam))));
@@ -1151,6 +1221,8 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             if (form.accel) |accel| _ = win32.DestroyAcceleratorTable(accel);
             form.accel = null;
             form.hwnd = null;
+            form.made = false;
+            form.focus = null;
             open_forms -= 1;
             if (open_forms == 0) win32.PostQuitMessage(0);
             return 0;

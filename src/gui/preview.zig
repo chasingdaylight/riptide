@@ -41,6 +41,8 @@ const Open = struct {
     /// Where `WM_SIZE` puts the children (`Plan.layOut`)
     places: []?layout.Rect = &.{},
     font: ?win32.HFONT = null,
+    /// The child that had the focus when the preview was deactivated
+    focus: ?win32.HWND = null,
 };
 
 var open: ?*Open = null;
@@ -160,16 +162,31 @@ fn survey(p: *const Open, also: u32) ?usize {
 fn tab(p: *const Open, back: bool) void {
     const from = survey(p, bits(win32.WS_TABSTOP));
     const next = plans.nextTabStop(p.plan.tab_order, p.stops, from, back) orelse return;
+    showFocus(p);
     giveFocus(p, next);
 }
 
 // gives the focus to the child at `i`, a tab stop
 fn giveFocus(p: *const Open, i: usize) void {
     const window = p.children[i] orelse return;
-    _ = win32.SetFocus(window);
+    setFocus(window);
     // as a dialog selects the text of the edit control it tabs to
     const code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, 0, 0));
     if (code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(window, win32.EM_SETSEL, 0, -1);
+}
+
+// gives the focus to `window`; a radio button that takes it would click itself
+fn setFocus(window: win32.HWND) void {
+    const code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, 0, 0));
+    const radio = code & win32.DLGC_RADIOBUTTON != 0;
+    if (radio) _ = win32.SendMessageW(window, win32.BM_SETDONTCLICK, 1, 0);
+    _ = win32.SetFocus(window);
+    if (radio) _ = win32.SendMessageW(window, win32.BM_SETDONTCLICK, 0, 0);
+}
+
+// shows which control has the focus, once a key moves it
+fn showFocus(p: *const Open) void {
+    _ = win32.SendMessageW(p.hwnd, win32.WM_CHANGEUISTATE, (win32.UISF_HIDEFOCUS << 16) | win32.UIS_CLEAR, 0);
 }
 
 // on a label's & letter, typed with Alt or where the control with the focus
@@ -185,6 +202,7 @@ fn labelKey(p: *const Open, msg: *const win32.MSG) bool {
     const label = plans.labelWithLetter(p.plan.children, p.stops, @truncate(msg.wParam)) orelse return false;
     _ = survey(p, bits(win32.WS_TABSTOP));
     const next = plans.nextTabStop(p.plan.tab_order, p.stops, label, false) orelse return false;
+    showFocus(p);
     giveFocus(p, next);
     return true;
 }
@@ -211,7 +229,8 @@ fn arrow(p: *const Open, msg: *const win32.MSG) bool {
     }
     const next = plans.nextGroupItem(p.stops, p.groups, from, back) orelse return true;
     const window = p.children[next] orelse return true;
-    _ = win32.SetFocus(window);
+    showFocus(p);
+    setFocus(window);
     const next_code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, msg.wParam, asked));
     if (next_code & win32.DLGC_RADIOBUTTON != 0) {
         const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
@@ -313,8 +332,9 @@ fn free(p: *Open) void {
 
 /// Shows the controls on the pages chosen of the tab controls, and of the
 /// tab controls on those, and hides the others on their pages, as the
-/// standard files do
-fn showPages(p: *const Open) void {
+/// standard files do; the tab control `chosen` takes the focus of one hidden
+fn showPages(p: *const Open, chosen: ?win32.HWND) void {
+    const focus = win32.GetFocus();
     for (p.plan.children, p.children, 0..) |child, window, i| {
         if (child.tab == null) continue;
         var shown = !child.hidden;
@@ -327,6 +347,7 @@ fn showPages(p: *const Open) void {
             shown = win32.SendMessageW(p.children[owner], win32.TCM_GETCURSEL, 0, 0) + 1 == c.page;
             at = owner;
         }
+        if (!shown and focus != null and (focus == window or win32.IsChild(window, focus) != 0)) _ = win32.SetFocus(chosen);
         _ = win32.ShowWindow(window, if (shown) win32.SW_SHOWNA else win32.SW_HIDE);
     }
 }
@@ -344,6 +365,25 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             if (p.plan.min_height > 0) limits.ptMinTrackSize.y = rect.bottom - rect.top;
             return 0;
         },
+        // the control that had the focus takes it back, as in the standard files
+        win32.WM_ACTIVATE => {
+            const focus = win32.GetFocus();
+            if (@as(u16, @truncate(wparam)) == win32.WA_INACTIVE and win32.IsChild(hwnd, focus) != 0) p.focus = focus;
+        },
+        win32.WM_SETFOCUS => {
+            const lost: ?win32.HWND = @ptrFromInt(wparam);
+            const had = p.focus orelse lost;
+            p.focus = null;
+            if (had) |window| {
+                const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+                if (win32.IsChild(hwnd, window) != 0 and s & bits(win32.WS_VISIBLE) != 0) {
+                    setFocus(window);
+                    return 0;
+                }
+            }
+            tab(p, false);
+            return 0;
+        },
         // the window takes the size Windows suggests; its controls keep theirs
         win32.WM_DPICHANGED => {
             const r: *const win32.RECT = @ptrFromInt(@as(usize, @bitCast(lparam)));
@@ -352,7 +392,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         win32.WM_NOTIFY => {
             const header: *const win32.NMHDR = @ptrFromInt(@as(usize, @bitCast(lparam)));
-            if (header.code == rstd.windows.commctrl.TCN_SELCHANGE) showPages(p);
+            if (header.code == rstd.windows.commctrl.TCN_SELCHANGE) showPages(p, header.hwndFrom);
         },
         // the pictures let go of their images before their windows go
         win32.WM_DESTROY => for (p.plan.children, p.children) |child, window| {
