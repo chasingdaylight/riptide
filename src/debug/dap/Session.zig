@@ -1,6 +1,6 @@
 //! One debugging session through a debug adapter (#261; design, "The
 //! Debug Adapter Protocol"): the adapter started (`Adapter.zig`), asked to
-//! initialize and to launch the target, given the breakpoints once it says
+//! initialize and to launch the target or attach to a process, given the breakpoints once it says
 //! it is initialized, then run, stepped, paused and ended as the debugger's
 //! commands ask. What it says comes out as the engine's events (`started`,
 //! `stopped`, `new_proc`, `end_proc`, `output`, `error`), so that the window
@@ -29,6 +29,9 @@ const Session = @This();
 
 /// What is launched, and how.
 pub const Launch = adapters.Launch;
+
+/// What is debugged: a program launched, or a process that runs.
+pub const What = union(enum) { launch: Launch, attach: adapters.Attach };
 
 pub const Breakpoint = breakpoints.Breakpoint;
 
@@ -94,11 +97,17 @@ io: Io,
 adapter: *Adapter,
 state: State = .starting,
 caps: dap.types.Capabilities = .{},
-/// The launched program's path, and `launch`'s arguments in the adapter's
-/// words, in `launch_arena`.
+/// The program's path or name, and the arguments of `launch` or `attach`
+/// in the adapter's words, in `launch_arena`.
 program: []const u8,
 arguments: std.json.Value,
 launch_arena: std.heap.ArenaAllocator,
+/// The debuggee ran before: it goes on when the session ends, unless it
+/// is `killed`.
+attached: bool = false,
+/// The ID of the process attached to.
+process_id: u32 = 0,
+killed: bool = false,
 asked: std.ArrayList(Asked) = .empty,
 /// What each request was for, kept until it is answered.
 purpose_arena: std.heap.ArenaAllocator,
@@ -143,8 +152,8 @@ module_arena: std.heap.ArenaAllocator,
 
 pub const StartError = adapters.Error || std.Thread.SpawnError;
 
-/// Starts the adapter `argv` in `cwd` to debug `launch`.
-pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, launch: Launch, options: Process.Options) StartError!*Session {
+/// Starts the adapter `argv` in `cwd` to debug `what`.
+pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, what: What, options: Process.Options) StartError!*Session {
     const self = try gpa.create(Session);
     errdefer gpa.destroy(self);
     self.* = .{
@@ -166,15 +175,25 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     const a = self.launch_arena.allocator();
     const names = adapters.namesOf(argv[0]);
     // copied: what is given to an adapter outlives the caller's
-    var copy = launch;
-    copy.program = try a.dupe(u8, launch.program);
-    copy.cwd = try a.dupe(u8, launch.cwd);
-    copy.extra = try a.dupe(u8, launch.extra);
-    const args = try a.alloc([]const u8, launch.args.len);
-    for (args, launch.args) |*d, s| d.* = try a.dupe(u8, s);
-    copy.args = args;
-    self.program = copy.program;
-    self.arguments = try adapters.launchArguments(a, names, copy);
+    switch (what) {
+        .launch => |launch| {
+            var copy = launch;
+            copy.program = try a.dupe(u8, launch.program);
+            copy.cwd = try a.dupe(u8, launch.cwd);
+            copy.extra = try a.dupe(u8, launch.extra);
+            const args = try a.alloc([]const u8, launch.args.len);
+            for (args, launch.args) |*d, s| d.* = try a.dupe(u8, s);
+            copy.args = args;
+            self.program = copy.program;
+            self.arguments = try adapters.launchArguments(a, names, copy);
+        },
+        .attach => |x| {
+            self.attached = true;
+            self.process_id = x.process;
+            self.program = try a.dupe(u8, x.program);
+            self.arguments = try adapters.attachArguments(a, names, .{ .process = x.process, .program = self.program });
+        },
+    }
     self.adapter = try Adapter.start(gpa, io, argv, cwd, options);
     errdefer self.adapter.finish();
     const name = if (names.id.len != 0) names.id else Io.Dir.path.stem(argv[0]);
@@ -198,8 +217,9 @@ fn freeAll(self: *Session) void {
     self.bps.deinit();
 }
 
-/// Ends the debuggee and the adapter as the protocol asks, waiting two
-/// seconds at most, then ends the process and frees it all.
+/// Ends the debuggee, or leaves one attached to, and the adapter as the
+/// protocol asks, waiting two seconds at most, then ends the adapter's
+/// process and frees it all.
 pub fn finish(self: *Session) void {
     if (self.state != .ended and self.adapter.end == null) {
         self.disconnect() catch {};
@@ -343,6 +363,7 @@ pub fn pause(self: *Session) Allocator.Error!void {
 pub fn kill(self: *Session) Allocator.Error!void {
     if (self.state == .ended) return;
     if (self.state == .ending) return self.adapter.process.stop();
+    self.killed = true;
     if (self.caps.terminate and self.begun) {
         self.state = .ending;
         return self.ask(.end, try self.adapter.client.terminate(self.gpa));
@@ -350,12 +371,18 @@ pub fn kill(self: *Session) Allocator.Error!void {
     try self.disconnect();
 }
 
-/// Asks the adapter to end the debuggee and itself.
+/// Lets a debuggee attached to go on by itself, and ends the adapter.
+pub fn detach(self: *Session) Allocator.Error!void {
+    if (self.attached and self.state != .ending) try self.disconnect();
+}
+
+/// Asks the adapter to end itself and the debuggee, but one attached to
+/// that is not killed.
 pub fn disconnect(self: *Session) Allocator.Error!void {
     if (self.state == .ended or self.disconnect_asked) return;
     self.disconnect_asked = true;
     self.state = .ending;
-    try self.ask(.end, try self.adapter.client.disconnect(self.gpa, true));
+    try self.ask(.end, try self.adapter.client.disconnect(self.gpa, !self.attached or self.killed));
 }
 
 /// Selects the frame `i` of the stopped thread: its scopes and the

@@ -12,7 +12,9 @@
 //! 0x140001000, whose code is a few instructions at 0x140001010. A program named
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
 //! adapter ends as it is launched; with `--stuck` it does not answer
-//! `terminate` and `disconnect`. It writes `launch`'s
+//! `terminate` and `disconnect`. Attached to a process, whose ID 13 is
+//! refused, it runs until it is paused; let go, it writes that, and ended,
+//! that too. It writes `launch`'s
 //! `greeting`, says an event no client knows when it starts, and a module.
 
 const std = @import("std");
@@ -46,6 +48,7 @@ const Fake = struct {
     hit: i64 = 0,
     next_bp: i64 = 100,
     stuck: bool = false,
+    attached: bool = false,
 
     const Bp = struct { id: i64, verified: bool = true, line: u64 };
 
@@ -148,6 +151,13 @@ const Fake = struct {
             if (types.optString(args, "greeting")) |g| try self.event("output", .{ .category = "stdout", .output = g });
             try self.respond(r.seq, cmd, null);
             try self.event("module", .{ .reason = "new", .module = .{ .id = 1, .name = std.Io.Dir.path.basename(program), .path = program, .symbolStatus = "Symbols loaded." } });
+        } else if (eq(cmd, "attach")) {
+            if (types.optInt(args, "pid") == 13) {
+                try self.fail(r.seq, cmd, "Access is denied.");
+                return true;
+            }
+            self.attached = true;
+            try self.respond(r.seq, cmd, null);
         } else if (eq(cmd, "setBreakpoints")) {
             const path = types.optString(types.get(args, "source"), "path") orelse "";
             const list = try types.list(args, "breakpoints");
@@ -210,7 +220,7 @@ const Fake = struct {
             try self.respond(r.seq, cmd, null);
             if (self.stop_on_entry) {
                 try self.stop("entry");
-            } else try self.goOn(10);
+            } else if (!self.attached) try self.goOn(10);
         } else if (eq(cmd, "threads")) {
             const T = struct { id: i64, name: []const u8 };
             try self.respond(r.seq, cmd, .{ .threads = &[_]T{ .{ .id = 1, .name = "main" }, .{ .id = 2, .name = "worker" } } });
@@ -263,6 +273,8 @@ const Fake = struct {
             try self.respond(r.seq, cmd, null);
             try self.event("terminated", null);
         } else if (eq(cmd, "disconnect")) {
+            const kills = if (types.get(args, "terminateDebuggee")) |b| b == .bool and b.bool else false;
+            if (self.attached) try self.event("output", .{ .category = "stdout", .output = if (kills) "ended" else "let go" });
             try self.respond(r.seq, cmd, null);
             return false;
         } else try self.fail(r.seq, cmd, "Not supported.");

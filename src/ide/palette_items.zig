@@ -6,13 +6,14 @@
 //! MIT, Copyright (c) Epic Games Tools), then the workspace's symbols
 //! matching what is typed. `open_recent_project` lists the recent projects
 //! alone, `select_configuration` the build configurations, `goto_symbol`
-//! the symbols, `new_terminal` the terminal profiles, `new_agent_terminal` the agents', `new_agent_session` the agents of the Agent Client Protocol, `set_agent_option` an agent's options and their choices, `attach_file_to_agent` the project's files, `git_switch_branch` the branches, the target commands the targets, and the places a language server gave
+//! the symbols, `new_terminal` the terminal profiles, `new_agent_terminal` the agents', `new_agent_session` the agents of the Agent Client Protocol, `set_agent_option` an agent's options and their choices, `attach_file_to_agent` the project's files, `git_switch_branch` the branches, the target commands the targets, `attach` the processes that run, and the places a language server gave
 //! (`navigate.zig`) their own list; the themes' list has the theme files
 //! after the presets.
 
 const std = @import("std");
 const navigate = @import("assist/navigate.zig");
 const palette_settings = @import("palette_settings.zig");
+const attach_commands = @import("debugger/attach.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const git_commands = @import("git_commands.zig");
 const terminal_view = @import("terminal_view.zig");
@@ -47,6 +48,7 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         for ([_][]const u8{ agents.acp.options.options_tag, agents.acp.options.choices_tag }) |tag| if (std.mem.eql(u8, l.filter_tag, tag)) return agents.acp.options.items(fr, tag, arena);
         if (std.mem.eql(u8, l.filter_tag, agents.acp.attach.files_tag)) return agents.acp.attach.items(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, git_commands.branches_tag)) return git_commands.branchItems(fr, arena);
+        if (std.mem.eql(u8, l.filter_tag, attach_commands.processes_tag)) return attach_commands.items(arena);
         if (std.mem.startsWith(u8, l.filter_tag, target_commands.tag_prefix)) return target_commands.items(fr, arena, l.filter_tag);
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};
     }

@@ -17,6 +17,7 @@ const code_commands = @import("code_commands.zig");
 const commands = @import("commands.zig");
 const Debugger = @import("debugger/Debugger.zig");
 const debugger_commands = @import("debugger/commands.zig");
+const attach_commands = @import("debugger/attach.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
@@ -509,6 +510,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.meta.stringToEnum(target_commands.Kind, c.name)) |kind| {
             try target_commands.run(self, kind, c.regs, arena);
+            continue;
+        }
+        if (std.meta.stringToEnum(attach_commands.Kind, c.name)) |kind| {
+            try attach_commands.run(self, kind, c.regs, arena);
             continue;
         }
         if (std.meta.stringToEnum(debugger_commands.Kind, c.name)) |kind| {

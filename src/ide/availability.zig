@@ -13,6 +13,7 @@ const std = @import("std");
 const agents = @import("agents/__root__.zig");
 const build_commands = @import("build_commands.zig");
 const debugger_commands = @import("debugger/commands.zig");
+const attach_commands = @import("debugger/attach.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const design_commands = @import("design_commands.zig");
 const designer_view = @import("designer_view.zig");
@@ -49,6 +50,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     const history = std.mem.eql(u8, name, "undo") or std.mem.eql(u8, name, "redo");
     if (std.meta.stringToEnum(build_commands.Kind, name)) |b| return buildStatus(frame, b);
     if (std.meta.stringToEnum(debugger_commands.Kind, name)) |k| return debugger_commands.status(frame, k);
+    if (std.meta.stringToEnum(attach_commands.Kind, name)) |k| return attach_commands.status(frame, k);
     if (std.meta.stringToEnum(target_commands.Kind, name)) |t| return target_commands.status(frame, t);
     if (std.mem.eql(u8, name, "go_back")) return .{ .enabled = frame.history.canGoBack() };
     if (std.mem.eql(u8, name, "go_forward")) return .{ .enabled = frame.history.canGoForward() };

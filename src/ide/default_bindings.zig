@@ -105,6 +105,7 @@ pub const entries = [_]Entry{
     e("prev_problem", .f8, shift),
     // the debugger's, as the reference binds them
     e("kill_all", .f5, shift),
+    e("attach", .f6, shift),
     e("step_into_inst", .f11, alt),
     e("step_over_inst", .f10, alt),
     e("step_out", .f11, shift),

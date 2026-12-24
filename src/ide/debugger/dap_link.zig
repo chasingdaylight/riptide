@@ -27,6 +27,8 @@ pub const Link = struct {
     /// A launch waits for the session to end: with a stop at the entry
     /// point where true.
     relaunch: ?bool = null,
+    /// The debuggee is let go: its end is not the program's.
+    detached: bool = false,
     /// The processes, threads and modules listed, in `arena`.
     arena: std.heap.ArenaAllocator,
 
@@ -141,6 +143,32 @@ fn run(fr: *Frame, arena: Allocator, cmd: Debugger.Cmd) Allocator.Error!void {
     }
 }
 
+/// Whether the session's debuggee can be let go: one attached to.
+pub fn canDetach(fr: *const Frame) bool {
+    const s = fr.debugger.dap.session orelse return false;
+    return s.attached and s.begun and s.state != .ending and s.state != .ended;
+}
+
+/// Lets the debuggee go on by itself, and ends the session.
+pub fn detach(fr: *Frame) Allocator.Error!void {
+    const s = fr.debugger.dap.session orelse return;
+    fr.debugger.dap.detached = true;
+    try s.detach();
+}
+
+/// Starts a session of the adapter for the process `pid`, which runs the
+/// program `name`; its path is had from the target of that name.
+pub fn attach(fr: *Frame, arena: Allocator, pid: u32, name: []const u8) Allocator.Error!void {
+    if (fr.debugger.dap.session != null) return;
+    const p = if (fr.projects.current) |*p| p else return;
+    var program = name;
+    for (p.settings.debugging.targets.items) |t| {
+        const exe = std.mem.trim(u8, t.executable, " \t");
+        if (std.ascii.eqlIgnoreCase(std.Io.Dir.path.basename(exe), name)) program = try project.debugging.absolute(arena, p.root, exe);
+    }
+    try start(fr, arena, .{ .attach = .{ .process = pid, .program = program } });
+}
+
 /// Starts a session of the adapter for the first target to launch; one
 /// that is ending is waited for.
 fn launch(fr: *Frame, arena: Allocator, into: bool) Allocator.Error!void {
@@ -156,24 +184,34 @@ fn launch(fr: *Frame, arena: Allocator, into: bool) Allocator.Error!void {
         if (t.enabled) break t;
     } else if (list.len != 0) list[0] else return fr.setStatus("No target to run: add one (Add Target), or enable one in Targets");
     const root = try fr.projects.absolute(arena, io, p.root);
+    var args: std.ArrayList([]const u8) = .empty;
+    try Debugger.splitArgs(arena, &args, std.mem.trim(u8, t.arguments, " \t"));
+    const wd = std.mem.trim(u8, t.working_directory, " \t");
+    try start(fr, arena, .{ .launch = .{
+        .program = try project.debugging.absolute(arena, root, std.mem.trim(u8, t.executable, " \t")),
+        .args = args.items,
+        .cwd = if (wd.len != 0) try project.debugging.absolute(arena, root, wd) else root,
+        .stop_on_entry = into,
+        .extra = t.launch_arguments,
+    } });
+}
+
+/// Starts the project's adapter to debug `what`.
+fn start(fr: *Frame, arena: Allocator, what: Session.What) Allocator.Error!void {
+    const d = &fr.debugger;
+    const io = fr.io orelse return;
+    const p = if (fr.projects.current) |*p| p else return;
+    const root = try fr.projects.absolute(arena, io, p.root);
     var argv: std.ArrayList([]const u8) = .empty;
     try Debugger.splitArgs(arena, &argv, setting(fr));
     if (argv.items.len == 0) return;
     for (argv.items) |*x| x.* = unquoted(x.*);
     // a path of the project's, else a program on `PATH`
     if (std.mem.findAny(u8, argv.items[0], "/\\") != null) argv.items[0] = try project.debugging.absolute(arena, root, argv.items[0]);
-    var args: std.ArrayList([]const u8) = .empty;
-    try Debugger.splitArgs(arena, &args, std.mem.trim(u8, t.arguments, " \t"));
-    const wd = std.mem.trim(u8, t.working_directory, " \t");
     d.launch_error.clearRetainingCapacity();
     d.dap.relaunch = null;
-    d.dap.session = Session.start(d.gpa, io, argv.items, root, .{
-        .program = try project.debugging.absolute(arena, root, std.mem.trim(u8, t.executable, " \t")),
-        .args = args.items,
-        .cwd = if (wd.len != 0) try project.debugging.absolute(arena, root, wd) else root,
-        .stop_on_entry = into,
-        .extra = t.launch_arguments,
-    }, fr.projects.process_options) catch |err| switch (err) {
+    d.dap.detached = false;
+    d.dap.session = Session.start(d.gpa, io, argv.items, root, what, fr.projects.process_options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadExtraArguments => return fr.setStatus("Not started: the target's launch_arguments are not a JSON object"),
         else => return fr.setStatus("The debug adapter was not started: no thread could be started for it"),
@@ -292,7 +330,7 @@ fn listEntities(d: *Debugger, s: *const Session) Allocator.Error!void {
     const a = d.dap.arena.allocator();
     const p = Session.process_handle;
     var out: std.ArrayList(snapshot.Entity) = .empty;
-    try out.append(a, .{ .schema = .process, .handle = p, .process = p, .name = std.Io.Dir.path.basename(s.program) });
+    try out.append(a, .{ .schema = .process, .handle = p, .process = p, .os_id = s.process_id, .name = std.Io.Dir.path.basename(s.program) });
     for (s.threads) |t| try out.append(a, .{ .schema = .thread, .handle = Session.threadHandle(t.id), .process = p, .os_id = @bitCast(t.id), .name = t.name });
     for (s.modules.items, 0..) |m, i| try out.append(a, .{
         .schema = .module,

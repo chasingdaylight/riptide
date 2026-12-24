@@ -31,7 +31,14 @@ const Run = struct {
         self.dir = try Io.Dir.path.resolveAlloc(a, &.{ cwd, "zig-out" });
         const exe = try Io.Dir.path.resolveAlloc(a, &.{ cwd, adapter });
         const path = try Io.Dir.path.join(a, &.{ self.dir, program });
-        self.session = try Session.start(testing.allocator, testing.io, &.{exe}, cwd, .{ .program = path, .args = args, .cwd = self.dir, .stop_on_entry = stop_on_entry, .extra = extra }, .{});
+        self.session = try Session.start(testing.allocator, testing.io, &.{exe}, cwd, .{ .launch = .{ .program = path, .args = args, .cwd = self.dir, .stop_on_entry = stop_on_entry, .extra = extra } }, .{});
+    }
+
+    fn attach(self: *Run, pid: u32) !void {
+        self.* = .{ .arena = .init(testing.allocator), .session = undefined, .dir = "" };
+        const cwd = try std.process.currentPathAlloc(testing.io, self.arena.allocator());
+        const exe = try Io.Dir.path.resolveAlloc(self.arena.allocator(), &.{ cwd, build_options.fake_dap_exe });
+        self.session = try Session.start(testing.allocator, testing.io, &.{exe}, cwd, .{ .attach = .{ .process = pid, .program = "prog.exe" } }, .{});
     }
 
     fn deinit(self: *Run) void {
@@ -356,4 +363,45 @@ test "dap session: an adapter that does not answer the kill is ended by the seco
     try r.until(ended);
     try testing.expect(r.last(.end_proc) != null);
     try testing.expect(r.last(.@"error") == null);
+}
+
+fn isBegun(r: *Run) bool {
+    return r.session.begun;
+}
+
+/// What the debuggee wrote last.
+fn wrote(r: *Run, text: []const u8) !void {
+    const got = r.last(.output) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(text, got.string);
+}
+
+test "dap session: an attached process runs, is halted, and goes on once let go" {
+    var r: Run = undefined;
+    try r.attach(7);
+    defer r.deinit();
+    const s = r.session;
+    try r.until(isBegun);
+    try testing.expectEqual(Session.State.running, s.state);
+    try s.pause();
+    try r.until(framesReady);
+    try s.detach();
+    try r.until(ended);
+    try wrote(&r, "let go");
+}
+
+test "dap session: an attached process is killed when asked, and one that cannot be attached to is said" {
+    var r: Run = undefined;
+    try r.attach(7);
+    defer r.deinit();
+    try r.until(isBegun);
+    try r.session.kill();
+    try r.until(ended);
+    try wrote(&r, "ended");
+
+    var x: Run = undefined;
+    try x.attach(13);
+    defer x.deinit();
+    try x.until(ended);
+    const e = x.last(.@"error") orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("There was an error attaching to prog.exe: Access is denied.", e.string);
 }
