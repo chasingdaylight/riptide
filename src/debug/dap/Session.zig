@@ -108,6 +108,8 @@ attached: bool = false,
 /// The ID of the process attached to.
 process_id: u32 = 0,
 killed: bool = false,
+/// The debuggee was let go: it goes on when the session ends.
+let_go: bool = false,
 asked: std.ArrayList(Asked) = .empty,
 /// What each request was for, kept until it is answered.
 purpose_arena: std.heap.ArenaAllocator,
@@ -371,18 +373,26 @@ pub fn kill(self: *Session) Allocator.Error!void {
     try self.disconnect();
 }
 
-/// Lets a debuggee attached to go on by itself, and ends the adapter.
-pub fn detach(self: *Session) Allocator.Error!void {
-    if (self.attached and self.state != .ending) try self.disconnect();
+/// Whether the debuggee can be let go: one attached to, and one launched
+/// where the adapter can leave it running.
+pub fn canDetach(self: *const Session) bool {
+    return self.begun and self.state != .ending and self.state != .ended and (self.attached or self.caps.terminate_debuggee);
 }
 
-/// Asks the adapter to end itself and the debuggee, but one attached to
-/// that is not killed.
+/// Lets the debuggee go on by itself, where it can be, and ends the adapter.
+pub fn detach(self: *Session) Allocator.Error!void {
+    if (!self.canDetach()) return;
+    self.let_go = true;
+    try self.disconnect();
+}
+
+/// Asks the adapter to end itself and the debuggee, but one let go or
+/// attached to that is not killed.
 pub fn disconnect(self: *Session) Allocator.Error!void {
     if (self.state == .ended or self.disconnect_asked) return;
     self.disconnect_asked = true;
     self.state = .ending;
-    try self.ask(.end, try self.adapter.client.disconnect(self.gpa, !self.attached or self.killed));
+    try self.ask(.end, try self.adapter.client.disconnect(self.gpa, self.killed or !(self.attached or self.let_go)));
 }
 
 /// Selects the frame `i` of the stopped thread: its scopes and the

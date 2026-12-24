@@ -14,7 +14,7 @@
 //! adapter ends as it is launched; with `--stuck` it does not answer
 //! `terminate` and `disconnect`. Attached to a process, whose ID 13 is
 //! refused, it runs until it is paused; let go, it writes that, and ended,
-//! that too. It writes `launch`'s
+//! that too; a launched program let go is said as well. It writes `launch`'s
 //! `greeting`, says an event no client knows when it starts, and a module.
 
 const std = @import("std");
@@ -130,7 +130,7 @@ const Fake = struct {
         const args = r.arguments;
         const cmd = r.command;
         if (eq(cmd, "initialize")) {
-            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsEvaluateForHovers = true, .supportsReadMemoryRequest = true, .supportsWriteMemoryRequest = true });
+            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportTerminateDebuggee = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsEvaluateForHovers = true, .supportsReadMemoryRequest = true, .supportsWriteMemoryRequest = true });
             try self.event("progressStart", .{ .progressId = "p", .title = "Loading" });
             try self.event("initialized", null);
         } else if (eq(cmd, "launch")) {
@@ -274,7 +274,7 @@ const Fake = struct {
             try self.event("terminated", null);
         } else if (eq(cmd, "disconnect")) {
             const kills = if (types.get(args, "terminateDebuggee")) |b| b == .bool and b.bool else false;
-            if (self.attached) try self.event("output", .{ .category = "stdout", .output = if (kills) "ended" else "let go" });
+            if (self.attached or !kills) try self.event("output", .{ .category = "stdout", .output = if (kills) "ended" else "let go" });
             try self.respond(r.seq, cmd, null);
             return false;
         } else try self.fail(r.seq, cmd, "Not supported.");

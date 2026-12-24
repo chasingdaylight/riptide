@@ -144,10 +144,10 @@ fn run(fr: *Frame, arena: Allocator, cmd: Debugger.Cmd) Allocator.Error!void {
     }
 }
 
-/// Whether the session's debuggee can be let go: one attached to.
+/// Whether the session's debuggee can be let go.
 pub fn canDetach(fr: *const Frame) bool {
     const s = fr.debugger.dap.session orelse return false;
-    return s.attached and s.begun and s.state != .ending and s.state != .ended;
+    return s.canDetach();
 }
 
 /// Lets the debuggee go on by itself, and ends the session.
