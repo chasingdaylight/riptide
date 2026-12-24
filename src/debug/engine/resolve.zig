@@ -1,18 +1,18 @@
 //! User breakpoints resolved into the demon's traps: a file and line
 //! through a module's line tables, a procedure's name through its name
-//! map, and an address as it is. Ported from the RAD Debugger's
+//! map, an address as it is, and any other expression through the
+//! evaluator. Ported from the RAD Debugger's
 //! `dbg_engine/dbg_engine_ctrl.c` ("Breakpoint Resolution") at d33d0a49
-//! (MIT; Epic Games Tools). Until the evaluator can read an address
-//! expression (#247 to #249), one is a number (`0x` for hex) or a
-//! procedure's name; conditions are not evaluated, so a breakpoint with
-//! one always stops, as the reference's does when its condition fails to
-//! evaluate.
+//! (MIT; Epic Games Tools). A procedure's name is looked up in each
+//! module on its own, before the evaluator, whose names stop at the first
+//! module that has one. Conditions are `hits.zig`'s.
 
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");
 const entities = @import("entities.zig");
 const paths = @import("paths.zig");
+const eval_scope = @import("eval_scope.zig");
 const Ctrl = @import("Ctrl.zig");
 
 const Allocator = std.mem.Allocator;
@@ -47,31 +47,66 @@ pub fn rdiForModule(c: *Ctrl, access: *artifact.Access, module: *const Entity, b
     return c.di.rdiFromKey(access, key, true, c.di.nowUs() + c.opts.debug_info_wait_us);
 }
 
-/// `d_ctrl_thread__append_resolved_module_user_bp_traps`.
-pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, process: Handle, module: *const Entity, bps: []const Breakpoint, out: *std.ArrayList(demon.Trap)) Allocator.Error!void {
+/// `d_ctrl_thread__append_resolved_module_user_bp_traps`; an expression
+/// is evaluated in `thread`, or without one, and resolves in the module its
+/// address is in.
+pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, process: Handle, thread: Handle, module: *const Entity, bps: []const Breakpoint, out: *std.ArrayList(demon.Trap)) Allocator.Error!void {
     const p = try rdiForModule(c, access, module, bps) orelse return;
     const base = module.vaddr_range.min;
+    var exprs: Exprs = .{ .c = c, .arena = arena, .process = process, .thread = thread, .bps = bps };
+    defer exprs.end();
     for (bps, 0..) |bp, idx| {
         if (bp.file_path.len != 0) {
             const voffs = try lineVoffs(arena, p, module, bp.file_path, bp.line);
             for (0..@intCast(voffs.len)) |i| {
                 try out.append(arena, .{ .process = process, .vaddr = voffs.get(i) + base, .id = userTrapId(idx) });
             }
-        } else if (bp.vaddr_expr.len != 0 and !isNumber(bp.vaddr_expr)) {
+        } else if (bp.vaddr_expr.len != 0 and parseNumber(bp.vaddr_expr) == null) {
             // a procedure's name, looked up in this module
             const proc = p.procedureFromName(bp.vaddr_expr);
             const voff = p.firstVoffFromProcedure(proc);
-            if (voff == 0 and !bp.flags.any()) continue;
-            try out.append(arena, .{
-                .process = process,
-                .vaddr = voff + base,
-                .id = userTrapId(idx),
-                .flags = bp.flags.trapFlags(),
-                .size = @intCast(@min(bp.size, std.math.maxInt(u32))),
-            });
+            const vaddr = if (voff != 0) voff + base else try exprs.address(bp.vaddr_expr) orelse continue;
+            if (vaddr < base or module.vaddr_range.max <= vaddr) continue;
+            try out.append(arena, addressTrap(process, vaddr, idx, bp));
         }
     }
 }
+
+fn addressTrap(process: Handle, vaddr: u64, idx: usize, bp: Breakpoint) demon.Trap {
+    return .{
+        .process = process,
+        .vaddr = vaddr,
+        .id = userTrapId(idx),
+        .flags = bp.flags.trapFlags(),
+        .size = @intCast(@min(bp.size, std.math.maxInt(u32))),
+    };
+}
+
+/// The addresses of expressions, in a scope made for the first.
+const Exprs = struct {
+    c: *Ctrl,
+    arena: Allocator,
+    process: Handle,
+    thread: Handle,
+    bps: []const Breakpoint,
+    scope: ?*eval_scope.Scope = null,
+
+    /// Null where `text` names no address now.
+    fn address(x: *Exprs, text: []const u8) Allocator.Error!?u64 {
+        const s = x.scope orelse blk: {
+            const s = try x.arena.create(eval_scope.Scope);
+            try s.begin(x.arena, x.c, x.process, x.thread, x.bps);
+            x.scope = s;
+            break :blk s;
+        };
+        const vaddr = try s.address(text) orelse return null;
+        return if (vaddr != 0) vaddr else null;
+    }
+
+    fn end(x: *Exprs) void {
+        if (x.scope) |s| s.end();
+    }
+};
 
 /// The source file of `module`'s debug info `p` that `file_path` names:
 /// as it is, or relative to the debug info's folder or the module's; 0
@@ -142,19 +177,18 @@ fn lineVoffs(arena: Allocator, p: *const rdi.Parsed, module: *const Entity, file
 }
 
 /// `d_ctrl_thread__append_resolved_process_user_bp_traps`: breakpoints
-/// on addresses.
-pub fn appendProcessTraps(arena: Allocator, process: Handle, bps: []const Breakpoint, out: *std.ArrayList(demon.Trap)) Allocator.Error!void {
+/// on addresses, and on expressions whose address is in no module.
+pub fn appendProcessTraps(c: *Ctrl, arena: Allocator, process: *const Entity, thread: Handle, bps: []const Breakpoint, out: *std.ArrayList(demon.Trap)) Allocator.Error!void {
+    var exprs: Exprs = .{ .c = c, .arena = arena, .process = process.handle, .thread = thread, .bps = bps };
+    defer exprs.end();
     for (bps, 0..) |bp, idx| {
-        if (bp.file_path.len != 0 or !isNumber(bp.vaddr_expr)) continue;
-        const vaddr = parseNumber(bp.vaddr_expr) orelse continue;
-        if (vaddr == 0 and !bp.flags.any()) continue;
-        try out.append(arena, .{
-            .process = process,
-            .vaddr = vaddr,
-            .id = userTrapId(idx),
-            .flags = bp.flags.trapFlags(),
-            .size = @intCast(@min(bp.size, std.math.maxInt(u32))),
-        });
+        if (bp.file_path.len != 0 or bp.vaddr_expr.len == 0) continue;
+        const vaddr = parseNumber(bp.vaddr_expr) orelse blk: {
+            const at = try exprs.address(bp.vaddr_expr) orelse continue;
+            if (process.moduleFromVaddr(at) != null) continue;
+            break :blk at;
+        };
+        if (vaddr != 0) try out.append(arena, addressTrap(process.handle, vaddr, idx, bp));
     }
 }
 
@@ -168,10 +202,6 @@ pub fn appendProgramTrap(arena: Allocator, bp: *const Entity, out: *std.ArrayLis
         .flags = bp.bp_flags.trapFlags(),
         .size = @intCast(@min(bp.vaddr_range.len(), std.math.maxInt(u32))),
     });
-}
-
-fn isNumber(s: []const u8) bool {
-    return s.len != 0 and std.ascii.isDigit(s[0]);
 }
 
 fn parseNumber(s: []const u8) ?u64 {

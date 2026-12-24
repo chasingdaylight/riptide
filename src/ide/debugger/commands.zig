@@ -421,7 +421,7 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
 pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
     const e = ev orelse return "Stopped";
     return switch (e.cause) {
-        .user_breakpoint => "Stopped at a breakpoint",
+        .user_breakpoint => if (e.string.len == 0) "Stopped at a breakpoint" else arena.print("Stopped at a breakpoint whose condition could not be evaluated ({s})", .{e.string}),
         .entry_point => "Stopped at the entry point",
         .interrupted_by_exception => switch (e.exception_kind) {
             .memory_read => arena.print("Stopped by an exception: Access violation reading from address 0x{x}", .{e.vaddr_rng.min}),

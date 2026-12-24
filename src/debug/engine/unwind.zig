@@ -73,8 +73,18 @@ pub const Unwind = struct {
     stale: bool = false,
 };
 
-/// `d_unwind_from_thread`.
-pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot) Allocator.Error!Unwind {
+/// The canonical frame address of `thread`'s own frame; 0 where unknown.
+pub fn cfaFromThread(c: *Ctrl, arena: Allocator, thread: Handle) Allocator.Error!u64 {
+    const snap = snapshot(c, arena, thread) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.NoThread => return 0,
+    };
+    const u = try fromThread(c, arena, snap, 1);
+    return if (u.frames.len != 0) u.frames[0].cfa else 0;
+}
+
+/// `d_unwind_from_thread`, after `max_steps` frames if it has more.
+pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) Allocator.Error!Unwind {
     var scratch_state = std.heap.ArenaAllocator.init(c.gpa);
     defer scratch_state.deinit();
     const scratch = scratch_state.allocator();
@@ -89,7 +99,7 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot) Allocator.Error!Un
         out.failed = false;
         var map: uw.MemoryMap = .{};
         defer map.deinit(c.gpa);
-        while (!out.failed) {
+        while (!out.failed and frames.items.len <= max_steps) {
             const start_ip = regs.rip;
             const start_sp = regs.rsp;
             if (start_ip == 0 and frames.items.len > 1) break;

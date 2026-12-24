@@ -69,12 +69,13 @@ pub fn singleStep(c: *Ctrl, arena: Allocator, m: *const Msg) Allocator.Error!voi
             stop = ev;
         }
     }
-    if (stop) |ev| return pushStopped(c, m, ev, cause, 0);
+    if (stop) |ev| return pushStopped(c, m, ev, cause, 0, "");
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id }});
 }
 
-/// The `stopped` event of a run or a step that `ev` ended.
-pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, code: u64) Allocator.Error!void {
+/// The `stopped` event of a run or a step that `ev` ended; `why` a
+/// breakpoint's condition could not be evaluated, if it could not.
+pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, code: u64, why: []const u8) Allocator.Error!void {
     try c.pushEvents(&.{.{
         .kind = .stopped,
         .cause = cause,
@@ -86,5 +87,6 @@ pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, 
         .vaddr_rng = .{ .min = ev.address, .max = ev.address },
         .rip_vaddr = ev.instruction_pointer,
         .u64_code = code,
+        .string = why,
     }});
 }
