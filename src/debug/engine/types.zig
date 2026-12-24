@@ -174,6 +174,8 @@ pub const Msg = struct {
     user_bps: []const Breakpoint = &.{},
     /// A step's trap net, in the target thread's process (`parent`).
     traps: []const Trap = &.{},
+    /// A job object the job of a launched program nests in, for the tests'
+    /// watchdogs; none in the window.
     job: ?*anyopaque = null,
     no_window: bool = false,
     capture_output: bool = false,

@@ -1,6 +1,7 @@
 //! The control thread attached to a program that runs already: stopped with
 //! no thread named, run to a breakpoint, let go; let go too when the engine
-//! ends while it runs; one that cannot be attached to.
+//! ends while it runs; one launched and let go, which outlives the engine
+//! (#612); one that cannot be attached to.
 
 const std = @import("std");
 const engine = @import("../__root__.zig");
@@ -60,6 +61,35 @@ test "engine: its end lets go what it attached to while that runs, and kills wha
         }
     }
     // the harness ends the job's programs only after the engine's end
+    h.ctrl.deinit();
+    const code = w.end();
+    h.deinitRest();
+    try testing.expectEqual(@as(u32, 21), try code);
+}
+
+test "engine: a program launched and let go goes on after the engine's end" {
+    var h: Harness = undefined;
+    try h.init();
+    const w: Waiter = blk: {
+        errdefer h.deinit();
+        _ = try h.push(.{ .kind = .launch, .cmd_line = &.{waiter.exe}, .no_window = true, .job = h.job.handle });
+        const stop = try h.run(&.{.{ .file_path = try h.absolute(waiter.src), .line = try harness.markedLine(waiter.src, "tick_body"), .id = 4 }});
+        try testing.expectEqual(engine.EventCause.user_breakpoint, stop.cause);
+        const p = try processOf(&h);
+        const pid: u32 = pid: {
+            const store = h.ctrl.lockEntities();
+            defer h.ctrl.unlockEntities();
+            const e = store.fromHandle(p) orelse return error.NoProcess;
+            break :pid @intCast(e.os_id);
+        };
+        const w: Waiter = try .open(pid);
+        errdefer w.deinit();
+        const gone = try h.waitStopped(try h.push(.{ .kind = .detach, .entity = p }));
+        try testing.expect(gone.entity.eql(p));
+        break :blk w;
+    };
+    defer w.deinit();
+    // the harness's own job, which it is in too, is closed after its end
     h.ctrl.deinit();
     const code = w.end();
     h.deinitRest();

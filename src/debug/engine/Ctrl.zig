@@ -19,6 +19,7 @@ const step = @import("step.zig");
 const regs = @import("regs.zig");
 const memory = @import("memory.zig");
 const output_pipe = @import("output_pipe.zig");
+const LaunchJobs = @import("LaunchJobs.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -65,6 +66,8 @@ quit: bool = false,
 ending: bool = false,
 /// The processes attached to, gone ones among them; the control thread's.
 attached: std.ArrayList(Handle) = .empty,
+/// The jobs of the processes launched; the control thread's.
+jobs: LaunchJobs = .{},
 /// The control thread has taken messages and not yet finished them.
 busy: bool = false,
 
@@ -163,6 +166,7 @@ fn freeState(c: *Ctrl) void {
     c.pages.deinit();
     c.msgs.deinit(c.gpa);
     c.attached.deinit(c.gpa);
+    c.jobs.deinit(c.gpa);
     c.msg_arena.deinit();
     c.events.deinit(c.gpa);
     c.event_arena.deinit();

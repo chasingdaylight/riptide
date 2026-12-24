@@ -324,8 +324,7 @@ fn newId(self: *Debugger) dbg_engine.MsgId {
 
 /// The launch message of a target: its program and arguments, split at
 /// spaces outside quotes as the reference splits them, in its working
-/// folder, else `folder`; with the console the target asks for, in the
-/// engine's job.
+/// folder, else `folder`; with the console the target asks for.
 fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Allocator.Error!Msg {
     var argv: std.ArrayList([]const u8) = .empty;
     const exe = std.mem.trim(u8, t.executable, " \t");
@@ -346,7 +345,7 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
         .env_inherit = true,
         .no_window = t.console != .new,
         .capture_output = t.console == .output,
-        .job = if (self.engine) |e| e.job else null,
+        .job = if (self.engine) |e| e.launch_job else null,
     };
 }
 
