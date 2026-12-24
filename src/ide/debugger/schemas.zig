@@ -44,6 +44,8 @@ const module = [_]Member{
 const breakpoint = [_]Member{
     .{ .name = "label", .kind = .code_string },
     .{ .name = "condition", .kind = .expr_string },
+    .{ .name = "ignore_hits", .kind = .string },
+    .{ .name = "log_message", .kind = .string },
     .{ .name = "source_location", .kind = .path_pt },
     .{ .name = "address_location", .kind = .expr_string },
     .{ .name = "hit_count", .kind = .u64 },

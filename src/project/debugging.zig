@@ -62,7 +62,12 @@ pub const Breakpoint = struct {
     address: []const u8 = "",
     condition: []const u8 = "",
     enabled: bool = true,
-    /// The stops at it since the launch; not kept in the file.
+    /// RIPTIDE's (#701): the hits it lets go by before it stops.
+    ignore_hits: u32 = 0,
+    /// RIPTIDE's (#701): what a hit writes to the Output view instead of
+    /// stopping, each `{expression}` its value.
+    log_message: []const u8 = "",
+    /// Its hits since the launch; not kept in the file.
     hit_count: u64 = 0,
 };
 
@@ -111,6 +116,8 @@ pub const Debugging = struct {
                     .column = loc.column,
                     .address = try field(a, n, "address_location"),
                     .condition = try field(a, n, "condition"),
+                    .ignore_hits = parse(try field(a, n, "ignore_hits")),
+                    .log_message = try field(a, n, "log_message"),
                     .enabled = settings_text.flag(try field(a, n, "enabled")) orelse true,
                 });
             } else if (std.mem.eql(u8, n.string, "watch_expression")) {
@@ -146,6 +153,8 @@ pub const Debugging = struct {
             }
             try put(arena, n, "address_location", b.address);
             try put(arena, n, "condition", b.condition);
+            if (b.ignore_hits != 0) try put(arena, n, "ignore_hits", try arena.print("{d}", .{b.ignore_hits}));
+            try put(arena, n, "log_message", b.log_message);
             if (!b.enabled) try put(arena, n, "enabled", "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -290,12 +299,19 @@ pub const Debugging = struct {
                     b.anchor = 0;
                     return true;
                 }
+                if (eql(u8, name, "ignore_hits")) {
+                    const t = std.mem.trim(u8, text, " \t");
+                    b.ignore_hits = if (t.len == 0) 0 else std.fmt.parseInt(u32, t, 10) catch return false;
+                    return true;
+                }
                 const slot = if (eql(u8, name, "label"))
                     &b.label
                 else if (eql(u8, name, "address_location"))
                     &b.address
                 else if (eql(u8, name, "condition"))
                     &b.condition
+                else if (eql(u8, name, "log_message"))
+                    &b.log_message
                 else
                     return false;
                 slot.* = try a.dupe(u8, text);

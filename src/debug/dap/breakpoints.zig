@@ -1,14 +1,18 @@
 //! The project's breakpoints as a debug adapter is given them: each file's
 //! by `setBreakpoints` (a file whose last was taken out given none), those
 //! on a function's name by `setFunctionBreakpoints` and those at an address
-//! by `setInstructionBreakpoints`, where the adapter has them. The adapter's IDs of them are kept, so that a
-//! stop names the project's breakpoint it hit.
+//! by `setInstructionBreakpoints`, where the adapter has them. The adapter's
+//! IDs of them are kept, so that a stop names the project's breakpoint it
+//! hit. The protocol has log messages for those in files alone; the hits
+//! ignored are counted as the adapter counts them (`adapters.zig`).
 
 const std = @import("std");
 const dap = @import("rstd").dap;
 const Session = @import("Session.zig");
 
 const Allocator = std.mem.Allocator;
+const Capabilities = dap.types.Capabilities;
+const Names = @import("adapters.zig").Names;
 
 /// A breakpoint of the project, by its number there from 1.
 pub const Breakpoint = struct {
@@ -18,6 +22,8 @@ pub const Breakpoint = struct {
     /// A function's name, or an address, for one not in a file.
     function: []const u8 = "",
     condition: []const u8 = "",
+    ignore_hits: u32 = 0,
+    log_message: []const u8 = "",
     /// 0 for one that is not the project's (Run To Line).
     number: u64,
 };
@@ -76,7 +82,7 @@ pub const Sent = struct {
         _ = self.arena.reset(.retain_capacity);
         const a = self.arena.allocator();
         const copy = try a.alloc(Breakpoint, list.len);
-        for (copy, list) |*d, b| d.* = .{ .file = try a.dupe(u8, b.file), .line = b.line, .function = try a.dupe(u8, b.function), .condition = try a.dupe(u8, b.condition), .number = b.number };
+        for (copy, list) |*d, b| d.* = .{ .file = try a.dupe(u8, b.file), .line = b.line, .function = try a.dupe(u8, b.function), .condition = try a.dupe(u8, b.condition), .ignore_hits = b.ignore_hits, .log_message = try a.dupe(u8, b.log_message), .number = b.number };
         self.list = copy;
     }
 };
@@ -84,7 +90,7 @@ pub const Sent = struct {
 fn same(a: []const Breakpoint, b: []const Breakpoint) bool {
     if (a.len != b.len) return false;
     for (a, b) |x, y| {
-        if (x.line != y.line or x.number != y.number) return false;
+        if (x.line != y.line or x.number != y.number or x.ignore_hits != y.ignore_hits or !std.mem.eql(u8, x.log_message, y.log_message)) return false;
         if (!std.mem.eql(u8, x.file, y.file) or !std.mem.eql(u8, x.function, y.function) or !std.mem.eql(u8, x.condition, y.condition)) return false;
     }
     return true;
@@ -138,9 +144,10 @@ fn giveNamed(s: *Session, list: []const Breakpoint, addresses: bool) Allocator.E
     for (list) |b| {
         if (b.file.len != 0 or b.function.len == 0 or isAddress(b.function) != addresses) continue;
         const condition: ?[]const u8 = if (b.condition.len == 0) null else b.condition;
+        const hits = try hitCondition(s.caps, s.names, pa, b);
         if (addresses) {
-            try ats.append(pa, .{ .instructionReference = b.function, .condition = condition });
-        } else try fns.append(pa, .{ .name = b.function, .condition = condition });
+            try ats.append(pa, .{ .instructionReference = b.function, .condition = condition, .hitCondition = hits });
+        } else try fns.append(pa, .{ .name = b.function, .condition = condition, .hitCondition = hits });
         try numbers.append(pa, b.number);
     }
     if (numbers.items.len == 0 and !sent.*) return;
@@ -157,10 +164,27 @@ fn giveFile(s: *Session, list: []const Breakpoint, file: []const u8, pa: Allocat
     var numbers: std.ArrayList(u64) = .empty;
     for (list) |b| {
         if (!std.mem.eql(u8, b.file, file)) continue;
-        try bps.append(pa, .{ .line = b.line, .condition = if (b.condition.len == 0) null else b.condition });
+        try bps.append(pa, try source(s.caps, s.names, pa, b));
         try numbers.append(pa, b.number);
     }
     try s.ask(.{ .set_breakpoints = numbers.items }, try s.adapter.client.setBreakpoints(s.gpa, file, bps.items));
+}
+
+/// `b`, which is in a file, as an adapter with `caps` takes it: without its
+/// log message or ignored hits where the adapter has none.
+pub fn source(caps: Capabilities, names: Names, pa: Allocator, b: Breakpoint) Allocator.Error!dap.Client.SourceBreakpoint {
+    return .{
+        .line = b.line,
+        .condition = if (b.condition.len == 0) null else b.condition,
+        .hitCondition = try hitCondition(caps, names, pa, b),
+        .logMessage = if (b.log_message.len == 0 or !caps.log_points) null else b.log_message,
+    };
+}
+
+/// The hits `b` ignores as the adapter takes them, if it does.
+fn hitCondition(caps: Capabilities, names: Names, pa: Allocator, b: Breakpoint) Allocator.Error!?[]const u8 {
+    if (b.ignore_hits == 0 or !caps.hit_conditional_breakpoints) return null;
+    return try pa.print("{d}", .{if (names.hits_ignored) b.ignore_hits else b.ignore_hits +| 1});
 }
 
 /// Whether a breakpoint's address is a number, which no function is named.
