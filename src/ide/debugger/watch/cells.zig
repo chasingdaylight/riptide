@@ -202,7 +202,7 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         else if (isMeta(space.kind))
             own_text and space.kind == Evaluator.space_kind.meta_cfg
         else
-            row.eval.irtree.mode == .offset and try eval.viz.type_info.typeKeyIsEditable(c, row.eval.irtree.type_key);
+            row.eval.irtree.mode == .offset and !row.eval.inferred and try eval.viz.type_info.typeKeyIsEditable(c, row.eval.irtree.type_key);
         try cells.append(a, .{ .flags = .{ .can_edit = can_edit }, .eval = row.eval, .pct = 0.65 });
     }
     for (cells.items) |*cell| {

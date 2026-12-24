@@ -41,6 +41,7 @@ const fallback_fonts = @import("fallback_fonts.zig");
 const font_settings_mod = @import("font_settings.zig");
 const fnt = @import("rstd").rgl.font.cache;
 const symbol_settings = @import("symbol_settings.zig");
+const infer_setting = @import("infer_setting.zig");
 pub const renderer_setting = @import("renderer_setting.zig");
 const unusual_setting = @import("unusual_setting.zig");
 const history_mod = @import("history.zig");
@@ -233,6 +234,9 @@ symbols: symbol_settings.Owned,
 renderer: renderer_setting.Renderer = .auto,
 /// Which unusual characters the text tabs that mark them mark (#598).
 unusual_marking: unusual_setting.Marking = .relaxed,
+/// The debugger infers what a function was given where the debug
+/// information does not say (#632).
+infer_parameters: bool = true,
 /// Built from `theme_settings` in one of `theme_arenas`; the other holds
 /// the one before, which the last build used.
 theme: core.Theme = .{},
@@ -267,6 +271,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     errdefer symbols.deinit();
     const renderer: renderer_setting.Renderer = if (user) |text| try renderer_setting.read(gpa, text) else .auto;
     const unusual_marking: unusual_setting.Marking = if (user) |text| try unusual_setting.read(gpa, text) else .relaxed;
+    const infer_parameters = if (user) |text| try infer_setting.read(gpa, text) else true;
     var theme_arenas: [2]std.heap.ArenaAllocator = .{ .init(gpa), .init(gpa) };
     errdefer for (&theme_arenas) |*a| a.deinit();
     const theme = try theme_settings.build(theme_arenas[0].allocator(), null);
@@ -280,6 +285,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .symbols = symbols,
         .renderer = renderer,
         .unusual_marking = unusual_marking,
+        .infer_parameters = infer_parameters,
         .theme = theme,
         .theme_arenas = theme_arenas,
         .fonts = fonts,
@@ -832,7 +838,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(renderer);
     const unusual = try unusual_setting.write(gpa, self.unusual_marking);
     defer gpa.free(unusual);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings, acp_settings, trusted, renderer, unusual });
+    const infer = try infer_setting.write(gpa, self.infer_parameters);
+    defer gpa.free(infer);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings, acp_settings, trusted, renderer, unusual, infer });
 }
 
 /// What the lister and binding buttons read and change.

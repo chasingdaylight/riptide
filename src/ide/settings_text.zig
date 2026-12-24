@@ -34,6 +34,24 @@ pub fn writeChoice(gpa: Allocator, name: []const u8, choice: anytype, default: @
     return gpa.dupe(u8, try setting(arena_state.allocator(), name, @tagName(choice)));
 }
 
+/// The setting `name` of the config text `text`; `default` without one, or
+/// for a value that is neither on nor off.
+pub fn readFlag(gpa: Allocator, text: []const u8, name: []const u8, default: bool) Allocator.Error!bool {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const parsed = try metadesk.parseText(arena, "", text);
+    return flag(try value(arena, parsed.root, name) orelse return default) orelse default;
+}
+
+/// `on` as the setting `name`; no text for `default`.
+pub fn writeFlag(gpa: Allocator, name: []const u8, on: bool, default: bool) Allocator.Error![]u8 {
+    if (on == default) return gpa.dupe(u8, "");
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    return gpa.dupe(u8, try setting(arena_state.allocator(), name, if (on) "1" else "0"));
+}
+
 /// Whether a setting's value `v` is on: `1` or `true`; off: `0` or
 /// `false`; null for anything else.
 pub fn flag(v: []const u8) ?bool {
