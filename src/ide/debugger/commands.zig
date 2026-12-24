@@ -85,8 +85,8 @@ comptime {
 /// The Debug menu's commands, and their letters: the reference's Control
 /// menu, with the breakpoint's, run to line and set next statement after
 /// them.
-pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
-pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'b', 'l', 'n' };
+pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "attach", "detach", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
+pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'a', 'd', 0, 'b', 'l', 'n' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -102,7 +102,7 @@ pub fn status(fr: *Frame, kind: Kind) Status {
     // what a debug adapter is not asked for
     const adapter = dap_link.inUse(fr);
     return .{ .enabled = switch (kind) {
-        .run, .restart => true,
+        .run, .restart => !d.attaching,
         .kill_all => d.active(),
         .halt => d.running,
         .step_into, .step_over => !d.running,
@@ -399,11 +399,15 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
         .started => "Running",
         // the run that ends with the last process: its exit code says it;
         // a run with nothing started: the launch's error says it
-        .stopped => if (d.processes == 0 and (ev.cause == .finished or ev.cause == .@"error"))
+        .stopped => if (ev.msg_id != 0 and ev.msg_id == d.detach_id)
+            null
+        else if (ev.msg_id != 0 and ev.msg_id == d.attach_id)
+            (if (ev.os_id != 0) try arena.print("Attached to process {d}", .{ev.os_id}) else null)
+        else if (d.processes == 0 and (ev.cause == .finished or ev.cause == .@"error"))
             (if (d.launch_error.items.len != 0) d.launch_error.items else null)
         else
             try stopWhy(arena, ev),
-        .end_proc => if (d.dap.detached) "Detached" else try arena.print("The program exited with code {d}", .{ev.u64_code}),
+        .end_proc => if (d.dap.detached or (ev.msg_id != 0 and ev.msg_id == d.detach_id)) "Detached" else try arena.print("The program exited with code {d}", .{ev.u64_code}),
         .@"error" => if (ev.msg_id != 0) ev.string else try arena.print("The debugger: {s}", .{ev.string}),
         else => null,
     };
@@ -440,5 +444,5 @@ pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
 /// debug adapter's answers draw a frame as they come.
 pub fn animating(fr: *const Frame) bool {
     if (fr.debugger.dap.session != null) return false;
-    return fr.debugger.place_pending or !fr.debugger.stack.done;
+    return fr.debugger.place_pending or !fr.debugger.stack.done or (fr.debugger.thread_wait != null and fr.debugger.engine != null);
 }

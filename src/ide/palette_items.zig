@@ -48,7 +48,8 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         for ([_][]const u8{ agents.acp.options.options_tag, agents.acp.options.choices_tag }) |tag| if (std.mem.eql(u8, l.filter_tag, tag)) return agents.acp.options.items(fr, tag, arena);
         if (std.mem.eql(u8, l.filter_tag, agents.acp.attach.files_tag)) return agents.acp.attach.items(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, git_commands.branches_tag)) return git_commands.branchItems(fr, arena);
-        if (std.mem.eql(u8, l.filter_tag, attach_commands.processes_tag)) return attach_commands.items(arena);
+        if (std.mem.eql(u8, l.filter_tag, attach_commands.processes_tag)) return attach_commands.items(fr, arena);
+        if (std.mem.eql(u8, l.filter_tag, attach_commands.debuggees_tag)) return attach_commands.debuggeeItems(fr, arena);
         if (std.mem.startsWith(u8, l.filter_tag, target_commands.tag_prefix)) return target_commands.items(fr, arena, l.filter_tag);
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};
     }

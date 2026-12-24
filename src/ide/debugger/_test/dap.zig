@@ -368,7 +368,7 @@ test "ide debugger: Attach lists the processes that run and attaches the debug a
     try f.step();
     try testing.expectEqualStrings(attach_commands.processes_tag, fr.lister.filter_tag);
     const own = try a.print("{d}", .{std.os.windows.GetCurrentProcessId()});
-    const row = for (try attach_commands.items(a)) |x| {
+    const row = for (try attach_commands.items(fr, a)) |x| {
         if (std.mem.eql(u8, x.string, own)) break x;
     } else return error.TestUnexpectedResult;
     try testing.expectEqualStrings("attach", row.command);

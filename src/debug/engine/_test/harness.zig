@@ -90,6 +90,11 @@ pub const Harness = struct {
     pub fn deinit(h: *Harness) void {
         h.job.terminate(1);
         h.ctrl.deinit();
+        h.deinitRest();
+    }
+
+    /// `deinit`'s rest, where the control thread has ended.
+    pub fn deinitRest(h: *Harness) void {
         h.endWatchdog();
         h.job.close();
         _ = kernel32.CloseHandle(h.stop);
