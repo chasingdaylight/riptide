@@ -1,18 +1,27 @@
 //! The programs the engine's tests debug (`src/debug/engine/_test`):
 //! console programs in C and Zig, compiled for x86_64-windows in Debug
-//! with LLD, so that a PDB lies beside each; the tests start them without
-//! a window in a job.
+//! with LLD, which writes a PDB beside each; those built with DWARF have none
+//! of the program in theirs. The tests start them without a window in a job.
 
 const std = @import("std");
 
 const CompileCommands = @import("compile_commands.zig");
 
-const Program = struct { name: []const u8, src: []const u8 };
+const Program = struct {
+    name: []const u8,
+    src: []const u8,
+    /// The version of DWARF in the image, null for a PDB alone.
+    dwarf: ?enum { v4, v5 } = null,
+};
 
+// cspell:ignore gdwarf
 const programs = [_]Program{
     .{ .name = "debuggee_c", .src = "src/debug/engine/_test/debuggee.c" },
     .{ .name = "debuggee_zig", .src = "src/debug/engine/_test/debuggee.zig" },
     .{ .name = "debuggee_exceptions", .src = "src/debug/engine/_test/exceptions.c" },
+    .{ .name = "debuggee_dwarf4", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v4 },
+    .{ .name = "debuggee_dwarf5", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v5 },
+    .{ .name = "debuggee_zig_dwarf", .src = "src/debug/engine/_test/debuggee.zig", .dwarf = .v4 },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
 
@@ -26,9 +35,16 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
             .target = target,
             .optimize = .debug,
             .link_libc = if (is_zig) null else true,
+            .dwarf_format = if (p.dwarf != null) .@"32" else null,
         });
-        if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" } });
-        commands.addModule(mod);
+        const warn = [_][]const u8{ "-std=c11", "-Wall", "-Wextra", "-Werror" };
+        const flags: []const []const u8 = if (p.dwarf) |v| switch (v) {
+            .v4 => &(warn ++ .{"-gdwarf-4"}),
+            .v5 => &(warn ++ .{"-gdwarf-5"}),
+        } else &warn;
+        if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = flags });
+        // the same source again says nothing more to clangd
+        if (p.dwarf == null) commands.addModule(mod);
         const exe = b.addExecutable(.{ .name = p.name, .root_module = mod, .use_llvm = true, .use_lld = true });
         options.addOptionPath(b.fmt("{s}_exe", .{p.name}), exe.getEmittedBin());
         options.addOptionPath(b.fmt("{s}_src", .{p.name}), b.path(p.src));
