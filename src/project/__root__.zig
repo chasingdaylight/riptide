@@ -18,6 +18,7 @@ pub const steps = @import("steps.zig");
 pub const tests = @import("tests.zig");
 pub const test_results = @import("test_results.zig");
 pub const TestRun = @import("TestRun.zig");
+pub const zig_cc = @import("zig_cc.zig");
 pub const zig_protocol = @import("zig_protocol.zig");
 
 test {
@@ -34,4 +35,5 @@ test {
     _ = @import("_test/test_run.zig");
     _ = @import("_test/git.zig");
     _ = @import("_test/git_hunk.zig");
+    _ = @import("_test/zig_cc.zig");
 }

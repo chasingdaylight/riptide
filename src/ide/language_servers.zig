@@ -12,6 +12,7 @@
 const std = @import("std");
 const lsp = @import("../lsp/__root__.zig");
 const project_mod = @import("../project/__root__.zig");
+const clangd_database = @import("clangd_database.zig");
 const server_log = @import("server_log.zig");
 const server_setup = @import("server_setup.zig");
 const syntax = @import("../syntax/__root__.zig");
@@ -53,15 +54,18 @@ pub const Servers = struct {
     starts: u64 = 0,
     /// Each language's logs as their views show them.
     logs: std.EnumArray(Language, server_log.Log) = .initFill(.{}),
+    /// What clangd is given for a project of `zig cc`'s commands.
+    database: clangd_database.Database,
 
     pub fn init(gpa: Allocator) Servers {
-        return .{ .gpa = gpa };
+        return .{ .gpa = gpa, .database = .init(gpa) };
     }
 
     /// Shuts every server down, waiting for each a little.
     pub fn deinit(self: *Servers) void {
         for (std.enums.values(Language)) |lang| self.stop(lang);
         for (&self.logs.values) |*l| l.deinit();
+        self.database.deinit();
     }
 
     fn stop(self: *Servers, lang: Language) void {
@@ -120,6 +124,8 @@ pub const Servers = struct {
             _ = try server_log.sync(self.gpa, self.logs.getPtr(lang), r.server, r.start);
             self.stop(lang);
         }
+        // Zig is asked again too
+        self.database.reset();
     }
 };
 
@@ -148,7 +154,10 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         const setting = p.settings.server(lang);
         const launch: ?Launch = if (setting.len != 0) .{ .program = setting } else try fr.packages.serverFor(arena, lang);
         const command = if (launch) |l| l.program else "";
-        const key = server_setup.key(lang, p);
+        const wanted = command.len != 0 and (s.running.get(lang) != null or anyOpen(fr, lang));
+        // clangd starts once Zig has said where its headers are
+        const database = if (lang == .c and wanted and p.compile_commands != null) try clangd_database.poll(fr, arena, io, p, root) orelse continue else "";
+        const key = server_setup.key(lang, p, database);
         if (s.running.get(lang)) |r| {
             if (!std.mem.eql(u8, r.command, command) or !std.mem.eql(u8, r.root, root) or !std.mem.eql(u8, r.setup, key)) s.stop(lang);
         }
@@ -159,7 +168,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         if (s.running.get(lang) == null) {
             if (!anyOpen(fr, lang)) continue;
             const arguments = if (launch) |l| l.arguments else &.{};
-            const setup = try server_setup.of(arena, lang, p, root);
+            const setup = try server_setup.of(arena, lang, p, root, database);
             s.start(io, lang, command, try server_setup.programPath(arena, command, root), arguments, setup, key, root, fr.projects.process_options) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 else => {
