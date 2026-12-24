@@ -9,7 +9,6 @@
 //! vscode-cpptools (1.36.0) and `OpenDebugAD7` of MIEngine, which finds its
 //! engine by `initialize`'s `adapterID`.
 
-
 const std = @import("std");
 
 const Allocator = std.mem.Allocator;
