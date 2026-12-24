@@ -63,6 +63,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         .inherit_env = m.env_inherit,
         .debug_subprocesses = m.debug_subprocesses,
         .no_window = m.no_window,
+        .new_console = m.new_console,
         .job = m.job,
         .inner_job = job.handle,
         .stdin = if (stdin) |f| f.handle else null,

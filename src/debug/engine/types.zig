@@ -154,9 +154,10 @@ pub const RunFlags = packed struct(u32) {
     _: u31 = 0,
 };
 
-/// `D_Msg`. `job`, `no_window` and `capture_output` are RIPTIDE's: the job a
-/// launched program goes into, whether it starts without a console window,
-/// and whether its standard output and error come back as `output` events.
+/// `D_Msg`. `job`, `no_window`, `new_console` and `capture_output` are
+/// RIPTIDE's: the job a launched program goes into, whether it starts without
+/// a console window or with one of its own, and whether its standard output
+/// and error come back as `output` events.
 pub const Msg = struct {
     kind: MsgKind = .null,
     run_flags: RunFlags = .{},
@@ -178,6 +179,7 @@ pub const Msg = struct {
     /// watchdogs; none in the window.
     job: ?*anyopaque = null,
     no_window: bool = false,
+    new_console: bool = false,
     capture_output: bool = false,
     /// `stdin_path`: the file a launched program reads as its standard
     /// input, an absolute path; none for its own.
