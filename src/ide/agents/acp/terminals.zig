@@ -103,7 +103,7 @@ fn has(env: []const types.EnvVariable, name: []const u8) bool {
 }
 
 /// Whether the agent of `c` runs commands without being asked about: the
-/// user allowed them in its session, or trusts the project (#588).
+/// user allowed them in its session, or in the trusted project (#588).
 pub fn allowed(fr: *const Frame, c: *const Connection) bool {
     return c.commands_allowed or trust.commandsAllowed(fr, c);
 }

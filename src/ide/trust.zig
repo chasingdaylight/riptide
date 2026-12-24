@@ -1,13 +1,16 @@
 //! The projects the user trusts (#588; emanspeaks, 2026-12-23): in them,
-//! and nowhere else, the user's settings `agents_run_commands` and
-//! `agents_control_debugger` let the coding agents act without RIPTIDE
-//! asking. Trusting a project only makes the two available there: both are
-//! off until the user turns them on (#683; emanspeaks, 2026-12-24).
-//! A project is known by its settings file, whose path
-//! stands in the user's file, `trusted_projects: {
-//! "C:/work/app/default.riptide_project" }`; nothing a project's own file
-//! says trusts it. The list is changed by editing the file, or by the
-//! shield in the status bar (`trust_button.zig`), which asks first, always.
+//! and nowhere else, the user can let the coding agents run commands and
+//! control the debugger without RIPTIDE asking. Trusting a project only
+//! makes the two settings available there: both are off until the user
+//! turns them on (#683), and are the project's own unless the user says
+//! that they hold in every trusted project (#685; both emanspeaks,
+//! 2026-12-24). A project is known by its settings file, whose path stands
+//! in the user's file with what its agents may do:
+//! `trusted_projects: { "C:/work/app/default.riptide_project": {
+//! agents_run_commands: 1 } }`; nothing a project's own file says trusts it
+//! or lets its agents act. The list is changed by editing the file, or by
+//! the shield in the status bar (`trust_button.zig`), which asks first,
+//! always; the settings in User Settings.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -24,8 +27,46 @@ const Io = std.Io;
 const Node = metadesk.Node;
 const core = ui.core;
 
-/// The user's file's setting.
+/// The user's file's list.
 pub const setting = "trusted_projects";
+/// What agents may do, with a project of the list or, beside
+/// `every_setting`, for all of them.
+pub const commands_setting = "agents_run_commands";
+pub const control_setting = "agents_control_debugger";
+/// Whether the two hold in every trusted project.
+pub const every_setting = "agents_every_trusted_project";
+
+/// What agents do without RIPTIDE asking.
+pub const Allow = struct {
+    commands: bool = false,
+    control: bool = false,
+
+    fn any(self: Allow) bool {
+        return self.commands or self.control;
+    }
+
+    /// The two settings under `n`, each `default`'s where it has none.
+    fn read(arena: Allocator, n: *const Node, default: Allow) Allocator.Error!Allow {
+        return .{
+            .commands = try readOne(arena, n, commands_setting) orelse default.commands,
+            .control = try readOne(arena, n, control_setting) orelse default.control,
+        };
+    }
+
+    fn readOne(arena: Allocator, n: *const Node, name: []const u8) Allocator.Error!?bool {
+        return settings_text.flag(try settings_text.value(arena, n, name) orelse return null) orelse false;
+    }
+
+    /// Those that are on as nodes under `n`.
+    fn write(self: Allow, arena: Allocator, n: *Node) Allocator.Error!void {
+        if (self.commands) _ = try Node.new(arena, try Node.new(arena, n, commands_setting), "1");
+        if (self.control) _ = try Node.new(arena, try Node.new(arena, n, control_setting), "1");
+    }
+};
+
+/// A trusted project: its settings file, absolute, with `/`, and its own
+/// settings, which wait while `Trust.every` is on.
+pub const Project = struct { file: []const u8, allow: Allow = .{} };
 
 /// The question waiting for its answer: the project's settings file, and
 /// whether it is to be trusted, or no longer.
@@ -33,8 +74,11 @@ pub const Asked = struct { file: []const u8, add: bool };
 
 pub const Trust = struct {
     gpa: Allocator,
-    /// The settings files of the projects trusted, absolute, with `/`.
-    files: std.ArrayList([]const u8) = .empty,
+    projects: std.ArrayList(Project) = .empty,
+    /// Whether `shared` holds in every trusted project, in place of each
+    /// one's own settings; off by default (#685).
+    every: bool = false,
+    shared: Allow = .{},
     asked: ?Asked = null,
     /// A change the user's file does not have, as it could not be written.
     unsaved: bool = false,
@@ -45,13 +89,13 @@ pub const Trust = struct {
 
     pub fn deinit(self: *Trust) void {
         self.clear();
-        self.files.deinit(self.gpa);
+        self.projects.deinit(self.gpa);
         self.withdraw();
     }
 
     fn clear(self: *Trust) void {
-        for (self.files.items) |f| self.gpa.free(f);
-        self.files.clearRetainingCapacity();
+        for (self.projects.items) |p| self.gpa.free(p.file);
+        self.projects.clearRetainingCapacity();
     }
 
     fn withdraw(self: *Trust) void {
@@ -64,45 +108,70 @@ pub const Trust = struct {
     }
 
     fn indexOf(self: *const Trust, file: []const u8) ?usize {
-        for (self.files.items, 0..) |f, i| if (samePath(f, file)) return i;
+        for (self.projects.items, 0..) |p, i| if (samePath(p.file, file)) return i;
         return null;
     }
 
-    /// Adds the settings file `file`; one not absolute is passed over.
-    pub fn add(self: *Trust, file: []const u8) Allocator.Error!void {
+    /// Adds the project of the settings file `file`, whose agents may do
+    /// `allow`; one not absolute, or there already, is passed over.
+    pub fn add(self: *Trust, file: []const u8, allow: Allow) Allocator.Error!void {
         if (!Io.Dir.path.isAbsolute(file)) return;
         const own = try Io.Dir.path.resolveAlloc(self.gpa, &.{file});
         errdefer self.gpa.free(own);
         std.mem.replaceScalar(u8, own, '\\', '/');
         if (self.has(own)) return self.gpa.free(own);
-        try self.files.append(self.gpa, own);
+        try self.projects.append(self.gpa, .{ .file = own, .allow = allow });
     }
 
+    /// Takes the project out, and its settings with it.
     pub fn remove(self: *Trust, file: []const u8) void {
-        while (self.indexOf(file)) |i| self.gpa.free(self.files.orderedRemove(i));
+        while (self.indexOf(file)) |i| self.gpa.free(self.projects.orderedRemove(i).file);
     }
 
-    /// The list of the user's file's `text`, in place of the one before.
+    /// What the agents of the project of `file` may do; nothing unless it
+    /// is trusted.
+    pub fn allowed(self: *const Trust, file: []const u8) Allow {
+        const i = self.indexOf(file) orelse return .{};
+        return if (self.every) self.shared else self.projects.items[i].allow;
+    }
+
+    /// The list and settings of the user's file's `text`, in place of those
+    /// before. In a file from before the settings were each project's own,
+    /// the two stand by themselves: they are then those of each project
+    /// listed.
     pub fn read(self: *Trust, text: []const u8) Allocator.Error!void {
         var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
         const parsed = try metadesk.parseText(arena, "", text);
+        const every = try Allow.readOne(arena, parsed.root, every_setting) orelse false;
+        const top: Allow = try .read(arena, parsed.root, .{});
         self.clear();
+        self.every = every;
+        self.shared = if (every) top else .{};
+        const default: Allow = if (every) .{} else top;
         const n = parsed.root.childFromString(setting) orelse return;
         var it = n.first;
-        while (it) |c| : (it = c.next) try self.add(try metadesk.escape.raw(arena, c.string));
+        while (it) |c| : (it = c.next) try self.add(try metadesk.escape.raw(arena, c.string), try .read(arena, c, default));
     }
 
-    /// The list as config text, in `gpa`; empty for none.
+    /// The list and settings as config text, in `gpa`; empty for none.
     pub fn write(self: *const Trust, gpa: Allocator) Allocator.Error![]u8 {
-        if (self.files.items.len == 0) return gpa.dupe(u8, "");
         var arena_state: std.heap.ArenaAllocator = .init(gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
-        const n = try Node.new(arena, null, setting);
-        for (self.files.items) |f| _ = try Node.new(arena, n, f);
-        return gpa.dupe(u8, try metadesk.text(arena, n));
+        var parts: std.ArrayList([]const u8) = .empty;
+        if (self.every) {
+            try parts.append(arena, try settings_text.setting(arena, every_setting, "1"));
+            if (self.shared.commands) try parts.append(arena, try settings_text.setting(arena, commands_setting, "1"));
+            if (self.shared.control) try parts.append(arena, try settings_text.setting(arena, control_setting, "1"));
+        }
+        if (self.projects.items.len != 0) {
+            const n = try Node.new(arena, null, setting);
+            for (self.projects.items) |p| try p.allow.write(arena, try Node.new(arena, n, p.file));
+            try parts.append(arena, try metadesk.text(arena, n));
+        }
+        return std.mem.concat(gpa, u8, parts.items);
     }
 };
 
@@ -121,29 +190,34 @@ const PathBuf = [4096]u8;
 
 /// Whether the project open is one the user trusts.
 pub fn trusted(fr: *const Frame) bool {
-    if (fr.trust.files.items.len == 0) return false;
+    if (fr.trust.projects.items.len == 0) return false;
     var buf: PathBuf = undefined;
     return fr.trust.has(currentFile(fr, &buf) orelse return false);
 }
 
+/// What the agents of the project open do without being asked about.
+pub fn allowed(fr: *const Frame) Allow {
+    if (fr.trust.projects.items.len == 0) return .{};
+    var buf: PathBuf = undefined;
+    return fr.trust.allowed(currentFile(fr, &buf) orelse return .{});
+}
+
 /// Whether the agents control the debugger without being asked about.
 pub fn controlAllowed(fr: *const Frame) bool {
-    return fr.mcp.allow_control and trusted(fr);
+    return allowed(fr).control;
 }
 
 /// Whether the agent of `c` runs commands without being asked about: the
 /// project is trusted, and is the one the agent was started in.
 pub fn commandsAllowed(fr: *const Frame, c: *const Connection) bool {
-    if (!fr.acp.profiles.allow_commands) return false;
     const p = if (fr.projects.current) |*p| p else return false;
-    return samePath(p.root, c.cwd) and trusted(fr);
+    return samePath(p.root, c.cwd) and allowed(fr).commands;
 }
 
-/// What the user's settings let the agents of a trusted project do
-/// without asking; null for nothing.
-pub fn allowance(fr: *const Frame) ?[]const u8 {
-    if (fr.acp.profiles.allow_commands) return if (fr.mcp.allow_control) "run commands and control the debugger" else "run commands";
-    return if (fr.mcp.allow_control) "control the debugger" else null;
+/// `allow` in words; null for nothing.
+pub fn words(allow: Allow) ?[]const u8 {
+    if (allow.commands) return if (allow.control) "run commands and control the debugger" else "run commands";
+    return if (allow.control) "control the debugger" else null;
 }
 
 /// Says once that the project's file sets what only the user's may.
@@ -152,6 +226,47 @@ pub fn poll(fr: *Frame) void {
     if (p.settings.agent_settings != .found) return;
     p.settings.agent_settings = .said;
     fr.setStatus("Ignored: the project's file lets agents act without asking, which only your own settings can");
+}
+
+/// A setting that User Settings switches.
+pub const Switch = enum { commands, control, every };
+
+/// How `which` stands: for the project open, or for every trusted one.
+pub fn isOn(fr: *const Frame, which: Switch) bool {
+    const allow = if (fr.trust.every) fr.trust.shared else allowed(fr);
+    return switch (which) {
+        .commands => allow.commands,
+        .control => allow.control,
+        .every => fr.trust.every,
+    };
+}
+
+/// Turns `which` on or off, and changes the user's file at once; false
+/// where it is not turned on, as no trusted project is open. `every` starts
+/// from the settings of the project open, and leaves each its own when it
+/// is turned off.
+pub fn set(fr: *Frame, which: Switch, on: bool, arena: Allocator) Allocator.Error!bool {
+    try reread(fr);
+    const t = &fr.trust;
+    var buf: PathBuf = undefined;
+    const i = if (currentFile(fr, &buf)) |file| t.indexOf(file) else null;
+    if (on and i == null) return false;
+    const own: ?*Allow = if (i) |n| &t.projects.items[n].allow else null;
+    const target = if (t.every) &t.shared else own;
+    switch (which) {
+        .commands => if (target) |a| {
+            a.commands = on;
+        },
+        .control => if (target) |a| {
+            a.control = on;
+        },
+        .every => if (t.every != on) {
+            t.shared = if (on) (own orelse return false).* else .{};
+            t.every = on;
+        },
+    }
+    try store(fr, arena);
+    return true;
 }
 
 /// Asks whether to trust the project open, or no longer to.
@@ -173,9 +288,12 @@ pub fn build(fr: *Frame, s: *core.State, window: core.Bounds) core.Error!void {
     const arena = s.buildArena();
     const title = if (asked.add) "Trust this project?" else "Stop trusting this project?";
     const says = if (!asked.add)
-        "RIPTIDE will ask each time an agent wants to run a command or control the debugger, whatever your settings say."
-    else if (allowance(fr)) |what|
-        try arena.print("Your settings let coding agents {s} without asking in trusted projects, so they will in this one too, at once.", .{what})
+        if (!fr.trust.every and allowed(fr).any())
+            "RIPTIDE will ask each time an agent wants to run a command or control the debugger in it. What you let its agents do is forgotten."
+        else
+            "RIPTIDE will ask each time an agent wants to run a command or control the debugger in it."
+    else if (words(fr.trust.shared)) |what|
+        try arena.print("Your settings let coding agents {s} without asking in every trusted project, so they will in this one too, at once.", .{what})
     else
         "You can then let coding agents run commands and control the debugger in it without asking, in User Settings. Until you do, RIPTIDE still asks.";
     const answer = try popup.ask(fr, s, title, try arena.print("{s}\n{s}", .{ asked.file, says }), window) orelse return;
@@ -186,29 +304,34 @@ pub fn build(fr: *Frame, s: *core.State, window: core.Bounds) core.Error!void {
 /// Changes the list as asked, and the user's file with it at once.
 fn change(fr: *Frame, asked: Asked, arena: Allocator) Allocator.Error!void {
     try reread(fr);
-    if (asked.add) try fr.trust.add(asked.file) else {
+    if (asked.add) try fr.trust.add(asked.file, .{}) else {
         fr.trust.remove(asked.file);
         // what was allowed for a session ends too
         for (fr.acp.tabs.items) |t| if (t.conn) |c| {
             c.commands_allowed = false;
         };
     }
-    fr.trust.unsaved = true;
-    if (fr.io) |io| if (fr.user_path) |path| {
-        if (user_file.save(io, path, try fr.userText(arena))) fr.trust.unsaved = false else |_| {}
-    };
-    fr.setStatus(if (fr.trust.unsaved)
-        "The change holds, but your settings file could not be written"
-    else if (!asked.add)
+    try store(fr, arena);
+    if (fr.trust.unsaved) return;
+    fr.setStatus(if (!asked.add)
         "The project is no longer trusted"
-    else if (allowance(fr)) |what|
+    else if (words(allowed(fr))) |what|
         try arena.print("The project is trusted: agents {s} without asking", .{what})
     else
         "The project is trusted: RIPTIDE still asks, until you turn that off in User Settings");
 }
 
-/// Reads the list again from the user's file, which may have been edited
-/// since; as it is while the file cannot be read.
+/// Writes the user's file, and says so where it cannot.
+fn store(fr: *Frame, arena: Allocator) Allocator.Error!void {
+    fr.trust.unsaved = true;
+    if (fr.io) |io| if (fr.user_path) |path| {
+        if (user_file.save(io, path, try fr.userText(arena))) fr.trust.unsaved = false else |_| {}
+    };
+    if (fr.trust.unsaved) fr.setStatus("The change holds, but your settings file could not be written");
+}
+
+/// Reads the list and settings again from the user's file, which may have
+/// been edited since; as they are while the file cannot be read.
 pub fn reread(fr: *Frame) Allocator.Error!void {
     if (fr.trust.unsaved) return;
     const io = fr.io orelse return;
@@ -218,7 +341,7 @@ pub fn reread(fr: *Frame) Allocator.Error!void {
     try fr.trust.read(text);
 }
 
-/// Reads the list again if `path`, which was saved, is the user's file.
+/// Reads them again if `path`, which was saved, is the user's file.
 pub fn saved(fr: *Frame, path: []const u8) Allocator.Error!void {
     if (samePath(path, fr.user_path orelse return)) try reread(fr);
 }

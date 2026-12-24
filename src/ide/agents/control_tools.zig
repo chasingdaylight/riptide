@@ -2,7 +2,7 @@
 //! breakpoints set and removed, watches added and removed, run, step, halt
 //! and kill, and a value or memory written. Each asks the user in
 //! RIPTIDE's popup first (emanspeaks, 2026-12-23; #455), unless the
-//! user trusts the project (`trust.zig`, #588), and
+//! user turned that off in the trusted project (`trust.zig`, #588), and
 //! each goes through what the window does: the Debug menu's commands,
 //! queued as a key would queue them, the project's breakpoints and
 //! watches, and the value written as a watch row's cell writes it.
