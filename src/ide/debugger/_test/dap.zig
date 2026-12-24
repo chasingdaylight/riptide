@@ -25,7 +25,7 @@ const Io = std.Io;
 const Fixture = frame_test.Fixture;
 
 /// Steps until `cond` holds, for ten seconds at most.
-fn stepUntil(f: *Fixture, comptime cond: fn (*Fixture) bool) !void {
+pub fn stepUntil(f: *Fixture, comptime cond: fn (*Fixture) bool) !void {
     for (0..1000) |_| {
         try f.step();
         if (cond(f)) return;
@@ -34,7 +34,7 @@ fn stepUntil(f: *Fixture, comptime cond: fn (*Fixture) bool) !void {
     return error.TestTimedOut;
 }
 
-fn stopped(f: *Fixture) bool {
+pub fn stopped(f: *Fixture) bool {
     const d = &f.frame.debugger;
     const s = d.stopped orelse return false;
     return s.place != null and !d.place_new and d.stack.done;
@@ -44,13 +44,13 @@ fn begun(f: *Fixture) bool {
     return f.frame.debugger.dap.session != null;
 }
 
-fn ended(f: *Fixture) bool {
+pub fn ended(f: *Fixture) bool {
     return !f.frame.debugger.active() and f.frame.debugger.dap.session == null;
 }
 
 /// The rows of `query`, opened two levels deep, once the row of `name`
 /// says `want`.
-fn rowsWhen(f: *Fixture, a: std.mem.Allocator, view: *eval.viz.View, query: []const u8, name: []const u8, want: []const u8) ![]watch_rows.Row {
+pub fn rowsWhen(f: *Fixture, a: std.mem.Allocator, view: *eval.viz.View, query: []const u8, name: []const u8, want: []const u8) ![]watch_rows.Row {
     const ev = &f.frame.debugger.tables.evaluator;
     defer ev.release();
     for (0..1000) |_| {
@@ -64,9 +64,15 @@ fn rowsWhen(f: *Fixture, a: std.mem.Allocator, view: *eval.viz.View, query: []co
     return error.TestTimedOut;
 }
 
-/// A project in `tmp` whose adapter is the fake one, its target given
-/// `arguments`, with a breakpoint at line 12 of its `main.c`; its folder.
+/// `projectOf` with one target.
 fn project(f: *Fixture, tmp: *testing.TmpDir, a: std.mem.Allocator, arguments: []const u8) ![]const u8 {
+    return projectOf(f, tmp, a, &.{arguments});
+}
+
+/// A project in `tmp` whose adapter is the fake one, a target for each of
+/// `arguments` given it (`prog1.exe`, `prog2.exe`), with a breakpoint at
+/// line 12 of their `main.c`; its folder.
+pub fn projectOf(f: *Fixture, tmp: *testing.TmpDir, a: std.mem.Allocator, arguments: []const []const u8) ![]const u8 {
     const io = testing.io;
     const cwd = try std.process.currentPathAlloc(io, a);
     const root = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
@@ -77,7 +83,9 @@ fn project(f: *Fixture, tmp: *testing.TmpDir, a: std.mem.Allocator, arguments: [
     var lines: std.ArrayList(u8) = .empty;
     for (1..21) |i| try lines.appendSlice(a, try a.print("int line{d};\n", .{i}));
     try tmp.dir.writeFile(io, .{ .sub_path = "main.c", .data = lines.items });
-    const settings = try a.print("debug_adapter: \"{s}\"\ntarget: {{ executable: \"prog.exe\", arguments: \"{s}\", enabled: 1 }}\nbreakpoint: {{ source_location: \"{s}/main.c:12\" }}\n", .{ adapter, arguments, abs });
+    var targets: std.ArrayList(u8) = .empty;
+    for (arguments, 1..) |x, i| try targets.appendSlice(a, try a.print("target: {{ executable: \"prog{d}.exe\", arguments: \"{s}\", enabled: 1 }}\n", .{ i, x }));
+    const settings = try a.print("debug_adapter: \"{s}\"\n{s}breakpoint: {{ source_location: \"{s}/main.c:12\" }}\n", .{ adapter, targets.items, abs });
     try tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = settings });
     f.frame.io = io;
     try f.frame.queue.push("open_project", .{ .string = root });
@@ -145,7 +153,7 @@ test "ide debugger: through a debug adapter, Run stops at a breakpoint, the view
 }
 
 /// Steps until the stop is at line `line`.
-fn atLine(f: *Fixture, line: u32) !void {
+pub fn atLine(f: *Fixture, line: u32) !void {
     for (0..1000) |_| {
         try f.step();
         if (stopped(f)) if (f.frame.debugger.stack.selectedRow()) |r| if (r.place.line == line) return;
@@ -377,7 +385,7 @@ test "ide debugger: Attach lists the processes that run and attaches the debug a
     // the fake adapter touches no process
     try fr.queue.push("attach", .{ .string = own });
     try stepUntil(&f, running);
-    try testing.expect(!attach_commands.status(fr, .attach).enabled and attach_commands.status(fr, .detach).enabled);
+    try testing.expect(attach_commands.status(fr, .attach).enabled and attach_commands.status(fr, .detach).enabled);
     try testing.expectEqualStrings(row.name, fr.debugger.entities[0].name);
     try fr.queue.push("detach", .{});
     try stepUntil(&f, ended);

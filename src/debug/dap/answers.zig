@@ -90,7 +90,13 @@ fn failed(s: *Session, arena: Allocator, p: Session.Purpose, message: []const u8
                 try s.say(stoppedEvent(s));
             }
         },
-        .pause, .set_breakpoints, .set, .goto_targets, .goto => try s.say(.{ .kind = .@"error", .string = message }),
+        .pause => {
+            // it stopped by itself meanwhile
+            if (s.state != .running) return;
+            s.pausing = false;
+            try s.say(.{ .kind = .@"error", .string = message });
+        },
+        .set_breakpoints, .set, .goto_targets, .goto => try s.say(.{ .kind = .@"error", .string = message }),
         .read_memory => |r| try s.memory.answered(r, &.{}),
         .write_memory => try s.say(.{ .kind = .@"error", .string = message }),
         .end => {},
@@ -162,13 +168,13 @@ fn begin(s: *Session) Allocator.Error!void {
 fn sayBegun(s: *Session) Allocator.Error!void {
     if (s.begun) return;
     s.begun = true;
-    try s.say(.{ .kind = .new_proc, .entity = Session.process_handle });
+    try s.say(.{ .kind = .new_proc, .entity = s.processHandle() });
 }
 
 /// The engine's stop event of the session's stop.
 pub fn stoppedEvent(s: *const Session) engine.Event {
     const st = s.stop orelse return .{ .kind = .stopped };
-    var ev: engine.Event = .{ .kind = .stopped, .entity = if (s.thread) |t| Session.threadHandle(t) else .zero, .parent = Session.process_handle };
+    var ev: engine.Event = .{ .kind = .stopped, .entity = if (s.thread) |t| s.threadHandle(t) else .zero, .parent = s.processHandle() };
     ev.cause = switch (st.reason) {
         .breakpoint, .@"function breakpoint", .@"data breakpoint", .@"instruction breakpoint" => .user_breakpoint,
         .entry => .entry_point,
@@ -192,6 +198,8 @@ fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
     if (s.state == .ending or s.state == .ended) return;
     try sayBegun(s);
     s.state = .stopped;
+    s.pausing = false;
+    s.pause_waits = false;
     _ = s.stop_arena.reset(.retain_capacity);
     const a = s.stop_arena.allocator();
     var copy = st;
@@ -231,7 +239,7 @@ fn gotThreads(s: *Session, list: []const dap.types.Thread) Allocator.Error!void 
     }
     if (s.pause_waits and s.state == .running) {
         s.pause_waits = false;
-        if (copy.len != 0) try s.ask(.pause, try s.adapter.client.pause(s.gpa, copy[0].id));
+        if (copy.len != 0) try s.ask(.pause, try s.adapter.client.pause(s.gpa, copy[0].id)) else s.pausing = false;
     }
 }
 
@@ -318,7 +326,7 @@ fn copyModule(s: *Session, m: dap.types.Module) Allocator.Error!dap.types.Module
 fn programEnded(s: *Session) Allocator.Error!void {
     if (s.finished) return;
     s.finished = true;
-    if (s.begun) try s.say(.{ .kind = .end_proc, .entity = Session.process_handle, .u64_code = @bitCast(s.exit_code) });
+    if (s.begun) try s.say(.{ .kind = .end_proc, .entity = s.processHandle(), .u64_code = @bitCast(s.exit_code) });
     try s.say(.{ .kind = .stopped, .cause = .finished });
     s.thread = null;
     s.frames = &.{};

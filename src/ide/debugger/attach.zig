@@ -36,12 +36,11 @@ pub const processes_tag = "unattached_processes";
 /// The lister's tag for the processes debugged.
 pub const debuggees_tag = "attached_processes";
 
-/// Attach to one process at a time, and through a debug adapter to one
-/// program; Detach where a debuggee can be let go.
+/// Attach to one process at a time; Detach where a debuggee can be let go.
 pub fn status(fr: *const Frame, kind: Kind) Status {
     const d = &fr.debugger;
     if (dap_link.inUse(fr)) return .{ .enabled = switch (kind) {
-        .attach => d.dap.session == null,
+        .attach => true,
         .detach => dap_link.canDetach(fr),
     } };
     return .{ .enabled = switch (kind) {
@@ -55,14 +54,14 @@ pub fn status(fr: *const Frame, kind: Kind) Status {
 /// one, and asks where there are several and none is selected.
 pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     if (!status(fr, kind).enabled) return fr.setStatus(switch (kind) {
-        .attach => if (fr.debugger.dap.session != null) "The debug adapter debugs a program already" else if (fr.debugger.attaching) "A process is being attached to" else "The debugger is not there",
+        .attach => if (fr.debugger.attaching) "A process is being attached to" else "The debugger is not there",
         .detach => "Nothing that can be detached is debugged",
     });
     const adapter = dap_link.inUse(fr);
     const pid: ?u32 = std.fmt.parseInt(u32, std.mem.trim(u8, regs.string, " \t"), 10) catch null;
     switch (kind) {
         .detach => {
-            if (adapter) return dap_link.detach(fr);
+            if (adapter) return dap_link.detach(fr, dap_link.toDetach(fr, pid) orelse return ask(fr, debuggees_tag, regs));
             const process = try debuggee(fr, arena, pid) orelse return ask(fr, debuggees_tag, regs);
             try fr.debugger.detach(process);
         },
@@ -119,6 +118,19 @@ fn nameOf(arena: Allocator, pid: u32) Allocator.Error![]const u8 {
 /// The lister's rows of the processes debugged, choosing one letting it go.
 pub fn debuggeeItems(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
     var out: std.ArrayList(Item) = .empty;
+    // an adapter's by the session's number, as it may not say the ID
+    if (dap_link.inUse(fr)) {
+        for (fr.debugger.dap.members.items) |m| if (m.session.canDetach()) {
+            const s = m.session;
+            try out.append(arena, .{
+                .name = std.Io.Dir.path.basename(s.program),
+                .detail = if (s.process_id != 0) try arena.print("{d}", .{s.process_id}) else "",
+                .command = "detach",
+                .string = try arena.print("{d}", .{s.number}),
+            });
+        };
+        return out.items;
+    }
     for (try debugged(fr, arena)) |x| {
         const id = try arena.print("{d}", .{x.os_id});
         try out.append(arena, .{ .name = std.Io.Dir.path.basename(x.name), .detail = id, .command = "detach", .string = id });
@@ -133,14 +145,14 @@ pub fn debuggeeItems(fr: *Frame, arena: Allocator) Allocator.Error![]const Item 
 pub fn items(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
     const adapter = dap_link.inUse(fr);
     const own = std.os.windows.GetCurrentProcessId();
-    const list = try debugged(fr, arena);
+    const list = if (adapter) fr.debugger.entities else try debugged(fr, arena);
     var it: ProcessIter = .init();
     defer it.deinit();
     var out: std.ArrayList(Item) = .empty;
     while (try it.next(arena)) |p| {
         if (p.pid == 0 or (!adapter and p.pid == own)) continue;
         const has = for (list) |x| {
-            if (x.os_id == p.pid) break true;
+            if (x.schema == .process and x.os_id == p.pid) break true;
         } else false;
         if (has) continue;
         const id = try arena.print("{d}", .{p.pid});
