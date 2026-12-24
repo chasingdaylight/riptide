@@ -65,7 +65,7 @@ test "engine: a condition never true lets the program end" {
 
 test "engine: a condition that cannot be evaluated stops and says why" {
     const cases = [_][2][]const u8{
-        .{ "nosuch == 1", "`nosuch` could not be found" },
+        .{ "missing == 1", "`missing` could not be found" },
         .{ "i +", "Missing right-hand-side of `+`" },
         .{ "i = 1", "`=` does not compare, `==` does" },
         .{ "*(int *)8 == 1", "Failed memory read" },
@@ -127,7 +127,7 @@ test "engine: a breakpoint on an address expression" {
     try testing.expectEqual(@as(u64, 6), again.u64_code);
     try testing.expectEqual(entry, again.rip_vaddr);
     // one that names no address resolves nowhere
-    try expectEnd(&h, try h.run(&.{.{ .vaddr_expr = "nosuch + 4", .id = 7 }}));
+    try expectEnd(&h, try h.run(&.{.{ .vaddr_expr = "missing + 4", .id = 7 }}));
 }
 
 test "engine: conditions in Zig, on a register and on thread-local storage" {
