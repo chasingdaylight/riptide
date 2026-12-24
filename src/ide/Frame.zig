@@ -393,6 +393,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     }
     if (self.fonts_changed) try self.openFonts(s);
     if (debugger_commands.animating(self)) s.is_animating = true;
+    if (self.terminals.behind) s.is_animating = true;
     self.redraw_in_us = null;
     // a check that waits for the text to rest
     if (self.analysis.redraw_in_us) |us| self.redrawIn(us);
