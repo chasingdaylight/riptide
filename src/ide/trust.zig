@@ -1,12 +1,13 @@
-//! The projects the user trusts (#588; emanspeaks, 2026-12-23): in them
-//! the coding agents run commands and control the debugger without
-//! RIPTIDE asking. A project is known by its settings file, whose path
+//! The projects the user trusts (#588; emanspeaks, 2026-12-23): in them,
+//! and nowhere else, the user's settings `agents_run_commands` and
+//! `agents_control_debugger` let the coding agents act without RIPTIDE
+//! asking. Trusting a project only makes the two available there: both are
+//! off until the user turns them on (#683; emanspeaks, 2026-12-24).
+//! A project is known by its settings file, whose path
 //! stands in the user's file, `trusted_projects: {
 //! "C:/work/app/default.riptide_project" }`; nothing a project's own file
-//! says trusts it. `agents_run_commands` and `agents_control_debugger` of
-//! the user's file, on unless they say 0, are what a trusted project
-//! allows. The list is changed by editing the file, or by the shield in
-//! the status bar (`trust_button.zig`), which asks first, always.
+//! says trusts it. The list is changed by editing the file, or by the
+//! shield in the status bar (`trust_button.zig`), which asks first, always.
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -172,11 +173,11 @@ pub fn build(fr: *Frame, s: *core.State, window: core.Bounds) core.Error!void {
     const arena = s.buildArena();
     const title = if (asked.add) "Trust this project?" else "Stop trusting this project?";
     const says = if (!asked.add)
-        "RIPTIDE will ask again each time an agent wants to run a command or control the debugger."
+        "RIPTIDE will ask each time an agent wants to run a command or control the debugger, whatever your settings say."
     else if (allowance(fr)) |what|
-        try arena.print("Coding agents will {s} in it without asking you, now and whenever it is open, until you click the shield again.", .{what})
+        try arena.print("Your settings let coding agents {s} without asking in trusted projects, so they will in this one too, at once.", .{what})
     else
-        "Your settings let agents do nothing unasked in a trusted project, so RIPTIDE still asks.";
+        "You can then let coding agents run commands and control the debugger in it without asking, in User Settings. Until you do, RIPTIDE still asks.";
     const answer = try popup.ask(fr, s, title, try arena.print("{s}\n{s}", .{ asked.file, says }), window) orelse return;
     defer fr.trust.withdraw();
     if (answer == .yes) try change(fr, asked, arena);
@@ -198,7 +199,12 @@ fn change(fr: *Frame, asked: Asked, arena: Allocator) Allocator.Error!void {
     };
     fr.setStatus(if (fr.trust.unsaved)
         "The change holds, but your settings file could not be written"
-    else if (asked.add) "The project is trusted" else "The project is no longer trusted");
+    else if (!asked.add)
+        "The project is no longer trusted"
+    else if (allowance(fr)) |what|
+        try arena.print("The project is trusted: agents {s} without asking", .{what})
+    else
+        "The project is trusted: RIPTIDE still asks, until you turn that off in User Settings");
 }
 
 /// Reads the list again from the user's file, which may have been edited
