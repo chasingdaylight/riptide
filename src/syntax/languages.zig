@@ -31,6 +31,14 @@ pub const Language = enum {
         return fromPath(std.fmt.bufPrint(&buf, "x.{s}", .{name}) catch return null);
     }
 
+    /// Whether its text is prose, but for the code in it.
+    pub fn isProse(self: Language) bool {
+        return switch (self) {
+            .c, .zig => false,
+            .markdown, .markdown_inline => true,
+        };
+    }
+
     pub fn grammar(self: Language) ?*const ts.TSLanguage {
         return switch (self) {
             .c => ts.tree_sitter_c(),

@@ -2,7 +2,9 @@
 //! colors of tree-sitter's capture names, as the RAD Debugger colors its
 //! tokens (`RD_CodeColorSlot`), and the indentation of the grammar's
 //! indents query. A part in another language (a Markdown fence's code) is
-//! colored over what is around it, by its own tree (`syntax.Layers`).
+//! colored over what is around it, by its own tree (`syntax.Layers`). The
+//! same captures say which parts are comments, strings and prose, where
+//! fewer characters are marked as unusual (#598).
 
 const std = @import("std");
 const text = @import("rstd").text;
@@ -95,22 +97,71 @@ fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range)
 /// Parts within parts further in than this keep the colors around them.
 const max_depth = 3;
 
-const Painter = struct { arena: Allocator, queries: *syntax.Queries, layers: *syntax.Layers };
+const Painter = struct {
+    arena: Allocator,
+    queries: *syntax.Queries,
+    layers: *syntax.Layers,
+    /// Every capture in its color, or comments, strings and prose in one.
+    what: enum { colors, prose } = .colors,
+
+    /// The color of what no capture is of, in `language`.
+    fn ground(self: Painter, language: syntax.Language) ?CodeColor {
+        return if (self.what == .prose and language.isProse()) .comment else null;
+    }
+
+    /// The color a capture paints with; null for one that paints nothing.
+    fn colorOfCapture(self: Painter, name: []const u8, c: syntax.Syntax.Capture) ?CodeColor {
+        return switch (self.what) {
+            .colors => colorOf(name),
+            .prose => if (isProse(name, c)) .comment else null,
+        };
+    }
+};
 
 /// The colors of `range` of `buf`, whose tree `s` has.
 fn painted(p: Painter, s: *const syntax.Syntax, buf: *const text.Buffer, range: Range) Allocator.Error![]const Span {
     const tree = s.tree orelse return &.{};
     const paint = try p.arena.alloc(?CodeColor, @intCast(range.len()));
-    @memset(paint, null);
+    @memset(paint, p.ground(s.language));
     try paintTree(p, s.language, tree, buf, range, paint, 0);
     return editor.fromPaint(p.arena, range.min, paint);
+}
+
+/// The comments, strings and prose of `d`, a Markdown text but its code
+/// being prose; null for a language it does not know, all of it prose.
+pub fn prose(d: *Document) ?editor.unusual.Prose {
+    if (d.syntax == null) return null;
+    return .{ .ctx = d, .ranges = proseRanges };
+}
+
+/// All of `range` until there is a tree.
+fn proseRanges(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range) Allocator.Error![]const Range {
+    const d = docOf(ctx);
+    const s = if (d.syntax) |*s| s else return arena.dupe(Range, &.{range});
+    if (!try updated(s, &d.buf) or s.tree == null) return arena.dupe(Range, &.{range});
+    d.layers.begin();
+    const found = try painted(.{ .arena = arena, .queries = d.queries, .layers = &d.layers, .what = .prose }, s, &d.buf, range);
+    const out = try arena.alloc(Range, found.len);
+    for (out, found) |*o, f| o.* = f.range;
+    return out;
+}
+
+/// Whether the capture `c`, named `name`, is of a comment or a string: a
+/// character's literal is one, which C's query has as a number, and the
+/// string of Zig's `@"name"` is not.
+fn isProse(name: []const u8, c: syntax.Syntax.Capture) bool {
+    if (c.isIn("identifier", 2)) return false;
+    if (std.mem.eql(u8, c.nodeType(), "char_literal")) return true;
+    const kind = name[0 .. std.mem.findScalar(u8, name, '.') orelse name.len];
+    for ([_][]const u8{ "comment", "string", "character" }) |k| if (std.mem.eql(u8, kind, k)) return true;
+    return false;
 }
 
 /// Paints `paint`, a color for each byte of `range` of `buf`, by `tree`'s
 /// captures, then by those of the parts in other languages, whose holes
 /// keep the color they had.
 fn paintTree(p: Painter, language: syntax.Language, tree: *const syntax.Syntax.Tree, buf: *const text.Buffer, range: Range, paint: []?CodeColor, depth: u8) Allocator.Error!void {
-    if (try p.queries.get(language, .highlights)) |q| paintCaptures(language, q, try syntax.Syntax.capturesIn(tree, p.arena, buf, q, range), range, paint);
+    if (try p.queries.get(language, .highlights)) |q| paintCaptures(p, language, q, try syntax.Syntax.capturesIn(tree, p.arena, buf, q, range), range, paint);
     if (depth == max_depth) return;
     const q = (try p.queries.get(language, .injections)) orelse return;
     for (try syntax.Layers.find(p.arena, tree, buf, q, range)) |part| {
@@ -119,6 +170,7 @@ fn paintTree(p: Painter, language: syntax.Language, tree: *const syntax.Syntax.T
         if (at.max <= at.min) continue;
         const under = paint[@intCast(at.min - range.min)..@intCast(at.max - range.min)];
         const over = try p.arena.dupe(?CodeColor, under);
+        if (p.what == .prose) @memset(over, p.ground(part.language));
         try paintTree(p, part.language, layer.tree, &layer.buf, .{ .min = at.min - part.range.min, .max = at.max - part.range.min }, over, depth + 1);
         var from = at.min;
         for (part.holes) |h| {
@@ -132,7 +184,7 @@ fn paintTree(p: Painter, language: syntax.Language, tree: *const syntax.Syntax.T
 
 /// Paints `caps`, the captures of `q` in `range`; `@none` takes the color
 /// of what it is in away.
-fn paintCaptures(language: syntax.Language, q: *const syntax.Query, caps: []const syntax.Syntax.Capture, range: Range, paint: []?CodeColor) void {
+fn paintCaptures(p: Painter, language: syntax.Language, q: *const syntax.Query, caps: []const syntax.Syntax.Capture, range: Range, paint: []?CodeColor) void {
     const first_wins = language == .c;
     var last: Range = .{ .min = 1, .max = 0 };
     var last_painted = false;
@@ -142,8 +194,8 @@ fn paintCaptures(language: syntax.Language, q: *const syntax.Query, caps: []cons
         last = c.range;
         if (first_wins and same and last_painted) continue;
         const name = q.captureName(c.id);
-        const color = colorOf(name);
-        if (color == null and !std.mem.eql(u8, name, "none")) continue;
+        const color = p.colorOfCapture(name, c);
+        if (color == null and (p.what == .prose or !std.mem.eql(u8, name, "none"))) continue;
         const lo: usize = @intCast(@max(c.range.min, range.min) - range.min);
         const hi: usize = @intCast(@min(c.range.max, range.max) -| range.min);
         if (hi > lo) @memset(paint[lo..hi], color);

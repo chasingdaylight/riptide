@@ -23,7 +23,7 @@ pub const Fixture = struct {
     st: editor.State = .{},
     code: font.Tag = undefined,
     folder: ?editor.Folder = null,
-    unusual: bool = false,
+    unusual: ?editor.unusual.Marking = null,
     saved: ?*const text.Snapshot = null,
     wrap: bool = false,
     debug_marks: ?[]const editor.debug_margins.Mark = null,
@@ -32,7 +32,7 @@ pub const Fixture = struct {
     pub fn init(self: *Fixture, rows: usize) !void {
         self.st = .{};
         self.folder = null;
-        self.unusual = false;
+        self.unusual = null;
         self.saved = null;
         self.wrap = false;
         self.debug_marks = null;
@@ -142,7 +142,7 @@ test "editor: unusual characters put a dot beside their line's number" {
     _ = try fx.frame(false);
     _ = try fx.frame(false);
     const plain = fx.lineBoxes();
-    fx.unusual = true;
+    fx.unusual = .all;
     _ = try fx.frame(false);
     try testing.expectEqual(plain + 1, fx.lineBoxes());
     // the tint is drawn under the text, on that line only
@@ -151,6 +151,20 @@ test "editor: unusual characters put a dot beside their line's number" {
     var it: ?*core.Box = root;
     while (it) |b| : (it = b.recDfPre(root).next) under += @intFromBool(b.custom_underdraw != null);
     try testing.expectEqual(@as(usize, 1), under);
+}
+
+test "editor: which unusual characters are marked, by where they are" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // an accented letter, a zero-width space and a Cyrillic a, in code and in a string
+    const line = "\u{e9}\u{200b}p\u{430} \"\u{e9}\u{200b}p\u{430}\"";
+    const string: text.Range = .{ .min = 109, .max = 119 };
+    for ([_]editor.unusual.Marking{ .all, .relaxed, .misleading }, [_][]const usize{ &.{ 0, 2, 6, 10, 12, 16 }, &.{ 0, 2, 6, 12 }, &.{ 2, 6, 12, 16 } }) |marking, want| {
+        const got = try editor.unusual.marks(a, marking, line, 100, &.{ .{ .min = 90, .max = 95 }, string });
+        try testing.expectEqual(want.len, got.len);
+        for (want, got) |w, g| try testing.expectEqual(w, g.min);
+    }
 }
 
 test "editor: a line changed since the text was saved has a bar beside its number" {
