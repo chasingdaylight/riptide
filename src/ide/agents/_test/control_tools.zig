@@ -97,6 +97,7 @@ test "ide agent control tools: a trusted project, none asked: breakpoints, watch
     try openProject(&f, &tmp, a, "target: { executable: \"a.exe\" }\n");
     const p = if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult;
     try f.frame.trust.add(try p.settingsPath(a));
+    f.frame.mcp.allow_control = true;
     try testing.expect(trust.controlAllowed(&f.frame));
     const d = &p.settings.debugging;
 
@@ -147,7 +148,7 @@ test "ide agent control tools: a trusted project, none asked: breakpoints, watch
     try testing.expectError(error.ToolFailed, calls.call(&f, a, "write_value", "{\"expression\":\"n\",\"value\":\"3\"}"));
 }
 
-test "ide agent control tools: the user's setting has them asked in a trusted project too, and is kept" {
+test "ide agent control tools: they are asked in a trusted project too until the user's setting is on, which is kept" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -157,16 +158,19 @@ test "ide agent control tools: the user's setting has them asked in a trusted pr
     defer f.deinit();
     try openProject(&f, &tmp, arena.allocator(), "");
     const p = if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult;
+    // off by default, and nothing is written for it
+    try testing.expect(!f.frame.mcp.allow_control);
+    const default = try f.frame.userText(arena.allocator());
+    try testing.expect(std.mem.find(u8, default, "agents_control_debugger") == null);
     // on alone, it allows nothing
     try f.frame.mcp.readUser("agents_control_debugger: 1\n");
     try testing.expect(!trust.controlAllowed(&f.frame));
     try f.frame.trust.add(try p.settingsPath(arena.allocator()));
     try testing.expect(trust.controlAllowed(&f.frame));
+    const text = try f.frame.userText(arena.allocator());
+    try testing.expect(std.mem.find(u8, text, "agents_control_debugger: 1") != null);
     try f.frame.mcp.readUser("agents_control_debugger: false\n");
     try testing.expect(!trust.controlAllowed(&f.frame));
-    const text = try f.frame.userText(testing.allocator);
-    defer testing.allocator.free(text);
-    try testing.expect(std.mem.find(u8, text, "agents_control_debugger: 0") != null);
 }
 
 test "ide agent control tools: bytes in hexadecimal" {

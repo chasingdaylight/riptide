@@ -64,7 +64,7 @@ fn tip(s: *core.State, box: *core.Box, fr: *const Frame, ignored: bool, crossed:
         if (crossed)
             try arena.print("This project is trusted: agents {s} without asking.", .{trust.allowance(fr) orelse ""})
         else if (trust.trusted(fr))
-            "This project is trusted, but your settings have RIPTIDE ask all the same."
+            "This project is trusted. RIPTIDE still asks before an agent acts, until you turn that off in User Settings."
         else
             "RIPTIDE asks before an agent runs a command or controls the debugger.",
         if (trust.trusted(fr)) "Click to stop trusting it." else "Click to trust this project.",
