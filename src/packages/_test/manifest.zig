@@ -74,6 +74,24 @@ test "a font's manifest, its one download for any machine" {
     for ([_][]const u8{ "x86_64-windows", "aarch64-macos" }) |p| try testing.expect(m.download(p) != null);
 }
 
+test "a terminal profile's manifest" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const text = @embedFile("manifests/shell.riptide_package");
+    const m = try readOk(a, text);
+    const t = m.terminal_profile orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("PowerShell", t.name);
+    try testing.expectEqualStrings("pwsh.exe", t.command);
+    try testing.expectEqual(1, t.arguments.len);
+    try testing.expectEqualStrings("-NoLogo", t.arguments[0]);
+    try testing.expectEqualStrings("terminal profile", m.kindName());
+    const outside = try std.mem.replaceOwned(u8, a, text, "command: \"pwsh.exe\"", "command: \"../pwsh.exe\"");
+    try testing.expect(std.mem.find(u8, try readBad(a, outside), "not a path inside") != null);
+    const nameless = try std.mem.replaceOwned(u8, a, text, "name: \"PowerShell\"", "");
+    try testing.expectEqualStrings("terminal_profile has no name", try readBad(a, nameless));
+}
+
 /// The language server's manifest with `from` replaced by `to`.
 fn changed(arena: std.mem.Allocator, from: []const u8, to: []const u8) ![]const u8 {
     const text = @embedFile("manifests/zls.riptide_package");

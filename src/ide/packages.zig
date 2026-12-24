@@ -2,14 +2,17 @@
 //! cached in RIPTIDE's local folder and the packages installed there, read
 //! again after each job; one job at a time (`packages.Job`) to fetch the
 //! index, install, update or remove; the user's `package_index` setting;
-//! and the server for a language no project names one for: an installed
-//! package's, else the one the release archive carries (#402).
+//! the terminal profiles of the installed packages (#692); and the server
+//! for a language no project names one for: an installed package's, else the
+//! one the release archive carries (#402).
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
 const packages = @import("../packages/__root__.zig");
 const project_mod = @import("../project/__root__.zig");
+const quoteArg = @import("agents/launch.zig").quoteArg;
 const settings_text = @import("settings_text.zig");
+const Profiles = @import("terminal/Profiles.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -169,6 +172,21 @@ pub const Packages = struct {
         return out.items;
     }
 
+    /// The installed packages' terminal profiles, in `arena`.
+    fn profiles(self: *const Packages, arena: Allocator) Allocator.Error![]const Profiles.Profile {
+        const local = self.local orelse return &.{};
+        const root = try Io.Dir.path.join(arena, &.{ local, "packages" });
+        var out: std.ArrayList(Profiles.Profile) = .empty;
+        for (self.installed) |*p| {
+            const t = p.manifest.terminal_profile orelse continue;
+            var command: std.ArrayList(u8) = .empty;
+            try command.appendSlice(arena, try quoteArg(arena, try Store.filePath(arena, root, p, t.command)));
+            for (t.arguments) |a| try command.print(arena, " {s}", .{try quoteArg(arena, a)});
+            try out.append(arena, .{ .name = t.name, .command = command.items });
+        }
+        return out.items;
+    }
+
     /// A package of the index that serves `lang` on this machine, if any.
     pub fn offerFor(self: *const Packages, lang: Language) ?*const Manifest {
         for (self.index.entries) |*e| {
@@ -208,7 +226,10 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     }
     if (pk.stale) {
         pk.stale = false;
+        // the profiles are in the arena that is read into again
+        fr.terminals.profiles.packaged = &.{};
         try reread(pk, io);
+        fr.terminals.profiles.packaged = try pk.profiles(pk.arena.allocator());
         // a font package may have come or gone
         fr.fonts_changed = true;
     }
@@ -271,16 +292,31 @@ pub fn run(fr: *Frame, kind: Kind, name: []const u8, arena: Allocator) Allocator
         .install_package, .update_package => {
             const m = pk.newest(name) orelse return fr.setStatus("The package index has no such package for this machine");
             if (pk.installedOf(name)) |p| if (p.manifest.version.order(m.version) != .lt) return fr.setStatus("The newest version is installed");
+            if (try inUse(fr, name, arena)) return fr.setStatus(in_use);
             // a server of the package holds its program open
             try fr.servers.restart();
             try start(fr, .{ .install = pk.index.textOf(m) }, try arena.print("Installing {s} {s}", .{ m.title, m.version_text }));
         },
         .remove_package => {
             const p = pk.installedOf(name) orelse return fr.setStatus("The package is not installed");
+            if (try inUse(fr, name, arena)) return fr.setStatus(in_use);
             try fr.servers.restart();
             try start(fr, .{ .remove = name }, try arena.print("Removing {s}", .{p.manifest.title}));
         },
     }
+}
+
+const in_use = "A terminal runs the package's program; close its tab first";
+
+/// Whether a terminal runs a program of the installed package `name`, whose
+/// files cannot be taken away meanwhile.
+fn inUse(fr: *Frame, name: []const u8, arena: Allocator) Allocator.Error!bool {
+    const local = fr.packages.local orelse return false;
+    const folder = try std.mem.concat(arena, u8, &.{ try Io.Dir.path.join(arena, &.{ local, "packages", name }), Io.Dir.path.sep_str });
+    for (fr.terminals.list.items) |s| {
+        if (s.running() and std.ascii.findIgnoreCase(s.command, folder) != null) return true;
+    }
+    return false;
 }
 
 /// How far the job's download is, from 0 to 1; null when not known.

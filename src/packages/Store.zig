@@ -2,7 +2,9 @@
 //! holding `NAME/VERSION/` for each, with what its download gave and the
 //! manifest it was installed from (`package.riptide_package`), so that what
 //! is installed is read without the index. A package is installed whole or
-//! not at all: unpacked into `NAME/VERSION.partial`, then renamed.
+//! not at all: unpacked into `NAME/VERSION.partial`, then renamed; and
+//! removed so too: renamed `NAME/VERSION.removed`, which Windows refuses
+//! while a program of it runs, then deleted.
 
 const std = @import("std");
 const Manifest = @import("Manifest.zig");
@@ -15,6 +17,7 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 /// The manifest's file in an installed package's folder.
 pub const manifest_name = "package.riptide_package";
 const partial_ending = ".partial";
+const removed_ending = ".removed";
 
 pub const Installed = struct {
     /// `NAME/VERSION`, from the store's folder.
@@ -25,7 +28,8 @@ pub const Installed = struct {
 pub const ListError = Allocator.Error || Io.Dir.Iterator.Error || Io.Dir.OpenError;
 
 /// What `root` holds, by name; a folder whose manifest cannot be read, or
-/// is not named for it, is passed over, as is an install not finished.
+/// is not named for it, is passed over, as is an install or a removal not
+/// finished.
 pub fn list(arena: Allocator, io: Io, root: Io.Dir) ListError![]const Installed {
     var out: std.ArrayList(Installed) = .empty;
     var it = root.iterate();
@@ -35,7 +39,7 @@ pub fn list(arena: Allocator, io: Io, root: Io.Dir) ListError![]const Installed 
         defer sub.close(io);
         var versions = sub.iterate();
         while (try versions.next(io)) |v| {
-            if (v.kind != .directory or std.mem.endsWith(u8, v.name, partial_ending)) continue;
+            if (v.kind != .directory or std.mem.endsWith(u8, v.name, partial_ending) or std.mem.endsWith(u8, v.name, removed_ending)) continue;
             const path = try std.mem.join(arena, "/", &.{ e.name, v.name });
             const manifest_path = try std.mem.join(arena, "/", &.{ v.name, manifest_name });
             const text = sub.readFileAlloc(io, manifest_path, arena, .limited(Index.max_manifest_bytes)) catch |err| switch (err) {
@@ -104,11 +108,13 @@ pub const InstallError = CheckError || error{
     /// What the manifest names is not in what was unpacked.
     Missing,
     CannotWrite,
+    /// The version installed cannot be taken away, as while a program of it runs.
+    InUse,
 };
 
 /// Installs the package of `m` (whose text is `manifest_text`) for
-/// `platform` from its download, `file` of `dir`, checked first; any other
-/// version of it is removed after. Nothing is left of a failed install.
+/// `platform` from its download, `file` of `dir`, checked first, in the
+/// place of any version of it installed. Nothing is left of a failed install.
 pub fn install(arena: Allocator, io: Io, root: Io.Dir, m: *const Manifest, manifest_text: []const u8, platform: []const u8, dir: Io.Dir, file: []const u8) (Allocator.Error || InstallError)!void {
     const d = m.download(platform) orelse return error.NoDownload;
     try checkFile(io, dir, file, d);
@@ -123,9 +129,9 @@ pub fn install(arena: Allocator, io: Io, root: Io.Dir, m: *const Manifest, manif
         if (try missing(arena, io, dest, m)) return error.Missing;
         dest.writeFile(io, .{ .sub_path = manifest_name, .data = manifest_text }) catch return error.CannotWrite;
     }
-    root.deleteTree(io, final) catch return error.CannotWrite;
+    try setAside(arena, io, root, m.name);
     root.rename(partial, root, final, io) catch return error.CannotWrite;
-    try removeOthers(arena, io, root, m.name, m.version_text);
+    try clean(arena, io, root, m.name);
 }
 
 fn unpack(io: Io, d: Manifest.Download, dir: Io.Dir, file: []const u8, dest: Io.Dir) InstallError!void {
@@ -150,13 +156,14 @@ fn urlPath(url: []const u8) []const u8 {
     return url[0..end];
 }
 
-/// Whether what `m` names (its server's program, its theme's or font's file) is
-/// missing from `dir`.
+/// Whether what `m` names (its server's or profile's program, its theme's or
+/// font's file) is missing from `dir`.
 fn missing(arena: Allocator, io: Io, dir: Io.Dir, m: *const Manifest) Allocator.Error!bool {
     var names: std.ArrayList([]const u8) = .empty;
     if (m.language_server) |ls| try names.append(arena, ls.command);
     if (m.theme) |t| try names.append(arena, t.file);
     if (m.font) |f| try names.append(arena, f.file);
+    if (m.terminal_profile) |t| try names.append(arena, t.command);
     for (names.items) |n| {
         const st = dir.statFile(io, n, .{}) catch return true;
         if (st.kind != .file) return true;
@@ -164,20 +171,44 @@ fn missing(arena: Allocator, io: Io, dir: Io.Dir, m: *const Manifest) Allocator.
     return false;
 }
 
-/// Removes the versions of `name` other than `keep`.
-fn removeOthers(arena: Allocator, io: Io, root: Io.Dir, name: []const u8, keep: []const u8) (Allocator.Error || InstallError)!void {
-    var sub = root.openDir(io, name, .{ .iterate = true }) catch return error.CannotWrite;
-    defer sub.close(io);
-    var gone: std.ArrayList([]const u8) = .empty;
+/// The names in `sub`, a package's folder, that end with `ending` where `with`
+/// is true, those that do not where it is false.
+fn folders(arena: Allocator, io: Io, sub: Io.Dir, ending: []const u8, with: bool) (Allocator.Error || InstallError)![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
     var it = sub.iterate();
     while (it.next(io) catch return error.CannotWrite) |e| {
-        if (!std.mem.eql(u8, e.name, keep)) try gone.append(arena, try arena.dupe(u8, e.name));
+        if (std.mem.endsWith(u8, e.name, ending) == with) try out.append(arena, try arena.dupe(u8, e.name));
     }
-    for (gone.items) |g| sub.deleteTree(io, g) catch return error.CannotWrite;
+    return out.items;
 }
 
-/// Removes the package `name`, every version of it.
-pub fn remove(io: Io, root: Io.Dir, name: []const u8) error{CannotWrite}!void {
+/// Renames the versions of `name` installed, which `clean` then deletes: all
+/// of them, or none where one cannot be.
+fn setAside(arena: Allocator, io: Io, root: Io.Dir, name: []const u8) (Allocator.Error || InstallError)!void {
+    try clean(arena, io, root, name);
+    var sub = root.openDir(io, name, .{ .iterate = true }) catch return error.CannotWrite;
+    defer sub.close(io);
+    var done: std.ArrayList([2][]const u8) = .empty;
+    errdefer for (done.items) |d| sub.rename(d[1], sub, d[0], io) catch {};
+    for (try folders(arena, io, sub, partial_ending, false)) |v| {
+        const aside = try std.mem.concat(arena, u8, &.{ v, removed_ending });
+        try done.ensureUnusedCapacity(arena, 1);
+        sub.rename(v, sub, aside, io) catch return error.InUse;
+        done.appendAssumeCapacity(.{ v, aside });
+    }
+}
+
+/// Deletes what `setAside` renamed.
+fn clean(arena: Allocator, io: Io, root: Io.Dir, name: []const u8) (Allocator.Error || InstallError)!void {
+    var sub = root.openDir(io, name, .{ .iterate = true }) catch return error.CannotWrite;
+    defer sub.close(io);
+    for (try folders(arena, io, sub, removed_ending, true)) |v| sub.deleteTree(io, v) catch return error.CannotWrite;
+}
+
+/// Removes the package `name`, every version of it, or nothing of it where a
+/// program of it runs.
+pub fn remove(arena: Allocator, io: Io, root: Io.Dir, name: []const u8) (Allocator.Error || InstallError)!void {
+    try setAside(arena, io, root, name);
     root.deleteTree(io, name) catch return error.CannotWrite;
 }
 

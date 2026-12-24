@@ -1,7 +1,7 @@
 //! A package's manifest: one package at one version, as config text
 //! (`packages/NAME/VERSION.riptide_package` in the index): where its file
 //! is for each platform, its SHA-256 and size, and what it gives, a
-//! language server, a theme or a font (`docs/design.md`, "Packages").
+//! language server, a theme, a font or a terminal profile (`docs/design.md`, "Packages").
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -49,6 +49,14 @@ pub const Font = struct {
     file: []const u8,
 };
 
+/// A profile of the Terminal view (#692).
+pub const TerminalProfile = struct {
+    name: []const u8,
+    /// The program, a path in the package's folder.
+    command: []const u8,
+    arguments: []const []const u8 = &.{},
+};
+
 name: []const u8,
 /// As written, which is the manifest's file name.
 version_text: []const u8,
@@ -63,6 +71,7 @@ downloads: []const Download,
 language_server: ?LanguageServer = null,
 theme: ?Theme = null,
 font: ?Font = null,
+terminal_profile: ?TerminalProfile = null,
 
 /// Why a manifest cannot be read, and where.
 pub const Problem = struct {
@@ -89,6 +98,7 @@ pub fn kindName(self: *const Manifest) []const u8 {
     if (self.language_server != null) return "language server";
     if (self.theme != null) return "theme";
     if (self.font != null) return "font";
+    if (self.terminal_profile != null) return "terminal profile";
     return "package";
 }
 
@@ -146,7 +156,8 @@ const Reader = struct {
         if (p.childFromString("language_server")) |n| m.language_server = try self.languageServer(n);
         if (p.childFromString("theme")) |n| m.theme = try self.theme(n);
         if (p.childFromString("font")) |n| m.font = .{ .file = try self.path(n, "file") };
-        if (m.language_server == null and m.theme == null and m.font == null) return self.fail(p.offset, "it gives nothing: no language_server, theme or font", .{});
+        if (p.childFromString("terminal_profile")) |n| m.terminal_profile = try self.terminalProfile(n);
+        if (m.language_server == null and m.theme == null and m.font == null and m.terminal_profile == null) return self.fail(p.offset, "it gives nothing: no language_server, theme, font or terminal_profile", .{});
         return m;
     }
 
@@ -194,6 +205,10 @@ const Reader = struct {
 
     fn theme(self: *Reader, n: *const Node) Error!Theme {
         return .{ .title = try self.required(n, "title"), .file = try self.path(n, "file") };
+    }
+
+    fn terminalProfile(self: *Reader, n: *const Node) Error!TerminalProfile {
+        return .{ .name = try self.required(n, "name"), .command = try self.path(n, "command"), .arguments = try self.list(n, "arguments") };
     }
 
     /// A required field that is a path in the package's folder.
