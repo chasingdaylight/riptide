@@ -57,10 +57,14 @@ pub const Session = struct {
     /// console's host writes into itself.
     seen: Mark = .{ .total = 0, .count = 0 },
     seen_version: u64 = 0,
+    /// Output taken from the shell, drawn up to `drawn`.
+    output: std.ArrayList(u8) = .empty,
+    drawn: usize = 0,
 
     fn deinit(self: *Session, gpa: Allocator) void {
         if (self.pty) |p| p.close();
         self.screen.deinit();
+        self.output.deinit(gpa);
         gpa.free(self.command);
         gpa.free(self.title);
         gpa.free(self.cwd);
@@ -146,6 +150,10 @@ pub const Session = struct {
     }
 };
 
+/// The most output of a shell drawn in one frame, so that a flood of it does
+/// not keep the window from answering (#664).
+pub const frame_output = 256 * 1024;
+
 gpa: Allocator,
 list: std.ArrayList(*Session) = .empty,
 /// The profiles and the lines kept, the user's settings.
@@ -157,8 +165,8 @@ wake: ?Process.Wake = null,
 keys_tab: panels.Panel.Id = 0,
 /// The agent's tab that last had the keyboard; 0 for none.
 agent_tab: panels.Panel.Id = 0,
-/// Read output, between polls.
-scratch: std.ArrayList(u8) = .empty,
+/// Whether output waits to be drawn by the next frame (`frame_output`).
+behind: bool = false,
 /// The time of the frame, as the window gives it, for the cursor's blinking.
 now_us: u64 = 0,
 /// How long the cursor shows and hides when it blinks, as Windows sets the
@@ -176,7 +184,6 @@ pub fn deinit(self: *Terminals) void {
         self.gpa.destroy(s);
     }
     self.list.deinit(self.gpa);
-    self.scratch.deinit(self.gpa);
 }
 
 pub fn of(self: *const Terminals, tab: panels.Panel.Id) ?*Session {
@@ -325,9 +332,11 @@ pub fn resize(s: *Session, size: Pty.Size) Allocator.Error!void {
     if (s.lock() == null) if (s.pty) |p| p.resize(size);
 }
 
-/// Takes what the shells wrote, answers what they asked the screen, and
-/// ends the sessions of tabs that were closed.
+/// Takes what the shells wrote and draws `frame_output` of it at most,
+/// answers what they asked the screen, and ends the sessions of tabs that
+/// were closed.
 pub fn poll(self: *Terminals, tree: *const panels.Tree) Allocator.Error!void {
+    self.behind = false;
     var i: usize = 0;
     while (i < self.list.items.len) {
         const s = self.list.items[i];
@@ -340,22 +349,28 @@ pub fn poll(self: *Terminals, tree: *const panels.Tree) Allocator.Error!void {
         i += 1;
         const p = s.pty orelse continue;
         if (s.exit != null) continue;
-        self.scratch.clearRetainingCapacity();
-        try p.take(self.gpa, &self.scratch);
+        if (s.drawn == s.output.items.len) {
+            s.output.clearRetainingCapacity();
+            s.drawn = 0;
+            try p.take(self.gpa, &s.output);
+        }
+        const waiting = s.output.items[s.drawn..];
         if (p.lock != null) {
             s.hold();
             defer s.letGo();
             if (s.screen.version != s.seen_version) s.blink_from_us = self.now_us;
             s.seen_version = s.screen.version;
-        } else if (self.scratch.items.len != 0) {
+        } else if (waiting.len != 0) {
+            const n = @min(waiting.len, frame_output);
             const before = s.mark();
-            s.screen.feed(self.scratch.items);
+            s.screen.feed(waiting[0..n]);
+            s.drawn += n;
             s.moved(before);
             s.blink_from_us = self.now_us;
             var buf: [vt.Screen.max_replies]u8 = undefined;
             try p.write(s.screen.takeReplies(&buf));
         }
-        s.exit = p.exitCode();
+        if (s.drawn == s.output.items.len) s.exit = p.exitCode() else self.behind = true;
     }
 }
 

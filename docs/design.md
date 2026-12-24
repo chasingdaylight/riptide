@@ -630,7 +630,7 @@ Traced and compared on 2026-12-24 (#575), each program typed into by the same sc
 - **Different, and kept:** no pop-up menus; the title at the start is the program's path, where the packaged host's is empty; the buffer and the largest window are the terminal's size.
 - **Better:** Microsoft's `edit` does not come up on the packaged host here, waiting for the terminal's answers; it does on `server` and `system`.
 - **A resize missed by `nano` or `vim`** under MSYS2 or Git Bash, now and then, on each host: two Cygwin programs read one console, and the one that takes the size's event first may not be the one that tells the others.
-- **Speed:** 5 MB from `cmd`'s `type` take 4 to 6 seconds on each host in an optimized build, most of it `cmd`'s own.
+- **Speed:** 5 MB from `cmd`'s `type` take 4 to 6 seconds on each host in an optimized build, most of it `cmd`'s own. A debug build takes 5 to 7 (#664): libghostty-vt is compiled optimized in it too, with Zig's safety checks and without Ghostty's own debug mode, whose checks after each change took over two minutes. Where the view reads bytes (`packaged`, `system`) it draws 256 KiB of a terminal's output in a frame at most (`Terminals.frame_output`), so that what gathered while the window was minimized does not hold it up either.
 
 #### Risks
 

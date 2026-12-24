@@ -379,3 +379,28 @@ test "ide terminal view: the default host, which writes into the screen itself" 
     try testing.expectEqual(rows - 1, fake.size.rows);
     try testing.expectEqual(rows - 1, s.screen.rows);
 }
+
+test "ide terminal view: a flood of output is drawn over several frames, and the shell ends after it (#664)" {
+    var fake: Fakes = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    try fake.open(&f, "> ");
+    const s = f.frame.terminals.list.items[0];
+    const line = "a line of a flood\r\n";
+    const all = 2 * Terminals.frame_output + 100;
+    while (fake.fake.output.items.len < all) try fake.fake.output.appendSlice(testing.allocator, line);
+    try fake.fake.output.appendSlice(testing.allocator, "the end");
+    fake.fake.exit = 0;
+    for (0..2) |_| {
+        try f.step();
+        try testing.expect(f.frame.terminals.behind and f.h.state.animating());
+        try testing.expect(s.running());
+    }
+    try f.step();
+    try testing.expect(!f.frame.terminals.behind);
+    try testing.expectEqual(0, s.exit);
+    var buf: [4096]u8 = undefined;
+    try testing.expectEqualStrings("the end", try rowText(&buf, &f, s.screen.rows - 1));
+}
