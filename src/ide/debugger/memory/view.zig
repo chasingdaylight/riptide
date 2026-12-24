@@ -7,9 +7,10 @@
 //! and Go To Memory open. Ported from
 //! `RD_VIEW_UI_FUNCTION_DEF(memory)` (`src/raddbg/raddbg_views.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
-//! its rows in a scroll list, without the reference's rich hover and the
-//! commands that center the cursor. Ctrl with the wheel zooms, and a
-//! right click opens the view's settings.
+//! its rows in a scroll list, without the reference's commands that
+//! center the cursor. Ctrl with the wheel zooms, and a right click opens
+//! the view's settings. The bytes under the mouse light the watch cells
+//! over them, and a watch cell under it its bytes.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -20,6 +21,7 @@ const annotations = @import("annotations.zig");
 const bars = @import("bars.zig");
 const go_to = @import("go_to.zig");
 const keys = @import("keys.zig");
+const marks_mod = @import("marks.zig");
 const rows = @import("rows.zig");
 const settings = @import("settings.zig");
 const Evaluator = @import("../Evaluator.zig");
@@ -257,7 +259,7 @@ pub fn build(ctx: Context) core.Error!void {
     @memset(changed, 0);
     var info: eval.core.SpaceRangeInfo = .{ .byte_bad_flags = bad, .byte_changed_flags = changed };
     if (!c.spaceRead(space, memory, &info, viz)) @memset(bad, std.math.maxInt(u64));
-    var marks = try marksOf(fr, c, a, viz, space, bad);
+    var marks = try marks_mod.of(fr, c, a, viz, space, bad);
     watch_views.askWanted(fr, s);
 
     _ = try s.setNext(.pref_width, .pct(1, 0));
@@ -280,6 +282,12 @@ pub fn build(ctx: Context) core.Error!void {
         st.cur.cursor = std.math.clamp(h, view.min, last);
         if (sig.pressed()) st.cur.mark = st.cur.cursor;
     };
+    if (hover) |h| fr.debugger.rich_hover.next = .{
+        .space = space,
+        .range = if (sig.dragging() and !sig.pressed()) keys.selection(st.cur, set.cursor_size) else .{ .min = h, .max = h +| 1 },
+        .tab = ctx.tab.id,
+    };
+    const lit = fr.debugger.rich_hover.rangeIn(ctx.tab.id, space);
     _ = try s.push(.parent, rows_box);
     var r = vis.min;
     while (r < vis.max) : (r += 1) {
@@ -296,6 +304,7 @@ pub fn build(ctx: Context) core.Error!void {
             .cols = cols,
             .row = @intCast(r),
             .hover = hover,
+            .lit = lit,
             .edit_digit = if (st.cur.editing) st.cur.first_digit else null,
             .cursor = st.cur.cursor,
             .weak_cells = !set.allow_mutation,
@@ -352,45 +361,6 @@ fn byteAt(mouse: core.PointF32, origin: core.PointF32, d: bars.Dims, cols: u64, 
     return first + row * cols + col;
 }
 
-/// The marks over the bytes in view: the stack and frames of the stopped
-/// thread, then the modules' procedures and globals, the locals, their
-/// members, and the bytes not read.
-fn marksOf(fr: *Frame, c: *eval.Ctx, a: Allocator, viz: Range, space: eval.core.Space, bad: []const u64) eval.core.Error!annotations.Marks {
-    var marks = try annotations.Marks.init(a, viz);
-    const dbg = &fr.debugger;
-    const stopped = dbg.stopped orelse return marks;
-    // the stack and the debug info are the engine's
-    if (dbg.dap.session != null) {
-        try annotations.addUnmapped(&marks, a, bad);
-        return marks;
-    }
-    try annotations.addStack(&marks, a, .{ .name = try threadName(fr, a, stopped.thread), .base = stackBase(fr, stopped.thread), .rows = dbg.stack.rows });
-    try annotations.addProcedures(&marks, a, c);
-    var vars: std.ArrayList(u32) = .empty;
-    try annotations.addGlobals(&marks, a, c, &vars);
-    try annotations.addLocals(&marks, a, c, space, &vars);
-    try annotations.addMembers(&marks, a, c, &vars);
-    try annotations.addUnmapped(&marks, a, bad);
-    return marks;
-}
-
-fn threadName(fr: *Frame, a: Allocator, thread: Handle) Allocator.Error![]const u8 {
-    const e = if (fr.debugger.engine) |*e| e else return "";
-    const store = e.ctrl.lockEntities();
-    defer e.ctrl.unlockEntities();
-    const t = store.fromHandle(thread) orelse return "";
-    if (t.string.len != 0) return a.dupe(u8, t.string);
-    return a.print("TID: {d}", .{t.os_id});
-}
-
-fn stackBase(fr: *Frame, thread: Handle) u64 {
-    const e = if (fr.debugger.engine) |*e| e else return 0;
-    const store = e.ctrl.lockEntities();
-    defer e.ctrl.unlockEntities();
-    const t = store.fromHandle(thread) orelse return 0;
-    return t.stack_base;
-}
-
 /// What a row is built from.
 const RowIn = struct {
     memory: []const u8,
@@ -403,6 +373,8 @@ const RowIn = struct {
     cols: u64,
     row: u64,
     hover: ?u64,
+    /// The bytes another view's hover lights.
+    lit: Range,
     edit_digit: ?u8,
     cursor: u64,
     weak_cells: bool,
@@ -444,17 +416,17 @@ fn buildRow(s: *core.State, a: Allocator, d: bars.Dims, range: Range, in: RowIn)
         const byte = in.memory[i];
         const is_bad = rows.bit(in.bad, i);
         const is_changed = rows.bit(in.changed, i);
+        const is_lit = in.lit.min <= v and v < in.lit.max;
         const selected = in.sel_last.min <= v and v <= in.sel_last.max;
         var cell_flags = flag.draw_text | rows.outline(in.sel_last, in.view_min, in.cols, in.row, v);
         if (in.hover == v) cell_flags |= flag.draw_border;
-        if (in.marks.last(v)) |an| if (try rows.background(s, an)) |bg| {
+        if (is_changed or is_bad or is_lit) {
+            _ = try s.setNextTag(if (is_bad) "bad_pop" else if (is_changed) "fresh" else "pop");
+            cell_flags |= flag.draw_background;
+        } else if (in.marks.last(v)) |an| if (try rows.background(s, an)) |bg| {
             cell_flags |= flag.draw_background;
             _ = try s.setNext(.background_color, bg);
         };
-        if (is_changed or is_bad) {
-            _ = try s.setNextTag(if (is_bad) "bad_pop" else "fresh");
-            cell_flags |= flag.draw_background;
-        }
         if (in.weak_cells) _ = try s.setNextTag("weak");
         _ = try s.setNext(.text_alignment, .center);
         const cell = try s.buildBoxFromKey(cell_flags, .zero);

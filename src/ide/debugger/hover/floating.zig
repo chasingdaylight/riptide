@@ -66,7 +66,7 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
     // its size: its rows, up to a dozen, as wide as they need up to 70 ems,
     // inside the window across
     const v = try tables.view(Hover.tab_id);
-    const opts: table.Options = .{ .query = query, .rules = &tables.evaluator.rules, .explicit_root = true };
+    const opts: table.Options = .{ .query = query, .rules = &tables.evaluator.rules, .rich_hover = &fr.debugger.rich_hover, .explicit_root = true };
     const fs = s.top(.font_size);
     const tree = try table.treeOf(c, a, v, opts);
     const rows = @min(max_rows, tree.count);

@@ -268,6 +268,17 @@ test "ide debugger: through a debug adapter, Memory and Disassembly read the mem
     var byte: [1]u8 = undefined;
     _ = try s.memory.read(0x140001010, &byte, null, null);
     try testing.expectEqual(0x90, byte[0]);
+
+    // the byte under the mouse is one for the other views to light
+    const over = try f.center("###row_container");
+    try f.h.moveMouse(over.x, over.y);
+    try f.step();
+    const span = f.frame.debugger.rich_hover.now orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(tab.id, span.tab);
+    try testing.expectEqual(@as(u64, 1), span.range.len());
+    try f.h.moveMouse(1, 1);
+    try f.step();
+    try testing.expect(f.frame.debugger.rich_hover.now == null);
 }
 
 /// Tool `name`'s answer once it need not wait.

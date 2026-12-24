@@ -1,14 +1,15 @@
 //! What the Memory view marks over the bytes in view: the selected thread's
 //! stack, each frame's part of it by its function, the procedures and the
-//! globals of the modules, the selected frame's locals, the members of
+//! globals of the modules, the selected frame's locals, the ranges the
+//! debuggee names itself (`raddbg_annotate_vaddr_range`), the members of
 //! those that are structures, and the bytes that cannot be read. Ported
 //! from "grab annotations for windowed range of memory" of
 //! `RD_VIEW_UI_FUNCTION_DEF(memory)` (`src/raddbg/raddbg_views.c`), commit
-//! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
-//! without the debuggee's own annotations, which the engine does not keep.
+//! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
 const rstd = @import("rstd");
+const debug = @import("../../../debug/__root__.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
 const frames = @import("../frames.zig");
 
@@ -24,6 +25,9 @@ pub const Annotation = struct {
     /// `shade` fifths (none where null).
     color: []const u8,
     shade: ?u2 = null,
+    /// On the view's own background, darkened by twentieths from none, as
+    /// the debuggee's own are.
+    faint: bool = false,
     /// The theme tag its text is drawn under, if any.
     tag: []const u8 = "",
     range: Range,
@@ -166,6 +170,18 @@ pub fn addLocals(m: *Marks, a: Allocator, c: *eval.Ctx, space: eval.core.Space, 
         const lo = e.value.int;
         const idx = try m.add(a, .{ .name = n.string, .color = "code_local", .shade = shadeOf(lo), .range = .{ .min = lo, .max = lo + size }, .type_key = e.irtree.type_key });
         if (idx) |i| try vars.append(a, i);
+    }
+}
+
+/// The ranges in view that process `p` names, in the order it named them
+/// (`fill debuggee-specified annotations`); the names are copied.
+pub fn addDebuggee(m: *Marks, a: Allocator, p: *const debug.engine.entities.Entity) Allocator.Error!void {
+    var it = p.first;
+    while (it) |e| : (it = e.next) {
+        if (e.kind != .address_range_annotation) continue;
+        const range: Range = .{ .min = e.vaddr_range.min, .max = e.vaddr_range.max };
+        if (range.max <= m.view.min or range.min >= m.view.max) continue;
+        _ = try m.add(a, .{ .name = try a.dupe(u8, e.string), .color = "text", .shade = shadeOf(range.min), .faint = true, .range = range });
     }
 }
 

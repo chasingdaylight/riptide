@@ -71,8 +71,9 @@ fn darken(c: RGBAf32, t: f32) RGBAf32 {
 /// mixes it by how far its brightness is from the text's.
 pub fn background(s: *core.State, an: *const annotations.Annotation) Allocator.Error!?RGBAf32 {
     const shade = an.shade orelse return null;
-    const t = 0.2 * @as(f32, @floatFromInt(@as(u32, shade) + 1));
-    const c = darken(try s.colorFromName(an.color), t);
+    const n: f32 = @floatFromInt(shade);
+    const t = if (an.faint) 0.05 * n else 0.2 * (n + 1);
+    const c = darken(try s.colorFromName(if (an.faint) "background" else an.color), t);
     const bg = try s.colorFromName("background");
     const tx = try s.colorFromName("text");
     const mix = std.math.clamp(1 - @abs(brightness(c) - brightness(tx)) * 0.5, 0, 1);

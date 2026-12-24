@@ -427,6 +427,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     // the agents' tool calls, from the state the views were built from
     if (try self.mcp.answerCalls(self, s.buildArena())) s.is_animating = true;
     if (try self.claude_ide.endFrame(self, s.buildArena())) s.is_animating = true;
+    if (self.debugger.rich_hover.endFrame()) s.is_animating = true;
     // the evaluator lets go of the engine's caches until the next frame
     self.debugger.tables.evaluator.release();
     // for the next frame's events

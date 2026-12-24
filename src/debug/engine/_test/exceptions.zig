@@ -57,6 +57,15 @@ test "engine: debug strings, standard output piped, a null read stopping at its 
     try testing.expectEqual(engine.ExceptionKind.memory_read, stop.exception_kind);
     try testing.expectEqual(@as(u64, 0), stop.vaddr_rng.min);
     try expectLine(&h, stop.parent, stop.rip_vaddr, "null_read");
+    // the range it named is the process's
+    {
+        const store = h.ctrl.lockEntities();
+        defer h.ctrl.unlockEntities();
+        const process = store.fromHandle(stop.parent) orelse return error.TestUnexpectedResult;
+        const note = process.childFromKind(.address_range_annotation) orelse return error.TestUnexpectedResult;
+        try testing.expectEqualStrings("deb pool", note.string);
+        try testing.expectEqual(@as(u64, 48), note.vaddr_range.max - note.vaddr_range.min);
+    }
     // the demon gathers a run's strings into one event, as the reference does
     var strings: std.ArrayList(u8) = .empty;
     for (h.seen.items) |e| {
