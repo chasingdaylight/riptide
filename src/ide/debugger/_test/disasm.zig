@@ -142,6 +142,7 @@ test "ide debugger disasm: a C program's code at its stop, followed and stepped 
         .converter = &.{build_options.converter_exe},
         .rdis_dir = try a.print("{s}/rdis", .{root}),
         .job = job.handle,
+        .launch_job = job.handle,
         .wake = dbg_test.wakeTest,
         .wake_ctx = &woke,
     });

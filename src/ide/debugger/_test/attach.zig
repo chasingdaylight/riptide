@@ -67,6 +67,7 @@ test "ide debugger: Attach selects a thread of the program, Halt too, and Detach
         .converter = &.{build_options.converter_exe},
         .rdis_dir = try a.print("{s}/rdis", .{root}),
         .job = job.handle,
+        .launch_job = job.handle,
         .wake = dbg_test.wakeTest,
         .wake_ctx = &woke,
     });

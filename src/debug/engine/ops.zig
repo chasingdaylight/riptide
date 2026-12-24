@@ -28,7 +28,8 @@ const EventCause = types.EventCause;
 /// `dmn_ctrl_launch` does. With `capture_output`, its standard output and
 /// error go into a pipe that a reader of its own turns into `output` events.
 /// With `stdin_path`, it reads that file as its standard input
-/// (`ds_ctrl_launch`); one that cannot be opened is an error event.
+/// (`ds_ctrl_launch`); one that cannot be opened is an error event. It is
+/// in a job of its own, which ends it with the engine (`LaunchJobs.zig`).
 pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     const stdin: ?std.Io.File = if (m.stdin_path.len == 0) null else std.Io.Dir.cwd().openFile(c.io, m.stdin_path, .{}) catch {
         const text = try arena.print("The standard input {s} could not be opened", .{m.stdin_path});
@@ -49,6 +50,12 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         _ = kernel32.CloseHandle(p.read);
     };
     const out: ?*anyopaque = if (pipe) |p| p.write else null;
+    try c.jobs.reserve(c.gpa);
+    const job = rstd.windows.job.Job.create() catch {
+        return c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "There was an error starting the program: no job could be made for it" }});
+    };
+    var held = false;
+    defer if (!held) job.close();
     const pid = c.dmn.launch(.{
         .cmd_line = m.cmd_line,
         .path = m.path,
@@ -57,6 +64,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         .debug_subprocesses = m.debug_subprocesses,
         .no_window = m.no_window,
         .job = m.job,
+        .inner_job = job.handle,
         .stdin = if (stdin) |f| f.handle else null,
         .stdout = out,
         .stderr = out,
@@ -77,6 +85,8 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
             return;
         },
     };
+    c.jobs.add(pid, job);
+    held = true;
     if (pipe) |p| {
         try output_pipe.start(c, p.read, m.msg_id);
         reading = true;
@@ -184,12 +194,16 @@ pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 }
 
 /// `d_ctrl_thread__detach`; a process that cannot be let go stays, where
-/// the reference runs it on until it ends.
+/// the reference runs it on until it ends. One that was launched outlives
+/// the engine from then on.
 pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    const pid = if (c.store.fromHandle(m.entity)) |p| p.os_id else 0;
     const worked = try c.dmn.detach(m.entity);
+    const free = !worked or if (c.jobs.letGo(pid)) true else |_| false;
     const cause: EventCause = if (worked) try waitForExit(c, arena, m, m.entity) else .finished;
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
     if (!worked) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "The process could not be detached from" }});
+    if (!free) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "The process was detached from, but it ends when RIPTIDE closes" }});
 }
 
 /// The engine ends: the processes attached to are let go, the others

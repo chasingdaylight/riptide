@@ -64,6 +64,7 @@ fn withEngine(f: *Fixture, a: std.mem.Allocator, job: Job, woke: *Io.Event, dir:
         .converter = &.{build_options.converter_exe},
         .rdis_dir = try a.print(".zig-cache/tmp/{s}/rdis", .{dir.sub_path}),
         .job = job.handle,
+        .launch_job = job.handle,
         .wake = dbg_test.wakeTest,
         .wake_ctx = woke,
     });
