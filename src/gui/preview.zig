@@ -29,7 +29,7 @@ const ex_style = win32.WS_EX_CONTROLPARENT;
 const Open = struct {
     gpa: Allocator,
     arena: std.heap.ArenaAllocator,
-    /// Its menu and texts are the form's, read only in `show`
+    /// Its title, menu and pages' titles are the form's, read only in `show`
     plan: plans.Plan,
     hwnd: ?win32.HWND = null,
     /// One per child of the plan; null where Windows made none
