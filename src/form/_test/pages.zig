@@ -38,3 +38,18 @@ test "pages: each tab control stacks under the controls on its pages" {
     try testing.expectEqualSlices(usize, &.{ 4, 3, 1, 0, 2 }, last);
     for (last, 0..) |a, k| for (last[k + 1 ..]) |b| try testing.expect(pages.over(&nested, a, b) and !pages.over(&nested, b, a));
 }
+
+test "pages: the group boxes stack under every other control but the tab control they are on a page of" {
+    const grouped = [_]Form.Control{
+        .{ .kind = .radio, .name = "free", .width = 10, .height = 10 },
+        .{ .kind = .tabs, .name = "tabs", .width = 10, .height = 10, .pages = &.{"One"} },
+        .{ .kind = .button, .name = "paged", .width = 10, .height = 10, .tab = "tabs", .page = 1 },
+        .{ .kind = .groupbox, .name = "around_paged", .width = 10, .height = 10, .tab = "tabs", .page = 1 },
+        .{ .kind = .groupbox, .name = "around_free", .width = 10, .height = 10 },
+        .{ .kind = .groupbox, .name = "last", .width = 10, .height = 10 },
+    };
+    const last = try pages.stack(testing.allocator, &grouped);
+    defer testing.allocator.free(last);
+    try testing.expectEqualSlices(usize, &.{ 2, 0, 3, 1, 5, 4 }, last);
+    for (last, 0..) |a, k| for (last[k + 1 ..]) |b| try testing.expect(pages.over(&grouped, a, b) and !pages.over(&grouped, b, a));
+}

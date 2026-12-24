@@ -1,7 +1,8 @@
 //! The pages of a form's tab controls, which may hold tab controls of their
 //! own: which tab control a control is on a page of, at any depth, and the
-//! order the controls stack in, each tab control under the controls on its
-//! pages. The standard files do the same in each language.
+//! order the controls stack in, the group boxes under the others and each
+//! tab control under the controls on its pages. The standard files do the
+//! same in each language.
 
 const std = @import("std");
 
@@ -40,7 +41,8 @@ pub fn looped(controls: []const Control, index: usize) bool {
 }
 
 /// Whether the control at `a` is stacked over the one at `b`: the later row
-/// over the earlier, but each tab control just under the lowest of the
+/// over the earlier, but the group boxes under all the others, those on pages
+/// over those on none, and each tab control just under the lowest of the
 /// controls on its pages that would be under it, as the standard files stack them
 pub fn over(controls: []const Control, a: usize, b: usize) bool {
     const ka = key(controls, a);
@@ -73,15 +75,22 @@ pub fn stack(gpa: Allocator, controls: []const Control) Allocator.Error![]usize 
     return order;
 }
 
-// the row a control stacks by: its own, or a tab control's lowest of its
+// what a control stacks by: its own place, or a tab control's lowest of its
 // own and those of the controls on its pages
 fn key(controls: []const Control, index: usize) usize {
-    var k = index;
+    var k = place(controls, index);
     if (controls[index].kind != .tabs) return k;
     for (0..controls.len) |i| {
-        if (within(controls, i, index)) k = @min(k, i);
+        if (within(controls, i, index)) k = @min(k, place(controls, i));
     }
     return k;
+}
+
+// a control's row, after those of the group boxes, which go by their depth
+// and then their row
+fn place(controls: []const Control, index: usize) usize {
+    const level = if (controls[index].kind == .groupbox) depth(controls, index) else controls.len + 1;
+    return level * controls.len + index;
 }
 
 // how many tab controls' pages the control is on, one within another
