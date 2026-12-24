@@ -10,6 +10,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const eval = @import("../../debug/eval/__root__.zig");
+const Session = @import("../../debug/dap/Session.zig");
 const commit_value = @import("../debugger/commit_value.zig");
 const Evaluator = @import("../debugger/Evaluator.zig");
 const debug_memory = @import("debug_memory.zig");
@@ -293,6 +294,7 @@ fn writeValue(fr: *Frame, arena: Allocator, req: Request, args: *tools.Args) All
     const value = args.string("value") orelse "";
     const frame = args.uint("frame");
     if (try args.failure(arena)) |r| return r;
+    if (fr.debugger.dap.session) |ds| return writeByAdapter(fr, ds, arena, req, expr, value, frame);
     if (fr.debugger.engine == null or fr.debugger.stopped == null) return fail(not_stopped);
     const in = debug_tools.inputAt(fr, frame) orelse return fail(try arena.print("No frame {d} in the stopped thread's call stack.", .{frame orelse 0}));
     if (try gate(fr, req, "Let the agent write a value?", try arena.print("{s} = {s}", .{ expr, value }))) |r| return r;
@@ -305,6 +307,16 @@ fn writeValue(fr: *Frame, arena: Allocator, req: Request, args: *tools.Args) All
     return done(arena, .{ .written = expr });
 }
 
+/// A value written through a debug adapter: asked for, as it answers later.
+fn writeByAdapter(fr: *Frame, ds: *Session, arena: Allocator, req: Request, expr: []const u8, value: []const u8, frame: ?u64) Allocator.Error!Reply {
+    if (!ds.framesReady()) return fail(not_stopped);
+    if (frame) |f| if (f != ds.selected) return fail("Through a debug adapter, only the selected frame's values are written.");
+    if (!ds.canSetExpression(expr)) return fail("The debug adapter does not write this value.");
+    if (try gate(fr, req, "Let the agent write a value?", try arena.print("{s} = {s}", .{ expr, value }))) |r| return r;
+    if (!try ds.setExpression(expr, value)) return fail("The debug adapter does not write this value.");
+    return done(arena, .{ .asked = expr });
+}
+
 fn writeMemory(fr: *Frame, arena: Allocator, req: Request, args: *tools.Args) Allocator.Error!Reply {
     const address = args.string("address") orelse "";
     const hex = args.string("bytes") orelse "";
@@ -312,7 +324,9 @@ fn writeMemory(fr: *Frame, arena: Allocator, req: Request, args: *tools.Args) Al
     const bytes = try parseHex(arena, hex) orelse return fail("bytes is hexadecimal, two digits a byte");
     if (bytes.len == 0 or bytes.len > debug_memory.max_size) return fail("bytes is from 1 to 4096 bytes");
     const s = fr.debugger.stopped orelse return fail(not_stopped);
-    if (fr.debugger.engine == null) return fail(not_stopped);
+    if (fr.debugger.dap.session) |ds| {
+        if (!ds.caps.write_memory) return fail("The debug adapter does not write memory.");
+    } else if (fr.debugger.engine == null) return fail(not_stopped);
     const at = try debug_memory.addressOf(fr, address) orelse return fail(try arena.print("\"{s}\" is not an address here.", .{address}));
     if (try gate(fr, req, "Let the agent write memory?", try arena.print("{d} bytes at 0x{x}", .{ bytes.len, at }))) |r| return r;
     const ev = &fr.debugger.tables.agent;

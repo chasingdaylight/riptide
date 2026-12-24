@@ -10,6 +10,7 @@
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const ui = @import("../../../ui/__root__.zig");
+const dap_sets = @import("../dap_sets.zig");
 const memory_view = @import("view.zig");
 const table = @import("../watch/table.zig");
 const view_tabs = @import("../../view_tabs.zig");
@@ -38,6 +39,7 @@ pub fn run(fr: *Frame, regs: ui.commands.Regs) Allocator.Error!void {
 pub fn addressOf(c: *eval.Ctx, text: []const u8) eval.core.Error!?u64 {
     const e = try eval.bundles.evalFromString(c, text);
     if (e.msgs.max_kind != .null) return null;
+    if (dap_sets.entryOf(c, e)) |entry| return entry.address();
     const unwrapped = try types.ops.unwrap(c, e.irtree.type_key, types.ops.Unwrap.all_decorative);
     const pointer = types.kinds.isPointerOrRef(types.keys.kindFromKey(unwrapped));
     if (e.irtree.mode == .offset and !e.space.eql(c.base.thread_reg_space) and !pointer) return e.value.int;

@@ -16,6 +16,7 @@ const ui = @import("../../../ui/__root__.zig");
 const Frame = @import("../../Frame.zig");
 const Hover = @import("Hover.zig");
 const fit = @import("fit.zig");
+const follow = @import("follow.zig");
 const table = @import("../watch/table.zig");
 const views = @import("../watch/views.zig");
 const viz_views = @import("../viz_views/__root__.zig");
@@ -45,7 +46,12 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
     const a = s.buildArena();
     const c = try tables.evaluator.scope(s.build_index, views.inputOf(fr));
     if (tables.evaluator.pending) s.is_animating = true;
-    const e = try eval.bundles.evalFromString(c, h.string.items);
+    // through a debug adapter, its value of the expression
+    const query = if (fr.debugger.dap.session == null) h.string.items else try follow.dapQuery(fr, a, h.string.items) orelse {
+        h.focused = false;
+        return;
+    };
+    const e = try eval.bundles.evalFromString(c, query);
     if (e.msgs.max_kind != .null) {
         h.focused = false;
         return;
@@ -60,7 +66,7 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
     // its size: its rows, up to a dozen, as wide as they need up to 70 ems,
     // inside the window across
     const v = try tables.view(Hover.tab_id);
-    const opts: table.Options = .{ .query = h.string.items, .rules = &tables.evaluator.rules, .explicit_root = true };
+    const opts: table.Options = .{ .query = query, .rules = &tables.evaluator.rules, .explicit_root = true };
     const fs = s.top(.font_size);
     const tree = try table.treeOf(c, a, v, opts);
     const rows = @min(max_rows, tree.count);
@@ -121,6 +127,7 @@ pub fn build(fr: *Frame, s: *core.State, window: Bounds) core.Error!void {
     };
     if (out.text_input and h.focused) fr.text_edit_mode = true;
     try views.take(fr, c, a, out);
+    views.askWanted(fr, s);
 
     // `hover eval focus rules`
     if (pressed or out.pressed) h.focused = true;

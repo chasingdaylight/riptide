@@ -9,6 +9,12 @@ const std = @import("std");
 const build_options = @import("build_options");
 const frame_test = @import("../../_test/frame.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
+const agent_call = @import("../../agents/_test/call.zig");
+const agent_tools = @import("../../agents/tools.zig");
+const disasm_view = @import("../disasm/view.zig");
+const follow = @import("../hover/follow.zig");
+const harness = @import("../../../ui/core/_test/harness.zig");
+const memory_view = @import("../memory/view.zig");
 const watch_views = @import("../watch/views.zig");
 const watch_rows = @import("../watch/text_rows.zig");
 const Settings = @import("../../../project/Settings.zig");
@@ -135,6 +141,181 @@ test "ide debugger: through a debug adapter, Run stops at a breakpoint, the view
     try stepUntil(&f, ended);
     try testing.expectEqualStrings("The program exited with code 3", f.frame.status);
     try testing.expect(std.mem.find(u8, d.output.items, "bye") != null);
+}
+
+/// Steps until the stop is at line `line`.
+fn atLine(f: *Fixture, line: u32) !void {
+    for (0..1000) |_| {
+        try f.step();
+        if (stopped(f)) if (f.frame.debugger.stack.selectedRow()) |r| if (r.place.line == line) return;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.TestTimedOut;
+}
+
+fn has(f: *Fixture, string: []const u8) bool {
+    const root = f.h.state.rootBox() orelse return false;
+    return harness.findString(root, string) != null;
+}
+
+test "ide debugger: through a debug adapter, a value edited, the value hover, Run To Line and Set Next Statement" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    _ = try project(&f, &tmp, a, "");
+    const main = try Io.Dir.path.resolveAlloc(a, &.{ try std.process.currentPathAlloc(testing.io, a), ".zig-cache", "tmp", &tmp.sub_path, "main.c" });
+    try (try f.frame.projects.get(testing.io)).setWatch(testing.io, 0, "x");
+    try f.frame.queue.push("run", .{});
+    try atLine(&f, 12);
+
+    // the value of a watch, edited in the Watch view, is the debuggee's;
+    // the watch stays
+    try f.frame.queue.push(watch_views.watch_name, .{ .panel = f.frame.tree.focused.id });
+    for (0..1000) |_| {
+        try f.step();
+        if (has(&f, "3")) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    try f.key(.down, 0);
+    try f.key(.right, 0);
+    try f.key(.@"return", 0);
+    try f.typeText("41");
+    try f.key(.@"return", 0);
+    for (0..1000) |_| {
+        try f.step();
+        if (has(&f, "41")) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    const p = if (f.frame.projects.current) |*pr| pr else return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(usize, 1), p.settings.debugging.watches.items.len);
+    try testing.expectEqualStrings("x", p.settings.debugging.watches.items[0]);
+
+    // the mouse rests on an expression only the adapter evaluates
+    const h = &f.frame.debugger.tables.hover;
+    for (0..1000) |_| {
+        if (try follow.dapQuery(&f.frame, a, "x + 1")) |_| try h.set(f.h.now_us, false, .{ .x = 20, .y = 40 }, "x + 1");
+        try f.step();
+        if (h.shown) break;
+        try testing.io.sleep(.fromMilliseconds(5), .awake);
+    } else return error.TestTimedOut;
+    try testing.expect(has(&f, "42"));
+    h.clear();
+
+    // the line given for one run, then no more
+    try f.frame.queue.push("run_to_line", .{ .string = try a.print("{s}:15", .{main}) });
+    try atLine(&f, 15);
+    try testing.expectEqual(@as(u32, 0), f.frame.debugger.run_to_line);
+    try f.frame.queue.push("set_next_statement", .{ .string = try a.print("{s}:14", .{main}) });
+    try atLine(&f, 14);
+    try f.frame.queue.push("run", .{});
+    try stepUntil(&f, ended);
+    try testing.expectEqualStrings("The program exited with code 3", f.frame.status);
+}
+
+/// Steps until `string` is drawn.
+fn shows(f: *Fixture, string: []const u8) !void {
+    for (0..1000) |_| {
+        try f.step();
+        if (has(f, string)) return;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.TestTimedOut;
+}
+
+test "ide debugger: through a debug adapter, Memory and Disassembly read the memory it reads" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    _ = try project(&f, &tmp, a, "");
+    try f.frame.queue.push("run", .{});
+    try atLine(&f, 12);
+    const panel = f.frame.tree.focused.id;
+
+    // the code at the frame's address
+    try f.frame.queue.push(disasm_view.name, .{ .panel = panel });
+    try shows(&f, "(read only)");
+    const store = &f.frame.debugger.disasm;
+    for (0..1000) |_| {
+        try f.step();
+        if (store.tabs.count() != 0) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    var it = store.tabs.valueIterator();
+    const code = try (it.next() orelse return error.TestUnexpectedResult).buf.slice(a, .{ .min = 0, .max = 4000 });
+    try testing.expect(std.mem.find(u8, code, "push rbp") != null and std.mem.find(u8, code, "mov rbp, rsp") != null);
+
+    // its bytes, and one typed over
+    try f.frame.queue.push(memory_view.name, .{ .panel = panel });
+    try f.step();
+    const tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
+    try memory_view.gotoAddress(&f.frame, tab.id, "0x140001010");
+    try shows(&f, "e5");
+    try f.typeText("9");
+    try f.typeText("0");
+    try shows(&f, "90");
+    const s = f.frame.debugger.dap.session orelse return error.TestUnexpectedResult;
+    var byte: [1]u8 = undefined;
+    _ = try s.memory.read(0x140001010, &byte, null, null);
+    try testing.expectEqual(0x90, byte[0]);
+}
+
+/// Tool `name`'s answer once it need not wait.
+fn tool(f: *Fixture, a: std.mem.Allocator, answer: agent_tools.AnswerFn, name: []const u8, args: ?[]const u8) !agent_tools.Answer {
+    for (0..1000) |_| {
+        if (try agent_call.askOn(f, a, answer, name, args, false, 0)) |ans| return ans;
+        try f.step();
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.TestTimedOut;
+}
+
+test "ide debugger: through a debug adapter, the agents' tools read and write what it has" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    _ = try project(&f, &tmp, a, "");
+    try f.frame.queue.push("run", .{});
+    try atLine(&f, 12);
+    const read = agent_tools.answer;
+
+    const status = try tool(&f, a, read, "debug_status", null);
+    try testing.expect(std.mem.find(u8, status.text, "\"breakpoint\"") != null);
+    const threads = try tool(&f, a, read, "threads", null);
+    try testing.expect(std.mem.find(u8, threads.text, "worker") != null);
+    const locals = try tool(&f, a, read, "locals", "{\"depth\":1}");
+    // a struct's members with it
+    try testing.expect(std.mem.find(u8, locals.text, "\"y\"") != null);
+    const value = try tool(&f, a, read, "evaluate", "{\"expression\":\"x + 1\"}");
+    try testing.expect(std.mem.find(u8, value.text, "\"4\"") != null);
+    const other = try tool(&f, a, read, "locals", "{\"frame\":1}");
+    try testing.expect(other.is_error);
+    const bytes = try tool(&f, a, read, "read_memory", "{\"address\":\"0x140001010\",\"size\":16}");
+    try testing.expect(std.mem.find(u8, bytes.text, "55 48 89 e5") != null);
+    const code = try tool(&f, a, read, "disassemble", "{\"count\":2}");
+    try testing.expect(std.mem.find(u8, code.text, "push rbp") != null);
+
+    // written, as the project allows agents to
+    (if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult).settings.agents_control_debugger = true;
+    const set = try tool(&f, a, read, "write_value", "{\"expression\":\"x\",\"value\":\"9\"}");
+    try testing.expect(!set.is_error);
+    var view: eval.viz.View = .init(testing.allocator);
+    defer view.deinit();
+    _ = try rowsWhen(&f, a, &view, "query:locals", "x", "9");
 }
 
 test "ide debugger: a debug adapter that ends before the program is said, and let go" {

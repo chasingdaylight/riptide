@@ -60,6 +60,12 @@ pub fn entryOf(c: *const eval.Ctx, e: core.Eval) ?*const Values.Entry {
     return v.get(@intCast(e.space.u64s[0]));
 }
 
+/// Whether the adapter can give `e` another value.
+pub fn canSet(c: *const eval.Ctx, e: *const Values.Entry) bool {
+    const v = valuesOf(c) orelse return false;
+    return v.canSet(e);
+}
+
 /// `dap[ID]`: the entry, as its text, expanding into its children.
 fn dapAccess(c: *eval.Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *core.Expr, lhs: *const IrTreeAndType) Error!IrTreeAndType {
     _ = .{ overridden, lhs };
@@ -149,7 +155,7 @@ fn watchesRange(c: *eval.Ctx, a: Allocator, user_data: ?*anyopaque, e: core.Eval
         if (idx >= accel.names.len) continue;
         const name = accel.names[@intCast(idx)];
         // until the adapter is asked, what the scope makes of it
-        const id = v.watch(name) orelse {
+        const id = v.watch(name) orelse v.hover(name) orelse {
             o.* = try eval.bundles.evalFromString(c, name);
             continue;
         };

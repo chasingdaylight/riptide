@@ -34,6 +34,10 @@ fn answered(s: *Session, p: Session.Purpose, result: Client.Result) Allocator.Er
     switch (p) {
         .initialize => {
             if (result == .capabilities) s.caps = result.capabilities;
+            s.values.set_variable = s.caps.set_variable;
+            s.values.set_expression = s.caps.set_expression;
+            s.memory.can_read = s.caps.read_memory;
+            s.memory.can_write = s.caps.write_memory;
             try s.ask(.launch, try s.adapter.client.launch(s.gpa, s.arguments));
         },
         .launch => {
@@ -45,7 +49,19 @@ fn answered(s: *Session, p: Session.Purpose, result: Client.Result) Allocator.Er
             try begin(s);
         },
         .set_breakpoints => |numbers| if (result == .breakpoints) try s.bps.answered(numbers, result.breakpoints),
-        .run, .pause, .end => {},
+        .run, .pause, .goto, .end => {},
+        // what else it changed is not said, so all of the frame is asked again
+        .set => {
+            s.memory.invalidate();
+            if (s.state == .stopped and s.frames_done) try askFrame(s);
+        },
+        .read_memory => |r| if (result == .memory) try s.memory.answered(r, result.memory.data),
+        // the values may be of what was written
+        .write_memory => {
+            s.memory.invalidate();
+            if (s.state == .stopped and s.frames_done) try askFrame(s);
+        },
+        .goto_targets => |line| if (result == .goto_targets) try gotTargets(s, line, result.goto_targets),
         .threads => if (result == .threads) try gotThreads(s, result.threads),
         .stack => |thread| if (result == .stack) try gotStack(s, thread, result.stack.frames),
         .scopes => |r| if (result == .scopes and r.gen == s.values.gen) try scopes.got(s, result.scopes),
@@ -74,7 +90,9 @@ fn failed(s: *Session, arena: Allocator, p: Session.Purpose, message: []const u8
                 try s.say(stoppedEvent(s));
             }
         },
-        .pause, .set_breakpoints => try s.say(.{ .kind = .@"error", .string = message }),
+        .pause, .set_breakpoints, .set, .goto_targets, .goto => try s.say(.{ .kind = .@"error", .string = message }),
+        .read_memory => |r| try s.memory.answered(r, &.{}),
+        .write_memory => try s.say(.{ .kind = .@"error", .string = message }),
         .end => {},
         .threads => try gotThreads(s, &.{}),
         .stack => |thread| try gotStack(s, thread, &.{}),
@@ -118,6 +136,18 @@ fn configure(s: *Session) Allocator.Error!void {
     try begin(s);
 }
 
+/// The stopped thread goes on from the first of the places that is on
+/// `line`, else from the first; its `stopped` event says where it is.
+fn gotTargets(s: *Session, line: u64, targets: []const dap.types.GotoTarget) Allocator.Error!void {
+    if (s.state != .stopped) return;
+    const thread = s.thread orelse return;
+    if (targets.len == 0) return s.say(.{ .kind = .@"error", .string = "No code for that line in the stopped program." });
+    const to = for (targets) |t| {
+        if (t.line == line) break t;
+    } else targets[0];
+    try s.ask(.goto, try s.adapter.client.goto(s.gpa, thread, to.id));
+}
+
 /// The debuggee is there once launched and configured: said once, and
 /// running unless it stopped meanwhile.
 fn begin(s: *Session) Allocator.Error!void {
@@ -144,7 +174,8 @@ pub fn stoppedEvent(s: *const Session) engine.Event {
         .entry => .entry_point,
         .pause => .interrupted_by_halt,
         .exception => .interrupted_by_exception,
-        .step, .goto, .other => .null,
+        .step => .finished,
+        .goto, .other => .null,
     };
     if (ev.cause == .user_breakpoint) {
         for (st.hit_breakpoints) |id| if (s.bps.numberOf(id)) |n| {
@@ -175,6 +206,8 @@ fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
     s.frames_done = false;
     s.selected = 0;
     s.values.reset();
+    s.memory.invalidate();
+    s.stops += 1;
     s.thread = st.thread;
     try s.ask(.threads, try s.adapter.client.threads(s.gpa));
     if (st.thread) |t| {
@@ -246,11 +279,10 @@ pub fn askFrame(s: *Session) Allocator.Error!void {
 /// Each watch evaluated in the selected frame, where it is not yet.
 pub fn askWatches(s: *Session) Allocator.Error!void {
     if (s.state != .stopped or !s.frames_done) return;
-    const frame: ?i64 = if (s.selected < s.frames.len) s.frames[s.selected].id else null;
     for (s.watch_texts.items) |text| {
         if (text.len == 0 or s.values.watch(text) != null) continue;
         const id = try s.values.addWatch(text);
-        try s.ask(.{ .evaluate = s.values.ref(id) }, try s.adapter.client.evaluate(s.gpa, text, frame, .watch));
+        try s.ask(.{ .evaluate = s.values.ref(id) }, try s.adapter.client.evaluate(s.gpa, text, s.frameId(), .watch));
     }
 }
 

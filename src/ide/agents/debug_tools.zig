@@ -136,11 +136,11 @@ pub fn utf8(arena: Allocator, bytes: []const u8) Allocator.Error![]const u8 {
     return arena.print("{f}", .{std.unicode.fmtUtf8(bytes)});
 }
 
-/// The processes, threads and modules the engine has, copied; none
-/// without an engine.
+/// The processes, threads and modules the engine or a debug adapter has,
+/// copied.
 pub fn entities(fr: *Frame) Allocator.Error![]const snapshot.Entity {
     const ev = &fr.debugger.tables.agent;
-    try ev.begin(.{ .entity_engine = if (fr.debugger.engine) |*e| e else null, .entities = fr.debugger.entities });
+    try ev.begin(.{ .entity_engine = if (fr.debugger.dap.session != null) null else if (fr.debugger.engine) |*e| e else null, .entities = fr.debugger.entities });
     return ev.entities;
 }
 
@@ -174,7 +174,7 @@ fn status(fr: *Frame, arena: Allocator) Allocator.Error!Status {
     var out: Status = .{ .state = "stopped", .processes = d.processes, .launch_error = err };
     const ev = d.last_stop orelse return out;
     var stop: Stop = .{ .reason = reasonOf(ev.cause), .explanation = try commands.stopWhy(arena, ev) };
-    if (ev.cause == .interrupted_by_exception) stop.exception_code = try arena.print("0x{x}", .{ev.exception_code});
+    if (ev.cause == .interrupted_by_exception and ev.exception_code != 0) stop.exception_code = try arena.print("0x{x}", .{ev.exception_code});
     if (ev.cause == .user_breakpoint) stop.breakpoint = ev.u64_code;
     if (d.stopped) |s| {
         for (try entities(fr)) |e| if (e.handle.eql(s.thread)) {

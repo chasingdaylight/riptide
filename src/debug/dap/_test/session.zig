@@ -134,6 +134,146 @@ test "dap session: a launch to a breakpoint, its stack, variables and watches, t
     try testing.expect(r.last(.@"error") == null);
 }
 
+test "dap session: a value given, hovers, and the next statement set" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{}, false);
+    defer r.deinit();
+    const s = r.session;
+    const v = &s.values;
+    try s.setBreakpoints(&.{.{ .file = try r.mainC(), .line = 12, .number = 1 }});
+    try s.setWatches(&.{ "x", "x + 1" });
+    try r.until(valuesReady);
+
+    // a local as its scope's child: all of the frame is read again
+    const locals = v.locals orelse return error.TestUnexpectedResult;
+    try testing.expect(try s.setValue(locals[0], "7"));
+    try r.until(xIs7);
+    try testing.expectEqualStrings("8", (v.get(v.watch("x + 1") orelse return error.TestUnexpectedResult) orelse return error.TestUnexpectedResult).value);
+    // a watch as an expression; what the adapter refuses says so
+    try testing.expect(try s.setValue(v.watch("x") orelse return error.TestUnexpectedResult, "3"));
+    try r.until(xIs3);
+    try testing.expect(try s.setValue(v.watch("x + 1") orelse return error.TestUnexpectedResult, "3"));
+    try r.until(failedOnce);
+    try testing.expectEqualStrings("Cannot set this.", (r.last(.@"error") orelse return error.TestUnexpectedResult).string);
+
+    // a hover is asked for once, and kept until the frame changes
+    const h = (try s.hover("x")) orelse return error.TestUnexpectedResult;
+    try testing.expect((v.get(h) orelse return error.TestUnexpectedResult).pending);
+    try r.until(valuesReady);
+    try testing.expectEqual(h, try s.hover("x"));
+    try testing.expectEqualStrings("3", (v.get(h) orelse return error.TestUnexpectedResult).value);
+    // an adapter that does not evaluate for hovers: the local of that name
+    s.caps.evaluate_for_hovers = false;
+    const p = (try s.hover("p")) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("{x=1, y=2}", (v.get(p) orelse return error.TestUnexpectedResult).value);
+    try testing.expectEqual(null, try s.hover("x + 1"));
+
+    // on to line 15, of two places the one on it, then to a line without code
+    try s.setNext(try r.mainC(), 15);
+    try r.until(atLine15);
+    try testing.expectEqual(engine.EventCause.null, (r.last(.stopped) orelse return error.TestUnexpectedResult).cause);
+    r.events.clearRetainingCapacity();
+    try s.setNext(try r.mainC(), 40);
+    try r.until(failedOnce);
+    try testing.expectEqual(@as(u64, 15), s.frames[0].line);
+}
+
+fn local(r: *Run, name: []const u8) []const u8 {
+    const v = &r.session.values;
+    return if (entry(v, v.locals orelse return "", name)) |e| e.value else "";
+}
+
+fn xIs7(r: *Run) bool {
+    return valuesReady(r) and std.mem.eql(u8, local(r, "x"), "7");
+}
+
+fn xIs3(r: *Run) bool {
+    return valuesReady(r) and std.mem.eql(u8, local(r, "x"), "3");
+}
+
+fn failedOnce(r: *Run) bool {
+    return r.last(.@"error") != null;
+}
+
+fn atLine15(r: *Run) bool {
+    return framesReady(r) and r.session.frames[0].line == 15;
+}
+
+fn memoryRead(r: *Run) bool {
+    return !r.session.memory.waiting() and !anyPending(r.session);
+}
+
+fn anyPending(s: *Session) bool {
+    var it = s.memory.pages.valueIterator();
+    while (it.next()) |p| if (p.pending or p.gen != s.memory.gen) return true;
+    return false;
+}
+
+test "dap session: memory read by pages, and written" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{}, true);
+    defer r.deinit();
+    const s = r.session;
+    try r.until(framesReady);
+    var out: [4]u8 = undefined;
+    try testing.expect((try s.memory.read(0x140001010, &out, null, null)).stale);
+    try r.until(memoryRead);
+    try testing.expect(!(try s.memory.read(0x140001010, &out, null, null)).any_bad);
+    try testing.expectEqualSlices(u8, &.{ 0x55, 0x48, 0x89, 0xe5 }, &out);
+    // no memory there: said to be bad, not asked for again
+    _ = try s.memory.read(0x10, &out, null, null);
+    try r.until(memoryRead);
+    const none = try s.memory.read(0x10, &out, null, null);
+    try testing.expect(none.any_bad and !none.stale);
+
+    // written: read again, the bytes that changed known
+    try testing.expect(try s.memory.write(0x140001010, &.{0x90}));
+    const gen = s.memory.gen;
+    try r.until(written);
+    try testing.expect(s.memory.gen != gen);
+    _ = try s.memory.read(0x140001010, &out, null, null);
+    try r.until(pageRead);
+    const got = try s.memory.read(0x140001010, &out, null, null);
+    try testing.expect(got.any_changed and out[0] == 0x90);
+    // where there is none, the adapter says so
+    try testing.expect(try s.memory.write(0x10, &.{0x90}));
+    try r.until(failedOnce);
+    try testing.expectEqualStrings("There is no memory there.", (r.last(.@"error") orelse return error.TestUnexpectedResult).string);
+}
+
+fn written(r: *Run) bool {
+    return r.session.memory.gen == 3;
+}
+
+fn pageRead(r: *Run) bool {
+    const p = r.session.memory.pages.get(0x140001) orelse return false;
+    return !p.pending and p.gen == r.session.memory.gen;
+}
+
+test "dap session: a breakpoint at an address, and one for one run" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{}, false);
+    defer r.deinit();
+    const s = r.session;
+    const file = try r.mainC();
+    const at: Session.Breakpoint = .{ .function = "0x140001018", .number = 4 };
+    try s.setBreakpoints(&.{ .{ .file = file, .line = 12, .number = 1 }, at });
+    try r.until(framesReady);
+    // the line a run goes to is not the project's, and gone after the stop
+    try s.setBreakpoints(&.{ .{ .file = file, .line = 12, .number = 1 }, at, .{ .file = file, .line = 15, .number = 0 } });
+    try s.continueRun();
+    try r.until(framesReady);
+    try testing.expectEqual(@as(u64, 15), s.frames[0].line);
+    try testing.expectEqual(@as(u64, 0), (r.last(.stopped) orelse return error.TestUnexpectedResult).u64_code);
+    try s.setBreakpoints(&.{at});
+    try s.continueRun();
+    try r.until(framesReady);
+    try testing.expectEqual(@as(u64, 18), s.frames[0].line);
+    const stop = r.last(.stopped) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(engine.EventCause.user_breakpoint, stop.cause);
+    try testing.expectEqual(@as(u64, 4), stop.u64_code);
+}
+
 test "dap session: a launch with no breakpoint runs to its end" {
     var r: Run = undefined;
     try r.start("prog.exe", &.{}, false);

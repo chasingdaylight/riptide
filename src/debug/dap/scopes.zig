@@ -72,16 +72,16 @@ fn settle(v: *Values) Allocator.Error!void {
 /// The children of entry `id`, each an entry.
 pub fn gotChildren(s: *Session, r: Values.Ref, list: []const dap.types.Variable) Allocator.Error!void {
     const v = &s.values;
-    if (v.live(r) == null) return;
+    const container = (v.live(r) orelse return).ref;
     const id = r.id;
     const ids = try s.gpa.alloc(Values.Id, list.len);
     defer s.gpa.free(ids);
-    for (list, ids) |x, *d| d.* = try v.add(.{ .name = x.name, .value = x.value, .type = x.type orelse "", .ref = x.variables });
+    for (list, ids) |x, *d| d.* = try v.add(.{ .name = x.name, .value = x.value, .type = x.type orelse "", .ref = x.variables, .container = container, .expr = x.evaluate_name orelse "", .memory = x.memory orelse "" });
     try v.setChildren(id, ids);
     if (v.locals == null) try settle(v);
 }
 
-/// Watch `id`'s value.
+/// Watch or hover `id`'s value.
 pub fn gotWatch(s: *Session, r: Values.Ref, e: dap.types.Evaluated) Allocator.Error!void {
     const v = &s.values;
     const entry = v.live(r) orelse return;
@@ -89,10 +89,11 @@ pub fn gotWatch(s: *Session, r: Values.Ref, e: dap.types.Evaluated) Allocator.Er
     entry.value = try a.dupe(u8, e.result);
     entry.type = try a.dupe(u8, e.type orelse "");
     entry.ref = e.variables;
+    entry.memory = try a.dupe(u8, e.memory orelse "");
     entry.pending = false;
 }
 
-/// Watch `id` could not be evaluated: why.
+/// Watch or hover `id` could not be evaluated: why.
 pub fn failedWatch(s: *Session, r: Values.Ref, message: []const u8) Allocator.Error!void {
     const v = &s.values;
     const entry = v.live(r) orelse return;

@@ -1,19 +1,20 @@
 //! The debugger's tools that read the stopped program's memory (#462):
 //! bytes as hexadecimal lines, and instructions with their source lines,
-//! read from the engine's caches without waiting.
+//! read from the engine's caches, or a debug adapter's, without waiting.
 const std = @import("std");
 const rstd = @import("rstd");
 const debug = @import("../../debug/__root__.zig");
 const memory_view = @import("../debugger/memory/view.zig");
 const place = @import("../debugger/place.zig");
 const sources = @import("../debugger/disasm/sources.zig");
+const spaces = @import("../debugger/spaces.zig");
 const debug_tools = @import("debug_tools.zig");
+const Engine = @import("../debugger/Engine.zig");
 const Frame = @import("../Frame.zig");
 
 const Allocator = std.mem.Allocator;
 const Outcome = debug_tools.Outcome;
 const fail = debug_tools.fail;
-const memory = debug.engine.memory;
 const disasm_text = debug.disasm.text;
 
 pub const max_size = 4096;
@@ -26,6 +27,7 @@ const max_lead = 4096;
 const lead_insts = 8;
 
 const not_stopped = "Nothing is stopped.";
+const no_memory = "The debug adapter does not read memory.";
 
 /// The address `expr` evaluates to in the selected frame; null where it
 /// does not.
@@ -42,14 +44,21 @@ fn notAddress(arena: Allocator, expr: []const u8) Allocator.Error!Outcome {
     return fail(try arena.print("\"{s}\" is not an address here.", .{expr}));
 }
 
+/// The memory of a debug adapter, where one debugs.
+fn dapMemory(fr: *Frame) error{NotRead}!?*debug.dap.Memory {
+    const ds = fr.debugger.dap.session orelse return null;
+    return if (ds.caps.read_memory) &ds.memory else error.NotRead;
+}
+
 /// `size` bytes at `address`.
 pub fn read(fr: *Frame, arena: Allocator, last: bool, address: []const u8, size: u64) Allocator.Error!Outcome {
     if (size == 0 or size > max_size) return fail("size is from 1 to 4096");
     const d = &fr.debugger;
     const s = d.stopped orelse return fail(not_stopped);
-    const e = if (d.engine) |*x| x else return fail(not_stopped);
+    const m = dapMemory(fr) catch return fail(no_memory);
+    const engine: ?*Engine = if (m != null) null else if (d.engine) |*x| x else return fail(not_stopped);
     const at = try addressOf(fr, address) orelse return notAddress(arena, address);
-    const got = try memory.slice(e.ctrl, arena, s.process, at, at +| size, false, 0);
+    const got = try spaces.slice(engine, m, arena, s.process, at, at +| size);
     if (got.stale and !last) return .later;
     return debug_tools.json(arena, .{
         .address = try debug_tools.hex(arena, at),
@@ -109,30 +118,33 @@ pub fn disassemble(fr: *Frame, arena: Allocator, last: bool, address: ?[]const u
     if (count == 0 or count > max_count) return fail("count is from 1 to 200");
     const d = &fr.debugger;
     const s = d.stopped orelse return fail(not_stopped);
-    const e = if (d.engine) |*x| x else return fail(not_stopped);
+    const m = dapMemory(fr) catch return fail(no_memory);
+    // an adapter's code has no debug info here
+    const engine: ?*Engine = if (m != null) null else if (d.engine) |*x| x else return fail(not_stopped);
     const at = if (address) |expr|
         try addressOf(fr, expr) orelse return notAddress(arena, expr)
     else if (d.stack.selectedRow()) |r| r.vaddr else s.vaddr;
-    const mod = try place.moduleOf(e, arena, s.process, at);
-    var access: rstd.artifact.Access = .init(e.ctrl.gpa);
-    defer access.close(e.ctrl.io);
-    const rdi = if (mod) |m| if (m.key.isZero()) null else try e.di.rdiFromKey(&access, m.key, false, 0) else null;
+    const mod = if (engine) |e| try place.moduleOf(e, arena, s.process, at) else null;
+    var access: ?rstd.artifact.Access = if (engine) |e| .init(e.ctrl.gpa) else null;
+    defer if (access) |*x| if (engine) |e| x.close(e.ctrl.io);
+    var rdi: ?*const rstd.rdi.Parsed = null;
     var waits = false;
-    if (mod) |m| if (rdi == null and !m.key.isZero() and e.di.loadState(m.key) == .loading) {
-        waits = true;
+    if (engine) |e| if (access) |*x| if (mod) |md| if (!md.key.isZero()) {
+        rdi = try e.di.rdiFromKey(x, md.key, false, 0);
+        waits = rdi == null and e.di.loadState(md.key) == .loading;
     };
-    const lo = leadStart(rdi, if (mod) |m| m.base else 0, at);
-    const code = try memory.slice(e.ctrl, arena, s.process, lo, at +| count * max_inst, false, 0);
+    const lo = leadStart(rdi, if (mod) |md| md.base else 0, at);
+    const code = try spaces.slice(engine, m, arena, s.process, lo, at +| count * max_inst);
     waits = waits or code.stale;
     if (waits and !last) return .later;
     var files: sources.Files = .{ .io = fr.io, .arena = arena };
     var params: disasm_text.Params = .{
         .vaddr = lo,
         .style_flags = .{ .source_files_names = true, .source_lines = true, .symbol_names = true },
-        .base_vaddr = if (mod) |m| m.base else 0,
+        .base_vaddr = if (mod) |md| md.base else 0,
         .rdi = rdi,
     };
-    const bytes = readable(code);
+    const bytes = spaces.readable(code);
     var lines = try instructions(arena, try disasm_text.fromCode(arena, params, bytes, files.sources()), lo, at, count);
     // the bytes before `at` are not instructions that lead to it: from `at` alone
     if (lines.len == 0 and at - lo < bytes.len) {
@@ -142,7 +154,7 @@ pub fn disassemble(fr: *Frame, arena: Allocator, last: bool, address: ?[]const u
     if (lines.len == 0) return fail(try arena.print("No code can be read at 0x{x}.", .{at}));
     return debug_tools.json(arena, .{
         .address = try debug_tools.hex(arena, at),
-        .module = if (mod) |m| m.name else null,
+        .module = if (mod) |md| md.name else null,
         .lines = lines,
         .incomplete = if (waits) true else null,
     });
@@ -158,14 +170,6 @@ fn leadStart(r: ?*const rstd.rdi.Parsed, base: u64, at: u64) u64 {
     const first = p.firstVoffFromProcedure(p.procedureFromVoff(voff));
     if (first == 0 or first > voff or voff - first > max_lead) return at;
     return base + first;
-}
-
-/// The bytes read from the first, up to the first that cannot be.
-fn readable(code: memory.Slice) []const u8 {
-    for (0..code.data.len) |i| {
-        if (i / 64 < code.byte_bad_flags.len and code.byte_bad_flags[i / 64] & (@as(u64, 1) << @intCast(i % 64)) != 0) return code.data[0..i];
-    }
-    return code.data;
 }
 
 /// The lines of `info`, the code at `lo`, from a few instructions before

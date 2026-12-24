@@ -318,9 +318,10 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
     return out;
 }
 
-/// Whether `space` is a process's memory or a thread's registers.
+/// Whether `space` is a process's memory or a thread's registers, or a debug
+/// adapter's value.
 fn inDebuggee(space: eval.core.Space) bool {
-    return space.kind == Evaluator.space_kind.memory or space.kind == Evaluator.space_kind.registers;
+    return space.kind == Evaluator.space_kind.memory or space.kind == Evaluator.space_kind.registers or space.kind == Evaluator.space_kind.meta_dap;
 }
 
 /// A view's cell: the whole of its rows, those out of the window clipped
@@ -397,7 +398,8 @@ fn beginEdit(c: *eval.Ctx, a: Allocator, st: *TabState, row: *const viz.Row, cel
     @memcpy(st.buf[0..len], pre[0..len]);
     st.edit = .{ .buffer = &st.buf, .len = len, .cursor = len, .mark = if (typed.len != 0) len else 0 };
     st.editing = true;
-    st.edit_watch = watch;
+    // the value of a watch is the debuggee's
+    st.edit_watch = if (cc.flags.expr) watch else null;
     st.cursor_key = row.key;
 }
 
