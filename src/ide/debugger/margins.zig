@@ -33,6 +33,8 @@ pub fn marks(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]c
     const io = fr.io orelse return &.{};
     const p = if (fr.projects.current) |*p| p else return &.{};
     const here = try debugging.normalized(arena, "", try fr.projects.absolute(arena, io, path));
+    const lines = &fr.debugger.lines;
+    try lines.follow(fr, arena);
     var out: std.ArrayList(Mark) = .empty;
     for (p.settings.debugging.breakpoints.items, 0..) |b, i| {
         if (b.file.len == 0 or b.line == 0) continue;
@@ -43,7 +45,7 @@ pub fn marks(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]c
     try otherThreads(fr, arena, here, &out);
     const d = &fr.debugger;
     if (d.run_to_line != 0 and std.mem.eql(u8, try debugging.normalized(arena, "", d.run_to_file.items), here)) {
-        try out.append(arena, .{ .line = d.run_to_line - 1, .kind = .run_to });
+        try out.append(arena, .{ .line = try lines.toNow(fr, d.run_to_file.items, d.run_to_line) - 1, .kind = .run_to });
     }
     return out.items;
 }
@@ -64,11 +66,13 @@ pub fn badStop(d: *const Debugger) bool {
     return why == .interrupted_by_exception or why == .interrupted_by_trap or why == .interrupted_by_halt;
 }
 
-/// Whether `pl` is a line of the file `here`, not marked yet in `out`.
-fn newLine(arena: Allocator, out: *const std.ArrayList(Mark), pl: Place, here: []const u8, id: u64) Allocator.Error!bool {
-    if (pl.line == 0 or !std.mem.eql(u8, try debugging.normalized(arena, "", pl.file), here)) return false;
-    for (out.items) |m| if (m.kind == .thread and m.id == id and m.line == pl.line - 1) return false;
-    return true;
+/// The row of the line of `pl`, where it is now, if it is in the file
+/// `here` and not marked yet in `out`.
+fn newRow(fr: *Frame, arena: Allocator, out: *const std.ArrayList(Mark), pl: Place, here: []const u8, id: u64) Allocator.Error!?u32 {
+    if (pl.line == 0 or !std.mem.eql(u8, try debugging.normalized(arena, "", pl.file), here)) return null;
+    const row = try fr.debugger.lines.toNow(fr, pl.file, pl.line) - 1;
+    for (out.items) |m| if (m.kind == .thread and m.id == id and m.line == row) return null;
+    return row;
 }
 
 /// The selected thread at the frame selected in its call stack, on the
@@ -82,14 +86,14 @@ fn selectedThread(fr: *Frame, arena: Allocator, here: []const u8, out: *std.Arra
     const stack = &d.stack;
     const sel = stack.selectedRow() orelse {
         const pl = s.place orelse return;
-        if (try newLine(arena, out, pl, here, id)) try out.append(arena, .{ .line = pl.line - 1, .kind = .thread, .bad = bad, .id = id });
+        if (try newRow(fr, arena, out, pl, here, id)) |row| try out.append(arena, .{ .line = row, .kind = .thread, .bad = bad, .id = id });
         return;
     };
     const unwound = sel.unwind_count != 0;
-    if (try newLine(arena, out, sel.place, here, id)) try out.append(arena, .{ .line = sel.place.line - 1, .kind = .thread, .bad = bad, .unwound = unwound, .id = id });
+    if (try newRow(fr, arena, out, sel.place, here, id)) |row| try out.append(arena, .{ .line = row, .kind = .thread, .bad = bad, .unwound = unwound, .id = id });
     for (stack.rows) |r| {
         if (r.unwind_count != sel.unwind_count) continue;
-        if (try newLine(arena, out, r.place, here, id)) try out.append(arena, .{ .line = r.place.line - 1, .kind = .thread, .bad = bad, .unwound = unwound, .id = id });
+        if (try newRow(fr, arena, out, r.place, here, id)) |row| try out.append(arena, .{ .line = row, .kind = .thread, .bad = bad, .unwound = unwound, .id = id });
     }
 }
 
@@ -117,7 +121,7 @@ fn otherThreads(fr: *Frame, arena: Allocator, here: []const u8, out: *std.ArrayL
             // past the innermost, the function they are in, again
             if (last) |l| if (l.line == pl.line and std.mem.eql(u8, l.file, pl.file)) break;
             last = pl;
-            if (try newLine(arena, out, pl, here, id)) try out.append(arena, .{ .line = pl.line - 1, .kind = .thread, .selected = false, .id = id });
+            if (try newRow(fr, arena, out, pl, here, id)) |row| try out.append(arena, .{ .line = row, .kind = .thread, .selected = false, .id = id });
         }
     }
 }

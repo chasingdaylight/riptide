@@ -244,7 +244,7 @@ fn unquoted(text: []const u8) []const u8 {
 }
 
 /// The project's enabled breakpoints, by their numbers from 1, their files
-/// absolute; one at an address that is no number is on a function. The
+/// absolute and their lines as built; one at an address that is no number is on a function. The
 /// line or address a run goes to is another, of no number, unless one that
 /// always stops is there.
 fn breakpointsOf(fr: *Frame, arena: Allocator) Allocator.Error![]const Session.Breakpoint {
@@ -259,9 +259,10 @@ fn breakpointsOf(fr: *Frame, arena: Allocator) Allocator.Error![]const Session.B
     }
     for (p.settings.debugging.breakpoints.items, 0..) |b, i| {
         if (!b.enabled) continue;
+        const file = if (b.file.len != 0) try project.debugging.absolute(arena, p.root, b.file) else "";
         try out.append(arena, .{
-            .file = if (b.file.len != 0) try spelled(arena, out.items, try project.debugging.absolute(arena, p.root, b.file)) else "",
-            .line = b.line,
+            .file = if (file.len != 0) try spelled(arena, out.items, file) else "",
+            .line = try d.lines.toBuilt(fr, file, b.line),
             .function = if (b.file.len == 0) std.mem.trim(u8, b.address, " \t") else "",
             .condition = b.condition,
             .number = i + 1,

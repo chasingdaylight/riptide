@@ -68,6 +68,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         .attach => {
             const id = pid orelse return ask(fr, processes_tag, regs);
             const name = try nameOf(arena, id);
+            if (!fr.debugger.active()) try fr.debugger.lines.renew(fr);
             if (adapter) return dap_link.attach(fr, arena, id, name);
             if (!fr.debugger.active()) if (fr.projects.current) |*p| p.settings.debugging.resetHits();
             try fr.debugger.attach(id, name);

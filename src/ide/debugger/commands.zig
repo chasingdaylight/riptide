@@ -126,6 +126,7 @@ fn inTextTab(fr: *Frame) bool {
 /// `PATH:LINE`, else at the cursor of the text tab `regs.tab`.
 pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
+    try d.lines.follow(fr, arena);
     switch (kind) {
         .run => {
             if (!d.active()) resetHits(fr);
@@ -134,7 +135,10 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         .restart => {
             resetHits(fr);
             if (d.active()) try d.push(.kill_all);
-            if (!try buildFirst(fr, arena)) try d.push(.launch_and_run);
+            if (!try buildFirst(fr, arena)) {
+                try d.lines.renew(fr);
+                try d.push(.launch_and_run);
+            }
         },
         .kill_all => if (d.active()) try d.push(.kill_all) else fr.setStatus("Nothing is being debugged"),
         .halt => if (d.running) try d.push(.halt) else fr.setStatus("Nothing is running"),
@@ -191,6 +195,8 @@ fn buildFirst(fr: *Frame, arena: Allocator) Allocator.Error!bool {
         },
     };
     fr.debugger.launch_after_build = true;
+    try fr.debugger.lines.renew(fr);
+    fr.debugger.lines.for_build = true;
     fr.setStatus("Building before the run");
     return true;
 }
@@ -247,16 +253,23 @@ fn toggle(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!
 fn runTo(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     const at = try locationOf(fr, regs, arena) orelse return;
     const d = &fr.debugger;
-    try d.setRunTo(at.path, at.line);
-    if (!d.active()) resetHits(fr);
-    if (!d.active() and try buildFirst(fr, arena)) {} else try d.push(.run);
+    if (!d.active()) {
+        resetHits(fr);
+        if (!try buildFirst(fr, arena)) {
+            try d.lines.renew(fr);
+            try d.push(.run);
+        }
+    } else try d.push(.run);
+    // as it was built
+    try d.setRunTo(at.path, try d.lines.toBuilt(fr, at.path, at.line));
     if (!d.launch_after_build) fr.setStatus(try arena.print("Running to {s}:{d}", .{ std.Io.Dir.path.basename(at.path), at.line }));
 }
 
 /// `set_next_statement`: the stopped thread goes on from the first address
 /// of the cursor's line (`SetThreadIP`).
 fn setNext(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
-    const at = try locationOf(fr, regs, arena) orelse return;
+    var at = try locationOf(fr, regs, arena) orelse return;
+    at.line = try fr.debugger.lines.toBuilt(fr, at.path, at.line);
     if (fr.debugger.dap.session != null) {
         if (try dap_link.setNext(fr, at.path, at.line)) |text| fr.setStatus(text);
         return;
@@ -265,17 +278,18 @@ fn setNext(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error
 }
 
 /// What the commands are run with: the project's targets and its enabled
-/// breakpoints, their files absolute, in `arena`.
+/// breakpoints, their files absolute and their lines as built, in `arena`.
 fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
     const p = if (fr.projects.current) |*p| p else return .{};
     const dbg = &p.settings.debugging;
     var bps: std.ArrayList(engine.Breakpoint) = .empty;
     for (dbg.breakpoints.items, 0..) |b, i| {
         if (!b.enabled) continue;
+        const file = if (b.file.len != 0) try debugging.absolute(arena, p.root, b.file) else "";
         try bps.append(arena, .{
             .id = i + 1,
-            .file_path = if (b.file.len != 0) try debugging.absolute(arena, p.root, b.file) else "",
-            .line = b.line,
+            .file_path = file,
+            .line = try fr.debugger.lines.toBuilt(fr, file, b.line),
             .vaddr_expr = b.address,
             .condition = b.condition,
         });
@@ -296,13 +310,17 @@ pub fn targetsOf(fr: *const Frame, arena: Allocator, list: []const debugging.Tar
 /// events said, the commands sent, the stopped line gone to once.
 pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
+    try d.lines.follow(fr, arena);
     if (d.launch_after_build) if (fr.projects.current) |*p| if (!p.build.running()) {
         d.launch_after_build = false;
         const ok = if (p.build.end) |e| e == .exited and e.exited == 0 else false;
         if (ok) {
             _ = try target_commands.fromInstall(fr, arena);
             try d.push(if (d.launch_into) .launch_and_step_into else .launch_and_run);
-        } else fr.setStatus("Not started: the build failed");
+        } else {
+            d.lines.for_build = false;
+            fr.setStatus("Not started: the build failed");
+        }
         d.launch_into = false;
     };
     if (d.engine) |e| for (try e.di.takeEvents(arena)) |ev| {
@@ -316,6 +334,11 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             .download_failed => arena.print("The debug info {s} could not be downloaded", .{name}),
         });
     };
+    // a launch, unless a build took them when it started
+    if (!d.active() and !d.launch_after_build and d.cmds.items.len != 0) {
+        if (!d.lines.for_build) try d.lines.renew(fr);
+        d.lines.for_build = false;
+    }
     const adapter = dap_link.inUse(fr);
     const evs = if (adapter) try dap_link.poll(fr, arena) else try d.poll(arena);
     for (evs) |ev| {
@@ -345,7 +368,8 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     if (d.place_new) {
         d.place_new = false;
         const s = d.stopped orelse return;
-        const pl = s.place orelse return;
+        var pl = s.place orelse return;
+        pl.line = try d.lines.toNow(fr, pl.file, pl.line);
         // a Disassembly tab with the focus keeps its panel (`prefer_disasm`)
         if (!d.place_frame and (!d.prefer_disasm or !disasmFocused(fr))) try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ pl.file, pl.line }) });
         if (!d.place_quiet) fr.setStatus(try arena.print("{s} at {s}:{d}", .{ try stopWhy(arena, d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));

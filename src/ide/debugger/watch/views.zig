@@ -319,7 +319,8 @@ pub fn select(fr: *Frame, arena: std.mem.Allocator, i: usize) std.mem.Allocator.
     fr.debugger.tables.evaluator.invalidate();
     const p = stack.rows[i].place;
     if (p.line == 0) return;
-    try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ p.file, p.line }) });
+    const line = try fr.debugger.lines.toNow(fr, p.file, p.line);
+    try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ p.file, line }) });
 }
 
 pub fn buildRegisters(ctx: Context) core.Error!void {
