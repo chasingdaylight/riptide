@@ -104,6 +104,43 @@ test "lsp server: life, changes and diagnostics" {
     try testing.expectEqual(Server.End{ .exited = 0 }, end);
 }
 
+fn savedOnce(_: void, s: *Server) bool {
+    return std.mem.find(u8, s.log.items, "saved s.zig: its text") != null;
+}
+
+test "lsp server: a save told once, and a diagnostic's lines, check and places" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    const root = try std.process.currentPathAlloc(io, gpa);
+    defer gpa.free(root);
+    const path = try Io.Dir.path.join(gpa, &.{ root, "s.zig" });
+    defer gpa.free(path);
+    const server = try Server.start(gpa, io, &.{build_options.fake_lsp_exe}, root, "zig", null, .{});
+    defer server.finish();
+    try waitFor(server, {}, running);
+    try testing.expectEqual(.with_text, server.save_kind);
+
+    try server.update(path, 1, "one\ntidy\n");
+    try testing.expect(!try server.saved(path, 3));
+    try waitFor(server, Want{ .path = path, .count = 1 }, counted);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var problems: std.ArrayList(Problem) = .empty;
+    try server.appendProblems(arena.allocator(), &problems);
+    try testing.expectEqual(2, problems.items.len);
+    try testing.expectEqualStrings("untidy (fix available) [a-check]", problems.items[0].message);
+    try testing.expectEqualStrings("clang-tidy", problems.items[0].source);
+    const note = problems.items[1];
+    try testing.expectEqualStrings("from here", note.message);
+    try testing.expectEqual(.note, note.severity);
+    try testing.expectEqual(1, note.line);
+    try testing.expectEqual(2, note.column);
+
+    try testing.expect(try server.saved(path, 4));
+    try testing.expect(!try server.saved(path, 4));
+    try waitFor(server, {}, savedOnce);
+}
+
 fn answered(id: i64, s: *Server) bool {
     for (s.requests.list.items) |p| if (p.id == id) return p.answer != null;
     return false;

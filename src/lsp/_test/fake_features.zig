@@ -16,7 +16,7 @@ const Value = std.json.Value;
 
 /// What the server offers.
 pub const capabilities = .{
-    .textDocumentSync = 2,
+    .textDocumentSync = .{ .openClose = true, .change = 2, .save = .{ .includeText = true } },
     .completionProvider = .{ .triggerCharacters = &[_][]const u8{"."} },
     .hoverProvider = true,
     .signatureHelpProvider = .{ .triggerCharacters = &[_][]const u8{ "(", "," } },
@@ -164,6 +164,7 @@ pub fn codeActions(arena: Allocator, uri: []const u8, problems: []const Value) A
     const Doc = struct { textDocument: struct { uri: []const u8, version: ?i64 = null }, edits: []const Edit };
     const Fix = struct { title: []const u8, kind: []const u8 = "quickfix", isPreferred: bool = true, edit: struct { documentChanges: []const Doc } };
     var parts: std.ArrayList([]const u8) = .empty;
+    var fixes: std.ArrayList([]const u8) = .empty;
     for (problems) |p| {
         const o = if (p == .object) p.object else continue;
         const message = o.get("message") orelse continue;
@@ -171,13 +172,15 @@ pub fn codeActions(arena: Allocator, uri: []const u8, problems: []const Value) A
         const r = lsp.types.range(o.get("range") orelse continue) catch continue;
         const edits = try arena.dupe(Edit, &.{.{ .range = r, .newText = "good" }});
         const fix: Fix = .{ .title = "Change bad to good", .edit = .{ .documentChanges = try arena.dupe(Doc, &.{.{ .textDocument = .{ .uri = uri }, .edits = edits }}) } };
-        try parts.append(arena, try std.json.Stringify.valueAlloc(arena, fix, .{}));
+        try fixes.append(arena, try std.json.Stringify.valueAlloc(arena, fix, .{}));
     }
     const Other = struct { title: []const u8, command: []const u8, arguments: []const []const u8 };
     const Disabled = struct { title: []const u8, kind: []const u8, disabled: struct { reason: []const u8 } };
-    if (parts.items.len != 0) for ([_][2][]const u8{ .{ "Explain", "fake.explain" }, .{ "Break", "fake.broken" } }) |c| {
+    if (fixes.items.len != 0) for ([_][2][]const u8{ .{ "Explain", "fake.explain" }, .{ "Break", "fake.broken" } }) |c| {
         try parts.append(arena, try std.json.Stringify.valueAlloc(arena, Other{ .title = c[0], .command = c[1], .arguments = &.{uri} }, .{}));
     };
+    // the fixes after the rest, which the client lists first
+    try parts.appendSlice(arena, fixes.items);
     try parts.append(arena, try std.json.Stringify.valueAlloc(arena, Disabled{ .title = "Extract", .kind = "refactor.extract", .disabled = .{ .reason = "nothing selected" } }, .{}));
     return std.mem.concat(arena, u8, &.{ "[", try std.mem.join(arena, ",", parts.items), "]" });
 }

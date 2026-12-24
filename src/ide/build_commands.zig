@@ -142,6 +142,8 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     _ = try p.build.poll();
     _ = try fr.output.sync(fr.output.buf.gpa, &p.build);
     if (!was_running or p.build.running()) return;
+    // it may have written files, its compile commands among them
+    p.markStale();
     const e = p.build.end orelse return;
     const how = try output_mod.endLine(fr.output.buf.gpa, e, p.build.argv);
     defer fr.output.buf.gpa.free(how);

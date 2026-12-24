@@ -140,11 +140,13 @@ pub const Analysis = struct {
 
     /// The problems found, appended to `out` in `arena`, but those `out`
     /// has already at the same place with the same message (a check build's
-    /// and the build's, ast-check's and the server's).
+    /// and the build's, ast-check's and the server's, and the compiler's
+    /// errors, which clang-tidy always gives).
     pub fn appendProblems(self: *const Analysis, arena: Allocator, out: *std.ArrayList(Problem)) Allocator.Error!void {
         for (self.results.items) |r| for (r.problems) |p| {
+            const message = withoutError(p.message);
             const known = for (out.items) |q| {
-                if (q.line == p.line and q.column == p.column and std.mem.eql(u8, q.message, p.message) and samePath(q.path, p.path)) break true;
+                if (q.line == p.line and q.column == p.column and std.ascii.eqlIgnoreCase(q.message, message) and samePath(q.path, p.path)) break true;
             } else false;
             if (known) continue;
             var copy = p;
@@ -154,6 +156,11 @@ pub const Analysis = struct {
         };
     }
 };
+
+/// `message` without the name clang-tidy gives a compiler's error.
+fn withoutError(message: []const u8) []const u8 {
+    return message[0 .. std.mem.findLast(u8, message, " [clang-diagnostic-") orelse message.len];
+}
 
 /// Takes what the checks found, notes the open files' changes and saves,
 /// and starts the checks they call for; `arena` holds the frame's scratch.
@@ -341,6 +348,9 @@ fn startTidy(fr: *Frame, self: *Analysis, arena: Allocator, io: Io, p: *const Pr
     defer self.gpa.free(path);
     const setting = if (p.settings.clang_tidy_program.len != 0) p.settings.clang_tidy_program else analysis.default_clang_tidy;
     const program = try server_setup.programPath(arena, setting, self.root);
-    const argv = try analysis.tidyArgs(arena, program, path, db_dir, p.settings.analysis) orelse return;
+    // clangd runs clang-tidy itself, but not the analyzer (#489)
+    var on = p.settings.analysis;
+    if (fr.servers.runs(.c)) on.remove(.clang_tidy);
+    const argv = try analysis.tidyArgs(arena, program, path, db_dir, on) orelse return self.drop(.tidy, path);
     try startJob(fr, self, .tidy, argv, path, 0, null);
 }

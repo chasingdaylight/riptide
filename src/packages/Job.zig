@@ -192,6 +192,7 @@ fn remove(self: *Job, a: Allocator, name: []const u8) Allocator.Error!Outcome {
     var root = Io.Dir.cwd().openDir(self.io, try Io.Dir.path.join(a, &.{ self.places.local, "packages" }), .{}) catch
         return failed(a, "{s} is not installed", .{name});
     defer root.close(self.io);
+    root.access(self.io, name, .{}) catch return failed(a, "{s} is not installed", .{name});
     Store.remove(self.io, root, name) catch return failed(a, "{s} could not be removed", .{name});
     return .{ .done = try a.print("{s} removed", .{name}) };
 }

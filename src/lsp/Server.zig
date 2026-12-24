@@ -2,8 +2,9 @@
 //! standard input and output piped: the protocol's life (`initialize`,
 //! `initialized`, `shutdown`, `exit`), the documents it is given
 //! (`didOpen`, `didChange` with the change since the last as one
-//! replacement or the whole text as the server asks, `didClose`), and the
-//! diagnostics it publishes. Its messages are read on the process's thread
+//! replacement or the whole text as the server asks, `didSave` where it
+//! asks for it, `didClose`), and the diagnostics it publishes
+//! (`diagnostics.zig`). Its messages are read on the process's thread
 //! and handled by the thread that calls `poll`; what it writes to standard
 //! error, and the messages it logs, are kept in `log`. Requests the server
 //! makes are answered (`answers.zig`): an empty configuration, null for the
@@ -15,8 +16,7 @@ const std = @import("std");
 const lsp = @import("rstd").lsp;
 const Process = @import("../project/Process.zig");
 const sync = @import("sync.zig");
-const samePath = @import("../project/CompileCommands.zig").samePath;
-const Problem = @import("../project/problems.zig").Problem;
+const diagnostics_mod = @import("diagnostics.zig");
 const Requests = @import("Requests.zig");
 const answers = @import("answers.zig");
 
@@ -31,6 +31,7 @@ const Server = @This();
 pub const State = enum { initializing, running, shutting_down, ended };
 pub const End = Process.End;
 pub const Answer = Requests.Answer;
+pub const FileDiagnostics = diagnostics_mod.FileDiagnostics;
 
 /// The most of `log` kept; past it, its older half is dropped.
 pub const max_log = 1 << 20;
@@ -44,6 +45,8 @@ pub const Doc = struct {
     seen: u64,
     /// The text the server has.
     text: []u8,
+    /// The caller's count of its saves; null until it is given.
+    saves: ?u64 = null,
 };
 
 /// Edits the server asks the client to make (`workspace/applyEdit`), in
@@ -60,13 +63,6 @@ pub const EditAsked = struct {
     }
 };
 
-/// The diagnostics of one file, in their own arena.
-pub const FileDiagnostics = struct {
-    arena: std.heap.ArenaAllocator,
-    path: []const u8,
-    list: []const types.Diagnostic,
-};
-
 gpa: Allocator,
 io: Io,
 process: *Process,
@@ -77,6 +73,7 @@ next_id: i64 = 1,
 initialize_id: i64 = 0,
 shutdown_id: ?i64 = null,
 sync_kind: types.SyncKind = .incremental,
+save_kind: types.SaveKind = .none,
 /// The language's ID for `didOpen`: `zig`, `c`.
 language_id: []const u8,
 docs: std.ArrayList(Doc) = .empty,
@@ -126,8 +123,8 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, root: []const u8,
         .initializationOptions = init_options,
         .capabilities = .{
             .textDocument = .{
-                .synchronization = .{ .dynamicRegistration = false, .didSave = false },
-                .publishDiagnostics = .{ .relatedInformation = false },
+                .synchronization = .{ .dynamicRegistration = false, .didSave = true },
+                .publishDiagnostics = .{ .relatedInformation = true },
                 .completion = .{ .completionItem = .{ .snippetSupport = false, .documentationFormat = plain } },
                 .hover = .{ .contentFormat = plain },
                 .signatureHelp = .{ .signatureInformation = .{ .documentationFormat = plain, .parameterInformation = .{ .labelOffsetSupport = true }, .activeParameterSupport = true } },
@@ -292,6 +289,7 @@ fn handle(self: *Server, body: []const u8) HandleError!void {
             if (id.eql(.{ .number = self.initialize_id }) and self.state == .initializing) {
                 if (r.result) |res| {
                     self.sync_kind = types.syncKind(res);
+                    self.save_kind = types.saveKind(res);
                     if (res == .object) if (res.object.get("capabilities")) |caps| {
                         self.capabilities = caps;
                         self.caps_arena = arena_state;
@@ -311,7 +309,7 @@ fn handle(self: *Server, body: []const u8) HandleError!void {
         .notification => |n| {
             if (std.mem.eql(u8, n.method, "textDocument/publishDiagnostics")) {
                 const p = try types.publishDiagnostics(arena, n.params orelse return error.BadParams);
-                try self.keepDiagnostics(p);
+                try diagnostics_mod.keep(self, p);
             } else if (std.mem.eql(u8, n.method, "window/logMessage") or std.mem.eql(u8, n.method, "window/showMessage")) {
                 const params = n.params orelse return;
                 const msg = switch (params) {
@@ -340,42 +338,6 @@ pub fn takeEdit(self: *Server) ?EditAsked {
 pub fn answerEdit(self: *Server, id: jsonrpc.Id, applied: bool, reason: ?[]const u8) Allocator.Error!void {
     if (self.state == .ended) return;
     try self.send(try jsonrpc.response(self.gpa, id, .{ .applied = applied, .failureReason = if (applied) null else reason }));
-}
-
-/// Keeps the diagnostics `p` gives for its file, in place of those before.
-fn keepDiagnostics(self: *Server, p: types.PublishDiagnostics) Allocator.Error!void {
-    var fd: FileDiagnostics = .{ .arena = .init(self.gpa), .path = "", .list = &.{} };
-    errdefer fd.arena.deinit();
-    const a = fd.arena.allocator();
-    fd.path = try types.pathFromUri(a, p.uri) orelse return fd.arena.deinit();
-    // the document's own spelling, as a server may write its drive or case otherwise
-    for (self.docs.items) |d| if (samePath(d.path, fd.path)) {
-        fd.path = try a.dupe(u8, d.path);
-        break;
-    };
-    const list = try a.alloc(types.Diagnostic, p.diagnostics.len);
-    for (p.diagnostics, list) |d, *o| o.* = .{
-        .range = d.range,
-        .severity = d.severity,
-        .message = try a.dupe(u8, d.message),
-        .source = if (d.source) |s| try a.dupe(u8, s) else null,
-    };
-    fd.list = list;
-    for (self.diagnostics.items, 0..) |*old, i| if (std.mem.eql(u8, old.path, fd.path)) {
-        old.arena.deinit();
-        self.diagnostics_version += 1;
-        if (list.len > 0) {
-            old.* = fd;
-        } else {
-            fd.arena.deinit();
-            _ = self.diagnostics.orderedRemove(i);
-        }
-        return;
-    };
-    // a file without diagnostics is not listed
-    if (list.len == 0) return fd.arena.deinit();
-    try self.diagnostics.append(self.gpa, fd);
-    self.diagnostics_version += 1;
 }
 
 /// Whether the server waits for the text of the file `path` at the
@@ -419,6 +381,33 @@ fn change(self: *Server, d: *Doc, text: []const u8) Allocator.Error!void {
     d.text = copy;
 }
 
+/// Tells the server that the file `path`, which it has open, was saved,
+/// where `saves`, the caller's count of its saves, is not the one given
+/// last; whether it was told.
+pub fn saved(self: *Server, path: []const u8, saves: u64) Allocator.Error!bool {
+    for (self.docs.items) |*d| if (std.mem.eql(u8, d.path, path)) {
+        defer d.saves = saves;
+        if (d.saves == null or d.saves == saves) return false;
+        return self.sendSave(d);
+    };
+    return false;
+}
+
+/// Tells the server of a save though no file it has open was: clangd reads
+/// the open files again whose headers or commands changed.
+pub fn lookAgain(self: *Server) Allocator.Error!void {
+    if (self.docs.items.len != 0) _ = try self.sendSave(&self.docs.items[0]);
+}
+
+fn sendSave(self: *Server, d: *const Doc) Allocator.Error!bool {
+    if (self.state != .running or self.save_kind == .none) return false;
+    try self.send(try jsonrpc.notification(self.gpa, "textDocument/didSave", .{
+        .textDocument = .{ .uri = d.uri },
+        .text = @as(?[]const u8, if (self.save_kind == .with_text) d.text else null),
+    }));
+    return true;
+}
+
 /// Closes the file `path` on the server, and forgets its diagnostics.
 pub fn close(self: *Server, path: []const u8) Allocator.Error!void {
     for (self.docs.items, 0..) |*d, i| if (std.mem.eql(u8, d.path, path)) {
@@ -440,48 +429,7 @@ pub fn opened(self: *const Server) []const Doc {
     return self.docs.items;
 }
 
-/// The diagnostics as problems, appended to `out` in `arena`: 1-based
-/// lines and byte columns, in the text the server was sent; information
-/// and hints are notes, and one without a severity an error.
-pub fn appendProblems(self: *const Server, arena: Allocator, out: *std.ArrayList(Problem)) Allocator.Error!void {
-    for (self.diagnostics.items) |f| {
-        var text: ?[]const u8 = null;
-        for (self.docs.items) |d| if (std.mem.eql(u8, d.path, f.path)) {
-            text = d.text;
-        };
-        for (f.list) |d| {
-            const at = d.range.start;
-            const line = if (text) |t| lineOf(t, at.line) else "";
-            const column = if (text != null) types.byteColumn(line, at.character) else at.character;
-            // its end where it ends on the line it starts on
-            const end = d.range.end;
-            const end_column: u32 = if (end.line != at.line or end.character <= at.character) 0 else if (text != null)
-                std.math.lossyCast(u32, types.byteColumn(line, end.character)) +| 1
-            else
-                end.character +| 1;
-            try out.append(arena, .{
-                .path = try arena.dupe(u8, f.path),
-                .line = at.line +| 1,
-                .column = std.math.lossyCast(u32, column) +| 1,
-                .end_column = end_column,
-                .severity = switch (d.severity orelse .@"error") {
-                    .@"error" => .@"error",
-                    .warning => .warning,
-                    .information, .hint => .note,
-                },
-                .message = try arena.dupe(u8, d.message),
-            });
-        }
-    }
-}
-
-/// Line `n` of `text`, without its break; empty past the end.
-fn lineOf(text: []const u8, n: u32) []const u8 {
-    var it = std.mem.splitScalar(u8, text, '\n');
-    var i: u32 = 0;
-    while (it.next()) |line| : (i += 1) if (i == n) return line;
-    return "";
-}
+pub const appendProblems = diagnostics_mod.appendProblems;
 
 test {
     _ = @import("_test/server.zig");
