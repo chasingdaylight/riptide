@@ -15,10 +15,12 @@ const agent_tools = @import("../../agents/tools.zig");
 const disasm_view = @import("../disasm/view.zig");
 const follow = @import("../hover/follow.zig");
 const harness = @import("../../../ui/core/_test/harness.zig");
+const memory_settings = @import("../memory/settings.zig");
 const memory_view = @import("../memory/view.zig");
 const watch_views = @import("../watch/views.zig");
 const watch_rows = @import("../watch/text_rows.zig");
 const Settings = @import("../../../project/Settings.zig");
+const Tab = @import("../../../ui/__root__.zig").panels.Tab;
 
 const testing = std.testing;
 const Io = std.Io;
@@ -236,6 +238,16 @@ fn shows(f: *Fixture, string: []const u8) !void {
     return error.TestTimedOut;
 }
 
+/// Steps until the cursor of Memory tab `tab` is at `vaddr`.
+fn cursorAt(f: *Fixture, tab: *const Tab, vaddr: u64) !void {
+    for (0..1000) |_| {
+        try f.step();
+        if (memory_settings.of(tab).cursor == vaddr) return;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    }
+    return error.TestTimedOut;
+}
+
 test "ide debugger: through a debug adapter, Memory and Disassembly read the memory it reads" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -276,6 +288,38 @@ test "ide debugger: through a debug adapter, Memory and Disassembly read the mem
     var byte: [1]u8 = undefined;
     _ = try s.memory.read(0x140001010, &byte, null, null);
     try testing.expectEqual(0x90, byte[0]);
+
+    // the values of the bytes at the cursor, an address the program's own
+    // evaluator knows
+    try memory_view.gotoAddress(&f.frame, tab.id, "0x140001000 + 0x10");
+    try shows(&f, "0x4890");
+    // one only the adapter knows, and what it says of one it does not
+    try memory_view.gotoAddress(&f.frame, tab.id, "&p");
+    try cursorAt(&f, tab, 0x140001020);
+    try memory_view.gotoAddress(&f.frame, tab.id, "nothing");
+    const refused = "The address could not be evaluated: Cannot evaluate this.";
+    for (0..1000) |_| {
+        try f.step();
+        if (std.mem.eql(u8, f.frame.status, refused)) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    try cursorAt(&f, tab, 0x140001020);
+    // Go To Memory: a variable's bytes
+    try memory_view.gotoAddress(&f.frame, tab.id, "0x140001010");
+    try cursorAt(&f, tab, 0x140001010);
+    try f.frame.queue.push("go_to_memory", .{ .string = "p" });
+    try cursorAt(&f, tab, 0x140001020);
+    // of one whose value says no address, its address is asked for: by name,
+    // and as the Locals view names it
+    try f.frame.queue.push("go_to_memory", .{ .string = "x" });
+    try cursorAt(&f, tab, 0x140001018);
+    try f.frame.queue.push("go_to_memory", .{ .string = "p" });
+    try cursorAt(&f, tab, 0x140001020);
+    const x = for (s.values.locals orelse return error.TestUnexpectedResult) |id| {
+        if (std.mem.eql(u8, (s.values.get(id) orelse continue).name, "x")) break id;
+    } else return error.TestUnexpectedResult;
+    try f.frame.queue.push("go_to_memory", .{ .string = try a.print("dap[{d}]", .{x}) });
+    try cursorAt(&f, tab, 0x140001018);
 
     // the byte under the mouse is one for the other views to light
     const over = try f.center("###row_container");

@@ -505,6 +505,17 @@ pub fn hover(self: *Session, text: []const u8) Allocator.Error!?Values.Id {
     return try v.addHover(text, self.local(text) orelse return null);
 }
 
+/// The entry of `text` evaluated in the selected frame as a watch is: that
+/// of the watch or hover of it where there is one; null for none.
+pub fn evaluate(self: *Session, text: []const u8) Allocator.Error!?Values.Id {
+    const v = &self.values;
+    if (!self.framesReady() or text.len == 0) return null;
+    if (v.watch(text) orelse v.hover(text)) |id| return id;
+    const id = try v.addHover(text, null);
+    try self.ask(.{ .evaluate = v.ref(id) }, try self.adapter.client.evaluate(self.gpa, text, self.frameId(), .watch));
+    return id;
+}
+
 /// Moves the stopped thread to line `line` of `file`, running nothing.
 pub fn setNext(self: *Session, file: []const u8, line: u32) Allocator.Error!void {
     if (self.state != .stopped or !self.caps.goto_targets) return;

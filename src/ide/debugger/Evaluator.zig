@@ -223,8 +223,12 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
         modules = try self.modulesOf(a, e, regs.rip, &ip_module);
         tls_base = try debug.engine.tls.cachedTlsVaddr(e.ctrl, in.thread, ip_module, 0, null);
     };
+    const with_dap = in.dap != null and !in.process.eql(.zero);
+    // an adapter says its modules without their debug info: all of the memory
+    // it reads as one, for expressions without the program's names
+    if (with_dap) modules = try a.dupe(eval.scope.Module, &.{.{ .vaddr_range = .{ .max = std.math.maxInt(u64) }, .space = spaceOf(space_kind.memory, in.process) }});
     const s = try eval.scope.begin(&self.ctx, a, .{
-        .arch = if (in.regs != null) .x64 else .null,
+        .arch = if (in.regs != null or with_dap) .x64 else .null,
         .ip_vaddr = regs.rip,
         .reg_space = spaceOf(space_kind.registers, in.thread),
         .process_space = spaceOf(space_kind.memory, in.process),
