@@ -21,7 +21,7 @@ pub fn main(init: std.process.Init) !void {
     if (args.len < 3) return error.MissingArguments;
 
     // Zig's libc headers in place of the system's, after Clang's own as in
-    // Zig's order (`ZIG_VERBOSE_CC=1 zig cc`); cspell:ignore nostdlibinc
+    // Zig's order (`ZIG_VERBOSE_CC=1 zig cc`).
     var common: std.ArrayList([]const u8) = .empty;
     try common.append(arena, "-nostdlibinc");
     const libc = try Io.Dir.cwd().readFileAlloc(io, args[2], arena, .limited(1 << 16));
