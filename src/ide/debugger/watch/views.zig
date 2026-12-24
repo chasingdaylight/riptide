@@ -15,7 +15,10 @@
 const std = @import("std");
 const ui = @import("../../../ui/__root__.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
+const debug = @import("../../../debug/__root__.zig");
 const project = @import("../../../project/__root__.zig");
+const file_tabs = @import("../../file_tabs.zig");
+const query_bar = @import("../../query_bar.zig");
 const text_view = @import("../../text_view.zig");
 const Frame = @import("../../Frame.zig");
 const Evaluator = @import("../Evaluator.zig");
@@ -89,11 +92,25 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     return in;
 }
 
-/// Opens or closes the query row of tab `id`, or of the focused panel's
-/// for 0, if it is a watch table's.
+/// The query row of tab `id`, or of the focused panel's for 0, if it is a
+/// watch table's.
+fn filterOf(fr: *Frame, id: u64) std.mem.Allocator.Error!?*filter.State {
+    const t = (if (id != 0) fr.tree.tabFromId(id) else fr.tree.focused.selected_tab) orelse return null;
+    for (table_names) |n| if (std.mem.eql(u8, t.view, n)) return &(try fr.panel_frame.states.get(table.TabState, t.id)).filter;
+    return null;
+}
+
+/// Opens or closes the query row of tab `id`, as `filterOf`.
 pub fn openFilter(fr: *Frame, id: u64) std.mem.Allocator.Error!void {
-    const t = (if (id != 0) fr.tree.tabFromId(id) else fr.tree.focused.selected_tab) orelse return;
-    for (table_names) |n| if (std.mem.eql(u8, t.view, n)) return filter.open(&(try fr.panel_frame.states.get(table.TabState, t.id)).filter);
+    filter.open(try filterOf(fr, id) orelse return);
+}
+
+/// Asks for the text of the command `kind` in the query row of tab `id`,
+/// as `filterOf`, else in a text tab's.
+pub fn openQuery(fr: *Frame, id: u64, kind: query_bar.Kind) std.mem.Allocator.Error!void {
+    const st = try filterOf(fr, id) orelse return file_tabs.openQuery(fr, id, kind);
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    st.query.begin(kind, file_tabs.folder(fr, &buf));
 }
 
 /// The table of `query` in `ctx`'s tab, below its query row, its outcome.
@@ -128,7 +145,20 @@ pub fn askWanted(fr: *Frame, s: *core.State) void {
 /// value cell's edit written to the debuggee.
 pub fn take(fr: *Frame, c: *eval.Ctx, a: std.mem.Allocator, out: table.Outcome) core.Error!void {
     try apply(fr, out);
+    if (out.chosen_frame) |i| if (out.chosen_frame_thread) |h| try selectOf(fr, a, h, @intCast(i));
     try commitValue(fr, c, a, out);
+}
+
+/// Selects thread `h` and its frame `i`, going to the frame's line once its
+/// call stack is found.
+fn selectOf(fr: *Frame, a: std.mem.Allocator, h: debug.engine.Handle, i: usize) core.Error!void {
+    const d = &fr.debugger;
+    const st = d.stopped orelse return;
+    if (st.thread.eql(h)) return select(fr, a, i);
+    const e = snapshot.entityOf(d.tables.evaluator.entities, h) orelse return;
+    try d.selectThread(h, e.process);
+    d.stack.selected = i;
+    d.place_frame = true;
 }
 
 /// What any table's rows did to the debugger's own entries: a thread
@@ -136,6 +166,12 @@ pub fn take(fr: *Frame, c: *eval.Ctx, a: std.mem.Allocator, out: table.Outcome) 
 /// commands on a value right-clicked listed.
 fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
     const d = &fr.debugger;
+    if (out.command) |k| try fr.queue.push(@tagName(k), .{});
+    if (out.launch) |l| {
+        var buf: [20]u8 = undefined;
+        const n = std.mem.print(&buf, "{d}", .{l.target + 1}) catch unreachable;
+        try fr.queue.push(if (l.into) "launch_and_step_into" else "launch_and_run", .{ .string = n });
+    }
     if (out.eval_menu) |k| fr.lister.openWith(go_to.commands_tag, false, k);
     const ev = &d.tables.evaluator;
     if (out.chosen_thread) |h| if (snapshot.entityOf(ev.entities, h)) |e| try d.selectThread(h, e.process);
@@ -274,7 +310,7 @@ pub fn buildCallStack(ctx: Context) core.Error!void {
 }
 
 /// Selects frame `i`, going to its line where it has one.
-pub fn select(fr: *Frame, arena: std.mem.Allocator, i: usize) core.Error!void {
+pub fn select(fr: *Frame, arena: std.mem.Allocator, i: usize) std.mem.Allocator.Error!void {
     const stack = &fr.debugger.stack;
     if (i >= stack.rows.len) return;
     stack.selected = i;

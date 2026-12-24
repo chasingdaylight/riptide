@@ -10,6 +10,7 @@ const std = @import("std");
 const dap_types = @import("rstd").dap.types;
 const debug = @import("../../debug/__root__.zig");
 const project = @import("../../project/__root__.zig");
+const commands = @import("commands.zig");
 const Debugger = @import("Debugger.zig");
 const frames = @import("frames.zig");
 const snapshot = @import("snapshot.zig");
@@ -179,7 +180,7 @@ fn launch(fr: *Frame, arena: Allocator, into: bool) Allocator.Error!void {
     }
     const io = fr.io orelse return;
     const p = if (fr.projects.current) |*p| p else return;
-    const list = Debugger.launchable(p.settings.debugging.targets.items);
+    const list = Debugger.launchable(try commands.targetsOf(fr, arena, p.settings.debugging.targets.items));
     const t = for (list) |t| {
         if (t.enabled) break t;
     } else if (list.len != 0) list[0] else return fr.setStatus("No target to run: add one (Add Target), or enable one in Targets");

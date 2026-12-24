@@ -22,6 +22,7 @@ const Engine = @import("Engine.zig");
 const place_mod = @import("place.zig");
 const stepping = @import("stepping.zig");
 const target_commands = @import("target_commands.zig");
+const watch_views = @import("watch/views.zig");
 const watch_toggle = @import("watch/toggle.zig");
 const Frame = @import("../Frame.zig");
 
@@ -193,6 +194,22 @@ fn buildFirst(fr: *Frame, arena: Allocator) Allocator.Error!bool {
     return true;
 }
 
+/// `launch_and_run` and `launch_and_step_into`: target `i` alone started,
+/// after the build where nothing runs.
+pub fn launchOnly(fr: *Frame, i: usize, into: bool, arena: Allocator) Allocator.Error!void {
+    const d = &fr.debugger;
+    if (d.dap.session != null) return fr.setStatus("The debug adapter debugs a program already");
+    d.launch_only = i;
+    if (!d.active()) {
+        resetHits(fr);
+        if (try buildFirst(fr, arena)) {
+            d.launch_into = into;
+            return;
+        }
+    }
+    try d.push(if (into) .launch_and_step_into else .launch_and_run);
+}
+
 const At = struct { path: []const u8, line: u32, column: u32 };
 
 /// A line of a file: `regs.string`'s `PATH:LINE`, else the cursor's in the
@@ -263,7 +280,16 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
             .condition = b.condition,
         });
     }
-    return .{ .targets = dbg.targets.items, .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters };
+    return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters };
+}
+
+/// The targets a launch is of: `list`, or the one asked for alone.
+pub fn targetsOf(fr: *const Frame, arena: Allocator, list: []const debugging.Target) Allocator.Error![]const debugging.Target {
+    const i = fr.debugger.launch_only orelse return list;
+    if (i >= list.len) return list;
+    const one = try arena.dupe(debugging.Target, list[i..][0..1]);
+    one[0].enabled = true;
+    return one;
 }
 
 /// A frame's work, after the build's: the launch a build waited for, the
@@ -307,6 +333,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         error.OutOfMemory => return error.OutOfMemory,
         error.NoTarget => fr.setStatus("No target to run: add one (Add Target), or enable one in Targets"),
     };
+    if (!d.launch_after_build) d.launch_only = null;
     if (d.user_error) |text| {
         fr.setStatus(text);
         d.user_error = null;
@@ -317,9 +344,13 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         const s = d.stopped orelse return;
         const pl = s.place orelse return;
         // a Disassembly tab with the focus keeps its panel (`prefer_disasm`)
-        if (!d.prefer_disasm or !disasmFocused(fr)) try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ pl.file, pl.line }) });
+        if (!d.place_frame and (!d.prefer_disasm or !disasmFocused(fr))) try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ pl.file, pl.line }) });
         if (!d.place_quiet) fr.setStatus(try arena.print("{s} at {s}:{d}", .{ try stopWhy(arena, d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));
         d.place_quiet = false;
+    }
+    if (d.place_frame and d.stack.done and !d.place_pending) {
+        d.place_frame = false;
+        try watch_views.select(fr, arena, d.stack.selected);
     }
     if (d.place_none and d.stack.done) {
         d.place_none = false;

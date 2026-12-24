@@ -96,6 +96,9 @@ place_pending: bool = false,
 place_new: bool = false,
 /// That place is a thread's selected, not a stop: the status stays.
 place_quiet: bool = false,
+/// A frame was selected with its thread: its line is gone to once the call
+/// stack is found, not the thread's.
+place_frame: bool = false,
 /// A stop's address has no line, for the status bar to say where it is
 /// once the call stack is there.
 place_none: bool = false,
@@ -118,6 +121,8 @@ run_to_vaddr: u64 = 0,
 /// the entry point, for Step Into and Step Over.
 launch_after_build: bool = false,
 launch_into: bool = false,
+/// The next launch is of this target alone, enabled or not.
+launch_only: ?usize = null,
 /// `ctrl_last_run_kind` and `ctrl_last_run_traps`, for a refresh.
 last_run_kind: RunKind = .run,
 last_run_traps: std.ArrayList(dbg_engine.Trap) = .empty,
@@ -383,6 +388,7 @@ fn halt(self: *Debugger) void {
 pub fn selectThread(self: *Debugger, thread: dbg_engine.Handle, process: dbg_engine.Handle) Allocator.Error!void {
     const s = &(self.stopped orelse return);
     if (s.thread.eql(thread)) return;
+    self.place_frame = false;
     // an adapter's thread's comes with its call stack
     const rip = if (self.dap.session != null) 0 else if (self.engine) |e| (try e.ctrl.regBlock(thread)).rip else 0;
     s.* = .{ .thread = thread, .process = process, .vaddr = rip };
@@ -466,6 +472,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             self.place_pending = false;
             self.place_none = false;
             self.place_quiet = false;
+            self.place_frame = false;
             self.endRunTo();
             self.stack.clear();
             if (!ev.entity.isZero() and !ev.parent.isZero()) {

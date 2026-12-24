@@ -153,6 +153,12 @@ pub fn toggleAddressBreakpoint(self: *Project, io: Io, expr: []const u8) SaveErr
     return put;
 }
 
+/// Takes every breakpoint out and writes the settings.
+pub fn clearBreakpoints(self: *Project, io: Io) SaveError!void {
+    self.settings.debugging.breakpoints.clearRetainingCapacity();
+    try self.saveSettings(io);
+}
+
 /// Gives watch `i` the expression `text`, or puts a new one where `i` is
 /// past the others, and writes the settings.
 pub fn setWatch(self: *Project, io: Io, i: usize, text: []const u8) SaveError!void {

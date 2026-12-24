@@ -18,6 +18,7 @@ const eval = @import("../../debug/eval/__root__.zig");
 const project = @import("../../project/__root__.zig");
 const call_stack_sets = @import("call_stack_sets.zig");
 const cfg_sets = @import("cfg_sets.zig");
+const cmd_sets = @import("cmd_sets.zig");
 const collections = @import("collections.zig");
 const dap_sets = @import("dap_sets.zig");
 const Engine = @import("Engine.zig");
@@ -50,6 +51,8 @@ pub const space_kind = struct {
     pub const meta_cfg: u64 = core.SpaceKind.first_user_defined + 5;
     /// A debug adapter's value, by its entry (#261).
     pub const meta_dap: u64 = core.SpaceKind.first_user_defined + 6;
+    /// A command, by its number (`MetaCmd`, `cmd_sets.zig`).
+    pub const meta_cmd: u64 = core.SpaceKind.first_user_defined + 7;
 };
 
 /// A frame of the call stack: its instruction, how deep in inlined
@@ -224,6 +227,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     try call_stack_sets.insert(&self.ctx, a, macro_map);
     try entity_sets.insert(&self.ctx, a, macro_map);
     try cfg_sets.insert(&self.ctx, a, macro_map);
+    try cmd_sets.insert(&self.ctx, a, macro_map);
     try info_tables.insert(&self.ctx, a, macro_map);
 }
 

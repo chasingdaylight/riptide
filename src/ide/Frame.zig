@@ -18,6 +18,7 @@ const commands = @import("commands.zig");
 const Debugger = @import("debugger/Debugger.zig");
 const debugger_commands = @import("debugger/commands.zig");
 const attach_commands = @import("debugger/attach.zig");
+const breakpoint_commands = @import("debugger/breakpoint_commands.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
@@ -512,6 +513,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try target_commands.run(self, kind, c.regs, arena);
             continue;
         }
+        if (std.meta.stringToEnum(breakpoint_commands.Kind, c.name)) |kind| {
+            try breakpoint_commands.run(self, kind, c.regs, arena);
+            continue;
+        }
         if (std.meta.stringToEnum(attach_commands.Kind, c.name)) |kind| {
             try attach_commands.run(self, kind, c.regs, arena);
             continue;
@@ -615,7 +620,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .goto_address => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address => "",
                 });
             } else if (std.mem.eql(u8, c.name, "search")) {
                 // a watch table's filter

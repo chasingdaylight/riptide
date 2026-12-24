@@ -24,6 +24,7 @@ const thread = [_]Member{
     .{ .name = "label", .kind = .code_string },
     .{ .name = "id", .kind = .u64 },
     .{ .name = "active", .kind = .bool, .no_expand = true },
+    .{ .name = "call_stack", .kind = .set },
 };
 
 const process = [_]Member{
