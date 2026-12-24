@@ -106,6 +106,11 @@ test "a click in tab-order mode takes the number under it, else the control" {
     try testing.expectEqual(0, order.numberAt(&stacked, &.{ 1, 2 }, 2, 2));
     try testing.expectEqual(1, order.numberAt(&stacked, &.{ 1, 2 }, 50, 50));
     try testing.expectEqual(0, order.numberAt(&stacked, &.{ 1, 2 }, 80, 80));
+    // a group box is under the controls it is drawn around
+    var boxed = stacked;
+    std.mem.swap(Form.Control, &boxed[0], &boxed[1]);
+    boxed[1].kind = .groupbox;
+    try testing.expectEqual(0, order.numberAt(&boxed, &.{ 1, 2 }, 50, 50));
 }
 
 test "numbering goes on until each control has a number, then starts over" {
