@@ -1,7 +1,7 @@
 //! The programs the engine's tests debug (`src/debug/engine/_test`):
-//! console programs in C and Zig, compiled for x86_64-windows in Debug
-//! with LLD, which writes a PDB beside each; those built with DWARF have none
-//! of the program in theirs. The tests start them without a window in a job.
+//! console programs in C and Zig, compiled for x86_64-windows with LLD,
+//! which writes a PDB beside each; those built with DWARF have none of the
+//! program in theirs. The tests start them without a window in a job.
 
 const std = @import("std");
 
@@ -12,6 +12,7 @@ const Program = struct {
     src: []const u8,
     /// The version of DWARF in the image, null for a PDB alone.
     dwarf: ?enum { v4, v5 } = null,
+    optimize: std.builtin.Optimize = .debug,
 };
 
 const programs = [_]Program{
@@ -21,6 +22,8 @@ const programs = [_]Program{
     .{ .name = "debuggee_dwarf4", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v4 },
     .{ .name = "debuggee_dwarf5", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v5 },
     .{ .name = "debuggee_zig_dwarf", .src = "src/debug/engine/_test/debuggee.zig", .dwarf = .v4 },
+    .{ .name = "entry_pdb", .src = "src/debug/engine/_test/entry_values.c", .optimize = .fast },
+    .{ .name = "entry_dwarf", .src = "src/debug/engine/_test/entry_values.c", .dwarf = .v4, .optimize = .fast },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
 
@@ -32,7 +35,8 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
         const mod = b.createModule(.{
             .root_source_file = if (is_zig) b.path(p.src) else null,
             .target = target,
-            .optimize = .debug,
+            .optimize = p.optimize,
+            .strip = false,
             .link_libc = if (is_zig) null else true,
             .dwarf_format = if (p.dwarf != null) .@"32" else null,
         });

@@ -77,7 +77,7 @@ pub fn irext(c: *Ctx, a: Allocator, expr: *Expr, irtree: *const IrTreeAndType) E
     defer scratch.deinit();
     const oplist = try lower.fromIrtree(c, scratch.allocator(), irtree.root);
     const bytecode = try lower.bytecodeFromOplist(scratch.allocator(), &oplist);
-    const base = interpret.interpret(c, bytecode);
+    const base = try interpret.interpret(c, bytecode);
     const ext = try a.create(ListExt);
     ext.offs = try gather(c, a, base.space, base.value.int, link.off, keys.byteSizeFromKey(c, link.type_key));
     return .{ .user_data = ext };
@@ -100,7 +100,7 @@ pub fn access(c: *Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *E
     const rhs = try gen.irtreeAndTypeFromExpr(c, scratch.allocator(), overridden, gen.default_rule, false, false, expr.last);
     const rhs_oplist = try lower.fromIrtree(c, scratch.allocator(), rhs.root);
     const rhs_bytecode = try lower.bytecodeFromOplist(scratch.allocator(), &rhs_oplist);
-    const idx = interpret.interpret(c, rhs_bytecode).value.int;
+    const idx = (try interpret.interpret(c, rhs_bytecode)).value.int;
     const off: u64 = if (idx < ext.offs.len) ext.offs[@intCast(idx)] else 0;
     result.root = try build.constU(a, off);
     result.type_key = try ops.unwrap(c, lhs_irtree.type_key, ops.Unwrap.all_decorative);

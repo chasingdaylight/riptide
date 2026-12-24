@@ -70,6 +70,9 @@ pub const Input = struct {
     regs: ?RegBlock = null,
     /// The selected frame's canonical frame address.
     cfa: u64 = 0,
+    /// The call stack from the selected frame on, for what its function
+    /// was given.
+    callers: []const frames.Row = &.{},
     /// The project's watch expressions, for the `watches` collection.
     watches: []const []const u8 = &.{},
     /// The stopped thread's call stack, for the `call_stack` collection.
@@ -96,6 +99,10 @@ ctx: eval.Ctx,
 arena: std.heap.ArenaAllocator,
 access: ?artifact.Access = null,
 input: Input = .{},
+/// The registers of the selected frame and of those it was called from,
+/// without the inlined ones; a register space's second number is one's
+/// index here.
+frame_regs: []const RegBlock = &.{},
 /// The call stack of `input`, as the `call_stack` collection reads it.
 call_stack: []const Frame = &.{},
 /// Other threads' call stacks, found for their titles in this scope.
@@ -183,6 +190,8 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     self.call_stack = fs;
     self.thread_stacks = .empty;
     self.input.frames = &.{};
+    const entry_frames = try self.callersOf(a, in);
+    self.input.callers = &.{};
     if (in.entity_engine) |e| {
         const es = blk: {
             const store = e.ctrl.lockEntities();
@@ -220,6 +229,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
         .spaces = .{ .user = self, .gen = genHook, .read = readHook, .write = writeHook },
         .tls_base = tls_base,
         .cfa = in.cfa,
+        .frames = entry_frames,
     }, .{ .type_views = &eval.zig_types.type_views, .hook_fallback = eval.zig_types.hookFromType });
     // zwanzig-disable-next-line optional-unwrap -- `scope.begin` always makes the macro map
     const macro_map = s.ir.macro_map.?;
@@ -229,6 +239,24 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     try cfg_sets.insert(&self.ctx, a, macro_map);
     try cmd_sets.insert(&self.ctx, a, macro_map);
     try info_tables.insert(&self.ctx, a, macro_map);
+}
+
+/// `in.callers` for the evaluator, their registers in `frame_regs`.
+fn callersOf(self: *Evaluator, a: Allocator, in: Input) Allocator.Error![]const eval.entry_values.Frame {
+    self.frame_regs = &.{};
+    var out: std.ArrayList(eval.entry_values.Frame) = .empty;
+    var regs: std.ArrayList(RegBlock) = .empty;
+    var last: ?u64 = null;
+    for (in.callers) |*r| {
+        if (last == r.unwind_count) continue;
+        last = r.unwind_count;
+        var space = spaceOf(space_kind.registers, in.thread);
+        space.u64s[1] = regs.items.len;
+        try out.append(a, .{ .ip_vaddr = r.regs.rip, .in_call = r.unwind_count != 0, .cfa = r.cfa, .reg_space = space });
+        try regs.append(a, r.regs);
+    }
+    self.frame_regs = regs.items;
+    return out.items;
 }
 
 /// The process's modules, with the debug info `e` has loaded; the
@@ -321,8 +349,11 @@ fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceR
     const self: *Evaluator = @ptrCast(@alignCast(user orelse return false));
     switch (space.kind) {
         space_kind.registers => {
-            const regs = self.input.regs orelse return false;
+            const selected = self.input.regs orelse return false;
             if (!handleOf(space).eql(self.input.thread)) return false;
+            const n_frame = space.u64s[1];
+            if (n_frame != 0 and n_frame >= self.frame_regs.len) return false;
+            const regs = if (n_frame == 0) selected else self.frame_regs[@intCast(n_frame)];
             const bytes = std.mem.asBytes(&regs);
             if (range.min > range.max or range.max > bytes.len) return false;
             const n: usize = @intCast(range.len());
@@ -349,7 +380,8 @@ fn writeHook(user: ?*anyopaque, space: core.Space, in: []const u8, range: core.R
     const e = self.input.engine orelse return false;
     return switch (space.kind) {
         space_kind.memory => spaces.writeMemory(e, handleOf(space), in, range) catch false,
-        space_kind.registers => spaces.writeRegs(e, handleOf(space), in, range) catch false,
+        // those of a caller are the unwinder's, not the thread's
+        space_kind.registers => space.u64s[1] == 0 and spaces.writeRegs(e, handleOf(space), in, range) catch false,
         else => false,
     };
 }

@@ -46,7 +46,8 @@ test "C, optimized: a record in two registers" {
     try f.initDwarf(bins.dwarf5_opt_c_image, s.module_base);
     defer f.deinit();
     const p = &f.parsed;
-    const voff = rdi.lookup.firstVoffFromSourceFileLineNum(p, try sourceFile(p, "dwarf.c"), try markLine("split_done"));
+    // in the loop's end: after it only a part is left
+    const voff = rdi.lookup.firstVoffFromSourceFileLineNum(p, try sourceFile(p, "dwarf.c"), try markLine("split_done")) - 1;
     // which registers is the compiler's to say
     const loc = p.locationFromLocationVoff((try local(p, "dw_split", "s")).location, voff);
     const code = p.table(.locations_bytecode_data).data[@intCast(rdi.location.bytecodeDataOff(loc))..];

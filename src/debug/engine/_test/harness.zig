@@ -30,6 +30,9 @@ pub const zig_program: Program = .{ .exe = build_options.debuggee_zig_exe, .src 
 pub const dwarf4_program: Program = .{ .exe = build_options.debuggee_dwarf4_exe, .src = build_options.debuggee_dwarf4_src };
 pub const dwarf5_program: Program = .{ .exe = build_options.debuggee_dwarf5_exe, .src = build_options.debuggee_dwarf5_src };
 pub const zig_dwarf_program: Program = .{ .exe = build_options.debuggee_zig_dwarf_exe, .src = build_options.debuggee_zig_dwarf_src };
+/// Optimized, with a PDB alone and with DWARF.
+pub const entry_pdb_program: Program = .{ .exe = build_options.entry_pdb_exe, .src = build_options.entry_pdb_src };
+pub const entry_dwarf_program: Program = .{ .exe = build_options.entry_dwarf_exe, .src = build_options.entry_dwarf_src };
 
 pub const Harness = struct {
     arena_state: std.heap.ArenaAllocator,

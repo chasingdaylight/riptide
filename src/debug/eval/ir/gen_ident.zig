@@ -18,6 +18,7 @@ const cache = @import("../types/cache.zig");
 const parse = @import("../parse.zig");
 const strings = @import("../strings.zig");
 const match_ = @import("../match.zig");
+const entry_values = @import("../entry_values.zig");
 
 const Ctx = @import("../Ctx.zig");
 const Expr = core.Expr;
@@ -195,6 +196,7 @@ fn resolvePath(g: *gen.Gen, expr: *Expr, path: Path, m: *Mapped, result: *IrTree
             const node = rdi.element(.type_nodes, local.type_idx);
             m.type_key = keys.ext(keys.kindFromRdi(node.kind), local.type_idx, module.dbg_info_num);
             m.location = rdi.locationFromLocationVoff(local.location, c.base.thread_ip_voff);
+            if (try entry_values.isUnknown(c, rdi, m.location)) m.location = 0;
             m.bytecode_mode = .null;
             if (m.location != 0) {
                 m.dbg_info = dbg_info;
