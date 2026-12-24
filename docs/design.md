@@ -544,7 +544,7 @@ The table of calls (`src/server/ApiSorter.cpp`; numbers and structures in `dep/C
 
 #### What a program needs
 
-From the source of programs that run in terminals (.NET's `ConsolePal.Windows.cs`, PowerShell's `ConsoleControl.cs`, libuv, CPython, Git for Windows, Cygwin's `console.cc`, which MSYS2's shells run on, and Vim); no program was traced yet (#575):
+From the source of programs that run in terminals (.NET's `ConsolePal.Windows.cs`, PowerShell's `ConsoleControl.cs`, libuv, CPython, Git for Windows, Cygwin's `console.cc`, which MSYS2's shells run on, and Vim); real programs were traced afterward (#575; "Real programs" below):
 
 | Calls | Used by |
 | --- | --- |
@@ -616,7 +616,19 @@ Done, each compared with Microsoft's packaged host where a call has an answer to
 
 In RIPTIDE (#576), `rstd.pty`'s `Options.shared` gets the terminal's screen, its lock and a function told of changes. The Terminal view and the agents' terminals hold the lock while they read the screen (`Terminals.Session.hold`, `letGo`), and such a terminal has no reader thread. The user's setting `terminal_host` ("Terminal Host" in User Settings) chooses the host of the terminals started afterward: `packaged` (Microsoft's, the default until emanspeaks says otherwise; Windows' own where its files are missing), `system` (Windows' own) or `server` (this one).
 
-To come: real shells and programs on it (#575), the default, and then taking Microsoft's files out.
+To come: the default (#576), and then taking Microsoft's files out.
+
+#### Real programs
+
+Traced and compared on 2026-12-24 (#575), each program typed into by the same script on the three hosts and the screens compared as text with colors: rstd's `tools/pty-run.zig` (`zig build pty-run`, N427), which also writes each console call a program makes on `server` with its answer (`conserver.Server.trace`). The Terminal view was looked at with `cmd`, Windows PowerShell, MSYS2's `bash`, `less`, `nano` and `edit` on each host.
+
+- **The same as on Microsoft's packaged host:** `cmd` with its line editing, history, completion, doskey macros, batch files and paging, the 32-bit `cmd`, Windows PowerShell 5.1 with PSReadLine and its progress bar, MSYS2's and Git's `bash` with `less` and `vim`, Python's prompt, `git` with its pager, and WSL. PowerShell 7 is not on the machine; a whole `zig build` was not compared.
+- **Calls:** all that these programs made are answered. The answers other than success are Microsoft's too: no language for a console that is not East Asian (every program asks), a mode that means nothing (PowerShell), a screen buffer's call on another handle (MSYS2's programs, Python).
+- **Fixed:** a program that put the input's modes back turned the mouse's reports on, as quick edit was not on from the start (N426; Python's `msvcrt.getwch`).
+- **Different, and kept:** no pop-up menus; the title at the start is the program's path, where the packaged host's is empty; the buffer and the largest window are the terminal's size.
+- **Better:** Microsoft's `edit` does not come up on the packaged host here, waiting for the terminal's answers; it does on `server` and `system`.
+- **A resize missed by `nano` or `vim`** under MSYS2 or Git Bash, now and then, on each host: two Cygwin programs read one console, and the one that takes the size's event first may not be the one that tells the others.
+- **Speed:** 5 MB from `cmd`'s `type` take 4 to 6 seconds on each host in an optimized build, most of it `cmd`'s own.
 
 #### Risks
 
@@ -651,7 +663,7 @@ Each lands with its tests; the packaged and the built-in host stay the defaults 
 | Clients of lower integrity and of 32 bits | N387 |
 | `rstd.pty`'s third host | N388 |
 
-Then in RIPTIDE: real programs traced and compared (#575), and the setting, with rstd's own server the default once emanspeaks says so (#576). The whole is estimated at 4,000 to 5,000 lines of Zig without tests, of which the first two steps are about a tenth.
+Then in RIPTIDE: real programs traced and compared (#575; done), and the setting, with rstd's own server the default once emanspeaks says so (#576). The whole is estimated at 4,000 to 5,000 lines of Zig without tests, of which the first two steps are about a tenth.
 
 ## Packages
 
