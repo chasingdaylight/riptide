@@ -13,6 +13,7 @@ const project = @import("../../project/__root__.zig");
 const Engine = @import("Engine.zig");
 const dap_link = @import("dap_link.zig");
 const frames = @import("frames.zig");
+const RichHover = @import("RichHover.zig");
 const place_mod = @import("place.zig");
 const stepping = @import("stepping.zig");
 const DisasmStore = @import("disasm/Store.zig");
@@ -107,6 +108,8 @@ stop_arena: std.heap.ArenaAllocator,
 stack: frames.Stack,
 /// The watch tables' evaluator and expansions.
 tables: Tables,
+/// The debuggee's bytes under the mouse, lit in the other views (#377).
+rich_hover: RichHover = .{},
 /// The hash of the breakpoints the last run was sent with.
 run_hash: u64 = 0,
 /// What the last launch that failed said; cleared at each launch.

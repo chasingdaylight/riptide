@@ -22,6 +22,7 @@ const debug = @import("../../../debug/__root__.zig");
 const snapshot = @import("../snapshot.zig");
 const cmd_sets = @import("../cmd_sets.zig");
 const Evaluator = @import("../Evaluator.zig");
+const RichHover = @import("../RichHover.zig");
 const viz_views = @import("../viz_views/__root__.zig");
 
 const Allocator = std.mem.Allocator;
@@ -68,6 +69,8 @@ pub const Options = struct {
     /// The collection shown, as an expression (`query:locals`).
     query: []const u8,
     rules: *const viz.ExpandRuleTable,
+    /// The bytes under the mouse, lit in the views that show them.
+    rich_hover: ?*RichHover = null,
     /// The frame selected, for a call stack's mark.
     selected_frame: ?u64 = null,
     /// The rows a collection keeps: those whose names hold its parts.
@@ -259,11 +262,13 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
             const cell_selected = selected and @as(i64, @intCast(x)) == st.cursor_cell;
             const width = if (cell.em != 0) @floor(cell.em * fs) else cell.pct * boundaries.room(&info, contents_w, fs);
             const editing_here = cell_selected and st.editing;
-            if (cell_selected) _ = try s.setNextTag("pop");
+            const bytes = cells.bytesOf(c, cell);
+            const lit = if (opts.rich_hover) |h| if (bytes) |b| h.lights(ctx.tab.id, cell.eval.space, b) else false else false;
+            if (cell_selected or lit) _ = try s.setNextTag("pop");
             _ = try s.setNext(.pref_width, .px(width, 1));
             if (cell.kind == .view_ui) _ = try s.setNext(.pref_height, .px(row_h * @as(f32, @floatFromInt(row.visual_size)), 1));
             _ = try s.setNext(.child_layout_axis, .x);
-            const cell_flags = flag.clickable | flag.draw_side_left | (if (cell_selected) flag.draw_background else 0) | (if (cell.kind == .view_ui) flag.clip else 0);
+            const cell_flags = flag.clickable | flag.draw_side_left | (if (cell_selected or lit) flag.draw_background else 0) | (if (cell.kind == .view_ui) flag.clip else 0);
             const cell_box = try s.buildBoxFromPrint(cell_flags, "###watch_cell_{x}_{d}", .{ row_hash, x });
             _ = try s.push(.parent, cell_box);
             if (cell.flags.indented) {
@@ -293,6 +298,9 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
             } else try cellContents(c, s, a, row, cell, &string_params, isSelectedFrame(c, &info, opts.selected_frame));
             _ = s.pop(.parent);
             const sig = s.signalFromBox(cell_box);
+            if (sig.hovering()) if (opts.rich_hover) |h| if (bytes) |b| {
+                h.next = .{ .space = cell.eval.space, .range = b, .tab = ctx.tab.id };
+            };
             if (sig.pressed()) {
                 out.pressed = true;
                 if (!editing_here) {

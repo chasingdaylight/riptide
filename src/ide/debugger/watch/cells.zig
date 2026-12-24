@@ -52,6 +52,15 @@ pub const Flags = struct {
 /// What a button of an entry's row does (`@row_commands`).
 pub const Button = enum { launch_and_run, launch_and_step_into, remove };
 
+/// The bytes a cell's value is in, at most 64 (`cell_vaddr_rng`); null
+/// where it has none, or shows a name.
+pub fn bytesOf(c: *eval.Ctx, cell: *const Cell) ?core.Range {
+    const f = cell.flags;
+    if (cell.kind != .eval or cell.button != null or f.expr or f.no_eval or f.toggle or cell.eval.irtree.mode != .offset) return null;
+    const lo = cell.eval.value.int;
+    return .{ .min = lo, .max = lo +| @min(eval.types.keys.byteSizeFromKey(c, cell.eval.irtree.type_key), 64) };
+}
+
 /// `RD_WatchCell`.
 pub const Cell = struct {
     kind: Kind = .eval,
