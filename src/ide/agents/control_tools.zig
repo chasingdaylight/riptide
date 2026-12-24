@@ -2,7 +2,7 @@
 //! breakpoints set and removed, watches added and removed, run, step, halt
 //! and kill, and a value or memory written. Each asks the user in
 //! RIPTIDE's popup first (emanspeaks, 2026-12-23; #455), unless the
-//! project's or the user's `agents_control_debugger` allows them, and
+//! user trusts the project (`trust.zig`, #588), and
 //! each goes through what the window does: the Debug menu's commands,
 //! queued as a key would queue them, the project's breakpoints and
 //! watches, and the value written as a watch row's cell writes it.
@@ -18,6 +18,7 @@ const debug_tools = @import("debug_tools.zig");
 const Frame = @import("../Frame.zig");
 const project = @import("../../project/__root__.zig");
 const tools = @import("tools.zig");
+const trust = @import("../trust.zig");
 
 const Allocator = std.mem.Allocator;
 const Server = rstd.mcp.Server;
@@ -120,19 +121,11 @@ pub fn answer(fr: *Frame, arena: Allocator, req: Request) Allocator.Error!?Reply
     return null;
 }
 
-/// Whether the agents may control the debugger without asking: the
-/// user's file or the project's says so.
-pub fn allowed(fr: *const Frame) bool {
-    if (fr.mcp.allow_control) return true;
-    const p = if (fr.projects.current) |*p| p else return false;
-    return p.settings.agents_control_debugger;
-}
-
 /// Null where the call goes ahead: the agents are allowed, or the user
 /// said Yes to `title`; else the reply that waits for the answer, or that
 /// says it was No.
 fn gate(fr: *Frame, req: Request, title: []const u8, detail: []const u8) Allocator.Error!?Reply {
-    if (allowed(fr)) return null;
+    if (trust.controlAllowed(fr)) return null;
     const yes = try fr.mcp.confirm(req.serial, title, detail) orelse return .asking;
     return if (yes) null else fail("The user said No in RIPTIDE.");
 }

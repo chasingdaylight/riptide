@@ -34,6 +34,15 @@ pub fn writeChoice(gpa: Allocator, name: []const u8, choice: anytype, default: @
     return gpa.dupe(u8, try setting(arena_state.allocator(), name, @tagName(choice)));
 }
 
+/// Whether a setting's value `v` is on: `1` or `true`; off: `0` or
+/// `false`; null for anything else.
+pub fn flag(v: []const u8) ?bool {
+    const t = std.mem.trim(u8, v, " \t");
+    if (std.mem.eql(u8, t, "1") or std.ascii.eqlIgnoreCase(t, "true")) return true;
+    if (std.mem.eql(u8, t, "0") or std.ascii.eqlIgnoreCase(t, "false")) return false;
+    return null;
+}
+
 /// The value of `root`'s child `name`, unescaped; null when it has none.
 pub fn value(arena: Allocator, root: *const Node, name: []const u8) Allocator.Error!?[]const u8 {
     const n = root.childFromString(name) orelse return null;

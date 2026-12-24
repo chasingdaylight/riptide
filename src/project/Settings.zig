@@ -7,10 +7,11 @@
 //! (`theme` and `theme_colors` of its project schema), and how its texts
 //! are indented and saved (#282, #291), the build's configurations (#288),
 //! the static analysis's checks (#37), the debugger's targets and
-//! breakpoints, as the reference's project keeps them (#250), and whether
-//! the agents control the debugger without asking (#463), and the debug
+//! breakpoints, as the reference's project keeps them (#250), and the debug
 //! adapter that debugs in place of its engine (#261). A setting
-//! the file does not give keeps its default.
+//! the file does not give keeps its default. What lets the agents act
+//! without asking is the user's alone (#588): a project file that sets it
+//! is ignored there.
 
 const std = @import("std");
 const analysis_mod = @import("analysis.zig");
@@ -68,12 +69,9 @@ clang_tidy_program: []const u8 = "",
 /// The build's configurations, in `gpa`, and the name of the one current.
 configurations: []Configuration = &.{},
 current_configuration: []const u8 = "",
-/// Whether the agents' tools that control the debugger run without asking
-/// (#463); off by default.
-agents_control_debugger: bool = false,
-/// Whether the agents of the Agent tabs run commands without asking (#554);
-/// off by default.
-agents_run_commands: bool = false,
+/// Whether the file turned on what only the user's may (`user_only`), and
+/// whether the user was told that it is ignored (`ide/trust.zig`).
+agent_settings: enum { none, found, said } = .none,
 /// The command line of a debug adapter that debugs in place of RIPTIDE's
 /// own engine (#261); empty for the engine.
 debug_adapter: []const u8 = "",
@@ -82,6 +80,9 @@ debugging: Debugging,
 
 /// The string settings, by name.
 const strings = [_][]const u8{ "zig", "build_step", "run_step", "test_step", "zig_server", "c_server", "check_step", "clang_tidy_program", "current_configuration", "debug_adapter" };
+
+/// The settings that let agents act without asking: the user's file's only.
+const user_only = [_][]const u8{ "agents_control_debugger", "agents_run_commands" };
 
 /// The widths of `whitespace.widths` as the setting writes them.
 const width_names = [_][]const u8{ "2", "3", "4", "8" };
@@ -171,8 +172,11 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     }
     if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = !std.mem.eql(u8, v, "0");
     if (try settings_text.value(arena, parsed.root, "format_on_save")) |v| self.format_on_save = !std.mem.eql(u8, v, "0");
-    if (try settings_text.value(arena, parsed.root, "agents_control_debugger")) |v| self.agents_control_debugger = !std.mem.eql(u8, v, "0");
-    if (try settings_text.value(arena, parsed.root, "agents_run_commands")) |v| self.agents_run_commands = !std.mem.eql(u8, v, "0");
+    for (user_only) |name| {
+        if (try settings_text.value(arena, parsed.root, name)) |v| if (settings_text.flag(v) orelse true) {
+            self.agent_settings = .found;
+        };
+    }
     for (std.enums.values(analysis_mod.Check)) |c| {
         if (try settings_text.value(arena, parsed.root, @tagName(c))) |v| self.analysis.setPresent(c, !std.mem.eql(u8, v, "0"));
     }
@@ -195,8 +199,6 @@ pub fn write(self: *const Settings, gpa: Allocator) Allocator.Error![]u8 {
         try settings_text.setting(arena, "tab_width", try arena.print("{d}", .{self.tab_width})),
         try settings_text.setting(arena, "trim_trailing_whitespace", if (self.trim_trailing_whitespace) "1" else "0"),
         try settings_text.setting(arena, "format_on_save", if (self.format_on_save) "1" else "0"),
-        try settings_text.setting(arena, "agents_control_debugger", if (self.agents_control_debugger) "1" else "0"),
-        try settings_text.setting(arena, "agents_run_commands", if (self.agents_run_commands) "1" else "0"),
     });
     for (std.enums.values(analysis_mod.Check)) |c| try parts.append(arena, try settings_text.setting(arena, @tagName(c), if (self.analysis.contains(c)) "1" else "0"));
     // one with nothing set shows what can be

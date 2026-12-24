@@ -1,8 +1,8 @@
 //! The User Settings view: the user's theme and fonts, which unusual
 //! characters the editor marks (#598), the package index's
 //! address (`package_index`), the terminal's default profile, scrollback
-//! and the user's own profiles (#382), whether the agents control the
-//! debugger without asking (#463), opencode's entry for RIPTIDE's MCP
+//! and the user's own profiles (#382), what the agents of a trusted project
+//! do without asking (#588), opencode's entry for RIPTIDE's MCP
 //! server to copy into its configuration (#460), the window's
 //! `use_project_theme`, and the theme's colors of the user's own, a row
 //! each as the RAD Debugger's settings rows; and the Project Theme view,
@@ -11,8 +11,8 @@
 //! `theme_color` collection with its commands; commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
 //! Tools), with the symbol settings (#387) and the project's `win32_*`
-//! exception settings, each by its kind's name, its analysis's checks
-//! (#37) and whether its agents control the debugger without asking. The
+//! exception settings, each by its kind's name, and its analysis's checks
+//! (#37). The
 //! theme's row lists the presets and the theme files; a font is a file's
 //! path or a font's name, opened again when it is set, and the fallback
 //! fonts are several, or font packages, separated by `;`; a
@@ -73,8 +73,6 @@ const Row = union(enum) {
     terminal_add,
     agents_control,
     agents_commands,
-    project_agents_control,
-    project_agents_commands,
     opencode_mcp,
     color: usize,
     color_buttons,
@@ -114,7 +112,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
             try rows.appendSlice(arena, &.{ .{ .heading = "Editor" }, .unusual_characters, .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
-            try rows.appendSlice(arena, &.{ .{ .heading = "Agents" }, .agents_control, .agents_commands });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Agents in trusted projects, without asking" }, .agents_control, .agents_commands });
             if (try hasOpencode(fr, arena)) try rows.append(arena, .opencode_mcp);
         },
         .project => try rows.appendSlice(arena, &.{ .{ .heading = "Theme" }, .theme }),
@@ -128,7 +126,6 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
         for (std.enums.values(Check)) |c| try rows.append(arena, .{ .analysis = c });
         try rows.append(arena, .{ .heading = "Break on Win32 exceptions" });
         for (0..exception_codes.kinds.len) |i| try rows.append(arena, .{ .exception = i });
-        try rows.appendSlice(arena, &.{ .{ .heading = "Agents" }, .project_agents_control, .project_agents_commands });
     }
 
     // the line edits' navigating parent
@@ -319,8 +316,6 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             if (sig.pressed()) fr.acp.profiles.allow_commands = !on;
             return .{ .pressed = sig.pressed() };
         },
-        .project_agents_control => return projectAgentsRow(fr, s, "Agents Control the Debugger", "agents_control_debugger"),
-        .project_agents_commands => return projectAgentsRow(fr, s, "Agents Run Commands", "agents_run_commands"),
         .opencode_mcp => {
             try nameCell(s, "opencode's MCP Entry");
             const entry = try launch.opencodeEntry(arena, fr.mcp.exe);
@@ -407,23 +402,6 @@ fn exceptionRow(fr: *Frame, s: *core.State, i: usize) core.Error!Outcome {
     const sig = try widgets.toggleSwitch(s, on, try s.buildArena().print("###{s}{s}", .{ exception_codes.setting_prefix, k.name }));
     if (sig.pressed()) {
         filters.setValue(i, !on);
-        if (fr.io) |io| p.saveSettings(io) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),
-        };
-    }
-    return .{ .pressed = sig.pressed() };
-}
-
-/// Whether the project lets the agents do something without asking, by its
-/// setting `field`: control the debugger (#463), run commands (#554); a change is written to the project's settings.
-fn projectAgentsRow(fr: *Frame, s: *core.State, label: []const u8, comptime field: []const u8) core.Error!Outcome {
-    const p = if (fr.projects.current) |*p| p else return .{};
-    try nameCell(s, label);
-    const on = @field(p.settings, field);
-    const sig = try widgets.toggleSwitch(s, on, "###project_" ++ field);
-    if (sig.pressed()) {
-        @field(p.settings, field) = !on;
         if (fr.io) |io| p.saveSettings(io) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.CannotWrite => fr.setStatus("The change is kept until the project's settings can be written"),

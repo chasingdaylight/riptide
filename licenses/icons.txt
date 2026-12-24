@@ -60,6 +60,7 @@ license of the set it comes from, given with the set.
      U+0028 window_restore: U+F2D2 (window-restore)
      U+0029 window_minimize: U+F2D1 (window-minimize)
      U+0023 duplicate: U+F0C5 (files-o)
+     U+0025 shield: U+F132 (shield, for the trusted projects)
 
 ## Entypo 2.0
 

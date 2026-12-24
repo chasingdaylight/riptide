@@ -71,6 +71,8 @@ const terminal_view = @import("terminal_view.zig");
 const agents = @import("agents/__root__.zig");
 const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
+const trust_mod = @import("trust.zig");
+const trust_button = @import("trust_button.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const undo_tree_view = @import("undo_tree_view.zig");
 const unsaved = @import("unsaved.zig");
@@ -170,6 +172,8 @@ claude_ide: agents.ClaudeIde,
 agent_changes: agents.Changes,
 /// The agents of the Agent Client Protocol in Agent tabs (#467).
 acp: agents.acp.Agents,
+/// The projects in which agents act without asking (#588).
+trust: trust_mod.Trust,
 /// The package index cached, the packages installed, and the job on them.
 packages: packages_mod.Packages,
 /// The panel that last showed a text or designer tab with the focus, by ID.
@@ -301,6 +305,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .claude_ide = .init(gpa),
         .agent_changes = .init(gpa),
         .acp = .init(gpa),
+        .trust = .init(gpa),
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -311,6 +316,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     if (user) |text| try self.terminals.profiles.read(text);
     if (user) |text| try self.mcp.readUser(text);
     if (user) |text| try self.acp.profiles.read(text);
+    if (user) |text| try self.trust.read(text);
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -350,6 +356,7 @@ pub fn deinit(self: *Frame) void {
     self.mcp.deinit();
     self.claude_ide.deinit(self.io);
     self.agent_changes.deinit();
+    self.trust.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
@@ -479,6 +486,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     self.panel_frame.menu_bar.consume(&raw, &self.key_map, self.window_focused, self.menu_open);
     try ui.commands.dispatch.consume(&self.queue, &self.key_map, &raw, panels.commands.regsFromTree(self.tree), hotkeys);
     try self.runCommands(events, arena);
+    trust_mod.poll(self);
 }
 
 /// Runs the commands queued, in order, those they queue included (the
@@ -662,6 +670,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                     error.CannotWrite => self.status = "Not saved: the file could not be written",
                 };
                 if (try self.projects.saved(io, d.path)) try self.applyTheme();
+                try trust_mod.saved(self, d.path);
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 const io = self.io orelse continue;
                 if (d.busy) continue;
@@ -791,8 +800,8 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
 
 /// The user file's config text: the layout, the key bindings, the theme,
 /// the fonts, the symbol settings, the recent projects, the package index,
-/// the terminal's settings, the agents', the renderer and which unusual
-/// characters are marked.
+/// the terminal's settings, the agents', the trusted projects, the renderer
+/// and which unusual characters are marked.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -814,11 +823,13 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(agent_settings);
     const acp_settings = try self.acp.profiles.write(gpa);
     defer gpa.free(acp_settings);
+    const trusted = try self.trust.write(gpa);
+    defer gpa.free(trusted);
     const renderer = try renderer_setting.write(gpa, self.renderer);
     defer gpa.free(renderer);
     const unusual = try unusual_setting.write(gpa, self.unusual_marking);
     defer gpa.free(unusual);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings, acp_settings, renderer, unusual });
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings, acp_settings, trusted, renderer, unusual });
 }
 
 /// What the lister and binding buttons read and change.
@@ -842,7 +853,9 @@ fn bottomBar(self: *Frame, s: *State, rect: Bounds) core.Error!void {
     _ = try s.push(.parent, box);
     defer _ = s.pop(.parent);
     _ = try s.spacer(s.em(1, 1));
-    _ = try s.setNext(.pref_width, .textDim(10, 1));
+    _ = try s.setNext(.pref_width, .pct(1, 0));
     _ = try s.setNext(.pref_height, .pct(1, 0));
     _ = try widgets.label(s, self.status);
+    try trust_button.build(self, s);
+    _ = try s.spacer(s.em(0.5, 1));
 }

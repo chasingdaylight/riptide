@@ -203,5 +203,6 @@
         .{ .name = "diff", .code = ']', .set = "codicons", .glyph = .{ .codepoint = 0xEAE1 }, .fit = .{ .x = .center, .y = .ink }, .note = "diff, for Git Diff" },
         .{ .name = "package", .code = '=', .set = "codicons", .glyph = .{ .codepoint = 0xEB29 }, .fit = .{ .x = .center, .y = .ink }, .note = "package, for Packages" },
         .{ .name = "terminal", .code = '$', .set = "codicons", .glyph = .{ .codepoint = 0xEA85 }, .fit = .{ .x = .center, .y = .ink }, .note = "terminal, for the Terminal" },
+        .{ .name = "shield", .code = '%', .set = "font-awesome-4", .glyph = .{ .codepoint = 0xF132 }, .note = "shield, for the trusted projects" },
     },
 }
