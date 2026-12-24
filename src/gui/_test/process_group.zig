@@ -63,3 +63,25 @@ test "process group: a process that writes nothing ends at once when stopped" {
     try testing.expect(e == .stopped);
     try testing.expect(start.durationTo(Io.Clock.awake.now(io)).toSeconds() < 10);
 }
+
+test "process group: output and error output come in the order they are written" {
+    const io = testing.io;
+    const argv = [_][]const u8{ "cmd.exe", "/c", "(echo one>&2)& (echo two)& (echo three>&2)& (echo four)& exit 5" };
+    for ([_]bool{ false, true }) |apart| {
+        const p = try project.Process.start(testing.allocator, io, &argv, .{ .group = process_group.group, .split_errors = apart });
+        defer p.finish();
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(testing.allocator);
+        var errors: std.ArrayList(u8) = .empty;
+        defer errors.deinit(testing.allocator);
+        const end = for (0..500) |_| {
+            if (try p.take(testing.allocator, &out)) |e| break e;
+            try (Io.Clock.Duration{ .raw = .fromMilliseconds(20), .clock = .awake }).sleep(io);
+        } else return error.TestUnexpectedResult;
+        _ = try p.take(testing.allocator, &out);
+        try p.takeErrors(testing.allocator, &errors);
+        try testing.expectEqual(project.Process.End{ .exited = 5 }, end);
+        try testing.expectEqualStrings(if (apart) "two\r\nfour\r\n" else "one\r\ntwo\r\nthree\r\nfour\r\n", out.items);
+        try testing.expectEqualStrings(if (apart) "one\r\nthree\r\n" else "", errors.items);
+    }
+}
