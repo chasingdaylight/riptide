@@ -9,6 +9,7 @@ const std = @import("std");
 const build_options = @import("build_options");
 const frame_test = @import("../../_test/frame.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
+const attach_commands = @import("../attach.zig");
 const agent_call = @import("../../agents/_test/call.zig");
 const agent_tools = @import("../../agents/tools.zig");
 const disasm_view = @import("../disasm/view.zig");
@@ -332,4 +333,42 @@ test "ide debugger: a debug adapter that ends before the program is said, and le
     try stepUntil(&f, ended);
     try testing.expectEqualStrings("The debug adapter exited with code 0 before the program ended", f.frame.status);
     try testing.expect(f.frame.debugger.stopped == null);
+}
+
+fn running(f: *Fixture) bool {
+    return f.frame.debugger.running and f.frame.debugger.processes != 0;
+}
+
+test "ide debugger: Attach lists the processes that run and attaches the debug adapter to one, Detach lets it go" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    _ = try project(&f, &tmp, a, "");
+    const fr = &f.frame;
+
+    // this test's own process is among them
+    try testing.expect(attach_commands.status(fr, .attach).enabled and !attach_commands.status(fr, .detach).enabled);
+    try fr.queue.push("attach", .{});
+    try f.step();
+    try testing.expectEqualStrings(attach_commands.processes_tag, fr.lister.filter_tag);
+    const own = try a.print("{d}", .{std.os.windows.GetCurrentProcessId()});
+    const row = for (try attach_commands.items(a)) |x| {
+        if (std.mem.eql(u8, x.string, own)) break x;
+    } else return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("attach", row.command);
+    fr.lister.open = false;
+
+    // the fake adapter touches no process
+    try fr.queue.push("attach", .{ .string = own });
+    try stepUntil(&f, running);
+    try testing.expect(!attach_commands.status(fr, .attach).enabled and attach_commands.status(fr, .detach).enabled);
+    try testing.expectEqualStrings(row.name, fr.debugger.entities[0].name);
+    try fr.queue.push("detach", .{});
+    try stepUntil(&f, ended);
+    try testing.expectEqualStrings("Detached", fr.status);
 }

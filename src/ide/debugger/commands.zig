@@ -372,7 +372,7 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
             (if (d.launch_error.items.len != 0) d.launch_error.items else null)
         else
             try stopWhy(arena, ev),
-        .end_proc => try arena.print("The program exited with code {d}", .{ev.u64_code}),
+        .end_proc => if (d.dap.detached) "Detached" else try arena.print("The program exited with code {d}", .{ev.u64_code}),
         .@"error" => if (ev.msg_id != 0) ev.string else try arena.print("The debugger: {s}", .{ev.string}),
         else => null,
     };

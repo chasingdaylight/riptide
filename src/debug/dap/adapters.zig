@@ -67,6 +67,22 @@ pub const Launch = struct {
     extra: []const u8 = "",
 };
 
+/// What an attach gives in every adapter's words.
+pub const Attach = struct {
+    process: u32,
+    /// The program's name, or its path where known; only a path is given.
+    program: []const u8 = "",
+};
+
+/// `attach`'s arguments, in `arena`: whether the process then stops is
+/// left to the adapter.
+pub fn attachArguments(arena: Allocator, names: Names, x: Attach) Allocator.Error!Value {
+    var o: std.json.ObjectMap = .empty;
+    try o.put(arena, names.process, .{ .integer = x.process });
+    if (std.Io.Dir.path.dirname(x.program) != null) try o.put(arena, "program", .{ .string = x.program });
+    return .{ .object = o };
+}
+
 /// `launch`'s arguments, in `arena`.
 pub fn launchArguments(arena: Allocator, names: Names, l: Launch) Error!Value {
     var o: std.json.ObjectMap = .empty;

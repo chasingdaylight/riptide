@@ -47,3 +47,13 @@ test "dap adapters: launch's arguments, with a target's extra ones" {
     }
     _ = try adapters.launchArguments(a, adapters.default, .{ .program = "a", .cwd = "", .extra = " " });
 }
+
+test "dap adapters: attach's arguments, the program given where its path is known" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const x = try adapters.attachArguments(a, adapters.namesOf("vsdbg"), .{ .process = 7, .program = "C:/w/a.exe" });
+    try testing.expectEqualStrings("{\"processId\":7,\"program\":\"C:/w/a.exe\"}", try a.print("{f}", .{std.json.fmt(x, .{})}));
+    const y = try adapters.attachArguments(a, adapters.namesOf("gdb"), .{ .process = 7, .program = "a.exe" });
+    try testing.expectEqualStrings("{\"pid\":7}", try a.print("{f}", .{std.json.fmt(y, .{})}));
+}
