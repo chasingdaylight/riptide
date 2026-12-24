@@ -95,7 +95,10 @@ pub fn entityPlain(a: Allocator, ev: ?*Evaluator, e: *const Entity) Allocator.Er
         var processes: usize = 0;
         for (list) |x| processes += @intFromBool(x.schema == .process);
         if (processes > 1) if (snapshot.entityOf(list, e.process)) |p| {
-            try out.print(a, "{s} (PID: {d}) / ", .{ entityName(p), p.os_id });
+            try out.appendSlice(a, entityName(p));
+            // a debug adapter gives none for what it launched
+            if (p.os_id != 0) try out.print(a, " (PID: {d})", .{p.os_id});
+            try out.appendSlice(a, " / ");
         };
     }
     try out.appendSlice(a, entityName(e));

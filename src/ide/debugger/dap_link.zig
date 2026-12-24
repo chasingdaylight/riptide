@@ -1,16 +1,18 @@
 //! The debugger's commands through a debug adapter (#261), where the
 //! project's `debug_adapter` setting names one: a session of it
-//! (`debug.dap.Session`) is started for the first target to launch, run,
-//! stepped, halted and ended by the same commands, given the project's
-//! breakpoints and watches, and what it says kept as the engine's events
-//! are (`Debugger.apply`): the stopped thread's call stack, its threads and
-//! modules for the lists. RIPTIDE's own engine stays the default (#6).
+//! (`debug.dap.Session`) is started for each target to launch, run,
+//! stepped, halted and ended together (`dap_group.zig`) by the same
+//! commands, given the project's breakpoints and watches, and what they say
+//! kept as the engine's events are (`Debugger.apply`): the stopped thread's
+//! call stack, the threads and modules for the lists. RIPTIDE's own engine
+//! stays the default (#6).
 
 const std = @import("std");
 const dap_types = @import("rstd").dap.types;
 const debug = @import("../../debug/__root__.zig");
 const project = @import("../../project/__root__.zig");
 const commands = @import("commands.zig");
+const dap_group = @import("dap_group.zig");
 const Debugger = @import("Debugger.zig");
 const frames = @import("frames.zig");
 const snapshot = @import("snapshot.zig");
@@ -19,29 +21,6 @@ const Frame = @import("../Frame.zig");
 const Allocator = std.mem.Allocator;
 const Session = debug.dap.Session;
 const Event = debug.engine.Event;
-const Handle = debug.engine.Handle;
-
-/// What the debugger keeps of its session.
-pub const Link = struct {
-    gpa: Allocator,
-    session: ?*Session = null,
-    /// A launch waits for the session to end: with a stop at the entry
-    /// point where true.
-    relaunch: ?bool = null,
-    /// The debuggee is let go: its end is not the program's.
-    detached: bool = false,
-    /// The processes, threads and modules listed, in `arena`.
-    arena: std.heap.ArenaAllocator,
-
-    pub fn init(gpa: Allocator) Link {
-        return .{ .gpa = gpa, .arena = .init(gpa) };
-    }
-
-    pub fn deinit(self: *Link) void {
-        if (self.session) |s| s.finish();
-        self.arena.deinit();
-    }
-};
 
 /// The command line of the project's adapter; empty for none.
 fn setting(fr: *const Frame) []const u8 {
@@ -55,33 +34,33 @@ pub fn inUse(fr: *const Frame) bool {
     return fr.debugger.dap.session != null or (setting(fr).len != 0 and !fr.debugger.active());
 }
 
-/// The session's events since the last call, in `arena`, kept as the
-/// engine's are; the session freed once it has ended.
+/// The sessions' events since the last call, in `arena`, kept as the
+/// engine's are.
 pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error![]const Event {
     const d = &fr.debugger;
-    const s = d.dap.session orelse return &.{};
-    const evs = try s.poll(arena);
-    try d.apply(evs);
-    try fillStack(d, s);
-    try listEntities(d, s);
-    if (s.state == .ended) {
-        s.finish();
-        d.dap.session = null;
-        d.entities = &.{};
-        _ = d.dap.arena.reset(.retain_capacity);
-        d.tables.evaluator.invalidate();
+    if (d.dap.session == null) return &.{};
+    const evs = try dap_group.poll(d, arena);
+    if (d.dap.session) |s| try fillStack(d, s);
+    try listEntities(d);
+    if (d.dap.session == null) {
         if (d.dap.relaunch) |into| try d.push(if (into) .launch_and_step_into else .launch_and_run);
         d.dap.relaunch = null;
     }
     return evs;
 }
 
-/// The commands queued, done through the session; the project's
-/// breakpoints, watches and the views' thread and frame given to it.
+/// The commands queued, done through the sessions; the project's
+/// breakpoints given to them, the watches and the views' thread and frame
+/// to the one shown.
 pub fn tick(fr: *Frame, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
+    dap_group.follow(d);
+    // the run is of the thread selected, where one is
+    if (d.run_to_line == 0 and d.run_to_vaddr == 0) d.dap.run_to = 0 else if (d.stopped != null) if (d.dap.session) |s| {
+        d.dap.run_to = s.number;
+    };
     // before a run, so that it stops at them
-    if (d.dap.session) |s| try s.setBreakpoints(try breakpointsOf(fr, arena));
+    try giveBreakpoints(fr, arena);
     var i: usize = 0;
     while (i < d.cmds.items.len) : (i += 1) try run(fr, arena, d.cmds.items[i]);
     d.cmds.clearRetainingCapacity();
@@ -91,10 +70,21 @@ pub fn tick(fr: *Frame, arena: Allocator) Allocator.Error!void {
         if (!d.launch_after_build) d.endRunTo();
         return;
     };
-    try s.setBreakpoints(try breakpointsOf(fr, arena));
+    try giveBreakpoints(fr, arena);
     if (fr.projects.current) |*p| try s.setWatches(p.settings.debugging.watches.items);
-    if (d.stopped) |st| if (Session.threadOf(st.thread)) |t| try s.selectThread(t);
+    if (d.stopped) |st| if (s.threadOf(st.thread)) |t| try s.selectThread(t);
     if (d.stack.done) try s.selectFrame(d.stack.selected);
+}
+
+fn giveBreakpoints(fr: *Frame, arena: Allocator) Allocator.Error!void {
+    const link = &fr.debugger.dap;
+    if (link.members.items.len == 0) return;
+    const all = try breakpointsOf(fr, arena);
+    // the one a run goes to is the last
+    const own = if (all.len != 0 and all[all.len - 1].number == 0) all[0 .. all.len - 1] else all;
+    for (link.members.items) |m| {
+        try m.session.setBreakpoints(if (link.run_to == 0 or link.run_to == m.session.number) all else own);
+    }
 }
 
 /// Set Next Statement: the stopped thread moved to line `line` of `file`
@@ -107,84 +97,111 @@ pub fn setNext(fr: *Frame, file: []const u8, line: u32) Allocator.Error!?[]const
     return null;
 }
 
-/// Whether the adapter of the session that goes on says it does `what`.
+/// Whether the adapter of the session shown says it does `what`.
 pub fn can(fr: *const Frame, comptime what: []const u8) bool {
     const s = fr.debugger.dap.session orelse return false;
     return @field(s.caps, what);
 }
 
-/// The session, where it has not begun to end.
+/// The session shown, where it has not begun to end.
 fn live(d: *Debugger) ?*Session {
     const s = d.dap.session orelse return null;
-    return if (s.state == .ending or s.state == .ended) null else s;
+    return if (dap_group.isLive(s)) s else null;
 }
 
 fn run(fr: *Frame, arena: Allocator, cmd: Debugger.Cmd) Allocator.Error!void {
     const d = &fr.debugger;
+    const there = d.dap.anyLive();
     switch (cmd) {
         .launch_and_run, .launch_and_step_into => try launch(fr, arena, cmd == .launch_and_step_into),
-        // again while it ends: the adapter itself is ended
-        .kill_all => if (d.dap.session) |s| try s.kill(),
-        .run => if (live(d)) |s| try s.continueRun() else try launch(fr, arena, false),
-        .@"continue" => if (live(d)) |s| try s.continueRun(),
-        .restart => if (live(d)) |s| {
+        .kill_all => try dap_group.kill(d),
+        .run => if (there) try dap_group.goOn(d, null) else try launch(fr, arena, false),
+        .@"continue" => try dap_group.goOn(d, null),
+        .restart => if (there) {
             d.dap.relaunch = false;
-            try s.kill();
+            for (d.dap.members.items) |m| if (dap_group.isLive(m.session)) try m.session.kill();
         } else try launch(fr, arena, false),
-        .halt => if (live(d)) |s| try s.pause(),
+        .halt => try dap_group.halt(d),
         .soft_halt_refresh => {},
-        .step_into, .step_over => if (live(d)) |s| {
-            try s.step(if (cmd == .step_into) .into else .over, d.prefer_disasm);
+        .step_into, .step_over => if (there) {
+            try dap_group.goOn(d, .{ .kind = if (cmd == .step_into) .into else .over, .by_instruction = d.prefer_disasm });
         } else try launch(fr, arena, true),
-        .step_into_inst => if (live(d)) |s| try s.step(.into, true),
-        .step_over_inst => if (live(d)) |s| try s.step(.over, true),
-        .step_into_line => if (live(d)) |s| try s.step(.into, false),
-        .step_over_line => if (live(d)) |s| try s.step(.over, false),
-        .step_out, .step_to_exit => if (live(d)) |s| try s.step(.out, false),
+        .step_into_inst => try dap_group.goOn(d, .{ .kind = .into, .by_instruction = true }),
+        .step_over_inst => try dap_group.goOn(d, .{ .kind = .over, .by_instruction = true }),
+        .step_into_line => try dap_group.goOn(d, .{ .kind = .into }),
+        .step_over_line => try dap_group.goOn(d, .{ .kind = .over }),
+        .step_out, .step_to_exit => try dap_group.goOn(d, .{ .kind = .out }),
     }
 }
 
-/// Whether the session's debuggee can be let go.
+/// Whether a debuggee can be let go.
 pub fn canDetach(fr: *const Frame) bool {
-    const s = fr.debugger.dap.session orelse return false;
-    return s.canDetach();
+    for (fr.debugger.dap.members.items) |m| if (m.session.canDetach()) return true;
+    return false;
 }
 
-/// Lets the debuggee go on by itself, and ends the session.
-pub fn detach(fr: *Frame) Allocator.Error!void {
-    const s = fr.debugger.dap.session orelse return;
-    fr.debugger.dap.detached = true;
-    try s.detach();
+/// The session Detach is of: number `number`, else the stopped thread's,
+/// else the only one; null where it is to be asked.
+pub fn toDetach(fr: *const Frame, number: ?u32) ?*Session {
+    const link = &fr.debugger.dap;
+    const stopped = if (fr.debugger.stopped) |st| link.of(st.process) else null;
+    if (number == null) if (stopped) |s| if (s.canDetach()) return s;
+    var only: ?*Session = null;
+    for (link.members.items) |m| {
+        if (!m.session.canDetach()) continue;
+        if (number) |n| {
+            if (m.session.number == n) return m.session;
+        } else {
+            if (only != null) return null;
+            only = m.session;
+        }
+    }
+    return only;
+}
+
+/// Lets the debuggee of `s` go on by itself, and ends the session.
+pub fn detach(fr: *Frame, s: *Session) Allocator.Error!void {
+    try dap_group.detach(&fr.debugger.dap, s);
 }
 
 /// Starts a session of the adapter for the process `pid`, which runs the
 /// program `name`; its path is had from the target of that name.
 pub fn attach(fr: *Frame, arena: Allocator, pid: u32, name: []const u8) Allocator.Error!void {
-    if (fr.debugger.dap.session != null) return;
     const p = if (fr.projects.current) |*p| p else return;
     var program = name;
     for (p.settings.debugging.targets.items) |t| {
         const exe = std.mem.trim(u8, t.executable, " \t");
         if (std.ascii.eqlIgnoreCase(std.Io.Dir.path.basename(exe), name)) program = try project.debugging.absolute(arena, p.root, exe);
     }
+    fr.debugger.launch_error.clearRetainingCapacity();
     try start(fr, arena, .{ .attach = .{ .process = pid, .program = program } });
 }
 
-/// Starts a session of the adapter for the first target to launch; one
-/// that is ending is waited for.
+/// Starts a session of the adapter for each target to launch, beside those
+/// that go on, which run on with it; where all are ending, their end is
+/// waited for.
 fn launch(fr: *Frame, arena: Allocator, into: bool) Allocator.Error!void {
     const d = &fr.debugger;
-    if (d.dap.session) |s| {
-        if (s.state == .ending) d.dap.relaunch = into;
+    if (d.dap.session != null and !d.dap.anyLive()) {
+        d.dap.relaunch = into;
         return;
     }
     const io = fr.io orelse return;
     const p = if (fr.projects.current) |*p| p else return;
     const list = Debugger.launchable(try commands.targetsOf(fr, arena, p.settings.debugging.targets.items));
-    const t = for (list) |t| {
-        if (t.enabled) break t;
-    } else if (list.len != 0) list[0] else return fr.setStatus("No target to run: add one (Add Target), or enable one in Targets");
-    const root = try fr.projects.absolute(arena, io, p.root);
+    if (list.len == 0) return fr.setStatus("No target to run: add one (Add Target), or enable one in Targets");
+    const any_enabled = for (list) |t| {
+        if (t.enabled) break true;
+    } else false;
+    d.launch_error.clearRetainingCapacity();
+    d.dap.relaunch = null;
+    if (d.dap.session != null) try dap_group.goOn(d, null);
+    for (list) |t| {
+        if (!any_enabled or t.enabled) try launchTarget(fr, arena, try fr.projects.absolute(arena, io, p.root), t, into);
+    }
+}
+
+fn launchTarget(fr: *Frame, arena: Allocator, root: []const u8, t: project.debugging.Target, into: bool) Allocator.Error!void {
     var args: std.ArrayList([]const u8) = .empty;
     try Debugger.splitArgs(arena, &args, std.mem.trim(u8, t.arguments, " \t"));
     const wd = std.mem.trim(u8, t.working_directory, " \t");
@@ -209,14 +226,13 @@ fn start(fr: *Frame, arena: Allocator, what: Session.What) Allocator.Error!void 
     for (argv.items) |*x| x.* = unquoted(x.*);
     // a path of the project's, else a program on `PATH`
     if (std.mem.findAny(u8, argv.items[0], "/\\") != null) argv.items[0] = try project.debugging.absolute(arena, root, argv.items[0]);
-    d.launch_error.clearRetainingCapacity();
-    d.dap.relaunch = null;
-    d.dap.detached = false;
-    d.dap.session = Session.start(d.gpa, io, argv.items, root, what, fr.projects.process_options) catch |err| switch (err) {
+    try d.dap.reserve();
+    const s = Session.start(d.gpa, io, argv.items, root, what, fr.projects.process_options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadExtraArguments => return fr.setStatus("Not started: the target's launch_arguments are not a JSON object"),
         else => return fr.setStatus("The debug adapter was not started: no thread could be started for it"),
     };
+    d.dap.add(s);
 }
 
 /// `text` without the quotes around it.
@@ -273,7 +289,7 @@ fn spelled(arena: Allocator, list: []const Session.Breakpoint, file: []const u8)
 fn fillStack(d: *Debugger, s: *Session) Allocator.Error!void {
     const st = &(d.stopped orelse return);
     if (d.stack.done or !s.framesReady()) return;
-    if (Session.threadOf(st.thread) != s.frames_thread) return;
+    if (s.threadOf(st.thread) == null or s.threadOf(st.thread) != s.frames_thread) return;
     const a = d.stack.arena.allocator();
     const rows = try a.alloc(frames.Row, s.frames.len);
     for (rows, s.frames) |*r, f| {
@@ -318,30 +334,28 @@ fn moduleName(s: *const Session, id: ?dap_types.ModuleId) []const u8 {
     };
 }
 
-/// The handle the lists name module `i` by.
-fn moduleHandle(i: usize) Handle {
-    return .{ .index = @intCast(i + 1), .gen = 3 };
-}
-
-/// The debuggee, its threads and modules, as the lists show them.
-fn listEntities(d: *Debugger, s: *const Session) Allocator.Error!void {
+/// The debuggees, their threads and modules, as the lists show them.
+fn listEntities(d: *Debugger) Allocator.Error!void {
     _ = d.dap.arena.reset(.retain_capacity);
     d.entities = &.{};
-    if (!s.begun or s.finished) return;
-    const a = d.dap.arena.allocator();
-    const p = Session.process_handle;
     var out: std.ArrayList(snapshot.Entity) = .empty;
+    for (d.dap.members.items) |m| try addEntities(d.dap.arena.allocator(), &out, m.session);
+    d.entities = out.items;
+}
+
+fn addEntities(a: Allocator, out: *std.ArrayList(snapshot.Entity), s: *const Session) Allocator.Error!void {
+    if (!s.begun or s.finished) return;
+    const p = s.processHandle();
     try out.append(a, .{ .schema = .process, .handle = p, .process = p, .os_id = s.process_id, .name = std.Io.Dir.path.basename(s.program) });
-    for (s.threads) |t| try out.append(a, .{ .schema = .thread, .handle = Session.threadHandle(t.id), .process = p, .os_id = @bitCast(t.id), .name = t.name });
+    for (s.threads) |t| try out.append(a, .{ .schema = .thread, .handle = s.threadHandle(t.id), .process = p, .os_id = @bitCast(t.id), .name = t.name });
     for (s.modules.items, 0..) |m, i| try out.append(a, .{
         .schema = .module,
-        .handle = moduleHandle(i),
+        .handle = s.moduleHandle(i),
         .process = p,
         .name = m.path orelse m.name,
         .dbg_path = m.symbol_file orelse "",
         .dbg_state = symbolState(m.symbol_status),
     });
-    d.entities = out.items;
 }
 
 /// A module's debug info, as the adapter's words for it say.

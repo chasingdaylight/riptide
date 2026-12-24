@@ -198,7 +198,6 @@ fn buildFirst(fr: *Frame, arena: Allocator) Allocator.Error!bool {
 /// after the build where nothing runs.
 pub fn launchOnly(fr: *Frame, i: usize, into: bool, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
-    if (d.dap.session != null) return fr.setStatus("The debug adapter debugs a program already");
     d.launch_only = i;
     if (!d.active()) {
         resetHits(fr);
@@ -327,6 +326,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         }
         if (ev.kind == .stopped and ev.cause == .user_breakpoint) countHit(fr, ev.u64_code);
     }
+    if (d.dap.members.items.len == 0) d.dap.detached.clearRetainingCapacity();
     if (adapter) {
         try dap_link.tick(fr, arena);
     } else d.tick(try inputs(fr, arena)) catch |err| switch (err) {
@@ -407,7 +407,7 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
             (if (d.launch_error.items.len != 0) d.launch_error.items else null)
         else
             try stopWhy(arena, ev),
-        .end_proc => if (d.dap.detached or (ev.msg_id != 0 and ev.msg_id == d.detach_id)) "Detached" else try arena.print("The program exited with code {d}", .{ev.u64_code}),
+        .end_proc => if (d.dap.wasDetached(ev.entity) or (ev.msg_id != 0 and ev.msg_id == d.detach_id)) "Detached" else try arena.print("The program exited with code {d}", .{ev.u64_code}),
         .@"error" => if (ev.msg_id != 0) ev.string else try arena.print("The debugger: {s}", .{ev.string}),
         else => null,
     };
@@ -443,6 +443,6 @@ pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
 /// Whether frames must go on: the stopped thread's place is looked up. A
 /// debug adapter's answers draw a frame as they come.
 pub fn animating(fr: *const Frame) bool {
-    if (fr.debugger.dap.session != null) return false;
+    if (fr.debugger.dap.session != null) return fr.debugger.dap.hasEvents();
     return fr.debugger.place_pending or !fr.debugger.stack.done or (fr.debugger.thread_wait != null and fr.debugger.engine != null);
 }

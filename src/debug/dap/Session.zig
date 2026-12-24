@@ -78,23 +78,11 @@ pub const Purpose = union(enum) {
 
 const Asked = struct { seq: i64, purpose: Purpose };
 
-/// The process handle of the session's debuggee, as the views name it.
-pub const process_handle: Handle = .{ .index = 1, .gen = 1 };
-
-/// The handle the views name the adapter's thread `id` by.
-pub fn threadHandle(id: i64) Handle {
-    return .{ .index = @truncate(@as(u64, @bitCast(id))), .gen = 2 };
-}
-
-/// The adapter's thread a handle names.
-pub fn threadOf(h: Handle) ?i64 {
-    if (h.gen != 2) return null;
-    return @as(i32, @bitCast(h.index));
-}
-
 gpa: Allocator,
 io: Io,
 adapter: *Adapter,
+/// Its number among the sessions that go on together, from 1.
+number: u32 = 1,
 state: State = .starting,
 caps: dap.types.Capabilities = .{},
 /// The program's path or name, and the arguments of `launch` or `attach`
@@ -140,6 +128,8 @@ selected: usize = 0,
 stop_waits: bool = false,
 stop: ?dap.events.Stopped = null,
 pause_waits: bool = false,
+/// A pause was asked for, and neither came nor failed yet.
+pausing: bool = false,
 /// `disconnect` was asked for.
 disconnect_asked: bool = false,
 values: Values,
@@ -201,6 +191,34 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     const name = if (names.id.len != 0) names.id else Io.Dir.path.stem(argv[0]);
     try self.ask(.initialize, try self.adapter.client.initialize(gpa, .{ .client_id = "riptide", .client_name = "RIPTIDE", .adapter_id = name }));
     return self;
+}
+
+/// Gives it another number, before its first event is taken.
+pub fn setNumber(self: *Session, number: u32) void {
+    self.number = number;
+    // no two sessions' memory has one version
+    self.memory.version = @as(u64, number) << 32;
+}
+
+/// The handle of the session's debuggee, as the views name it.
+pub fn processHandle(self: *const Session) Handle {
+    return .{ .index = self.number, .gen = 1 };
+}
+
+/// The handle the views name the adapter's thread `id` by.
+pub fn threadHandle(self: *const Session, id: i64) Handle {
+    return .{ .index = @truncate(@as(u64, @bitCast(id))), .gen = (self.number << 2) | 2 };
+}
+
+/// The handle the lists name module `i` by.
+pub fn moduleHandle(self: *const Session, i: usize) Handle {
+    return .{ .index = @intCast(i + 1), .gen = (self.number << 2) | 3 };
+}
+
+/// The adapter's thread a handle names, where it is this session's.
+pub fn threadOf(self: *const Session, h: Handle) ?i64 {
+    if (h.gen != (self.number << 2) | 2) return null;
+    return @as(i32, @bitCast(h.index));
 }
 
 fn freeAll(self: *Session) void {
@@ -331,7 +349,7 @@ pub fn continueRun(self: *Session) Allocator.Error!void {
     if (self.state != .stopped) return;
     const t = self.runThread() orelse return;
     try self.ask(.run, try self.adapter.client.continueRun(self.gpa, t, false));
-    self.state = .running;
+    try self.ran();
 }
 
 /// A step of the stopped thread, by lines or by instructions.
@@ -345,12 +363,23 @@ pub fn step(self: *Session, kind: Step, by_instruction: bool) Allocator.Error!vo
         .over => c.next(self.gpa, t, g),
         .out => c.stepOut(self.gpa, t, g),
     });
-    self.state = .running;
+    try self.ran();
 }
 
-/// Halts the debuggee where it is.
+fn ran(self: *Session) Allocator.Error!void {
+    self.state = .running;
+    try self.say(.{ .kind = .started });
+}
+
+/// Says its stop again.
+pub fn sayStopped(self: *Session) Allocator.Error!void {
+    if (self.state == .stopped) try self.say(answers.stoppedEvent(self));
+}
+
+/// Halts the debuggee where it is; asked for once.
 pub fn pause(self: *Session) Allocator.Error!void {
-    if (self.state != .running) return;
+    if (self.state != .running or self.pausing) return;
+    self.pausing = true;
     const t = self.runThread() orelse {
         // the threads first, then the pause
         self.pause_waits = true;

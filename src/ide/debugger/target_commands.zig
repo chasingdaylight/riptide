@@ -60,8 +60,6 @@ fn listTag(kind: Kind) []const u8 {
 /// Whether `kind` can run now: the ones on a target where there is one.
 pub fn status(fr: *Frame, kind: Kind) Status {
     if (kind == .add_target) return .{ .enabled = true };
-    // an adapter debugs one program
-    if ((kind == .launch_and_run or kind == .launch_and_step_into) and fr.debugger.dap.session != null) return .{ .enabled = false };
     const p = if (fr.projects.current) |*p| p else return .{ .enabled = false };
     return .{ .enabled = p.settings.debugging.targets.items.len != 0 };
 }

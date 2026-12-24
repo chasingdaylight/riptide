@@ -12,7 +12,8 @@
 //! 0x140001000, whose code is a few instructions at 0x140001010. A program named
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
 //! adapter ends as it is launched; with `--stuck` it does not answer
-//! `terminate` and `disconnect`. Attached to a process, whose ID 13 is
+//! `terminate` and `disconnect`; with `--runs` the program runs until it is
+//! paused, at line 10, whatever its breakpoints. Attached to a process, whose ID 13 is
 //! refused, it runs until it is paused; let go, it writes that, and ended,
 //! that too; a launched program let go is said as well. It writes `launch`'s
 //! `greeting`, says an event no client knows when it starts, and a module.
@@ -48,6 +49,7 @@ const Fake = struct {
     hit: i64 = 0,
     next_bp: i64 = 100,
     stuck: bool = false,
+    runs: bool = false,
     attached: bool = false,
 
     const Bp = struct { id: i64, verified: bool = true, line: u64 };
@@ -69,6 +71,7 @@ const Fake = struct {
 
     /// Goes on to the first breakpoint from line `from`, else to the end.
     fn goOn(self: *Fake, from: u64) !void {
+        if (self.runs) return;
         var next: ?Bp = null;
         for (self.bps.items) |b| if (b.line >= from and b.line < (if (next) |n| n.line else std.math.maxInt(u64))) {
             next = b;
@@ -142,6 +145,9 @@ const Fake = struct {
             for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--crash")) return false;
             for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--stuck")) {
                 self.stuck = true;
+            };
+            for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--runs")) {
+                self.runs = true;
             };
             self.program = try self.gpa.dupe(u8, program);
             const dir = std.Io.Dir.path.dirname(program) orelse ".";

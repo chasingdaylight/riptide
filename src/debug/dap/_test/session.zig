@@ -104,7 +104,7 @@ test "dap session: a launch to a breakpoint, its stack, variables and watches, t
     try testing.expectEqual(engine.EventCause.user_breakpoint, stop.cause);
     // the project's number of the breakpoint the adapter numbered 100
     try testing.expectEqual(@as(u64, 2), stop.u64_code);
-    try testing.expectEqual(Session.threadHandle(1), stop.entity);
+    try testing.expectEqual(s.threadHandle(1), stop.entity);
     try testing.expect(r.last(.new_proc) != null and r.last(.started) != null);
     try testing.expectEqual(@as(usize, 2), s.threads.len);
     try testing.expectEqualStrings("main", s.frames[0].name);

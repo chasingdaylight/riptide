@@ -11,7 +11,7 @@ const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const project = @import("../../project/__root__.zig");
 const Engine = @import("Engine.zig");
-const dap_link = @import("dap_link.zig");
+const dap_group = @import("dap_group.zig");
 const frames = @import("frames.zig");
 const RichHover = @import("RichHover.zig");
 const place_mod = @import("place.zig");
@@ -152,8 +152,8 @@ output: std.ArrayList(u8) = .empty,
 /// Where there is no engine, the processes, threads and modules the lists
 /// show: made up by tests.
 entities: []const snapshot.Entity = &.{},
-/// The session of a debug adapter, where the project names one (#261).
-dap: dap_link.Link,
+/// The sessions of a debug adapter, where the project names one (#261).
+dap: dap_group.Link,
 
 pub fn init(gpa: Allocator) Debugger {
     return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa), .disasm = .init(gpa), .dap = .init(gpa) };
