@@ -67,7 +67,8 @@ pub fn place(self: *Surfaces, frame: *const ide.Frame, s: *const ui.core.State) 
         show(h, rectOf(p.rect.pad(-1)), cuts[0..n]);
         if (p.design.preview_asked) {
             p.design.preview_asked = false;
-            try preview.show(self.gpa, self.instance, self.parent, &p.design.session.form, p.design.sourcePath());
+            const form = p.design.session.current();
+            try preview.show(self.gpa, self.instance, self.parent, &form, p.design.sourcePath());
         }
     }
 }
