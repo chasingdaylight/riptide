@@ -68,6 +68,9 @@ test "a job installs a package from its manifest and removes it" {
     const gone = try runJob(.{ .local = local }, &none, .{ .remove = "zls" });
     defer freeOutcome(gone);
     try testing.expectEqualStrings("zls removed", gone.done);
+    const again = try runJob(.{ .local = local }, &none, .{ .remove = "zls" });
+    defer freeOutcome(again);
+    try testing.expectEqualStrings("zls is not installed", again.failed);
     try testing.expectEqual(0, (try Store.list(a, io, root)).len);
 }
 
