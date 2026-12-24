@@ -1,5 +1,6 @@
 //! What the evaluator's tests share: a context over the debug information
-//! of one of rstd's test programs, converted from its PDB in the test.
+//! of one of rstd's test programs, converted from its PDB or its DWARF in
+//! the test.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -27,6 +28,22 @@ pub const Fixture = struct {
             .deterministic = true,
             .thread_count = 2,
         });
+        return f.initFile(file, module_base);
+    }
+
+    /// `f` over the program of `image`, which has DWARF.
+    pub fn initDwarf(f: *Fixture, image: []const u8, module_base: u64) !void {
+        const file = try rdi.fromdwarf.toFile(testing.allocator, .{
+            .exe_name = "C:\\out\\prog.exe",
+            .exe_data = image,
+            .deterministic = true,
+            .thread_count = 2,
+        });
+        return f.initFile(file, module_base);
+    }
+
+    /// `f` over the RDI file `file`, which it frees.
+    fn initFile(f: *Fixture, file: []u8, module_base: u64) !void {
         errdefer testing.allocator.free(file);
         f.* = .{
             .file = file,

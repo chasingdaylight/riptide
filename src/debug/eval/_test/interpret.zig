@@ -43,3 +43,27 @@ test "signed division and remainder by operand size" {
     const u = run(&.{ op(.const_u8), 0xfa, op(.const_u8), 4, op(.div), u_group, 1 });
     try testing.expectEqual(@as(u64, 0xfa / 4), u.value.int);
 }
+
+test "a value in pieces" {
+    // 0x1234 in two bytes, then 3 bits from bit 1 on of 0b1010
+    const r = run(&.{ op(.const_u16), 0x34, 0x12, op(.partial_value), 2, 0, 0, 0, op(.const_u8), 0b1010, op(.partial_value_bit), 1, 0, 0, 0, 3, 0, 0, 0 });
+    try testing.expectEqual(core.InterpretationCode.good, r.code);
+    try testing.expectEqual(@as(u64, 0x51234), r.value.int);
+    // two of them, each ended, added
+    const sum = run(&.{
+        op(.const_u8), 1,       op(.partial_value), 1, 0, 0, 0, op(.const_u8), 1, op(.partial_value), 1, 0, 0, 0, op(.partial_value), 0, 0, 0, 0,
+        op(.const_u8), 2,       op(.partial_value), 1, 0, 0, 0, op(.const_u8), 3, op(.partial_value), 1, 0, 0, 0, op(.partial_value), 0, 0, 0, 0,
+        op(.add),      u_group, 8,
+    });
+    try testing.expectEqual(core.InterpretationCode.good, sum.code);
+    try testing.expectEqual(@as(u64, 0x101 + 0x302), sum.value.int);
+    // a member read out of one, then the first piece of another
+    const member = run(&.{
+        op(.const_u8),   1, op(.const_u8), 7, op(.partial_value), 1, 0, 0, 0, op(.const_u8), 9,       op(.partial_value), 1, 0, 0, 0,
+        op(.value_read), 1, op(.const_u8), 5, op(.partial_value), 1, 0, 0, 0, op(.add),      u_group, 8,
+    });
+    try testing.expectEqual(@as(u64, 14), member.value.int);
+    // no value to take, and more than one holds
+    try testing.expectEqual(core.InterpretationCode.bad_op, run(&.{ op(.partial_value), 1, 0, 0, 0 }).code);
+    try testing.expectEqual(core.InterpretationCode.bad_op, run(&.{ op(.const_u8), 1, op(.partial_value), 65, 0, 0, 0 }).code);
+}
