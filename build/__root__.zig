@@ -77,12 +77,17 @@ pub fn build(b: *std.Build) !void {
     debuggees.add(b, test_options, commands);
 
     const test_mod = module(b, target, optimize, imports, test_options);
+    // the examples' files the tests of forms read (`src/code/_test/common.zig`)
+    for ([_][]const u8{ "clear.form.c", "clear.form.h", "clear.form.zig", "hello.form.c", "hello.form.h", "hello.form.zig", "resources.rc" }) |name| {
+        const path = b.fmt("examples/hello/{s}", .{name});
+        test_mod.addAnonymousImport(path, .{ .root_source_file = b.path(path) });
+    }
     // the C and Zig programs whose PDBs the tests of `riptide rdi` convert (never run)
     if (rstd_mod.dep) |dep| test_mod.addImport("rstd_test_bins", try rstd.buildroot.testbins.module(dep.builder));
     const filters = b.option([]const []const u8, "test-filter", "Run only the tests whose names hold this") orelse &.{};
     const tests = b.addTest(.{ .name = "riptide-test", .root_module = test_mod, .filters = filters });
     const run_tests = b.addRunArtifact(tests);
-    // the tests read the examples, which are not inputs of the step
+    // the tests read what is no input of the step, and time what they start
     run_tests.has_side_effects = true;
     const test_step = b.step("test", "Run riptide's unit tests and the standard files' tests");
     test_step.dependOn(&run_tests.step);
@@ -103,7 +108,7 @@ pub fn build(b: *std.Build) !void {
 fn commonOptions(b: *std.Build) *std.Build.Step.Options {
     const options = b.addOptions();
     options.addOption([]const u8, "version", zon.version);
-    // for the tests that compare the examples' generated code with their forms
+    // for the bench, which opens an example's form
     options.addOptionPathUntracked("examples_dir", b.path("examples"));
     // for the tests that run a build, as there may be no Zig on PATH
     options.addOption([]const u8, "zig_exe", b.graph.zig_exe);

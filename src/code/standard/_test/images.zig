@@ -7,6 +7,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const win32 = rstd.win32.everything;
 
+const foreground = @import("foreground.zig");
 const riptide_form = @import("riptide_form");
 
 const testing = std.testing;
@@ -27,7 +28,6 @@ fn icon(hwnd: win32.HWND, which: u32) usize {
 
 /// Makes a form of `desc`, hidden, and gives its window to `check`
 fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerror!void) !void {
-    const foreground = win32.GetForegroundWindow();
     var controls: [7]?win32.HWND = @splat(null);
     var form: Instance = .{ .desc = desc, .controls = &controls };
     try form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
@@ -40,7 +40,7 @@ fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerr
         }
     }
     try check(hwnd);
-    try testing.expectEqual(foreground, win32.GetForegroundWindow());
+    try testing.expect(!foreground.has());
 }
 
 fn hasIcons(hwnd: win32.HWND) !void {
