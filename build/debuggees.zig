@@ -14,7 +14,6 @@ const Program = struct {
     dwarf: ?enum { v4, v5 } = null,
 };
 
-// cspell:ignore gdwarf
 const programs = [_]Program{
     .{ .name = "debuggee_c", .src = "src/debug/engine/_test/debuggee.c" },
     .{ .name = "debuggee_zig", .src = "src/debug/engine/_test/debuggee.zig" },

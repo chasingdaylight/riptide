@@ -1,7 +1,6 @@
 //! Commands of `zig cc` and `zig c++` as clangd understands them (#470):
 //! what Zig is asked for a command's target and header folders, its answer,
 //! and the command as one of Clang's, which names them.
-//! cspell:ignore mcpu nostd nostdlibinc isysroot
 
 const std = @import("std");
 const CompileCommands = @import("CompileCommands.zig");
