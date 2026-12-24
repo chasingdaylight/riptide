@@ -1,7 +1,7 @@
 //! The commands an ACP agent runs in RIPTIDE's terminals (#534; the
 //! protocol's "Terminals"): `terminal/create` asked in RIPTIDE's popup each
 //! time, since the client checks the commands it runs itself, unless the
-//! user allowed them for the session or always (#554), then handed as one
+//! user allowed them for the session (#554) or trusts the project (#588), then handed as one
 //! line to a shell (`shell.zig`) on a pseudo terminal, in a tab of its own
 //! (view `agent_command`) beside the Output view, which keeps showing its
 //! output after the agent releases it and never starts it again;
@@ -18,6 +18,7 @@ const rows = @import("rows.zig");
 const shell = @import("shell.zig");
 const Pty = @import("../../terminal/Pty.zig");
 const Terminals = @import("../../terminal/Terminals.zig");
+const trust = @import("../../trust.zig");
 const view_tabs = @import("../../view_tabs.zig");
 const ui = @import("../../../ui/__root__.zig");
 
@@ -102,12 +103,9 @@ fn has(env: []const types.EnvVariable, name: []const u8) bool {
 }
 
 /// Whether the agent of `c` runs commands without being asked about: the
-/// user allowed them in its session, or the user's or the project's
-/// `agents_run_commands` does.
+/// user allowed them in its session, or trusts the project (#588).
 pub fn allowed(fr: *const Frame, c: *const Connection) bool {
-    if (c.commands_allowed or fr.acp.profiles.allow_commands) return true;
-    const p = if (fr.projects.current) |*p| p else return false;
-    return p.settings.agents_run_commands;
+    return c.commands_allowed or trust.commandsAllowed(fr, c);
 }
 
 fn request(fr: *Frame, gpa: Allocator, c: *Connection, id: rstd.lsp.jsonrpc.Id, term: []const u8, asked: Client.TerminalAsk, arena: Allocator) Allocator.Error!?[]u8 {

@@ -227,6 +227,8 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         _ = win32.DispatchMessageW(&msg);
     }
     if (user_path) |p| {
+        // the list as it is now, in case the file was edited
+        try ide.trust.reread(&frame_ui);
         const text = try frame_ui.userText(gpa);
         defer gpa.free(text);
         ide.user_file.save(io, p, text) catch |err| try out.print("riptide: the settings were not saved to {s}: {s}\n", .{ p, @errorName(err) });

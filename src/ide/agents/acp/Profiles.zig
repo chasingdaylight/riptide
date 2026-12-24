@@ -3,8 +3,9 @@
 //! Code's adapter `claude-agent-acp`, and the user's own, named in the
 //! user file as a language server is:
 //! `agent_client: {name: "opencode", command: "opencode acp"}`. A user's
-//! agent named as a found one takes its place. `agents_run_commands: 1`
-//! there lets them run commands without asking (#554).
+//! agent named as a found one takes its place. `agents_run_commands: 0`
+//! there has RIPTIDE ask before each command (#554) in a trusted project
+//! too (`trust.zig`, #588).
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -26,8 +27,9 @@ gpa: Allocator,
 found: []const Profile = &.{},
 /// The user's own; the strings are these settings'.
 own: std.ArrayList(Profile) = .empty,
-/// The user's `agents_run_commands`; off by default.
-allow_commands: bool = false,
+/// The user's `agents_run_commands`: whether the agents of a trusted
+/// project run commands without asking.
+allow_commands: bool = true,
 
 pub fn init(gpa: Allocator) Profiles {
     return .{ .gpa = gpa };
@@ -88,7 +90,7 @@ pub fn read(self: *Profiles, text: []const u8) Allocator.Error!void {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const parsed = try metadesk.parseText(arena, "", text);
-    if (try settings_text.value(arena, parsed.root, allow_setting)) |v| self.allow_commands = !std.mem.eql(u8, v, "0");
+    if (try settings_text.value(arena, parsed.root, allow_setting)) |v| self.allow_commands = settings_text.flag(v) orelse false;
     var it = parsed.root.first;
     while (it) |c| : (it = c.next) {
         if (!std.mem.eql(u8, c.string, setting)) continue;
@@ -108,7 +110,7 @@ pub fn write(self: *const Profiles, gpa: Allocator) Allocator.Error![]u8 {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var parts: std.ArrayList([]const u8) = .empty;
-    if (self.allow_commands) try parts.append(arena, try settings_text.setting(arena, allow_setting, "1"));
+    if (!self.allow_commands) try parts.append(arena, try settings_text.setting(arena, allow_setting, "0"));
     for (self.own.items) |p| {
         const n = try Node.new(arena, null, setting);
         _ = try Node.new(arena, try Node.new(arena, n, "name"), p.name);
