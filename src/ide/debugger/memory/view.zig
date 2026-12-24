@@ -18,6 +18,7 @@ const debug = @import("../../../debug/__root__.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
 const ui = @import("../../../ui/__root__.zig");
 const annotations = @import("annotations.zig");
+const ask_address = @import("ask_address.zig");
 const bars = @import("bars.zig");
 const go_to = @import("go_to.zig");
 const keys = @import("keys.zig");
@@ -57,6 +58,9 @@ const TabState = struct {
     go: bool = false,
     /// The text is Go To Memory's expression, gone to where it is (#377).
     go_expr: bool = false,
+    /// What a debug adapter was asked to evaluate for the address, to be
+    /// gone to once it answers (#670).
+    asked: ?ask_address.Asked = null,
     buf: [256]u8 = undefined,
     edit: widgets.Edit = .{ .buffer = &.{} },
 };
@@ -224,15 +228,27 @@ pub fn build(ctx: Context) core.Error!void {
         st.addr_editing = true;
         s.killAction();
     }
+    var answer: ?ask_address.Answer = null;
     if (commit_addr) {
         st.addr_editing = false;
         const at = if (st.go_expr) try go_to.addressOf(c, st.edit.text()) else try valueOf(c, st.edit.text());
+        answer = if (at) |v| .{ .at = v } else if (fr.debugger.dap.session) |ds| try ask_address.begin(ds, c, a, st.edit.text(), st.go_expr) else .{ .failed = ask_address.no_address };
         st.go_expr = false;
-        if (at) |v| {
-            st.cur.cursor = v;
-            st.cur.mark = v;
-            st.center = true;
-        } else failure = "The address could not be evaluated.";
+    } else if (st.asked) |q| answer = try ask_address.poll(fr.debugger.dap.session, a, q);
+    if (answer) |got| {
+        st.asked = null;
+        switch (got) {
+            .waiting => |q| {
+                st.asked = q;
+                s.is_animating = true;
+            },
+            .at => |v| {
+                st.cur.cursor = v;
+                st.cur.mark = v;
+                st.center = true;
+            },
+            .failed => |why| failure = why,
+        }
     }
     try bars.peeks(s, a, c, d, set, sel.min);
     try bars.header(s, d, cols, sel_last, view.min);

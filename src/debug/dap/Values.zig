@@ -34,13 +34,18 @@ pub const Entry = struct {
     /// It waits for the adapter.
     pending: bool = false,
 
-    /// Where its bytes are: where the adapter says it is in memory, else
-    /// the address its value begins with.
-    pub fn address(self: *const Entry) ?u64 {
-        if (dap.types.address(self.memory)) |v| return v;
+    /// The number its value begins with.
+    pub fn number(self: *const Entry) ?u64 {
         const end = std.mem.findAny(u8, self.value, " \t") orelse self.value.len;
-        const text = self.value[0..end];
-        return if (std.ascii.startsWithIgnoreCase(text, "0x")) dap.types.address(text) else null;
+        return dap.types.address(self.value[0..end]);
+    }
+
+    /// Where its bytes are: the address its value begins with, else where
+    /// the adapter says it is in memory, which for a pointer is what it points
+    /// to with gdb but the pointer itself with lldb-dap.
+    pub fn address(self: *const Entry) ?u64 {
+        if (std.ascii.startsWithIgnoreCase(self.value, "0x")) if (self.number()) |v| return v;
+        return dap.types.address(self.memory);
     }
 };
 
@@ -176,4 +181,8 @@ pub fn waiting(self: *const Values) bool {
     if (self.locals == null) return true;
     for (self.entries.items) |e| if (e.pending) return true;
     return false;
+}
+
+test {
+    _ = @import("_test/Values.zig");
 }
