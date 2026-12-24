@@ -72,6 +72,7 @@ const agents = @import("agents/__root__.zig");
 const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
 const trust_mod = @import("trust.zig");
+const ExitQuestion = @import("exit_question.zig");
 const trust_button = @import("trust_button.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const undo_tree_view = @import("undo_tree_view.zig");
@@ -216,6 +217,8 @@ window_focused: bool = true,
 menu_open: bool = false,
 /// Set by `exit`; the window closes.
 exit_requested: bool = false,
+/// Asked before the window closes with live processes (#611).
+exit_question: ExitQuestion = .{},
 /// A close of tabs that waits for the window to ask whether to save what
 /// only they show (`unsaved.closeQuestion`).
 close_asked: ?unsaved.Closing = null,

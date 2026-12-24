@@ -268,6 +268,12 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             return 0;
         },
         win32.WM_CLOSE => {
+            if (!ide.exit_question.mayClose(window.ide_frame)) {
+                // the question is in the window, which must be seen
+                if (win32.IsIconic(hwnd) != 0) _ = win32.ShowWindow(hwnd, win32.SW_RESTORE);
+                redraw(hwnd);
+                return 0;
+            }
             const may = settled(hwnd) catch |err| blk: {
                 window.failure = err;
                 break :blk true;
@@ -369,11 +375,6 @@ fn frame(hwnd: win32.HWND) !void {
     // the events become commands, which run with those asked for last frame
     const events_arena = w.input.events_arena.allocator();
     try w.ide_frame.beginFrame(&w.input.events, events_arena);
-    if (w.ide_frame.exit_requested) {
-        // asked outside of painting
-        w.ide_frame.exit_requested = false;
-        _ = win32.PostMessageW(hwnd, win32.WM_CLOSE, 0, 0);
-    }
     if (w.ide_frame.close_asked) |closing| {
         w.closing = closing;
         _ = win32.PostMessageW(hwnd, ask_close, 0, 0);
@@ -398,6 +399,11 @@ fn frame(hwnd: win32.HWND) !void {
     w.ide_frame.clipboard_image = clipboardImage;
     try w.ide_frame.build(&w.state, @floatFromInt(win32.GetDpiForWindow(hwnd)));
     try w.state.endBuild();
+    if (w.ide_frame.exit_requested) {
+        // asked outside of painting
+        w.ide_frame.exit_requested = false;
+        _ = win32.PostMessageW(hwnd, win32.WM_CLOSE, 0, 0);
+    }
     if (w.surfaces) |*s| try s.place(w.ide_frame, &w.state);
     w.input.endFrame();
     if (w.state.output.clipboard_text) |text| clipboard.setText(w.gpa, hwnd, text) catch |err| switch (err) {
