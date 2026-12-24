@@ -72,6 +72,11 @@ test "engine: a Zig program's stack three calls deep lists them and main" {
     try expectThreeDeep(zig_program, &.{ "inner", "middle", "outer", "main" });
 }
 
+test "engine: the stack of programs with DWARF" {
+    for ([_]Program{ harness.dwarf4_program, harness.dwarf5_program }) |p| try expectThreeDeep(p, &.{ "deb_inner", "deb_middle", "deb_outer", "main" });
+    try expectThreeDeep(harness.zig_dwarf_program, &.{ "inner", "middle", "outer", "main" });
+}
+
 test "engine: a C function forced inline shows as its own frame" {
     var h: Harness = undefined;
     try h.init();
@@ -147,7 +152,8 @@ test "engine: frame 1's registers are the unwound ones" {
     // frame 1 returns into deb_middle, from the call just below its stack
     try testing.expectEqualStrings("deb_middle", try h.procedureName(stop.parent, caller.regs.rip - 1));
     try testing.expect(caller.regs.rsp > top.regs.rsp);
-    try testing.expectEqual(top.regs.rsp, top.cfa);
+    // the frame is the one the call made at the caller's stack pointer
+    try testing.expectEqual(caller.regs.rsp, top.cfa);
     var ret: [8]u8 = undefined;
     try testing.expect(try memory.read(h.ctrl, stop.parent, caller.regs.rsp - 8, &ret, null, deadline(&h)));
     try testing.expectEqual(caller.regs.rip, std.mem.readInt(u64, &ret, .little));

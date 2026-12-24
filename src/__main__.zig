@@ -31,7 +31,7 @@ const usage =
     \\       riptide check FORM...
     \\       riptide init --lang c|zig [DIR]
     \\       riptide resources [DIR]
-    \\       riptide rdi --out:FILE [--threads:N] PDB | --dump FILE
+    \\       riptide rdi --out:FILE [--threads:N] FILE | --dump FILE
     \\       riptide package check FOLDER | FILE.riptide_package...
     \\       riptide package fetch [--index ADDRESS] [--local FOLDER]
     \\       riptide package list | install NAME | remove NAME [--local FOLDER]
