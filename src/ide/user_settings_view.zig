@@ -1,4 +1,5 @@
-//! The User Settings view: the user's theme and fonts, the package index's
+//! The User Settings view: the user's theme and fonts, which unusual
+//! characters the editor marks (#598), the package index's
 //! address (`package_index`), the terminal's default profile, scrollback
 //! and the user's own profiles (#382), what the agents of a trusted project
 //! do without asking (#588), opencode's entry for RIPTIDE's MCP
@@ -27,6 +28,7 @@ const Check = @import("../project/__root__.zig").analysis.Check;
 const ui = @import("../ui/__root__.zig");
 const launch = @import("agents/launch.zig");
 const Frame = @import("Frame.zig");
+const unusual_setting = @import("unusual_setting.zig");
 
 const core = ui.core;
 const flag = core.box_flag;
@@ -58,6 +60,7 @@ const Row = union(enum) {
     use_project_theme,
     alternative_font,
     font: FontField,
+    unusual_characters,
     package_index,
     auto_download,
     symbol_path,
@@ -106,7 +109,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
                 try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
             } else try rows.append(arena, .{ .font = .font });
             try rows.append(arena, .{ .font = .fallback_fonts });
-            try rows.appendSlice(arena, &.{ .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Editor" }, .unusual_characters, .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
             try rows.appendSlice(arena, &.{ .{ .heading = "Agents in trusted projects, without asking" }, .agents_control, .agents_commands });
@@ -220,6 +223,19 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
                 fr.fonts_changed = true;
             }
             return .{ .editing = sig.box.has(flag.clip), .pressed = sig.pressed() };
+        },
+        .unusual_characters => {
+            try nameCell(s, "Mark Unusual Characters");
+            _ = try s.push(.pref_width, s.em(13, 1));
+            defer _ = s.pop(.pref_width);
+            var out: Outcome = .{};
+            for (std.enums.values(unusual_setting.Marking)) |m| {
+                if (m == fr.unusual_marking) _ = try s.setNextTag("pop");
+                const sig = try widgets.button(s, try arena.print("{s}###unusual_characters_{t}", .{ unusual_setting.label(m), m }));
+                if (sig.clicked()) fr.unusual_marking = m;
+                out.pressed = out.pressed or sig.pressed();
+            }
+            return out;
         },
         .package_index => {
             try nameCell(s, "Package Index");

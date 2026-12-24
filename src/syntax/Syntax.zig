@@ -137,7 +137,27 @@ fn start(self: *Syntax, buf: *Buffer) UpdateError!void {
 }
 
 /// A node's bytes captured by a query, with the capture's ID.
-pub const Capture = struct { range: Range, id: u32, node: ts.TSNode };
+pub const Capture = struct {
+    range: Range,
+    id: u32,
+    node: ts.TSNode,
+
+    /// The grammar's name of the node's kind.
+    pub fn nodeType(self: Capture) []const u8 {
+        return std.mem.span(ts.ts_node_type(self.node));
+    }
+
+    /// Whether a node around this one, `levels` up at most, is of `kind`.
+    pub fn isIn(self: Capture, kind: []const u8, levels: u8) bool {
+        var n = self.node;
+        for (0..levels) |_| {
+            n = ts.ts_node_parent(n);
+            if (ts.ts_node_is_null(n)) return false;
+            if (std.mem.eql(u8, std.mem.span(ts.ts_node_type(n)), kind)) return true;
+        }
+        return false;
+    }
+};
 
 /// The captures of `query` in `range` that meet its predicates, in the
 /// order tree-sitter gives them (by start, then by pattern), in `arena`.

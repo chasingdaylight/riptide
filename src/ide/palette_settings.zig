@@ -9,6 +9,7 @@
 const std = @import("std");
 const text_settings = @import("text_settings.zig");
 const text_view = @import("text_view.zig");
+const unusual_setting = @import("unusual_setting.zig");
 const whitespace = @import("whitespace.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -55,6 +56,7 @@ pub fn userAndProject(fr: *Frame, arena: Allocator, out: *std.ArrayList(Item)) A
     try out.appendSlice(arena, &.{
         .{ .name = "User Theme", .detail = theme, .command = user },
         .{ .name = "Use Alternative Font For UI", .detail = onOff(alternative), .command = user },
+        .{ .name = "Which Unusual Characters", .detail = unusual_setting.label(fr.unusual_marking), .command = user },
     });
     if (alternative) {
         try out.appendSlice(arena, &.{

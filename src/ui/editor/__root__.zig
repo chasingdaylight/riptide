@@ -15,6 +15,7 @@ pub const hover_box = @import("hover_box.zig");
 pub const keys = @import("keys.zig");
 pub const motion = @import("motion.zig");
 pub const notes = @import("notes.zig");
+pub const unusual = @import("unusual.zig");
 pub const wrap = @import("wrap.zig");
 
 pub const State = view.State;

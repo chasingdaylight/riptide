@@ -39,6 +39,7 @@ test {
     _ = @import("_test/trust.zig");
     _ = @import("_test/symbol_settings.zig");
     _ = @import("_test/renderer_setting.zig");
+    _ = @import("_test/unusual_setting.zig");
     _ = @import("_test/themes.zig");
     _ = @import("_test/project_theme.zig");
     _ = @import("_test/tab_settings.zig");

@@ -21,6 +21,7 @@ const margin = @import("margin.zig");
 const notes_mod = @import("notes.zig");
 const scroll_bar = @import("../widgets/scroll_bar.zig");
 const slice_mod = @import("slice.zig");
+const unusual_mod = @import("unusual.zig");
 const wrap = @import("wrap.zig");
 
 const Allocator = std.mem.Allocator;
@@ -70,9 +71,12 @@ pub const Params = struct {
     indent: []const u8 = "    ",
     /// Notes on lines, in any order.
     notes: []const notes_mod.Note = &.{},
-    /// Marks the characters outside plain ASCII, and invisible ones, with a
-    /// tint and their lines with a dot in the margin.
-    unusual: bool = false,
+    /// Which characters outside plain ASCII, and invisible ones, are marked,
+    /// with a tint and their lines with a dot in the margin; none for null.
+    unusual: ?unusual_mod.Marking = null,
+    /// The text's comments, strings and prose, for `unusual`; all of it is
+    /// for null.
+    prose: ?unusual_mod.Prose = null,
     /// The text as it was last saved, whose lines' differences from the text
     /// now are marked beside their numbers as changes not saved; and as it was
     /// opened, whose others are marked as changes saved.
@@ -227,15 +231,15 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     const marks = try arena.alloc(slice_mod.Mark, if (params.folder != null) count else 0);
     const severities = try arena.alloc(?notes_mod.Severity, if (params.notes.len != 0) count else 0);
     const underlines = try arena.alloc([]const notes_mod.Underline, severities.len);
-    const unusual = try arena.alloc([]const text.unusual.Mark, if (params.unusual) count else 0);
+    const unusual = try arena.alloc([]const text.unusual.Mark, if (params.unusual != null) count else 0);
     if (wrap_columns == 0) for (ranges) |r| {
         st.widest_px = @max(st.widest_px, @as(f32, @floatFromInt(r.len())) * big_glyph);
     };
-    if (unusual.len != 0) for (unusual, lines) |*u, l| {
-        var found: std.ArrayList(text.unusual.Mark) = .empty;
-        try text.unusual.find(arena, l, &found);
-        u.* = found.items;
-    };
+    if (params.unusual) |marking| {
+        const visible: Range = .{ .min = ranges[0].min, .max = ranges[count - 1].max };
+        const prose = if (marking != .relaxed) &.{} else if (params.prose) |p| try p.ranges(p.ctx, arena, buf, visible) else &.{visible};
+        for (unusual, lines, ranges) |*u, l, r| u.* = try unusual_mod.marks(arena, marking, l, r.min, prose);
+    }
     const margins = try marginMarks(ui, buf, params, lay, unusual);
     if (marks.len != 0) for (marks, rows, lay.parts) |*mk, line, part| {
         mk.* = if (part != 0 or folds_mod.find(all_folds, line) == null) .none else if (st.closed.has(line)) .closed else .open;

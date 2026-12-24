@@ -15,6 +15,25 @@ pub fn setting(arena: Allocator, name: []const u8, string: []const u8) Allocator
     return metadesk.text(arena, n);
 }
 
+/// The setting `name` of the config text `text` as one of `T`'s tags;
+/// `default` without one, or for a value it does not know.
+pub fn readChoice(comptime T: type, gpa: Allocator, text: []const u8, name: []const u8, default: T) Allocator.Error!T {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const parsed = try metadesk.parseText(arena, "", text);
+    const v = try value(arena, parsed.root, name) orelse return default;
+    return std.meta.stringToEnum(T, std.mem.trim(u8, v, " \t")) orelse default;
+}
+
+/// `choice` as the setting `name`; no text for `default`.
+pub fn writeChoice(gpa: Allocator, name: []const u8, choice: anytype, default: @TypeOf(choice)) Allocator.Error![]u8 {
+    if (choice == default) return gpa.dupe(u8, "");
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    return gpa.dupe(u8, try setting(arena_state.allocator(), name, @tagName(choice)));
+}
+
 /// Whether a setting's value `v` is on: `1` or `true`; off: `0` or
 /// `false`; null for anything else.
 pub fn flag(v: []const u8) ?bool {
