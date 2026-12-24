@@ -653,6 +653,60 @@ fn wide(buf: *[max_text:0]u16, text: []const u8) error{ TextTooLong, InvalidUtf8
     return buf;
 }
 
+/// The color the tab control `tabs` paints its pages in, or the form's own
+/// when it cannot be had; `dc` is a device context like the control's
+fn pageColor(dc: ?win32.HDC, tabs: ?win32.HWND) win32.COLORREF {
+    const face: win32.COLORREF = .fromInt(win32.GetSysColor(win32.COLOR_BTNFACE));
+    var r: win32.RECT = undefined;
+    _ = win32.GetClientRect(tabs, &r);
+    _ = win32.SendMessageW(tabs, win32.TCM_ADJUSTRECT, 0, @bitCast(@intFromPtr(&r)));
+    const memory = win32.CreateCompatibleDC(dc);
+    defer _ = win32.DeleteDC(memory);
+    const bitmap = win32.CreateCompatibleBitmap(dc, 1, 1) orelse return face;
+    defer _ = win32.DeleteObject(bitmap);
+    const before = win32.SelectObject(memory, bitmap);
+    defer _ = win32.SelectObject(memory, before);
+    // without visual styles it paints no background of its own
+    _ = win32.SetPixel(memory, 0, 0, face);
+    // the middle of its pages
+    _ = win32.SetViewportOrgEx(memory, -@divTrunc(r.left + r.right, 2), -@divTrunc(r.top + r.bottom, 2), null);
+    _ = win32.SendMessageW(tabs, win32.WM_PRINTCLIENT, @intFromPtr(memory), win32.PRF_CLIENT);
+    _ = win32.SetViewportOrgEx(memory, 0, 0, null);
+    const color = win32.GetPixel(memory, 0, 0);
+    return if (color == win32.COLORREF.invalid) face else color;
+}
+
+/// The brush for what is behind the control `window`, which draws in `dc`,
+/// when it is on a page and shows it; null otherwise
+fn pageBrush(form: *const Instance, dc: ?win32.HDC, window: ?win32.HWND) ?win32.HGDIOBJ {
+    if (!form.made) return null;
+    const i = std.math.sub(usize, @intCast(@max(win32.GetDlgCtrlID(window), 0)), first_id) catch return null;
+    if (i >= form.desc.controls.len or form.controls[i] != window) return null;
+    const row = &form.desc.controls[i];
+    if (row.page == 0 or row.tab >= form.desc.controls.len) return null;
+    switch (row.kind) {
+        .label, .button, .checkbox, .radio, .groupbox, .slider, .picture => {},
+        // the others have a background of their own
+        else => return null,
+    }
+    const color = pageColor(dc, form.controls[row.tab]);
+    _ = win32.SetBkColor(dc, color);
+    _ = win32.SetDCBrushColor(dc, color);
+    return win32.GetStockObject(win32.DC_BRUSH);
+}
+
+/// The window procedure of a group box on a page: it draws its frame alone,
+/// and what is behind it is not the form
+fn groupBox(window: ?win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM, id: usize, data: usize) callconv(.winapi) win32.LRESULT {
+    _ = .{ id, data };
+    if (message != win32.WM_ERASEBKGND) return win32.DefSubclassProc(window, message, wparam, lparam);
+    var r: win32.RECT = undefined;
+    _ = win32.GetClientRect(window, &r);
+    const behind = win32.SendMessageW(win32.GetParent(window), win32.WM_CTLCOLORSTATIC, wparam, @bitCast(@intFromPtr(window)));
+    _ = win32.FillRect(@ptrFromInt(wparam), &r, @ptrFromInt(@as(usize, @bitCast(behind))));
+    return 1;
+}
+
 /// Makes the controls of the table; false when one could not be made
 fn controls(form: *Instance) bool {
     const dpi = win32.GetDpiForWindow(form.hwnd);
@@ -667,6 +721,7 @@ fn controls(form: *Instance) bool {
         hwnd.* = win32.CreateWindowExW(@bitCast(kind.ex_style), wide(&class, kind.class) catch return false, wide(&text, row.text) catch return false, @bitCast(style), scale(row.x, dpi), scale(row.y, dpi), scale(row.width, dpi), scale(row.height, dpi), form.hwnd, @ptrFromInt(id), instance, null);
         if (hwnd.* == null) return false;
         _ = win32.SendMessageW(hwnd.*, win32.WM_SETFONT, @intFromPtr(form.font), 1);
+        if (row.kind == .groupbox and row.page != 0) _ = win32.SetWindowSubclass(hwnd.*, groupBox, 1, 0);
         for (row.pages, 0..) |title, p| {
             var item = std.mem.zeroes(win32.TCITEMW);
             item.mask = win32.TCIF_TEXT;
@@ -1235,6 +1290,12 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_HSCROLL => if (slid(form, lparam, @truncate(wparam))) |handle| {
             handle(form);
             return 0;
+        },
+        // a control on a page is drawn on the page, not on the form
+        win32.WM_CTLCOLORSTATIC, win32.WM_CTLCOLORBTN => {
+            const own = win32.DefWindowProcW(hwnd, message, wparam, lparam);
+            const page = pageBrush(form, @ptrFromInt(wparam), @ptrFromInt(@as(usize, @bitCast(lparam)))) orelse return own;
+            return @bitCast(@intFromPtr(page));
         },
         win32.WM_SIZE => {
             layOut(form);

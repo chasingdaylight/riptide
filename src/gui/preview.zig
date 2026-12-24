@@ -12,6 +12,7 @@ const Host = @import("Host.zig");
 const controls = @import("controls.zig");
 const images = @import("images.zig");
 const layout = @import("../form/layout.zig");
+const page_color = @import("page_color.zig");
 const plans = @import("../designer/preview.zig");
 
 const keys = Form.menus.keys;
@@ -93,6 +94,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         window.* = win32.CreateWindowExW(@bitCast(child.ex_style), class_name, text, @bitCast(child.style), child.x, child.y, child.width, child.height, hwnd, null, instance, null);
         const w = window.* orelse continue;
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
+        if (child.kind == .groupbox and child.tab != null) _ = win32.SetWindowSubclass(w, page_color.filled, 1, 0);
         controls.setRange(w, child.kind, child.range);
         if (child.kind.info().shows_image) images.set(w, child.kind, "", child.image, try images.load(gpa, form_path, child.image, child.kind, child.width, child.height, dpi));
     }
@@ -352,6 +354,15 @@ fn showPages(p: *const Open, chosen: ?win32.HWND) void {
     }
 }
 
+// the tab control on whose page the child `window` is, when it is drawn on the page
+fn tabsBehind(p: *const Open, window: usize) ?win32.HWND {
+    for (p.plan.children, p.children) |child, w| {
+        if (w == null or @intFromPtr(w) != window) continue;
+        return if (page_color.shows(child.kind)) p.children[child.tab orelse return null] else null;
+    }
+    return null;
+}
+
 fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     const p = open orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
@@ -393,6 +404,11 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         win32.WM_NOTIFY => {
             const header: *const win32.NMHDR = @ptrFromInt(@as(usize, @bitCast(lparam)));
             if (header.code == rstd.windows.commctrl.TCN_SELCHANGE) showPages(p, header.hwndFrom);
+        },
+        win32.WM_CTLCOLORSTATIC, win32.WM_CTLCOLORBTN => if (tabsBehind(p, @bitCast(lparam))) |tabs| {
+            // it sets the text's color
+            _ = win32.DefWindowProcW(hwnd, message, wparam, lparam);
+            return page_color.brush(@ptrFromInt(wparam), tabs);
         },
         // the pictures let go of their images before their windows go
         win32.WM_DESTROY => for (p.plan.children, p.children) |child, window| {

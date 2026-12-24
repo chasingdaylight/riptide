@@ -1,6 +1,7 @@
 // The standard C files' resource names, and a form's icon and its pictures'
-// images from the program's resources (resources.rc here), on forms made and
-// never shown
+// images from the program's resources (resources.rc here), and what controls
+// on a page are drawn on, which visual styles color, on forms made and never
+// shown
 
 #include <stdio.h>
 #include <string.h>
@@ -135,12 +136,53 @@ static void pictures(void) {
     done(&form);
 }
 
+// The color at `x`, `y` of what `window` paints, on red where it paints nothing
+static COLORREF painted(HWND window, int x, int y) {
+    HDC screen = GetDC(NULL);
+    HDC memory = CreateCompatibleDC(screen);
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, 300, 200);
+    HGDIOBJ before = SelectObject(memory, bitmap);
+    SetPixel(memory, x, y, RGB(255, 0, 0));
+    SendMessageW(window, WM_ERASEBKGND, (WPARAM)memory, 0);
+    SendMessageW(window, WM_PRINTCLIENT, (WPARAM)memory, PRF_CLIENT);
+    COLORREF color = GetPixel(memory, x, y);
+    SelectObject(memory, before);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(NULL, screen);
+    return color;
+}
+
+static void on_page(void) {
+    static const WCHAR *const pages[] = {L"One"};
+    static const RiptideControl rows[7] = {
+        {.kind = RIPTIDE_TABS, .width = 280, .height = 180, .pages = pages, .page_count = 1},
+        {.kind = RIPTIDE_LABEL, .text = L"a", .x = 10, .y = 30, .width = 80, .height = 20, .tab = 0, .page = 1},
+        {.kind = RIPTIDE_CHECKBOX, .text = L"b", .x = 10, .y = 60, .width = 80, .height = 20, .tab = 0, .page = 1},
+        {.kind = RIPTIDE_RADIO, .text = L"c", .x = 10, .y = 90, .width = 80, .height = 20, .tab = 0, .page = 1},
+        {.kind = RIPTIDE_SLIDER, .x = 10, .y = 120, .width = 80, .height = 40, .tab = 0, .page = 1},
+        {.kind = RIPTIDE_GROUPBOX, .text = L"d", .x = 100, .y = 30, .width = 100, .height = 80, .tab = 0, .page = 1},
+        {.kind = RIPTIDE_LABEL, .text = L"e", .y = 190, .width = 80, .height = 20},
+    };
+    static const RiptideFormDesc desc = {.title = L"page", .width = 300, .height = 220, .controls = rows, .count = 7};
+    RiptideForm form;
+    HWND controls[7];
+    if (!make(&form, controls, &desc)) return;
+    COLORREF page = painted(controls[0], 140, 90);
+    // each where it draws nothing of its own
+    for (int i = 1; i < 6; i++) CHECK(painted(controls[i], 75, 16) == page);
+    // on no page, the form's color
+    CHECK(painted(controls[6], 75, 16) == GetSysColor(COLOR_BTNFACE));
+    done(&form);
+}
+
 int main(void) {
     HWND foreground = GetForegroundWindow();
     names();
     has_icons();
     has_none();
     pictures();
+    on_page();
     CHECK(GetForegroundWindow() == foreground);
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
     return failures;
