@@ -3,9 +3,9 @@
 //! Code's adapter `claude-agent-acp`, and the user's own, named in the
 //! user file as a language server is:
 //! `agent_client: {name: "opencode", command: "opencode acp"}`. A user's
-//! agent named as a found one takes its place. `agents_run_commands: 0`
-//! there has RIPTIDE ask before each command (#554) in a trusted project
-//! too (`trust.zig`, #588).
+//! agent named as a found one takes its place. `agents_run_commands: 1`
+//! there has RIPTIDE not ask before each command (#554) in a trusted
+//! project (`trust.zig`, #588); it is off by default (#683).
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -29,7 +29,7 @@ found: []const Profile = &.{},
 own: std.ArrayList(Profile) = .empty,
 /// The user's `agents_run_commands`: whether the agents of a trusted
 /// project run commands without asking.
-allow_commands: bool = true,
+allow_commands: bool = false,
 
 pub fn init(gpa: Allocator) Profiles {
     return .{ .gpa = gpa };
@@ -110,7 +110,7 @@ pub fn write(self: *const Profiles, gpa: Allocator) Allocator.Error![]u8 {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var parts: std.ArrayList([]const u8) = .empty;
-    if (!self.allow_commands) try parts.append(arena, try settings_text.setting(arena, allow_setting, "0"));
+    if (self.allow_commands) try parts.append(arena, try settings_text.setting(arena, allow_setting, "1"));
     for (self.own.items) |p| {
         const n = try Node.new(arena, null, setting);
         _ = try Node.new(arena, try Node.new(arena, n, "name"), p.name);

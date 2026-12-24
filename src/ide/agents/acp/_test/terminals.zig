@@ -163,17 +163,16 @@ test "ide agents acp: an agent's commands asked about, run in tabs of their own,
     try testing.expectEqual(4, pty.starts);
     try testing.expect(f.frame.acp.asked() == null);
 
-    // a trusted project allows them in any session
+    // a trusted project allows them in any session, once the setting is on
     again.commands_allowed = false;
     try testing.expect(!terminals.allowed(&f.frame, again));
     const p = if (f.frame.projects.current) |*p| p else return error.NoProject;
     const file = try p.settingsPath(testing.allocator);
     defer testing.allocator.free(file);
     try f.frame.trust.add(file);
-    try testing.expect(terminals.allowed(&f.frame, again));
-    f.frame.acp.profiles.allow_commands = false;
     try testing.expect(!terminals.allowed(&f.frame, again));
     f.frame.acp.profiles.allow_commands = true;
+    try testing.expect(terminals.allowed(&f.frame, again));
 
     // one running when its Agent tab is closed ends with it
     try testing.expect(try again.prompt("run cmd.exe /c pause"));

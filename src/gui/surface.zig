@@ -9,6 +9,7 @@ const Session = @import("../designer/Session.zig");
 const controls = @import("controls.zig");
 const geometry = @import("../designer/geometry.zig");
 const marks = @import("marks.zig");
+const page_color = @import("page_color.zig");
 const scroll = @import("scroll.zig");
 const sizing = @import("sizing.zig");
 const tab_order_mode = @import("../designer/tab_order_mode.zig");
@@ -346,6 +347,18 @@ fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win
     }
 }
 
+// the tab control on whose page the control in `window` is, when it is drawn on the page
+fn tabsBehind(h: *const Host, window: usize) ?win32.HWND {
+    const list = h.design.session.controls.items;
+    for (h.children.items, 0..) |child, i| {
+        if (child.window == null or @intFromPtr(child.window) != window or i >= list.len) continue;
+        if (!page_color.shows(child.kind)) return null;
+        const tab = Form.pages.tabOf(list, i) orelse return null;
+        return if (tab < h.children.items.len) h.children.items[tab].window else null;
+    }
+    return null;
+}
+
 fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
     const h = Host.fromWindow(hwnd, message, lparam) orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     defer h.design.busy = busy(h);
@@ -359,6 +372,10 @@ fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win3
             defer _ = win32.EndPaint(hwnd, &ps);
             _ = win32.FillRect(dc, &ps.rcPaint, win32.GetSysColorBrush(win32.COLOR_BTNFACE));
             return 0;
+        },
+        win32.WM_CTLCOLORSTATIC, win32.WM_CTLCOLORBTN => {
+            const own = win32.DefWindowProcW(hwnd, message, wparam, lparam);
+            return if (tabsBehind(h, @bitCast(lparam))) |tabs| page_color.brush(@ptrFromInt(wparam), tabs) else own;
         },
         win32.WM_LBUTTONDOWN, win32.WM_LBUTTONDBLCLK => {
             pressed(h);
