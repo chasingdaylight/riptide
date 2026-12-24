@@ -1,6 +1,7 @@
 //! The standard Zig file's resource names, and a form's icon and its
-//! pictures' images from the program's resources (`resources.rc` here), on
-//! forms made and never shown
+//! pictures' images from the program's resources (`resources.rc` here), and
+//! what controls on a page are drawn on, which visual styles color, on forms
+//! made and never shown
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -27,7 +28,7 @@ fn icon(hwnd: win32.HWND, which: u32) usize {
 /// Makes a form of `desc`, hidden, and gives its window to `check`
 fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerror!void) !void {
     const foreground = win32.GetForegroundWindow();
-    var controls: [6]?win32.HWND = @splat(null);
+    var controls: [7]?win32.HWND = @splat(null);
     var form: Instance = .{ .desc = desc, .controls = &controls };
     try form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
     const hwnd = form.hwnd orelse return error.NoWindow;
@@ -133,4 +134,42 @@ test "a picture and a button show the images their paths name, from the program'
         .{ .kind = .button, .text = "Bitmap", .image = "test.bmp", .x = 90, .y = 50, .width = 80, .height = 26 },
         .{ .kind = .button, .image = "test.bmp", .y = 80, .width = 40, .height = 26 },
     } }, hasPictures);
+}
+
+/// The color at `x`, `y` of what `window` paints, on red where it paints nothing
+fn painted(window: ?win32.HWND, x: i32, y: i32) win32.COLORREF {
+    const screen = win32.GetDC(null);
+    defer _ = win32.ReleaseDC(null, screen);
+    const memory = win32.CreateCompatibleDC(screen);
+    defer _ = win32.DeleteDC(memory);
+    const bitmap = win32.CreateCompatibleBitmap(screen, 300, 200);
+    defer _ = win32.DeleteObject(bitmap);
+    const before = win32.SelectObject(memory, bitmap);
+    defer _ = win32.SelectObject(memory, before);
+    _ = win32.SetPixel(memory, x, y, win32.COLORREF.red);
+    _ = win32.SendMessageW(window, win32.WM_ERASEBKGND, @intFromPtr(memory), 0);
+    _ = win32.SendMessageW(window, win32.WM_PRINTCLIENT, @intFromPtr(memory), win32.PRF_CLIENT);
+    return win32.GetPixel(memory, x, y);
+}
+
+fn onPage(hwnd: win32.HWND) !void {
+    const page = painted(win32.GetDlgItem(hwnd, 1001), 140, 90);
+    // a label, a check box, a radio button, a slider and a group box, each
+    // where it draws nothing of its own
+    for (1002..1007) |id| try testing.expectEqual(page, painted(win32.GetDlgItem(hwnd, @intCast(id)), 75, 16));
+    // on no page, the form's color
+    const face: win32.COLORREF = .fromInt(win32.GetSysColor(win32.COLOR_BTNFACE));
+    try testing.expectEqual(face, painted(win32.GetDlgItem(hwnd, 1007), 75, 16));
+}
+
+test "the controls on a page are drawn on the tab control's color" {
+    try withForm(&.{ .title = "page", .width = 300, .height = 220, .controls = &.{
+        .{ .kind = .tabs, .width = 280, .height = 180, .pages = &.{"One"} },
+        .{ .kind = .label, .text = "a", .x = 10, .y = 30, .width = 80, .height = 20, .tab = 0, .page = 1 },
+        .{ .kind = .checkbox, .text = "b", .x = 10, .y = 60, .width = 80, .height = 20, .tab = 0, .page = 1 },
+        .{ .kind = .radio, .text = "c", .x = 10, .y = 90, .width = 80, .height = 20, .tab = 0, .page = 1 },
+        .{ .kind = .slider, .x = 10, .y = 120, .width = 80, .height = 40, .tab = 0, .page = 1 },
+        .{ .kind = .groupbox, .text = "d", .x = 100, .y = 30, .width = 100, .height = 80, .tab = 0, .page = 1 },
+        .{ .kind = .label, .text = "e", .y = 190, .width = 80, .height = 20 },
+    } }, onPage);
 }
