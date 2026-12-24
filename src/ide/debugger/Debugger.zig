@@ -17,6 +17,7 @@ const RichHover = @import("RichHover.zig");
 const place_mod = @import("place.zig");
 const selection = @import("selection.zig");
 const stepping = @import("stepping.zig");
+const Lines = @import("text_lines.zig").Lines;
 const DisasmStore = @import("disasm/Store.zig");
 const Tables = @import("watch/Tables.zig");
 const snapshot = @import("snapshot.zig");
@@ -99,6 +100,8 @@ attach_id: dbg_engine.MsgId = 0,
 attaching: bool = false,
 detach_id: dbg_engine.MsgId = 0,
 detaching: bool = false,
+/// The breakpoints' and the program's lines on the texts edited (#674).
+lines: Lines,
 /// Set while `stopped`'s place waits for its debug info.
 place_pending: bool = false,
 /// Set when that place is found, for the window to go there once.
@@ -156,7 +159,7 @@ entities: []const snapshot.Entity = &.{},
 dap: dap_group.Link,
 
 pub fn init(gpa: Allocator) Debugger {
-    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa), .disasm = .init(gpa), .dap = .init(gpa) };
+    return .{ .gpa = gpa, .msg_arena = .init(gpa), .stop_arena = .init(gpa), .stack = .init(gpa), .tables = .init(gpa), .disasm = .init(gpa), .lines = .init(gpa), .dap = .init(gpa) };
 }
 
 pub fn deinit(self: *Debugger) void {
@@ -174,6 +177,7 @@ pub fn deinit(self: *Debugger) void {
     self.last_run_traps.deinit(self.gpa);
     self.deferred.deinit(self.gpa);
     self.disasm.deinit();
+    self.lines.deinit();
     self.output.deinit(self.gpa);
 }
 

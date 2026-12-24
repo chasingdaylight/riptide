@@ -50,9 +50,15 @@ pub const Console = enum { new, none, output };
 pub const Breakpoint = struct {
     label: []const u8 = "",
     file: []const u8 = "",
-    /// 1-based; 0 for an address breakpoint.
+    /// 1-based; 0 for an address breakpoint. Where its text is now
+    /// (`ide/debugger/text_lines.zig`).
     line: u32 = 0,
     column: u32 = 0,
+    /// The line in the file as it is saved, which the project's file keeps;
+    /// 0 for `line`.
+    file_line: u32 = 0,
+    /// Its place in the text of its open file, by number; 0 for none.
+    anchor: u32 = 0,
     address: []const u8 = "",
     condition: []const u8 = "",
     enabled: bool = true,
@@ -101,6 +107,7 @@ pub const Debugging = struct {
                     .label = try field(a, n, "label"),
                     .file = loc.file,
                     .line = loc.line,
+                    .file_line = loc.line,
                     .column = loc.column,
                     .address = try field(a, n, "address_location"),
                     .condition = try field(a, n, "condition"),
@@ -135,7 +142,7 @@ pub const Debugging = struct {
             const n = try Node.new(arena, null, "breakpoint");
             try put(arena, n, "label", b.label);
             if (b.file.len != 0 and b.line != 0) {
-                try put(arena, n, "source_location", try arena.print("{s}:{d}:{d}", .{ b.file, b.line, b.column }));
+                try put(arena, n, "source_location", try arena.print("{s}:{d}:{d}", .{ b.file, if (b.file_line != 0) b.file_line else b.line, b.column }));
             }
             try put(arena, n, "address_location", b.address);
             try put(arena, n, "condition", b.condition);
@@ -279,6 +286,8 @@ pub const Debugging = struct {
                     b.file = loc.file;
                     b.line = loc.line;
                     b.column = loc.column;
+                    b.file_line = 0;
+                    b.anchor = 0;
                     return true;
                 }
                 const slot = if (eql(u8, name, "label"))
