@@ -61,6 +61,10 @@ msg_cv: Io.Condition = .init,
 msg_arena: std.heap.ArenaAllocator,
 msgs: std.ArrayList(Msg) = .empty,
 quit: bool = false,
+/// The control thread's: `ops.end` goes on, which no halt interrupts.
+ending: bool = false,
+/// The processes attached to, gone ones among them; the control thread's.
+attached: std.ArrayList(Handle) = .empty,
 /// The control thread has taken messages and not yet finished them.
 busy: bool = false,
 
@@ -128,15 +132,20 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
     return c;
 }
 
-/// Kills every process still debugged, waits for that, and ends the
-/// control thread.
+/// Lets every process attached to go, kills the others still debugged,
+/// waits for that, and ends the control thread.
 pub fn deinit(c: *Ctrl) void {
     {
         c.msg_mutex.lockUncancelable(c.io);
         defer c.msg_mutex.unlock(c.io);
-        c.msgs.append(c.gpa, .{ .kind = .kill_all }) catch {};
+        c.msgs.append(c.gpa, .{ .kind = .end }) catch {};
         c.quit = true;
         c.msg_cv.broadcast(c.io);
+        // a run going on is halted, for the thread to take the message
+        while (c.msgs.items.len != 0) {
+            c.msg_cv.waitTimeout(c.io, &c.msg_mutex, .{ .duration = .{ .raw = .fromMilliseconds(20), .clock = .awake } }) catch {};
+            if (c.busy and c.msgs.items.len != 0) _ = c.dmn.halt(0, 0);
+        }
     }
     c.thread.join();
     output_pipe.stopAll(c);
@@ -153,6 +162,7 @@ fn freeState(c: *Ctrl) void {
     c.reg_cache.deinit();
     c.pages.deinit();
     c.msgs.deinit(c.gpa);
+    c.attached.deinit(c.gpa);
     c.msg_arena.deinit();
     c.events.deinit(c.gpa);
     c.event_arena.deinit();
@@ -364,6 +374,7 @@ fn handleMsg(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         .kill => try ops.kill(c, arena, m),
         .kill_all => try ops.killAll(c, arena, m),
         .detach => try ops.detach(c, arena, m),
+        .end => try ops.end(c, arena, m),
         .run => try run.run(c, arena, m),
         .single_step => try step.singleStep(c, arena, m),
         .set_user_entry_points => {

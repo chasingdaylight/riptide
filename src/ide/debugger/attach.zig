@@ -1,15 +1,17 @@
 //! The commands `attach`, which asks for a process that runs, and
-//! `detach`, which lets the debuggee go on by itself (#552), through a
-//! debug adapter: the engine's own come later (#603). The commands are
-//! the RAD Debugger's (`src/dbg_engine/dbg_engine.mdesk`), and the list of
+//! `detach`, which lets a debuggee go on by itself, through RIPTIDE's
+//! engine (#603) or a debug adapter (#552). The commands are the RAD
+//! Debugger's (`src/dbg_engine/dbg_engine.mdesk`), and the list of
 //! processes its `unattached_processes` (`src/raddbg/raddbg_eval.c`),
 //! commit d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games
 //! Tools.
 
 const std = @import("std");
 const ProcessIter = @import("rstd").demon.Demon.ProcessIter;
+const debug = @import("../../debug/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const dap_link = @import("dap_link.zig");
+const snapshot = @import("snapshot.zig");
 const Frame = @import("../Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -31,33 +33,79 @@ comptime {
 /// The lister's tag for the processes that run.
 pub const processes_tag = "unattached_processes";
 
-/// Attach where a debug adapter is set and debugs nothing yet, as one
-/// debugs one program; Detach where it can let the debuggee go.
+/// The lister's tag for the processes debugged.
+pub const debuggees_tag = "attached_processes";
+
+/// Attach to one process at a time, and through a debug adapter to one
+/// program; Detach where a debuggee can be let go.
 pub fn status(fr: *const Frame, kind: Kind) Status {
-    return .{ .enabled = switch (kind) {
-        .attach => dap_link.inUse(fr) and fr.debugger.dap.session == null,
+    const d = &fr.debugger;
+    if (dap_link.inUse(fr)) return .{ .enabled = switch (kind) {
+        .attach => d.dap.session == null,
         .detach => dap_link.canDetach(fr),
+    } };
+    return .{ .enabled = switch (kind) {
+        .attach => d.engine != null and !d.attaching,
+        .detach => d.engine != null and d.processes != 0 and !d.attaching and !d.detaching,
     } };
 }
 
-/// Runs `kind`: Attach to the process whose ID `regs.string` is, or with
-/// none given asks for one.
+/// Runs `kind` on the process whose ID `regs.string` is. With none given,
+/// Attach asks for one; Detach takes the selected thread's or the only
+/// one, and asks where there are several and none is selected.
 pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     if (!status(fr, kind).enabled) return fr.setStatus(switch (kind) {
-        .attach => "Attach goes through a debug adapter that debugs nothing yet",
+        .attach => if (fr.debugger.dap.session != null) "The debug adapter debugs a program already" else if (fr.debugger.attaching) "A process is being attached to" else "The debugger is not there",
         .detach => "Nothing that can be detached is debugged",
     });
+    const adapter = dap_link.inUse(fr);
+    const pid: ?u32 = std.fmt.parseInt(u32, std.mem.trim(u8, regs.string, " \t"), 10) catch null;
     switch (kind) {
-        .detach => try dap_link.detach(fr),
+        .detach => {
+            if (adapter) return dap_link.detach(fr);
+            const process = try debuggee(fr, arena, pid) orelse return ask(fr, debuggees_tag, regs);
+            try fr.debugger.detach(process);
+        },
         .attach => {
-            const pid = std.fmt.parseInt(u32, std.mem.trim(u8, regs.string, " \t"), 10) catch {
-                fr.lister.openItems(processes_tag, regs.ui_key);
-                fr.panel_frame.menu_bar.leave();
-                return;
-            };
-            try dap_link.attach(fr, arena, pid, try nameOf(arena, pid));
+            const id = pid orelse return ask(fr, processes_tag, regs);
+            const name = try nameOf(arena, id);
+            if (adapter) return dap_link.attach(fr, arena, id, name);
+            if (!fr.debugger.active()) if (fr.projects.current) |*p| p.settings.debugging.resetHits();
+            try fr.debugger.attach(id, name);
         },
     }
+}
+
+fn ask(fr: *Frame, tag: []const u8, regs: ui.commands.Regs) void {
+    fr.lister.openItems(tag, regs.ui_key);
+    fr.panel_frame.menu_bar.leave();
+}
+
+/// The engine's processes, in `arena`.
+fn debugged(fr: *Frame, arena: Allocator) Allocator.Error![]const snapshot.Entity {
+    const e = fr.debugger.engine orelse return &.{};
+    const all = blk: {
+        const store = e.ctrl.lockEntities();
+        defer e.ctrl.unlockEntities();
+        break :blk try snapshot.entitiesOf(arena, store);
+    };
+    var out: std.ArrayList(snapshot.Entity) = .empty;
+    for (all) |x| if (x.schema == .process) try out.append(arena, x);
+    return out.items;
+}
+
+/// The process Detach is of: that of ID `pid`, else the selected thread's,
+/// else the only one.
+fn debuggee(fr: *Frame, arena: Allocator, pid: ?u32) Allocator.Error!?debug.engine.Handle {
+    const list = try debugged(fr, arena);
+    for (list) |x| {
+        if (pid) |id| {
+            if (x.os_id == id) return x.handle;
+        } else if (fr.debugger.stopped) |s| {
+            if (x.handle.eql(s.process)) return x.handle;
+        }
+    }
+    return if (pid == null and list.len == 1) list[0].handle else null;
 }
 
 /// The name of the program process `pid` runs; empty where not known.
@@ -68,15 +116,33 @@ fn nameOf(arena: Allocator, pid: u32) Allocator.Error![]const u8 {
     return "";
 }
 
+/// The lister's rows of the processes debugged, choosing one letting it go.
+pub fn debuggeeItems(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
+    var out: std.ArrayList(Item) = .empty;
+    for (try debugged(fr, arena)) |x| {
+        const id = try arena.print("{d}", .{x.os_id});
+        try out.append(arena, .{ .name = std.Io.Dir.path.basename(x.name), .detail = id, .command = "detach", .string = id });
+    }
+    return out.items;
+}
+
 /// The lister's rows of the processes that run: each one's name, its ID
 /// the detail, choosing it attaching to it. The system's idle process has
-/// no ID to attach to.
-pub fn items(arena: Allocator) Allocator.Error![]const Item {
+/// no ID to attach to; what the engine debugs, and RIPTIDE itself, it does
+/// not attach to.
+pub fn items(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
+    const adapter = dap_link.inUse(fr);
+    const own = std.os.windows.GetCurrentProcessId();
+    const list = try debugged(fr, arena);
     var it: ProcessIter = .init();
     defer it.deinit();
     var out: std.ArrayList(Item) = .empty;
     while (try it.next(arena)) |p| {
-        if (p.pid == 0) continue;
+        if (p.pid == 0 or (!adapter and p.pid == own)) continue;
+        const has = for (list) |x| {
+            if (x.os_id == p.pid) break true;
+        } else false;
+        if (has) continue;
         const id = try arena.print("{d}", .{p.pid});
         try out.append(arena, .{ .name = p.name, .detail = id, .command = "attach", .string = id });
     }

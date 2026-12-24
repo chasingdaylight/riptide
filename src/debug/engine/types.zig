@@ -143,6 +143,9 @@ pub const MsgKind = enum(u8) {
     set_module_debug_info_path,
     freeze_thread,
     thaw_thread,
+    /// RIPTIDE's: the engine's last, which lets go what was attached to
+    /// and kills the rest.
+    end,
 };
 
 /// `D_RunFlags`.

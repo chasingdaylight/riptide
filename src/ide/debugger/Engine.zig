@@ -1,6 +1,7 @@
 //! The debugger's engine as the window runs it: the debug-info cache and
 //! the control thread, started with the window and ended with it, which
-//! kills what it still debugs (design, "Threads").
+//! kills what it still debugs and lets go what it was attached to (design,
+//! "Threads").
 
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
@@ -54,7 +55,8 @@ pub fn start(gpa: Allocator, io: std.Io, opts: Options) StartError!Engine {
     return .{ .di = di, .ctrl = ctrl, .job = opts.job };
 }
 
-/// Kills every debuggee, waits for that, and ends the threads.
+/// Lets go the debuggees attached to, kills the others, waits for that, and
+/// ends the threads.
 pub fn stop(self: *Engine) void {
     self.ctrl.deinit();
     self.di.deinit();

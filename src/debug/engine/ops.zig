@@ -93,10 +93,20 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     id.src_msg_id = m.msg_id;
 }
 
-/// `d_ctrl_thread__attach`: attaches and runs to the handshake.
+/// `d_ctrl_thread__attach`: attaches and runs to the handshake, then stops
+/// with no thread named. A process that cannot be attached to is an error
+/// event after that, which the reference does not say.
 pub fn attach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
-    const good = c.dmn.attach(m.os_id);
+    var why: []const u8 = "";
+    if (c.dmn.attach(m.os_id)) {} else |err| why = switch (err) {
+        error.ThirtyTwoBit => "Only 64-bit applications can be debugged currently.",
+        error.NotRunning => "it does not run, or a debugger has it already",
+        error.AccessDenied => "Windows does not allow it",
+        error.AttachFailed => "Windows could not attach to it",
+    };
+    const good = why.len == 0;
     if (good) {
+        try c.attached.ensureUnusedCapacity(c.gpa, 1);
         c.launch_or_attach_counter += 1;
         var unfrozen: [1]Handle = .{.zero};
         var ctrls: demon.RunCtrls = .{ .run_entities_are_processes = true, .run_entities_are_unfrozen = true };
@@ -106,13 +116,16 @@ pub fn attach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
                 .create_process => {
                     unfrozen[0] = ev.process;
                     ctrls.run_entities = &unfrozen;
+                    c.attached.appendAssumeCapacity(ev.process);
                 },
+                .exit_process => if (ev.process.eql(unfrozen[0])) break,
                 .halt, .exception, .@"error", .handshake_complete => break,
                 else => {},
             }
         }
     }
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = .finished, .msg_id = m.msg_id, .os_id = if (good) m.os_id else 0 }});
+    if (!good) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = try arena.print("There was an error attaching to {s}: {s}", .{ if (m.path.len != 0) m.path else try arena.print("process {d}", .{m.os_id}), why }) }});
 }
 
 /// Runs the process `p` alone until it ends, an error, or a halt; the
@@ -125,7 +138,7 @@ fn waitForExit(c: *Ctrl, arena: Allocator, m: *const Msg, p: Handle) !EventCause
         switch (ev.kind) {
             .exit_process => if (ev.process.eql(p)) return .finished,
             .@"error" => return .@"error",
-            .halt => return .interrupted_by_halt,
+            .halt => if (!c.ending) return .interrupted_by_halt,
             else => {},
         }
     }
@@ -159,7 +172,7 @@ pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
                 cause = .@"error";
                 break;
             },
-            .halt => {
+            .halt => if (!c.ending) {
                 cause = .interrupted_by_halt;
                 break;
             },
@@ -170,11 +183,23 @@ pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id }});
 }
 
-/// `d_ctrl_thread__detach`.
+/// `d_ctrl_thread__detach`; a process that cannot be let go stays, where
+/// the reference runs it on until it ends.
 pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     const worked = try c.dmn.detach(m.entity);
-    const cause = try waitForExit(c, arena, m, m.entity);
+    const cause: EventCause = if (worked) try waitForExit(c, arena, m, m.entity) else .finished;
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
+    if (!worked) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "The process could not be detached from" }});
+}
+
+/// The engine ends: the processes attached to are let go, the others
+/// killed. The reference asks before it closes, then ends them all.
+pub fn end(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    c.ending = true;
+    for (c.attached.items) |p| {
+        if (try c.dmn.detach(p)) _ = try waitForExit(c, arena, m, p);
+    }
+    try killAll(c, arena, m);
 }
 
 /// `D_MsgKind_SetModuleDebugInfoPath`: closes the old debug info, opens

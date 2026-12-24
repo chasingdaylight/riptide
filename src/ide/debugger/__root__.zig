@@ -46,4 +46,5 @@ test {
     _ = @import("_test/zig_types.zig");
     _ = @import("_test/viz_views.zig");
     _ = @import("_test/dap.zig");
+    _ = @import("_test/attach.zig");
 }
