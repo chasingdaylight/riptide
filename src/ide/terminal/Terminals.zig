@@ -89,12 +89,18 @@ pub const Session = struct {
     /// Writes `bytes` to the shell, and shows the bottom of the screen
     /// without a selection.
     pub fn send(self: *Session, bytes: []const u8) Allocator.Error!void {
-        const p = self.pty orelse return;
-        if (self.exit != null or bytes.len == 0) return;
-        try p.write(bytes);
+        if (!self.running() or bytes.len == 0) return;
+        try self.tell(bytes);
         self.scroll = 0;
         self.selection = null;
         self.selecting = false;
+    }
+
+    /// Gives the shell `bytes` with the view left as it is: a modifier's key
+    /// alone, a release.
+    pub fn tell(self: *Session, bytes: []const u8) Allocator.Error!void {
+        const p = self.pty orelse return;
+        if (self.exit == null and bytes.len != 0) try p.write(bytes);
     }
 
     /// The selected text, in `gpa`; null without a selection.
@@ -246,6 +252,9 @@ fn start(self: *Terminals, s: *Session) Allocator.Error!void {
             break :blk null;
         },
     };
+    // rstd's console server takes records in any mode, and gives the
+    // program what its modes ask for
+    s.screen.win32_keys = if (s.pty) |p| (if (p.lock != null) .always else .asked) else .off;
 }
 
 fn dupeEnv(gpa: Allocator, env: []const Pty.Var) Allocator.Error![]const Pty.Var {
@@ -356,12 +365,12 @@ pub fn takeKeys(self: *Terminals, events: *core.EventList, arena: Allocator) All
     if (self.keys_tab == 0) return;
     const s = self.of(self.keys_tab) orelse return;
     var bytes: std.ArrayList(u8) = .empty;
-    var enter = false;
+    var seen: input.Seen = .{};
     {
         s.hold();
         defer s.letGo();
-        try input.take(arena, events, &s.screen, s.selection != null, &bytes, &enter);
+        try input.take(arena, events, &s.screen, s.selection != null, &bytes, &seen);
     }
-    if (bytes.items.len != 0) s.blink_from_us = self.now_us;
-    if (s.running()) try s.send(bytes.items) else if (enter and s.pty != null) try self.restart(s);
+    if (seen.typed) s.blink_from_us = self.now_us;
+    if (s.running()) try (if (seen.typed) s.send(bytes.items) else s.tell(bytes.items)) else if (seen.enter and s.pty != null) try self.restart(s);
 }

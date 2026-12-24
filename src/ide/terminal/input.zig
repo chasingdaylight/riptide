@@ -2,7 +2,9 @@
 //! keyboard, its presses, releases and typed text go to the shell, before
 //! they can run commands, as libghostty-vt's key encoder makes them from
 //! the modes the program set (`rstd.vt.keys`: xterm's, modifyOtherKeys,
-//! the Kitty keyboard protocol). Left to the interface: presses with Ctrl
+//! the Kitty keyboard protocol), or as Windows' key records, with the codes
+//! the window's messages gave, when the console host asks for them
+//! (win32-input-mode, #521). Left to the interface: presses with Ctrl
 //! and Shift together and with Alt alone (the palette, the menus), the
 //! paste keys (Ctrl+V, Shift+Insert), and Ctrl+C while text is selected
 //! (the copy key, as in Windows Terminal).
@@ -15,10 +17,17 @@ const core = ui.core;
 const Key = core.wm.Key;
 const modifier = core.wm.modifier;
 
+/// What was among the events the shell got.
+pub const Seen = struct {
+    /// A Return.
+    enter: bool = false,
+    /// A key pressed, other than a modifier alone, or text.
+    typed: bool = false,
+};
+
 /// Eats the events of `events` that go to the shell of `screen`, appending
-/// their bytes to `out`; `selected` is whether it has a selection. `enter`
-/// is set by a Return.
-pub fn take(gpa: Allocator, events: *core.EventList, screen: *vt.Screen, selected: bool, out: *std.ArrayList(u8), enter: *bool) Allocator.Error!void {
+/// their bytes to `out`; `selected` is whether it has a selection.
+pub fn take(gpa: Allocator, events: *core.EventList, screen: *vt.Screen, selected: bool, out: *std.ArrayList(u8), seen: *Seen) Allocator.Error!void {
     var it = events.next(null);
     while (it) |n| : (it = events.next(n)) {
         const ev = n.v;
@@ -27,9 +36,14 @@ pub fn take(gpa: Allocator, events: *core.EventList, screen: *vt.Screen, selecte
                 // Return comes as its press; text no key came with, as an
                 // input method's, is sent as it is
                 if (!std.mem.eql(u8, ev.string, "\n")) try out.appendSlice(gpa, ev.string);
+                seen.typed = true;
                 events.eat(n);
             },
             .press, .release => {
+                if (screen.takesKeyRecords()) if (ev.native) |native| {
+                    try record(gpa, events, n, native, screen, selected, out, seen);
+                    continue;
+                };
                 const key = ev.key orelse continue;
                 if (!forShell(key, ev.modifiers, selected)) continue;
                 events.eat(n);
@@ -48,7 +62,8 @@ pub fn take(gpa: Allocator, events: *core.EventList, screen: *vt.Screen, selecte
                 };
                 var char_buf: [4]u8 = undefined;
                 if (ev.kind == .press) {
-                    if (key == .@"return") enter.* = true;
+                    seen.typed = true;
+                    if (key == .@"return") seen.enter = true;
                     // the text a key typed comes after it, sent with it
                     if (typesText(key, mods)) {
                         const t = nextText(events, n) orelse continue;
@@ -74,6 +89,64 @@ pub fn take(gpa: Allocator, events: *core.EventList, screen: *vt.Screen, selecte
         }
     }
 }
+
+/// The key event `n`, `native` to Windows, as a key record: every key's
+/// but those left to the interface, a modifier's own too, which the
+/// interface sees as well, and releases. What the key typed is in its
+/// record, so its text event goes with it.
+fn record(gpa: Allocator, events: *core.EventList, n: *core.EventNode, native: core.wm.NativeKey, screen: *vt.Screen, selected: bool, out: *std.ArrayList(u8), seen: *Seen) Allocator.Error!void {
+    const ev = n.v;
+    // an input method's key, whose text comes by itself
+    if (native.code == 0 or native.code == vk_processkey) return;
+    // a key the interface has no name for, on some keyboards
+    const key = ev.key orelse .ex0;
+    const typed = native.char orelse 0;
+    switch (key) {
+        .ctrl, .shift, .alt => {},
+        else => {
+            const altgr = modifier.ctrl | modifier.alt;
+            const types = typed >= ' ' and ev.modifiers & altgr == altgr;
+            if (!types and !forShell(key, ev.modifiers, selected)) return;
+            events.eat(n);
+            if (ev.kind == .press) seen.typed = true;
+        },
+    }
+    if (ev.kind == .press and key == .@"return") seen.enter = true;
+    var text: []const u8 = "";
+    // control characters come as no text, but for Return's
+    if (ev.kind == .press and (typed >= ' ' or typed == '\r')) if (nextText(events, n)) |t| {
+        // a second half's text would send the first again
+        if (!std.mem.eql(u8, t.v.string, "\n") and !std.unicode.utf16IsLowSurrogate(typed)) text = t.v.string;
+        events.eat(t);
+    };
+    const plain = (ui.commands.Binding{ .key = key, .modifiers = 0 }).codepoint();
+    var buf: [128]u8 = undefined;
+    try out.appendSlice(gpa, screen.encodeKey(&buf, .{
+        .action = if (ev.kind == .release) .release else if (ev.is_repeat) .repeat else .press,
+        .key = switch (key) {
+            .ctrl => if (native.extended) .control_right else .control_left,
+            .alt => if (native.extended) .alt_right else .alt_left,
+            .shift => if (native.scan == right_shift_scan) .shift_right else .shift_left,
+            else => vtKey(key),
+        },
+        .mods = .{
+            .shift = ev.modifiers & modifier.shift != 0,
+            .alt = ev.modifiers & modifier.alt != 0,
+            .ctrl = ev.modifiers & modifier.ctrl != 0,
+            .alt_right = native.right_alt,
+            .ctrl_right = native.right_ctrl,
+            .caps_lock = native.caps_lock,
+            .num_lock = native.num_lock,
+        },
+        .text = text,
+        .unshifted = if (plain == '\n') 0 else plain,
+        .win32 = .{ .code = native.code, .scan = native.scan, .extended = native.extended, .char = native.char },
+    }));
+}
+
+/// Windows' code of a key an input method took.
+const vk_processkey = 0xe5;
+const right_shift_scan = 0x36;
 
 /// Ctrl+[, Ctrl+I and Ctrl+M as ESC, Tab and Return, as a console takes
 /// them, while the program asked for no fuller encoding of keys; the

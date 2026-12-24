@@ -19,6 +19,24 @@ pub const modifier = struct {
     pub const alt: Modifiers = 1 << 2;
 };
 
+/// A key as the window system told of it, for a program in a terminal that
+/// reads the keyboard itself (Windows' key records); not in the reference.
+pub const NativeKey = struct {
+    /// The virtual-key code and the scan code.
+    code: u8,
+    scan: u8,
+    /// One of a pair's right key, or of the keys beside the numeric pad.
+    extended: bool,
+    /// The UTF-16 unit it types, a control character too, 0 for none; null
+    /// where it is not known.
+    char: ?u16 = null,
+    /// The Ctrl and Alt held are the right ones.
+    right_ctrl: bool = false,
+    right_alt: bool = false,
+    caps_lock: bool = false,
+    num_lock: bool = false,
+};
+
 /// `WM_Cursor`
 pub const Cursor = enum {
     pointer,

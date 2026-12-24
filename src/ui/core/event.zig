@@ -113,6 +113,8 @@ pub const Event = struct {
     delta_unit: ?DeltaUnit = null,
     key: ?wm.Key = null,
     modifiers: wm.Modifiers = 0,
+    /// The key as the window system told of it, where it did.
+    native: ?wm.NativeKey = null,
     /// A press repeated while its key is held (`WM_Event.is_repeat`).
     is_repeat: bool = false,
     /// UTF-8 text typed or pasted.

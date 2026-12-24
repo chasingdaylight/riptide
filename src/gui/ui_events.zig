@@ -27,7 +27,8 @@ pub const Translated = union(enum) {
 /// What `message` means, if anything. `modifiers` are those held now,
 /// `client_origin` the client area's top left on the screen (for the
 /// wheel, whose position is the screen's), and `text` holds a text event's
-/// UTF-8. Timestamps are the caller's.
+/// UTF-8; a character of two UTF-16 units comes whole in `wparam`. Timestamps
+/// and what a key types (`NativeKey.char`) are the caller's.
 pub fn translate(message: u32, wparam: usize, lparam: isize, modifiers: Modifiers, client_origin: PointF32, text: *[4]u8) ?Translated {
     const ev: core.Event = switch (message) {
         win32.WM_LBUTTONDOWN, win32.WM_MBUTTONDOWN, win32.WM_RBUTTONDOWN => .{ .kind = .press, .key = buttonKey(message), .modifiers = modifiers, .pos = lparamPos(lparam) },
@@ -50,7 +51,9 @@ pub fn translate(message: u32, wparam: usize, lparam: isize, modifiers: Modifier
                 else => {},
             };
             const repeat = is_down and lparam & (1 << 30) != 0;
-            break :ev .{ .kind = if (is_down) .press else .release, .key = key, .modifiers = mods, .is_repeat = repeat };
+            const bits: usize = @bitCast(lparam);
+            const native: core.wm.NativeKey = .{ .code = @truncate(wparam), .scan = @truncate(bits >> 16), .extended = bits & (1 << 24) != 0 };
+            break :ev .{ .kind = if (is_down) .press else .release, .key = key, .native = native, .modifiers = mods, .is_repeat = repeat };
         },
         win32.WM_CHAR => ev: {
             var character: u21 = std.math.cast(u21, wparam) orelse return null;
