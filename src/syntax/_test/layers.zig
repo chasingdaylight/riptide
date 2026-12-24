@@ -123,6 +123,46 @@ test "syntax: a Markdown text folds by its headings and fences, blank lines left
     }, try fx.s.folds(fx.arena.allocator(), &fx.buf, q));
 }
 
+test "syntax: underlined Markdown headings fold as marked ones do, and end their folds" {
+    var fx: Fixture = try .init(
+        \\Title
+        \\=====
+        \\
+        \\Text.
+        \\
+        \\Part
+        \\----
+        \\
+        \\a
+        \\
+        \\### Deep
+        \\
+        \\b
+        \\
+        \\## Next
+        \\
+        \\> Quoted
+        \\> ------
+        \\> c
+        \\
+        \\Last
+        \\----
+        \\
+    );
+    defer fx.deinit();
+    try fx.s.update(&fx.buf);
+    const q = (try fx.queries.get(.markdown, .folds)) orelse return error.NoQuery;
+    try testing.expectEqualSlices(Syntax.Fold, &.{
+        .{ .row = 0, .last = 21 },
+        .{ .row = 5, .last = 12 },
+        .{ .row = 10, .last = 12 },
+        .{ .row = 14, .last = 18 },
+        // the quote's heading ends with the quote, and the last has
+        // nothing under it
+        .{ .row = 16, .last = 18 },
+    }, try fx.s.folds(fx.arena.allocator(), &fx.buf, q));
+}
+
 test "syntax: the languages a fence names" {
     const from = syntax.Language.fromName;
     try testing.expectEqual(syntax.Language.zig, from("zig").?);

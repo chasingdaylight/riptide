@@ -137,7 +137,7 @@ fn start(self: *Syntax, buf: *Buffer) UpdateError!void {
 }
 
 /// A node's bytes captured by a query, with the capture's ID.
-pub const Capture = struct { range: Range, id: u32 };
+pub const Capture = struct { range: Range, id: u32, node: ts.TSNode };
 
 /// The captures of `query` in `range` that meet its predicates, in the
 /// order tree-sitter gives them (by start, then by pattern), in `arena`.
@@ -157,7 +157,7 @@ pub fn capturesIn(tree: *const ts.TSTree, arena: Allocator, buf: *const Buffer, 
     while (ts.ts_query_cursor_next_capture(cursor, &m, &index)) {
         if (!try query.accepts(arena, buf, &m)) continue;
         const c = m.captures[index];
-        try out.append(arena, .{ .range = .{ .min = ts.ts_node_start_byte(c.node), .max = ts.ts_node_end_byte(c.node) }, .id = c.index });
+        try out.append(arena, .{ .range = .{ .min = ts.ts_node_start_byte(c.node), .max = ts.ts_node_end_byte(c.node) }, .id = c.index, .node = c.node });
     }
     return out.items;
 }
@@ -165,33 +165,80 @@ pub fn capturesIn(tree: *const ts.TSTree, arena: Allocator, buf: *const Buffer, 
 /// Rows a fold hides: those after `row` up to `last`.
 pub const Fold = struct { row: u64, last: u64 };
 
-/// The folds of `query` (its `@fold` captures) of two lines or more,
-/// sorted by row, the outer first; one per starting row. Blank lines at a
-/// node's end stay in view.
+/// A heading: its fold goes on to the next one in `scope` of its level or
+/// a lower one.
+const Heading = struct { min: u64, last_row: u64, level: u8, scope: Range };
+
+/// The folds of `query` of two lines or more, sorted by row, the outer
+/// first; one per starting row: its `@fold` captures, and its headings
+/// with something under them, `@fold.1` and so on by their level. Blank
+/// lines at a fold's end stay in view.
 pub fn folds(self: *const Syntax, arena: Allocator, buf: *const Buffer, query: *const Query) Allocator.Error![]Fold {
     const all = try self.captures(arena, buf, query, .{ .min = 0, .max = buf.len() });
     var out: std.ArrayList(Fold) = .empty;
+    var headings: std.ArrayList(Heading) = .empty;
     for (all) |c| {
-        if (!std.mem.eql(u8, query.captureName(c.id), "fold")) continue;
-        const row = buf.lineOf(c.range.min);
-        // a node ending at a line's start ends on the line before
-        const end = if (c.range.max > c.range.min) c.range.max - 1 else c.range.max;
-        var last = buf.lineOf(end);
-        while (last > row and std.mem.trim(u8, try buf.slice(arena, buf.lineRange(last)), " \t\r\n").len == 0) last -= 1;
-        if (last <= row) continue;
-        if (out.items.len != 0 and out.items[out.items.len - 1].row == row) {
-            const prev = &out.items[out.items.len - 1];
-            prev.last = @max(prev.last, last);
-            continue;
+        const name = query.captureName(c.id);
+        if (std.mem.eql(u8, name, "fold")) {
+            try addFold(arena, buf, &out, c.range, 0);
+        } else if (std.mem.cutPrefix(u8, name, "fold.")) |level| {
+            try headings.append(arena, .{ .min = c.range.min, .last_row = headingEnd(buf, c.node), .level = std.fmt.parseInt(u8, level, 10) catch continue, .scope = scopeOf(c.node) });
         }
-        try out.append(arena, .{ .row = row, .last = last });
+    }
+    for (headings.items, 1..) |h, i| {
+        const end = for (headings.items[i..]) |next| {
+            if (next.min >= h.scope.max) break h.scope.max;
+            if (next.level <= h.level and std.meta.eql(next.scope, h.scope)) break next.min;
+        } else h.scope.max;
+        try addFold(arena, buf, &out, .{ .min = h.min, .max = end }, h.last_row - buf.lineOf(h.min));
     }
     std.sort.pdq(Fold, out.items, {}, struct {
         fn lessThan(_: void, a: Fold, b: Fold) bool {
             return a.row < b.row or (a.row == b.row and a.last > b.last);
         }
     }.lessThan);
-    return out.items;
+    var n: usize = 0;
+    for (out.items) |f| {
+        if (n != 0 and out.items[n - 1].row == f.row) continue;
+        out.items[n] = f;
+        n += 1;
+    }
+    return out.items[0..n];
+}
+
+/// Appends the fold of `range`, if it has more than `own` rows after its
+/// first.
+fn addFold(arena: Allocator, buf: *const Buffer, out: *std.ArrayList(Fold), range: Range, own: u64) Allocator.Error!void {
+    const row = buf.lineOf(range.min);
+    var last = lastRow(buf, range);
+    while (last > row and std.mem.trim(u8, try buf.slice(arena, buf.lineRange(last)), " \t\r\n").len == 0) last -= 1;
+    if (last > row + own) try out.append(arena, .{ .row = row, .last = last });
+}
+
+/// The last row of `range`; one ending at a line's start ends on the line
+/// before.
+fn lastRow(buf: *const Buffer, range: Range) u64 {
+    return buf.lineOf(if (range.max > range.min) range.max - 1 else range.max);
+}
+
+/// The last row of the heading `node` itself: in a quote, the node goes on
+/// over the next line's mark.
+fn headingEnd(buf: *const Buffer, node: ts.TSNode) u64 {
+    var i = ts.ts_node_child_count(node);
+    while (i > 0) {
+        i -= 1;
+        const c = ts.ts_node_child(node, i);
+        if (!std.mem.eql(u8, std.mem.span(ts.ts_node_type(c)), "block_continuation")) return buf.lineOf(ts.ts_node_start_byte(c));
+    }
+    return buf.lineOf(ts.ts_node_start_byte(node));
+}
+
+/// What holds the heading `node`: the text, or a quote or a list's item,
+/// past the sections the Markdown grammar puts around headings.
+fn scopeOf(node: ts.TSNode) Range {
+    var n = ts.ts_node_parent(node);
+    while (std.mem.eql(u8, std.mem.span(ts.ts_node_type(n)), "section")) n = ts.ts_node_parent(n);
+    return .{ .min = ts.ts_node_start_byte(n), .max = ts.ts_node_end_byte(n) };
 }
 
 /// The indentation of a new line begun at `at`, from `query` (its
