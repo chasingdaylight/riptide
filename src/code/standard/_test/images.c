@@ -8,6 +8,7 @@
 #include <wchar.h>
 
 #include "../riptide_form.h"
+#include "foreground.h"
 
 static int failures = 0;
 
@@ -44,6 +45,7 @@ static BOOL make(RiptideForm *form, HWND *controls, const RiptideFormDesc *desc)
 }
 
 static void done(RiptideForm *form) {
+    CHECK(!has_foreground());
     if (form->hwnd != NULL) DestroyWindow(form->hwnd);
     MSG msg;
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
@@ -177,13 +179,11 @@ static void on_page(void) {
 }
 
 int main(void) {
-    HWND foreground = GetForegroundWindow();
     names();
     has_icons();
     has_none();
     pictures();
     on_page();
-    CHECK(GetForegroundWindow() == foreground);
     if (failures != 0) fprintf(stderr, "%d checks failed\n", failures);
     return failures;
 }
