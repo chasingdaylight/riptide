@@ -23,4 +23,5 @@ pub const timestampOf = @import("load.zig").timestampOf;
 test {
     _ = @import("_test/info.zig");
     _ = @import("_test/symbols.zig");
+    _ = @import("_test/split_dwarf.zig");
 }
