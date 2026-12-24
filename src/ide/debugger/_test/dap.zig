@@ -374,8 +374,7 @@ test "ide debugger: through a debug adapter, the agents' tools read and write wh
     try testing.expect(std.mem.find(u8, code.text, "push rbp") != null);
 
     // written, as agents may in a trusted project with the setting on
-    f.frame.mcp.allow_control = true;
-    try f.frame.trust.add(try (if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult).settingsPath(a));
+    try f.frame.trust.add(try (if (f.frame.projects.current) |*p| p else return error.TestUnexpectedResult).settingsPath(a), .{ .control = true });
     const set = try tool(&f, a, read, "write_value", "{\"expression\":\"x\",\"value\":\"9\"}");
     try testing.expect(!set.is_error);
     var view: eval.viz.View = .init(testing.allocator);

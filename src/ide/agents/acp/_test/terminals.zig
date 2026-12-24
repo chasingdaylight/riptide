@@ -169,9 +169,9 @@ test "ide agents acp: an agent's commands asked about, run in tabs of their own,
     const p = if (f.frame.projects.current) |*p| p else return error.NoProject;
     const file = try p.settingsPath(testing.allocator);
     defer testing.allocator.free(file);
-    try f.frame.trust.add(file);
+    try f.frame.trust.add(file, .{});
     try testing.expect(!terminals.allowed(&f.frame, again));
-    f.frame.acp.profiles.allow_commands = true;
+    f.frame.trust.projects.items[0].allow.commands = true;
     try testing.expect(terminals.allowed(&f.frame, again));
 
     // one running when its Agent tab is closed ends with it

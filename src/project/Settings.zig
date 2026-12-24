@@ -82,7 +82,7 @@ debugging: Debugging,
 const strings = [_][]const u8{ "zig", "build_step", "run_step", "test_step", "zig_server", "c_server", "check_step", "clang_tidy_program", "current_configuration", "debug_adapter" };
 
 /// The settings that let agents act without asking: the user's file's only.
-const user_only = [_][]const u8{ "agents_control_debugger", "agents_run_commands" };
+const user_only = [_][]const u8{ "agents_control_debugger", "agents_run_commands", "agents_every_trusted_project" };
 
 /// The widths of `whitespace.widths` as the setting writes them.
 const width_names = [_][]const u8{ "2", "3", "4", "8" };
