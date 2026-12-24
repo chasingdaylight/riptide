@@ -194,6 +194,35 @@ static BOOL riptide_within(const RiptideFormDesc *desc, int i, int tab) {
     return FALSE;
 }
 
+// How many tab controls' pages the control at `i` is on, one within another
+static int riptide_depth(const RiptideFormDesc *desc, int i) {
+    int depth = 0;
+    // a loop of pages ends the walk
+    for (int at = i; depth < desc->count; depth++) {
+        const RiptideControl *row = &desc->controls[at];
+        if (row->page == 0 || row->tab < 0 || row->tab >= desc->count) break;
+        at = row->tab;
+    }
+    return depth;
+}
+
+// Stacks the controls: the group boxes under all the others, whatever their
+// rows, those on pages over those on none; the last row on top of each
+static void riptide_stack(const RiptideForm *form) {
+    const UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    for (int depth = 0, deepest = 0; depth <= deepest; depth++) {
+        for (int i = 0; i < form->desc->count; i++) {
+            if (form->desc->controls[i].kind != RIPTIDE_GROUPBOX) continue;
+            int d = riptide_depth(form->desc, i);
+            if (d > deepest) deepest = d;
+            if (d == depth) SetWindowPos(form->controls[i], HWND_TOP, 0, 0, 0, 0, flags);
+        }
+    }
+    for (int i = 0; i < form->desc->count; i++) {
+        if (form->desc->controls[i].kind != RIPTIDE_GROUPBOX) SetWindowPos(form->controls[i], HWND_TOP, 0, 0, 0, 0, flags);
+    }
+}
+
 // Shows the controls on the selected pages of the tab control at `place` in
 // the table and of the tab controls on those, and hides the others on its
 // pages; the tab control takes the focus of one it hides
@@ -244,8 +273,7 @@ static BOOL riptide_controls(RiptideForm *form) {
             SendMessageW(control, TBM_SETPOS, TRUE, (LPARAM)row->value);
         }
     }
-    // the last row on top: each over those before it
-    for (int i = 0; i < form->desc->count; i++) SetWindowPos(form->controls[i], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    riptide_stack(form);
     for (int tab = 0; tab < form->desc->count; tab++) {
         if (form->desc->controls[tab].kind != RIPTIDE_TABS) continue;
         // a tab control goes under every control on its pages, at any depth
