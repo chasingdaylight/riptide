@@ -2,7 +2,6 @@
 //! (#470), the fake one, is given a database written with Clang's commands
 //! and the headers the Zig running the tests names, written again as the
 //! project's changes.
-//! cspell:ignore nostdlibinc
 
 const std = @import("std");
 const build_options = @import("build_options");
