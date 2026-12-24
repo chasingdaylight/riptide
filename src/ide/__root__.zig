@@ -63,6 +63,7 @@ test {
     _ = @import("_test/tests_view.zig");
     _ = @import("_test/language_servers.zig");
     _ = @import("_test/server_setup.zig");
+    _ = @import("_test/clangd_database.zig");
     _ = @import("_test/analysis.zig");
     _ = @import("_test/assist.zig");
     _ = @import("_test/navigate.zig");

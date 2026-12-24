@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const project_mod = @import("../project/__root__.zig");
+const clangd_database = @import("clangd_database.zig");
 const language_servers = @import("language_servers.zig");
 const server_setup = @import("server_setup.zig");
 const Frame = @import("Frame.zig");
@@ -188,7 +189,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     try see(fr, self, arena, io, now);
     try startAst(fr, self, arena, io, p, now);
     if (on.contains(.check_build) and self.build_wanted and self.jobs.get(.build) == null) try startBuild(fr, self, arena, p);
-    if (kindOn(.tidy, on) and self.jobs.get(.tidy) == null and self.tidy_wanted.items.len != 0) try startTidy(fr, self, arena, p);
+    if (kindOn(.tidy, on) and self.jobs.get(.tidy) == null and self.tidy_wanted.items.len != 0) try startTidy(fr, self, arena, io, p);
 }
 
 fn kindOn(kind: Kind, on: analysis.Enabled) bool {
@@ -333,12 +334,13 @@ fn startBuild(fr: *Frame, self: *Analysis, arena: Allocator, p: *const Project) 
 }
 
 /// Checks the first C file waiting.
-fn startTidy(fr: *Frame, self: *Analysis, arena: Allocator, p: *const Project) Allocator.Error!void {
+fn startTidy(fr: *Frame, self: *Analysis, arena: Allocator, io: Io, p: *const Project) Allocator.Error!void {
+    // clangd's, which waits for Zig to say where its headers are
+    const db_dir = if (p.compile_commands != null) try clangd_database.poll(fr, arena, io, p, self.root) orelse return else "";
     const path = self.tidy_wanted.orderedRemove(0);
     defer self.gpa.free(path);
     const setting = if (p.settings.clang_tidy_program.len != 0) p.settings.clang_tidy_program else analysis.default_clang_tidy;
     const program = try server_setup.programPath(arena, setting, self.root);
-    const db_dir = if (p.compile_commands != null) self.root else "";
     const argv = try analysis.tidyArgs(arena, program, path, db_dir, p.settings.analysis) orelse return;
     try startJob(fr, self, .tidy, argv, path, 0, null);
 }

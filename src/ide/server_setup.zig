@@ -22,8 +22,9 @@ pub const Setup = struct {
 };
 
 /// What the server of `lang` is started with for `p`, whose folder is
-/// `root` (absolute), in `arena`.
-pub fn of(arena: Allocator, lang: Language, p: *const Project, root: []const u8) Allocator.Error!Setup {
+/// `root` (absolute), in `arena`; `database` is the folder of clangd's
+/// compilation database (`clangd_database.zig`).
+pub fn of(arena: Allocator, lang: Language, p: *const Project, root: []const u8, database: []const u8) Allocator.Error!Setup {
     switch (lang) {
         .zig => {
             // ZLS takes an absolute path, and looks for `zig` on `PATH` itself
@@ -36,8 +37,9 @@ pub fn of(arena: Allocator, lang: Language, p: *const Project, root: []const u8)
         .c => {
             const db = p.compile_commands orelse return .{};
             var args: std.ArrayList([]const u8) = .empty;
-            try args.append(arena, try arena.print("--compile-commands-dir={s}", .{root}));
-            const globs = try driverGlobs(arena, db.entries, root);
+            try args.append(arena, try arena.print("--compile-commands-dir={s}", .{database}));
+            // in a database of its own, `zig cc` is not a driver any more
+            const globs = try driverGlobs(arena, db.entries, root, !std.mem.eql(u8, database, root));
             if (globs.len != 0) try args.append(arena, try arena.print("--query-driver={s}", .{globs}));
             return .{ .arguments = args.items };
         },
@@ -45,11 +47,11 @@ pub fn of(arena: Allocator, lang: Language, p: *const Project, root: []const u8)
 }
 
 /// What `of` reads of the settings, which restart the server when it
-/// changes; the database is read only when the project is opened.
-pub fn key(lang: Language, p: *const Project) []const u8 {
+/// changes; clangd reads a database that changes again itself.
+pub fn key(lang: Language, p: *const Project, database: []const u8) []const u8 {
     return switch (lang) {
         .zig => p.settings.zig,
-        .c => if (p.compile_commands != null) "compile_commands" else "",
+        .c => if (p.compile_commands != null) database else "",
     };
 }
 
@@ -63,10 +65,11 @@ pub fn programPath(arena: Allocator, command: []const u8, root: []const u8) Allo
 /// The compilers of `entries` as clangd's globs, between commas: a path
 /// made absolute as clangd makes it, with forward slashes; a bare name, which
 /// clangd finds on `PATH`, in any folder, also with `.exe` after it.
-fn driverGlobs(arena: Allocator, entries: []const project_mod.CompileCommands.Entry, root: []const u8) Allocator.Error![]const u8 {
+/// `zig cc` is left out where `skip_zig`.
+fn driverGlobs(arena: Allocator, entries: []const project_mod.CompileCommands.Entry, root: []const u8, skip_zig: bool) Allocator.Error![]const u8 {
     var seen: std.ArrayList([]const u8) = .empty;
     for (entries) |e| {
-        if (e.args.len == 0) continue;
+        if (e.args.len == 0 or (skip_zig and project_mod.zig_cc.isZigCc(e.args))) continue;
         const driver = e.args[0];
         var globs: [2][]const u8 = undefined;
         var n: usize = 0;
