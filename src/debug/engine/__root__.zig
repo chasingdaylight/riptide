@@ -18,6 +18,7 @@ pub const call_stack = @import("call_stack.zig");
 pub const trap_net = @import("trap_net.zig");
 pub const lines = @import("lines.zig");
 pub const resolve = @import("resolve.zig");
+pub const eval_scope = @import("eval_scope.zig");
 pub const exception_codes = @import("exception_codes.zig");
 
 pub const Handle = types.Handle;
@@ -49,4 +50,5 @@ test {
     _ = @import("_test/exceptions.zig");
     _ = @import("_test/symbols.zig");
     _ = @import("_test/attach.zig");
+    _ = @import("_test/conditions.zig");
 }

@@ -33,6 +33,9 @@ pub const zig_dwarf_program: Program = .{ .exe = build_options.debuggee_zig_dwar
 /// Optimized, with a PDB alone and with DWARF.
 pub const entry_pdb_program: Program = .{ .exe = build_options.entry_pdb_exe, .src = build_options.entry_pdb_src };
 pub const entry_dwarf_program: Program = .{ .exe = build_options.entry_dwarf_exe, .src = build_options.entry_dwarf_src };
+/// A loop of ten, for conditions and data breakpoints.
+pub const conditions_program: Program = .{ .exe = build_options.conditions_exe, .src = build_options.conditions_src };
+pub const conditions_dwarf_program: Program = .{ .exe = build_options.conditions_dwarf_exe, .src = build_options.conditions_dwarf_src };
 
 pub const Harness = struct {
     arena_state: std.heap.ArenaAllocator,
@@ -222,6 +225,21 @@ pub const Harness = struct {
         defer access.close(testing.io);
         const at = try h.rdiAt(&access, process, vaddr);
         return h.arena().dupe(u8, at.r.nameFromProcedure(at.r.procedureFromVoff(vaddr - at.base)));
+    }
+
+    /// The value of the global variable `name`, of 32 bits, as the
+    /// evaluator finds it at `stop`.
+    pub fn globalInt(h: *Harness, stop: Event, name: []const u8) !i32 {
+        var bytes: [4]u8 = undefined;
+        if (h.ctrl.dmn.read(stop.parent, try h.globalVaddr(stop, name), &bytes) != 4) return error.CannotRead;
+        return std.mem.readInt(i32, &bytes, .little);
+    }
+
+    pub fn globalVaddr(h: *Harness, stop: Event, name: []const u8) !u64 {
+        var s: engine.eval_scope.Scope = undefined;
+        try s.begin(h.arena(), h.ctrl, stop.parent, stop.entity, &.{.{}});
+        defer s.end();
+        return try s.address(name) orelse error.NoGlobal;
     }
 
     /// The first address of the procedure `name` in the module that holds

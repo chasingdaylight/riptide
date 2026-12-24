@@ -87,8 +87,8 @@ pub const BreakpointFlags = packed struct(u32) {
     }
 };
 
-/// `D_Breakpoint`: a file and line, or an address expression, which here
-/// is a number or a procedure's name until the evaluator can read one.
+/// `D_Breakpoint`: a file and line, or an address expression; one with a
+/// condition stops where it is not 0 or has no value.
 pub const Breakpoint = struct {
     flags: BreakpointFlags = .{},
     id: u64 = 0,

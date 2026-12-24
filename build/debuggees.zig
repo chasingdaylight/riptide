@@ -24,6 +24,8 @@ const programs = [_]Program{
     .{ .name = "debuggee_zig_dwarf", .src = "src/debug/engine/_test/debuggee.zig", .dwarf = .v4 },
     .{ .name = "entry_pdb", .src = "src/debug/engine/_test/entry_values.c", .optimize = .fast },
     .{ .name = "entry_dwarf", .src = "src/debug/engine/_test/entry_values.c", .dwarf = .v4, .optimize = .fast },
+    .{ .name = "conditions", .src = "src/debug/engine/_test/conditions.c" },
+    .{ .name = "conditions_dwarf", .src = "src/debug/engine/_test/conditions.c", .dwarf = .v4 },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
 

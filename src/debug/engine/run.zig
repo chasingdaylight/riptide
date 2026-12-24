@@ -10,6 +10,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");
 const resolve = @import("resolve.zig");
+const hits = @import("hits.zig");
 const entry = @import("entry.zig");
 const next_event = @import("next_event.zig");
 const step = @import("step.zig");
@@ -28,6 +29,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     const target_thread = m.entity;
     var stop_event: ?demon.Event = null;
     var stop_cause: EventCause = .null;
+    var hit: hits.Hit = .{};
 
     // every breakpoint that resolves now
     var traps: std.ArrayList(demon.Trap) = .empty;
@@ -35,15 +37,17 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         var access: artifact.Access = .init(c.gpa);
         defer access.close(c.io);
         for (try c.store.ofKind(arena, .process)) |p| {
+            // an address's expression is read in the thread the run is for
+            const thread: Handle = if (p.handle.eql(m.parent)) target_thread else .zero;
             var it = p.first;
             while (it) |child| : (it = child.next) {
                 switch (child.kind) {
-                    .module => try resolve.appendModuleTraps(c, arena, &access, p.handle, child, m.user_bps, &traps),
+                    .module => try resolve.appendModuleTraps(c, arena, &access, p.handle, thread, child, m.user_bps, &traps),
                     .breakpoint => try resolve.appendProgramTrap(arena, child, &traps),
                     else => {},
                 }
             }
-            try resolve.appendProcessTraps(arena, p.handle, m.user_bps, &traps);
+            try resolve.appendProcessTraps(c, arena, p, thread, m.user_bps, &traps);
         }
     }
 
@@ -53,7 +57,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     // threads already on a user breakpoint step off it first; the target
     // thread stays where a trap-net trap is there too, for the net's logic
     var stuck: std.ArrayList(Handle) = .empty;
-    var target_on_user_bp_and_net = false;
+    var target_start_ip: ?u64 = null;
     for (try c.store.ofKind(arena, .thread)) |t| {
         if (t.is_frozen) continue;
         const p = t.parent orelse continue;
@@ -66,7 +70,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         } else false;
         const is_target = t.handle.eql(target_thread);
         if (on_user_bp and (!on_net or !is_target)) try stuck.append(arena, t.handle);
-        if (on_user_bp and on_net and is_target) target_on_user_bp_and_net = true;
+        if (on_user_bp and on_net and is_target) target_start_ip = rip;
     }
     for (stuck.items) |t| {
         const s = try step.past(c, arena, m, t, true);
@@ -107,11 +111,11 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
             switch (ev.kind) {
                 .@"error", .halt, .single_step, .trap => hard_stop = true,
                 .exception, .breakpoint => use_stepping_logic = true,
-                .create_process => try resolve.appendProcessTraps(arena, ev.process, m.user_bps, &new_traps),
+                .create_process => if (c.store.fromHandle(ev.process)) |p| try resolve.appendProcessTraps(c, arena, p, .zero, m.user_bps, &new_traps),
                 .load_module => if (c.store.fromHandle(ev.module)) |mod| {
                     var access: artifact.Access = .init(c.gpa);
                     defer access.close(c.io);
-                    try resolve.appendModuleTraps(c, arena, &access, ev.process, mod, m.user_bps, &new_traps);
+                    try resolve.appendModuleTraps(c, arena, &access, ev.process, .zero, mod, m.user_bps, &new_traps);
                 },
                 .set_breakpoint => if (c.store.fromHandle(ev.process)) |p| {
                     var it = p.first;
@@ -144,33 +148,17 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 
             // what a breakpoint hit
             var hit_entry = false;
-            var hit_user_bp = false;
             var hit_net = false;
             var hit_flags: TrapFlags = .{};
-            var filtered = false;
+            hit = .{};
             if (!hard_stop and use_stepping_logic and ev.kind == .breakpoint) {
                 for (entry_traps.items) |t| {
                     if (t.process.eql(ev.process) and t.vaddr == ev.instruction_pointer) hit_entry = true;
                 }
-                if (ev.user_data != 0) hit_user_bp = true;
-                var filter_unselected_threads = false;
-                const is_target = ev.thread.eql(target_thread);
-                for (traps.items) |t| {
-                    if (!t.process.eql(ev.process) or t.vaddr != ev.instruction_pointer) continue;
-                    if (is_target and target_on_user_bp_and_net) continue;
-                    // the trap net's traps have no ID
-                    if (t.id == 0) continue;
-                    hit_user_bp = true;
-                    if (resolve.userBpFromTrapId(m.user_bps, t.id)) |bp| {
-                        if (bp.flags.break_selected_thread_only) filter_unselected_threads = true;
-                    }
-                }
-                if (ev.address != 0) hit_user_bp = true;
-                if (filter_unselected_threads and !ev.thread.eql(m.entity) and !m.entity.isZero()) {
-                    hit_user_bp = false;
-                    filtered = true;
-                }
-                if (!hit_user_bp and ev.process.eql(m.parent)) {
+                const at_start = ev.thread.eql(target_thread) and target_start_ip == ev.instruction_pointer;
+                if (at_start) target_start_ip = null;
+                hit = try hits.of(c, arena, m, ev, traps.items, at_start);
+                if (!hit.stops and ev.process.eql(m.parent)) {
                     for (m.traps) |t| {
                         if (t.vaddr != ev.instruction_pointer) continue;
                         hit_net = true;
@@ -179,10 +167,11 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
                 }
             }
 
-            // a breakpoint filtered out: step past it and go on
+            // a breakpoint filtered out: step past it and go on; on a trap of
+            // the net too, the net's step is the one
             var filtered_stop = false;
             var filtered_cause: EventCause = .null;
-            if (filtered) {
+            if (hit.filtered and hit.on_trap and !hit_net) {
                 const s = try step.past(c, arena, m, ev.thread, false);
                 ev = s.ev orelse ev;
                 if (s.cause != .null) {
@@ -194,7 +183,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 
             const entry_stop = m.run_flags.stop_on_entry_point and hit_entry;
             if (entry_stop) use_stepping_logic = false;
-            const user_bp_stop = !hard_stop and use_stepping_logic and hit_user_bp;
+            const user_bp_stop = !hard_stop and use_stepping_logic and hit.stops;
             if (user_bp_stop) use_stepping_logic = false;
 
             // the trap net: other threads step past it; the target thread
@@ -261,9 +250,6 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     }
 
     const ev = stop_event orelse return;
-    var code: u64 = 0;
-    if (stop_cause == .user_breakpoint) {
-        if (resolve.userBpFromTrapId(m.user_bps, ev.user_data)) |bp| code = bp.id;
-    }
-    try step.pushStopped(c, m, ev, stop_cause, code);
+    if (stop_cause != .user_breakpoint) hit = .{};
+    try step.pushStopped(c, m, ev, stop_cause, hit.id, hit.why);
 }

@@ -33,6 +33,11 @@ line: u32,
 
 /// Runs `program` to its line marked `mark`.
 pub fn init(s: *Session, program: engine_harness.Program, mark: []const u8) !void {
+    return s.initWith(program, mark, "");
+}
+
+/// `init`, the breakpoint with `condition`.
+pub fn initWith(s: *Session, program: engine_harness.Program, mark: []const u8, condition: []const u8) !void {
     const io = testing.io;
     s.tmp = testing.tmpDir(.{});
     errdefer s.tmp.cleanup();
@@ -42,7 +47,7 @@ pub fn init(s: *Session, program: engine_harness.Program, mark: []const u8) !voi
     const cwd = try std.process.currentPathAlloc(io, a);
     s.src = try settingsPath(a, cwd, program.src);
     s.line = try engine_harness.markedLine(program.src, mark);
-    const settings = try a.print("target: {{ executable: \"{s}\", enabled: 1 }}\nbreakpoint: {{ source_location: \"{s}:{d}\" }}\n", .{ try settingsPath(a, cwd, program.exe), s.src, s.line });
+    const settings = try a.print("target: {{ executable: \"{s}\", enabled: 1 }}\nbreakpoint: {{ source_location: \"{s}:{d}\", condition: \"{s}\" }}\n", .{ try settingsPath(a, cwd, program.exe), s.src, s.line, condition });
     try s.tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = settings });
 
     s.job = try .create();
