@@ -60,6 +60,11 @@ pub const Waiter = struct {
         _ = kernel32.CloseHandle(w.handle);
     }
 
+    /// Whether it ends within `ms`.
+    pub fn ended(w: Waiter, ms: u32) bool {
+        return kernel32.WaitForSingleObject(w.handle, ms) == .NO_ERROR;
+    }
+
     /// The exit code once told to end: 21 where it still runs as it should.
     pub fn end(w: Waiter) !u32 {
         _ = kernel32.SetEvent(w.event);

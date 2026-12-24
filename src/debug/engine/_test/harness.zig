@@ -140,8 +140,9 @@ pub const Harness = struct {
                 return error.Timeout;
             }
             const evs = try h.ctrl.waitEvents(h.arena(), (end - now) * 1000);
+            // those after the stop too
+            try h.seen.appendSlice(h.arena(), evs);
             for (evs) |e| {
-                try h.seen.append(h.arena(), e);
                 if (e.kind == .stopped and e.msg_id == id) {
                     if (h.timed_out.load(.acquire)) std.debug.print("engine test: the watchdog ended the programs after {d} ms\n", .{deadline_ms});
                     // the event comes before the batch ends; registers read sooner may be refused

@@ -1,14 +1,16 @@
 //! The control thread attached to a program that runs already: stopped with
 //! no thread named, run to a breakpoint, let go; let go too when the engine
 //! ends while it runs; one launched and let go, which outlives the engine
-//! (#612); one that cannot be attached to.
+//! (#612), and so its child (#628); one that cannot be attached to.
 
 const std = @import("std");
+const rstd = @import("rstd");
 const engine = @import("../__root__.zig");
 const harness = @import("harness.zig");
 const waiter = @import("waiter.zig");
 
 const testing = std.testing;
+const kernel32 = rstd.win32.kernel32;
 const Harness = harness.Harness;
 const Waiter = waiter.Waiter;
 
@@ -18,6 +20,13 @@ fn processOf(h: *Harness) !engine.Handle {
     var it = store.root.first;
     while (it) |e| : (it = e.next) if (e.kind == .process) return e.handle;
     return error.NoProcess;
+}
+
+fn pidOf(h: *Harness, process: engine.Handle) !u32 {
+    const store = h.ctrl.lockEntities();
+    defer h.ctrl.unlockEntities();
+    const e = store.fromHandle(process) orelse return error.NoProcess;
+    return @intCast(e.os_id);
 }
 
 test "engine: attach to a program, a breakpoint in it, then detach, and it goes on" {
@@ -76,13 +85,7 @@ test "engine: a program launched and let go goes on after the engine's end" {
         const stop = try h.run(&.{.{ .file_path = try h.absolute(waiter.src), .line = try harness.markedLine(waiter.src, "tick_body"), .id = 4 }});
         try testing.expectEqual(engine.EventCause.user_breakpoint, stop.cause);
         const p = try processOf(&h);
-        const pid: u32 = pid: {
-            const store = h.ctrl.lockEntities();
-            defer h.ctrl.unlockEntities();
-            const e = store.fromHandle(p) orelse return error.NoProcess;
-            break :pid @intCast(e.os_id);
-        };
-        const w: Waiter = try .open(pid);
+        const w: Waiter = try .open(try pidOf(&h, p));
         errdefer w.deinit();
         const gone = try h.waitStopped(try h.push(.{ .kind = .detach, .entity = p }));
         try testing.expect(gone.entity.eql(p));
@@ -93,6 +96,53 @@ test "engine: a program launched and let go goes on after the engine's end" {
     h.ctrl.deinit();
     const code = w.end();
     h.deinitRest();
+    try testing.expectEqual(@as(u32, 21), try code);
+}
+
+/// The waiter in `job` that is not `not`, once it runs.
+fn otherWaiter(h: *Harness, not: u32) !Waiter {
+    for (0..1000) |_| {
+        for (try h.job.processIds(h.arena())) |pid| {
+            if (pid == not) continue;
+            if (Waiter.open(pid)) |w| return w else |_| {}
+        }
+        kernel32.Sleep(10);
+    }
+    return error.NoWaiter;
+}
+
+test "engine: the child of a program launched, attached to and let go, goes on after the engine's end" {
+    var h: Harness = undefined;
+    try h.init();
+    const parent: Waiter, const child: Waiter = blk: {
+        errdefer h.deinit();
+        _ = try h.push(.{ .kind = .launch, .cmd_line = &.{ waiter.exe, "child" }, .no_window = true, .job = h.job.handle });
+        _ = try h.run(&.{.{ .file_path = try h.absolute(waiter.src), .line = try harness.markedLine(waiter.src, "tick_body"), .id = 4 }});
+        const parent: Waiter = try .open(try pidOf(&h, try processOf(&h)));
+        errdefer parent.deinit();
+        const child = try otherWaiter(&h, parent.pid);
+        errdefer child.deinit();
+        const at = try h.waitStopped(try h.push(.{ .kind = .attach, .os_id = child.pid }));
+        try testing.expectEqual(child.pid, at.os_id);
+        const p = p: {
+            const store = h.ctrl.lockEntities();
+            defer h.ctrl.unlockEntities();
+            var it = store.root.first;
+            while (it) |e| : (it = e.next) if (e.kind == .process and e.os_id == child.pid) break :p e.handle;
+            return error.NoProcess;
+        };
+        const gone = try h.waitStopped(try h.push(.{ .kind = .detach, .entity = p }));
+        try testing.expect(gone.entity.eql(p));
+        for (h.seen.items) |e| try testing.expect(e.kind != .@"error");
+        break :blk .{ parent, child };
+    };
+    defer parent.deinit();
+    defer child.deinit();
+    h.ctrl.deinit();
+    const parent_ended = parent.ended(10_000);
+    const code = child.end();
+    h.deinitRest();
+    try testing.expect(parent_ended);
     try testing.expectEqual(@as(u32, 21), try code);
 }
 
