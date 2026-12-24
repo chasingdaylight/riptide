@@ -1,7 +1,6 @@
 //! Tests: the arguments of `launch` in each known adapter's words, and a
 //! target's extra ones put over them.
 
-// cspell:ignore cppdbg cppvsdbg vsdbg
 
 const std = @import("std");
 const adapters = @import("../adapters.zig");

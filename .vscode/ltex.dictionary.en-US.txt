@@ -263,3 +263,6 @@ Hangul
 kana
 Droid
 Noto
+cppdbg
+cppvsdbg
+vsdbg
