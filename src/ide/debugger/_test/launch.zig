@@ -1,5 +1,6 @@
-//! Tests: a target that cannot be started says so in the status bar and
-//! leaves nothing running; the working folder's project resolves its paths
+//! Tests: a target that is run shows the Output view, where its output goes,
+//! and one that cannot be started says so in the status bar and leaves
+//! nothing running; the working folder's project resolves its paths
 //! against that folder (#352).
 
 const std = @import("std");
@@ -7,6 +8,7 @@ const build_options = @import("build_options");
 const rstd = @import("rstd");
 const dbg_test = @import("debugger.zig");
 const frame_test = @import("../../_test/frame.zig");
+const output_view = @import("../../output_view.zig");
 const projects = @import("../../projects.zig");
 const Engine = @import("../Engine.zig");
 const Settings = @import("../../../project/Settings.zig");
@@ -51,8 +53,11 @@ test "ide debugger: a target that cannot be started says so and does not stay ru
     });
     try f.frame.queue.push("open_project", .{ .string = root });
     try f.step();
+    const beside = f.shownBeside(output_view.name) orelse return error.TestUnexpectedResult;
+    try testing.expect(!std.mem.eql(u8, output_view.name, beside));
     try f.frame.queue.push("run", .{});
     try dbg_test.stepUntil(&f, &woke, failed);
+    try testing.expectEqualStrings(output_view.name, f.shownBeside(output_view.name) orelse "");
     // the program named with the project's folder
     try testing.expect(std.mem.endsWith(u8, f.frame.status, "missing.exe: Windows could not start it"));
     try testing.expect(std.mem.find(u8, f.frame.status, &tmp.sub_path) != null);

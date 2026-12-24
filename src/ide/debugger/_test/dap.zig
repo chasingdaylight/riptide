@@ -17,6 +17,7 @@ const follow = @import("../hover/follow.zig");
 const harness = @import("../../../ui/core/_test/harness.zig");
 const memory_settings = @import("../memory/settings.zig");
 const memory_view = @import("../memory/view.zig");
+const output_view = @import("../../output_view.zig");
 const watch_views = @import("../watch/views.zig");
 const watch_rows = @import("../watch/text_rows.zig");
 const Settings = @import("../../../project/Settings.zig");
@@ -108,10 +109,14 @@ test "ide debugger: through a debug adapter, Run stops at a breakpoint, the view
     _ = try project(&f, &tmp, a, "");
     try (try f.frame.projects.get(io)).setWatch(io, 0, "x + 1");
 
+    const beside = f.shownBeside(output_view.name) orelse return error.TestUnexpectedResult;
+    try testing.expect(!std.mem.eql(u8, output_view.name, beside));
     try f.frame.queue.push("run", .{});
     try stepUntil(&f, stopped);
     const d = &f.frame.debugger;
     try testing.expectEqualStrings("Stopped at a breakpoint at main.c:12", f.frame.status);
+    // the view the program's output goes to is shown
+    try testing.expectEqualStrings(output_view.name, f.shownBeside(output_view.name) orelse "");
     try testing.expectEqual(@as(usize, 2), d.stack.rows.len);
     try testing.expectEqualStrings("main", d.stack.rows[0].place.procedure);
     try testing.expectEqual(@as(u64, 0x140001010), d.stack.rows[0].vaddr);

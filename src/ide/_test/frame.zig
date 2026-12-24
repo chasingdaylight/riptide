@@ -6,6 +6,7 @@ const core = @import("../../ui/core/__root__.zig");
 const fonts = @import("../../ui/core/_test/fonts.zig");
 const harness = @import("../../ui/core/_test/harness.zig");
 const Frame = @import("../Frame.zig");
+const Panel = @import("../../ui/panels/Panel.zig");
 const PopupKeys = @import("../PopupKeys.zig");
 const font = @import("rstd").rgl.font.cache;
 
@@ -42,6 +43,16 @@ pub const Fixture = struct {
             try self.frame.openFile(name);
         }
         self.frame.tree.focusTab(self.frame.tree.focused, self.frame.tree.focused.tabs.items[0]);
+    }
+
+    /// The tab shown in the panel that has the view `view`; null for none.
+    pub fn shownBeside(self: *Fixture, view: []const u8) ?[]const u8 {
+        var it: ?*Panel = self.frame.tree.root;
+        while (it) |p| : (it = p.nextPre(self.frame.tree.root)) for (p.tabs.items) |t| {
+            if (!std.mem.eql(u8, t.view, view)) continue;
+            return (p.selected_tab orelse return null).view;
+        };
+        return null;
     }
 
     pub fn step(self: *Fixture) !void {
