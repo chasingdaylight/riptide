@@ -147,8 +147,5 @@ test "resources: the example's resources.rc is the one RIPTIDE writes of its for
         try named.append(a, .{ .dir = "", .form = form });
     }
     const got = try resources.collect(a, named.items);
-    var dir = try std.Io.Dir.cwd().openDir(testing.io, common.examples_dir, .{});
-    defer dir.close(testing.io);
-    const written = try dir.readFileAlloc(testing.io, "hello/resources.rc", a, .limited(1 << 16));
-    try testing.expectEqualStrings(written, try resources.script(a, got.resources));
+    try testing.expectEqualStrings(try common.exampleText("hello/resources.rc"), try resources.script(a, got.resources));
 }
