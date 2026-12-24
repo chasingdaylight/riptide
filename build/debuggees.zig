@@ -21,6 +21,7 @@ const programs = [_]Program{
     .{ .name = "debuggee_dwarf4", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v4 },
     .{ .name = "debuggee_dwarf5", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v5 },
     .{ .name = "debuggee_zig_dwarf", .src = "src/debug/engine/_test/debuggee.zig", .dwarf = .v4 },
+    .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
 
 /// Adds `<name>_exe` and `<name>_src` to the tests' options.

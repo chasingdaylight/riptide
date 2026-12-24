@@ -389,6 +389,24 @@ test "dap session: an attached process runs, is halted, and goes on once let go"
     try wrote(&r, "let go");
 }
 
+test "dap session: a launched program goes on once let go, where the adapter can leave it" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{}, true);
+    defer r.deinit();
+    const s = r.session;
+    try testing.expect(!s.canDetach());
+    try r.until(framesReady);
+    // an adapter without the capability would end it
+    s.caps.terminate_debuggee = false;
+    try testing.expect(!s.canDetach());
+    try s.detach();
+    try testing.expectEqual(Session.State.stopped, s.state);
+    s.caps.terminate_debuggee = true;
+    try s.detach();
+    try r.until(ended);
+    try wrote(&r, "let go");
+}
+
 test "dap session: an attached process is killed when asked, and one that cannot be attached to is said" {
     var r: Run = undefined;
     try r.attach(7);

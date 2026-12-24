@@ -15,6 +15,7 @@ const dap_link = @import("dap_link.zig");
 const frames = @import("frames.zig");
 const RichHover = @import("RichHover.zig");
 const place_mod = @import("place.zig");
+const selection = @import("selection.zig");
 const stepping = @import("stepping.zig");
 const DisasmStore = @import("disasm/Store.zig");
 const Tables = @import("watch/Tables.zig");
@@ -91,6 +92,13 @@ processes: u32 = 0,
 last_stop: ?Event = null,
 /// The thread of the last stop that was not a finish, and its place.
 stopped: ?Stopped = null,
+/// A stop named no thread: one is to be selected (`selection.zig`).
+thread_wait: ?selection.Wait = null,
+/// The messages of the last Attach and Detach, and whether they go on.
+attach_id: dbg_engine.MsgId = 0,
+attaching: bool = false,
+detach_id: dbg_engine.MsgId = 0,
+detaching: bool = false,
 /// Set while `stopped`'s place waits for its debug info.
 place_pending: bool = false,
 /// Set when that place is found, for the window to go there once.
@@ -176,7 +184,7 @@ pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
 /// Whether a debuggee is there, started and not yet ended, or a debug
 /// adapter.
 pub fn active(self: *const Debugger) bool {
-    return self.processes != 0 or self.running or self.dap.session != null;
+    return self.processes != 0 or self.running or self.attaching or self.dap.session != null;
 }
 
 /// The targets `launch_and_run` starts: those enabled, or with none enabled
@@ -208,6 +216,8 @@ pub const TickError = Allocator.Error || error{NoTarget};
 /// changed is refreshed. Returns `error.NoTarget` where a launch has no
 /// target, after the other commands.
 pub fn tick(self: *Debugger, in: Inputs) TickError!void {
+    // the commands wait for the process attached to
+    if (self.attaching) return;
     var no_target = false;
     if (self.running and hashBreakpoints(in.breakpoints) != self.run_hash) try self.push(.soft_halt_refresh);
     // the steps put off at the last tick, after this tick's commands
@@ -412,6 +422,23 @@ pub fn freeze(self: *Debugger, thread: dbg_engine.Handle, frozen: bool) Allocato
     if (self.running) try self.push(.soft_halt_refresh);
 }
 
+/// `D_CmdKind_Attach`: attaches to the process `pid`, which runs the
+/// program `name`; the debuggees are stopped after it.
+pub fn attach(self: *Debugger, pid: u32, name: []const u8) Allocator.Error!void {
+    self.launch_error.clearRetainingCapacity();
+    self.attach_id = self.newId();
+    try self.msgs.append(self.gpa, .{ .kind = .attach, .os_id = pid, .path = try self.msg_arena.allocator().dupe(u8, name), .msg_id = self.attach_id });
+    self.attaching = true;
+}
+
+/// `D_CmdKind_Detach`: lets `process` go on by itself; the others are
+/// stopped after it.
+pub fn detach(self: *Debugger, process: dbg_engine.Handle) Allocator.Error!void {
+    self.detach_id = self.newId();
+    try self.msgs.append(self.gpa, .{ .kind = .detach, .entity = process, .msg_id = self.detach_id });
+    self.detaching = true;
+}
+
 /// `D_MsgKind_SetModuleDebugInfoPath`: `module`'s debug info is the file
 /// at `path` from now on.
 pub fn setModuleDebugInfoPath(self: *Debugger, module: dbg_engine.Handle, path: []const u8) Allocator.Error!void {
@@ -438,6 +465,7 @@ pub fn poll(self: *Debugger, arena: Allocator) Allocator.Error![]const Event {
     const e = self.engine orelse return &.{};
     const evs = try e.ctrl.popEvents(arena);
     try self.apply(evs);
+    try selection.resolve(self);
     try self.resolvePlace();
     if (self.stopped) |s| if (self.engine) |*eng| if (!self.running) try self.stack.resolve(eng, s.process, s.thread);
     return evs;
@@ -462,8 +490,15 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             self.running = true;
             self.run_state = true;
             self.stack.clear();
+            // a run to refresh keeps the thread it was sent for
+            if (self.thread_wait) |w| self.stopped = w.prev;
+            self.thread_wait = null;
         },
         .stopped => {
+            const soft = self.soft_halt_issued;
+            const prev = self.stopped;
+            if (ev.msg_id == self.attach_id) self.attaching = false;
+            if (ev.msg_id == self.detach_id) self.detaching = false;
             self.running = false;
             self.run_state = false;
             self.soft_halt_issued = false;
@@ -482,6 +517,9 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
                 self.stopped = .{ .thread = ev.entity, .process = ev.parent, .vaddr = ev.rip_vaddr };
                 self.place_pending = true;
                 self.stack.reset();
+                self.thread_wait = null;
+            } else if (self.processes != 0) {
+                self.thread_wait = .after(prev orelse if (self.thread_wait) |w| w.prev else null, soft);
             }
         },
         .new_proc => {
@@ -492,9 +530,11 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
         },
         .end_proc => {
             self.processes -|= 1;
-            if (self.processes == 0) {
-                self.endRunTo();
+            const gone = if (self.stopped) |s| s.process.eql(ev.entity) else false;
+            if (self.processes == 0) self.endRunTo();
+            if (self.processes == 0 or gone) {
                 self.stopped = null;
+                self.thread_wait = null;
                 self.stack.clear();
             }
         },

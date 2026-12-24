@@ -48,4 +48,5 @@ test {
     _ = @import("_test/step.zig");
     _ = @import("_test/exceptions.zig");
     _ = @import("_test/symbols.zig");
+    _ = @import("_test/attach.zig");
 }
