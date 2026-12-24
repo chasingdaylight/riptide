@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const build_options = @import("build_options");
+const diagnostics = @import("../diagnostics.zig");
 const Server = @import("../Server.zig");
 const lsp = @import("rstd").lsp;
 const Problem = @import("../../project/problems.zig").Problem;
@@ -139,6 +140,105 @@ test "lsp server: a save told once, and a diagnostic's lines, check and places" 
     try testing.expect(try server.saved(path, 4));
     try testing.expect(!try server.saved(path, 4));
     try waitFor(server, {}, savedOnce);
+}
+
+/// Gives `server` `text` and waits for its diagnostics of it; the lines of those that say `stale`.
+fn staleLines(server: *Server, arena: std.mem.Allocator, path: []const u8, seen: u64, text: []const u8) ![]const u32 {
+    const version = server.diagnostics_version;
+    try server.update(path, seen, text);
+    try waitFor(server, version, struct {
+        fn done(was: u64, s: *Server) bool {
+            return s.diagnostics_version != was;
+        }
+    }.done);
+    var problems: std.ArrayList(Problem) = .empty;
+    try server.appendProblems(arena, &problems);
+    var out: std.ArrayList(u32) = .empty;
+    for (problems.items) |p| if (std.mem.eql(u8, p.message, "stale")) try out.append(arena, p.line);
+    return out.items;
+}
+
+test "lsp server: a diagnostic given again of an older text stays on its text" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    const root = try std.process.currentPathAlloc(io, gpa);
+    defer gpa.free(root);
+    const path = try Io.Dir.path.join(gpa, &.{ root, "t.zig" });
+    defer gpa.free(path);
+    const server = try Server.start(gpa, io, &.{build_options.fake_lsp_exe}, root, "zig", null, .{});
+    defer server.finish();
+    try waitFor(server, {}, running);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqualSlices(u32, &.{2}, try staleLines(server, a, path, 1, "a\nstale\nbad\n"));
+    try testing.expectEqualSlices(u32, &.{3}, try staleLines(server, a, path, 2, "a\nb\nstale\nbad\n"));
+    try testing.expectEqualSlices(u32, &.{4}, try staleLines(server, a, path, 3, "a\nb\nc\nstale\nbad\n"));
+    try testing.expectEqualSlices(u32, &.{2}, try staleLines(server, a, path, 4, "a\nstale\nbad\n"));
+
+    // before the server answers, the others moved too
+    try server.update(path, 5, "a\nb\nc\nstale\nbad\n");
+    var problems: std.ArrayList(Problem) = .empty;
+    try server.appendProblems(a, &problems);
+    for (problems.items) |p| try testing.expectEqual(@as(u32, if (std.mem.eql(u8, p.message, "stale")) 4 else 5), p.line);
+}
+
+/// Diagnostics on `lines` that all say the same.
+fn undeclared(arena: std.mem.Allocator, lines: []const u32) ![]const lsp.types.Diagnostic {
+    const out = try arena.alloc(lsp.types.Diagnostic, lines.len);
+    for (lines, out) |n, *d| d.* = .{ .range = .{ .start = .{ .line = n, .character = 0 }, .end = .{ .line = n, .character = 1 } }, .message = "undeclared" };
+    return out;
+}
+
+test "lsp server: diagnostics that say the same, looked at again or only given again" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+    const root = try std.process.currentPathAlloc(io, gpa);
+    defer gpa.free(root);
+    const path = try Io.Dir.path.join(gpa, &.{ root, "u.zig" });
+    defer gpa.free(path);
+    const server = try Server.start(gpa, io, &.{build_options.fake_lsp_exe}, root, "zig", null, .{});
+    defer server.finish();
+    try waitFor(server, {}, running);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const uri = try lsp.types.fileUri(a, path);
+    const cases = [_]struct { given: []const u32, want: []const u32 }{
+        // looked at again: a line added above moved both
+        .{ .given = &.{ 2, 3 }, .want = &.{ 2, 3 } },
+        // only given again, both
+        .{ .given = &.{ 1, 2 }, .want = &.{ 2, 3 } },
+        // both at once: the new ones, and the old ones on the same lines
+        .{ .given = &.{ 2, 3, 1 }, .want = &.{ 2, 3 } },
+    };
+    for (cases, 0..) |c, i| {
+        try server.update(path, 2 * i, "a\nx\nx\n");
+        try diagnostics.keep(server, .{ .uri = uri, .diagnostics = try undeclared(a, &.{ 1, 2 }) });
+        try server.update(path, 2 * i + 1, "a\nb\nx\nx\n");
+        try diagnostics.keep(server, .{ .uri = uri, .diagnostics = try undeclared(a, c.given) });
+        const f = &server.diagnostics.items[0];
+        var got: std.ArrayList(u32) = .empty;
+        for (f.list, 0..) |d, k| if (!f.repeated(k)) try got.append(a, d.range.start.line);
+        std.mem.sort(u32, got.items, {}, std.sort.asc(u32));
+        try testing.expectEqualSlices(u32, c.want, got.items);
+    }
+    // one of the text saved that comes after an edit is where it is taken to
+    // be, until it is given again twice though the text moved
+    try diagnostics.keep(server, .{ .uri = uri, .diagnostics = &.{} });
+    try testing.expect(!try server.saved(path, 0));
+    try server.update(path, 90, "n\na\ny\n");
+    try testing.expect(try server.saved(path, 1));
+    const texts = [_][]const u8{ "n\nn\na\ny\n", "n\nn\nn\na\ny\n", "n\nn\nn\nn\na\ny\n", "n\nn\nn\na\ny\n" };
+    for (texts, [_]u32{ 2, 3, 5, 4 }, 91..) |t, want, seen| {
+        try server.update(path, seen, t);
+        try diagnostics.keep(server, .{ .uri = uri, .diagnostics = try undeclared(a, &.{2}) });
+        try testing.expectEqual(want, server.diagnostics.items[0].list[0].range.start.line);
+    }
+    // one of a text older than the server has is passed over
+    const version = server.diagnostics_version;
+    try diagnostics.keep(server, .{ .uri = uri, .version = 1, .diagnostics = &.{} });
+    try testing.expectEqual(version, server.diagnostics_version);
 }
 
 fn answered(id: i64, s: *Server) bool {

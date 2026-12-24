@@ -76,7 +76,7 @@ test "ide agent claude tools: diagnostics by file, for one file or all; the diff
         .{ .path = "C:\\p\\b.zig", .line = 1, .severity = .warning, .message = "shadowed" },
         .{ .path = "C:\\p\\a.zig", .line = 7, .severity = .note, .message = "declared here" },
     };
-    try f.frame.analysis.results.append(testing.allocator, .{ .arena = .init(testing.allocator), .kind = .ast, .path = "C:\\p\\a.zig", .version = 1, .problems = &found });
+    try f.frame.analysis.results.append(testing.allocator, .{ .arena = .init(testing.allocator), .kind = .ast, .path = "C:\\p\\a.zig", .version = 1, .problems = &found, .texts = .{} });
     f.frame.analysis.version += 1;
     const all = (try call(&f, a, "getDiagnostics", null)).array.items;
     try testing.expectEqual(@as(usize, 2), all.len);

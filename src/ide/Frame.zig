@@ -483,7 +483,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     try git_diffs_mod.poll(self);
     try git_actions.poll(self);
     try git_blame.poll(self, arena);
-    _ = try problems.list(self);
+    try problems.poll(self);
     try self.terminals.poll(self.tree);
     try self.mcp.poll(arena);
     try self.claude_ide.poll(self, arena);

@@ -2,7 +2,9 @@
 //! each document's text from `didOpen` and every change of `didChange`,
 //! and publishes a diagnostic for each line of it that holds `bad` (an
 //! error at the word) or `odd` (a warning), and one for `tidy`, given
-//! twice, with a message of several lines, a check's name and a place; so that a client that sends a
+//! twice, with a message of several lines, a check's name and a place, and
+//! one for `stale`, where the document's first text had it, as ZLS gives its
+//! build's of the text saved; so that a client that sends a
 //! wrong change sees wrong diagnostics. It answers `initialize` (with
 //! incremental changes) and `shutdown`, logs a message when it starts,
 //! then its arguments and its initialization options,
@@ -29,6 +31,8 @@ const Server = struct {
     io: Io,
     out: Io.File,
     docs: std.StringArrayHashMapUnmanaged([]u8) = .empty,
+    /// Where the last document opened had `stale`.
+    stale: ?lsp.types.Range = null,
     /// The command run, while the client makes its edits.
     command: ?i64 = null,
     /// Its arguments, after its program.
@@ -48,6 +52,7 @@ const Server = struct {
         const a = arena.allocator();
         var list: std.ArrayList(lsp.types.Diagnostic) = .empty;
         if (self.docs.get(uri)) |text| {
+            if (self.stale) |r| try list.append(a, .{ .range = r, .severity = .@"error", .message = "stale", .source = "fake" });
             var lines = std.mem.splitScalar(u8, text, '\n');
             var n: u32 = 0;
             while (lines.next()) |line| : (n += 1) {
@@ -114,6 +119,7 @@ const Server = struct {
                 if (std.mem.eql(u8, n.method, "textDocument/didOpen")) {
                     const text = str(field(doc, "text") orelse return true) orelse return true;
                     try self.put(uri, try self.gpa.dupe(u8, text));
+                    self.stale = if (std.mem.find(u8, text, "stale")) |at| .{ .start = lsp.types.positionOf(text, at), .end = lsp.types.positionOf(text, at + 5) } else null;
                 } else if (std.mem.eql(u8, n.method, "textDocument/didChange")) {
                     const changes = switch (field(params, "contentChanges") orelse return true) {
                         .array => |l| l.items,
