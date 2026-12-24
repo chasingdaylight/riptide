@@ -534,8 +534,10 @@ fn styleOf(row: *const Control) u32 {
             // scrolls down instead of across
             if (row.multiline) style = (style & ~bits(win32.ES_AUTOHSCROLL)) | bits(win32.ES_MULTILINE) | bits(win32.ES_AUTOVSCROLL) | bits(win32.ES_WANTRETURN) | bits(win32.WS_VSCROLL);
         },
-        .button => if (row.default_button) {
-            style |= bits(win32.BS_DEFPUSHBUTTON);
+        .button => {
+            if (row.default_button) style |= bits(win32.BS_DEFPUSHBUTTON);
+            // an image alone needs a style to be shown
+            if (row.text.len == 0 and row.image.len != 0) style |= if (isIcon(row.image)) bits(win32.BS_ICON) else bits(win32.BS_BITMAP);
         },
         .listbox => if (row.sorted) {
             style |= bits(win32.LBS_SORT);

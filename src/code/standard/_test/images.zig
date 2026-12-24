@@ -95,6 +95,10 @@ fn hasPictures(hwnd: win32.HWND) !void {
     // an icon's picture and a bitmap's, by the image's ending
     const style: u32 = @bitCast(win32.GetWindowLongW(icon_picture, win32.GWL_STYLE));
     try testing.expectEqual(@as(u32, @bitCast(win32.SS_ICON)), style & @as(u32, @bitCast(win32.SS_TYPEMASK)));
+    // a button shows an image beside its text, or alone, which takes a style
+    const alone: u32 = @bitCast(win32.GetWindowLongW(win32.GetDlgItem(hwnd, 1006), win32.GWL_STYLE));
+    const beside: u32 = @bitCast(win32.GetWindowLongW(win32.GetDlgItem(hwnd, 1005), win32.GWL_STYLE));
+    try testing.expect(alone & @as(u32, win32.BS_BITMAP) != 0 and beside & @as(u32, win32.BS_BITMAP) == 0);
     // a DPI change loads them again at the pictures' new sizes
     const dpi: u32 = 144;
     var rect: win32.RECT = undefined;
@@ -127,5 +131,6 @@ test "a picture and a button show the images their paths name, from the program'
         .{ .kind = .picture, .image = "missing.bmp", .x = 90, .width = 16, .height = 16 },
         .{ .kind = .button, .text = "Icon", .image = "test.ico", .y = 50, .width = 80, .height = 26 },
         .{ .kind = .button, .text = "Bitmap", .image = "test.bmp", .x = 90, .y = 50, .width = 80, .height = 26 },
+        .{ .kind = .button, .image = "test.bmp", .y = 80, .width = 40, .height = 26 },
     } }, hasPictures);
 }
