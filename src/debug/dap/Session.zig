@@ -186,13 +186,12 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
             self.attached = true;
             self.process_id = x.process;
             self.program = try a.dupe(u8, x.program);
-            self.arguments = try adapters.attachArguments(a, names, .{ .process = x.process, .program = self.program });
+            self.arguments = try adapters.attachArguments(a, .{ .process = x.process, .program = self.program });
         },
     }
     self.adapter = try Adapter.start(gpa, io, argv, cwd, options);
     errdefer self.adapter.finish();
-    const name = if (names.id.len != 0) names.id else Io.Dir.path.stem(argv[0]);
-    try self.ask(.initialize, try self.adapter.client.initialize(gpa, .{ .client_id = "riptide", .client_name = "RIPTIDE", .adapter_id = name }));
+    try self.ask(.initialize, try self.adapter.client.initialize(gpa, .{ .client_id = "riptide", .client_name = "RIPTIDE", .adapter_id = Io.Dir.path.stem(argv[0]) }));
     return self;
 }
 
