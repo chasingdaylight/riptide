@@ -37,6 +37,7 @@ test {
     _ = @import("_test/focus_panel.zig");
     _ = @import("_test/user_file.zig");
     _ = @import("_test/trust.zig");
+    _ = @import("_test/settings_text.zig");
     _ = @import("_test/symbol_settings.zig");
     _ = @import("_test/renderer_setting.zig");
     _ = @import("_test/unusual_setting.zig");

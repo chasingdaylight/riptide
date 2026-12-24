@@ -170,15 +170,15 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     if (try settings_text.value(arena, parsed.root, "tab_width")) |v| {
         if (std.fmt.parseInt(u8, v, 10)) |n| self.tab_width = std.math.clamp(n, 1, 32) else |_| {}
     }
-    if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = !std.mem.eql(u8, v, "0");
-    if (try settings_text.value(arena, parsed.root, "format_on_save")) |v| self.format_on_save = !std.mem.eql(u8, v, "0");
+    if (try settings_text.value(arena, parsed.root, "trim_trailing_whitespace")) |v| self.trim_trailing_whitespace = settings_text.flag(v) orelse self.trim_trailing_whitespace;
+    if (try settings_text.value(arena, parsed.root, "format_on_save")) |v| self.format_on_save = settings_text.flag(v) orelse self.format_on_save;
     for (user_only) |name| {
         if (try settings_text.value(arena, parsed.root, name)) |v| if (settings_text.flag(v) orelse true) {
             self.agent_settings = .found;
         };
     }
     for (std.enums.values(analysis_mod.Check)) |c| {
-        if (try settings_text.value(arena, parsed.root, @tagName(c))) |v| self.analysis.setPresent(c, !std.mem.eql(u8, v, "0"));
+        if (try settings_text.value(arena, parsed.root, @tagName(c))) |v| if (settings_text.flag(v)) |on| self.analysis.setPresent(c, on);
     }
     self.configurations = try configurations_mod.read(gpa, arena, parsed.root);
     try self.debugging.read(parsed.root);

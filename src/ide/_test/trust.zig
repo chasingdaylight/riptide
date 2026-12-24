@@ -6,7 +6,6 @@ const std = @import("std");
 const frame_test = @import("frame.zig");
 const harness = @import("../../ui/core/_test/harness.zig");
 const project = @import("../../project/__root__.zig");
-const settings_text = @import("../settings_text.zig");
 const trust = @import("../trust.zig");
 const trust_button = @import("../trust_button.zig");
 
@@ -27,12 +26,6 @@ fn openProject(f: *Fixture, tmp: *testing.TmpDir, a: std.mem.Allocator, text: []
     f.frame.user_path = try a.print(".zig-cache/tmp/{s}/test.riptide_user", .{tmp.sub_path});
     try f.frame.queue.push("open_project", .{ .string = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}) });
     for (0..3) |_| try f.step();
-}
-
-test "ide trust: a flag's spellings" {
-    for ([_][]const u8{ "1", "true", " True " }) |v| try testing.expectEqual(true, settings_text.flag(v));
-    for ([_][]const u8{ "0", "false", " FALSE" }) |v| try testing.expectEqual(false, settings_text.flag(v));
-    for ([_][]const u8{ "", "2", "maybe" }) |v| try testing.expectEqual(null, settings_text.flag(v));
 }
 
 test "ide trust: the list read and written, absolute paths only, one of each" {

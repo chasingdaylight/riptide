@@ -5,6 +5,7 @@
 //! switches are rows of the tab's settings.
 
 const std = @import("std");
+const settings_text = @import("../../settings_text.zig");
 const ui = @import("../../../ui/__root__.zig");
 
 const core = ui.core;
@@ -36,8 +37,7 @@ pub fn parseAddress(text: []const u8) ?u64 {
 }
 
 fn flag(tab: *const Tab, name: []const u8, default: bool) bool {
-    const v = tab.setting(name) orelse return default;
-    return !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "false"));
+    return settings_text.flag(tab.setting(name) orelse "") orelse default;
 }
 
 fn number(tab: *const Tab, name: []const u8, default: u64, min: u64, max: u64) u64 {

@@ -10,6 +10,7 @@ const project_mod = @import("../project/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Document = @import("documents.zig").Document;
 const Frame = @import("Frame.zig");
+const settings_text = @import("settings_text.zig");
 
 const Allocator = std.mem.Allocator;
 const Query = project_mod.git.Query;
@@ -27,8 +28,7 @@ pub const specs = [_]Spec{
 
 /// Whether `tab` shows blame: no unless its setting is 1.
 pub fn shown(tab: *const Tab) bool {
-    const v = tab.setting(setting) orelse return false;
-    return std.mem.eql(u8, v, "1");
+    return settings_text.flag(tab.setting(setting) orelse "") orelse false;
 }
 
 /// A file's blame; its notes kept until it is read again.
