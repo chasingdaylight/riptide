@@ -9,6 +9,7 @@ const Form = @import("../form/Form.zig");
 const Host = @import("Host.zig");
 const images = @import("images.zig");
 const kinds = @import("../form/kinds.zig");
+const page_color = @import("page_color.zig");
 const win32 = @import("rstd").win32.everything;
 
 /// A control's window, and what it was made for and shows
@@ -253,9 +254,7 @@ fn passThrough(hwnd: ?win32.HWND, message: u32, wparam: win32.WPARAM, lparam: wi
     _ = id;
     if (message == win32.WM_NCHITTEST) return win32.HTTRANSPARENT;
     if (message == win32.WM_ERASEBKGND and group_box == 1) {
-        var area: win32.RECT = undefined;
-        _ = win32.GetClientRect(hwnd, &area);
-        _ = win32.FillRect(@ptrFromInt(wparam), &area, win32.GetSysColorBrush(win32.COLOR_BTNFACE));
+        page_color.fill(hwnd, wparam);
         return 1;
     }
     return win32.DefSubclassProc(hwnd, message, wparam, lparam);
