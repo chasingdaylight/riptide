@@ -487,13 +487,13 @@ A pseudo console's programs ask its host where the cursor is, so a host that cou
 
 - **The files** are `conpty.dll`, which has the pseudo console's calls, and `OpenConsole.exe`, the host it starts from its own folder, beside the program in the folder `conpty`, with Microsoft's license and third-party notices (`license.txt`, `notice.txt`). `zig build` installs them there and the release archive carries them; `-Dconpty=false` leaves them out.
 - **Where they come from:** rstd's `build/conpty` downloads version 1.25.261221001 and checks its SHA-256, with a small program of its own, since Zig's package fetch refuses a `.nupkg` (both nuget.org and GitHub serve it as `application/octet-stream`, and Zig does not know the ending). It is taken from Microsoft's GitHub release v1.25.3551.0: nuget.org's newest stable version, 1.25.261218001, stops with an illegal instruction on a processor without AVX (microsoft/terminal#21082), and the release that repairs it is not there yet.
-- **Which host runs:** `rstd.pty` takes the packaged one where both files are there, else Windows' own, on which everything works as before but the cursor after such text; `rstd.pty.Pty.host` says which.
+- **Which host runs:** where the user's setting names it (`terminal_host: packaged`; the default is rstd's own server, below), `rstd.pty` takes the packaged one where both files are there, else Windows' own, on which everything works as before but the cursor after such text; `rstd.pty.Pty.host` says which.
 
-The package is a stopgap, and the fallback: rstd is to get a console server of its own, with libghostty-vt's screen as its buffer (emanspeaks, 2026-12-23; #572).
+The package was a stopgap, and is now the way back: rstd has a console server of its own, with libghostty-vt's screen as its buffer (emanspeaks, 2026-12-23; #572), which is the default (#576).
 
 ### The console server
 
-**Decided** (emanspeaks, 2026-12-23; #572): rstd gets a console server of its own for Windows, a fresh implementation in Zig of what a pseudo terminal needs of Microsoft's console host, so that RIPTIDE stays one executable and ships none of Microsoft's files in the end. libghostty-vt's screen (`rstd.vt`) is its buffer; it lives in rstd's `src/_os/windows/conserver` and is reached through `rstd.pty`; a job watches the upstream files that define the driver's protocol; it is tested against Microsoft's own build. The packaged host above is the stopgap and the fallback.
+**Decided** (emanspeaks, 2026-12-23; #572): rstd gets a console server of its own for Windows, a fresh implementation in Zig of what a pseudo terminal needs of Microsoft's console host, so that RIPTIDE stays one executable and ships none of Microsoft's files in the end. libghostty-vt's screen (`rstd.vt`) is its buffer; it lives in rstd's `src/_os/windows/conserver` and is reached through `rstd.pty`; a job watches the upstream files that define the driver's protocol; it is tested against Microsoft's own build. The packaged host above was the stopgap and is the way back for one more version (#576).
 
 What follows was read in microsoft/terminal (MIT) at [852689ef](https://github.com/microsoft/terminal/tree/852689efb13d7b5097470fdcd13c6c0f24512fe3) (2026-12-23), from which each fact's file is named, and tried on Windows build 26300 with a small unsigned program. No code is taken over: the files tell the protocol and the behavior, and the Zig is new.
 
@@ -616,9 +616,9 @@ Done, each compared with Microsoft's packaged host where a call has an answer to
 - **A program of lower integrity**, or with a restricted token, may write text but not read the screen or the history, put input into the buffer or add aliases.
 - **A long write leaves the lock to whoever waits for it** (rstd N395), or the view and a typed Ctrl+C would wait for its end. Writing 32 MiB, the view then waits 87 µs for the lock at most (17 ms before), and the program 325 ms, beside 345 ms on Microsoft's packaged host and 2.2 s on Windows' own (ReleaseFast, this one measurement).
 
-In RIPTIDE (#576), `rstd.pty`'s `Options.shared` gets the terminal's screen, its lock and a function told of changes. The Terminal view and the agents' terminals hold the lock while they read the screen (`Terminals.Session.hold`, `letGo`), and such a terminal has no reader thread. The user's setting `terminal_host` ("Terminal Host" in User Settings) chooses the host of the terminals started afterward: `packaged` (Microsoft's, the default until emanspeaks says otherwise; Windows' own where its files are missing), `system` (Windows' own) or `server` (this one).
+In RIPTIDE (#576), `rstd.pty`'s `Options.shared` gets the terminal's screen, its lock and a function told of changes. The Terminal view and the agents' terminals hold the lock while they read the screen (`Terminals.Session.hold`, `letGo`), and such a terminal has no reader thread. The user's setting `terminal_host` ("Terminal Host" in User Settings) chooses the host of the terminals started afterward: `server` (this one, the default), `packaged` (Microsoft's; Windows' own where its files are missing) or `system` (Windows' own).
 
-To come: the default (#576), and then taking Microsoft's files out.
+**Decided** (emanspeaks, #576, 2026-12-24): `server` is the default. Microsoft's packaged host stays in the build and the release for one more version as the way back, in case a program shows a difference the comparisons did not; then its files are taken out.
 
 #### Real programs
 
@@ -635,7 +635,7 @@ Traced and compared on 2026-12-24 (#575), each program typed into by the same sc
 #### Risks
 
 - **Defender** (emanspeaks, #572: if an unsigned console server is flagged, programs that use it are signed). Nothing was flagged in the first trials. The calls it makes (`ConsoleControl`, a server on `ConDrv`) are rare outside Microsoft's own programs. A detection is reported and work stops; nothing is done around it.
-- **The protocol can change** in any Windows release without notice. The watch job sees it in the open source; the packaged host stays as the fallback.
+- **The protocol can change** in any Windows release without notice. The watch job sees it in the open source; the packaged host stays as the way back for one more version, and Windows' own after it.
 - **Behavior no document describes:** programs depend on details of Microsoft's host. The comparison finds what its program asks about, and no more.
 - **A stuck server** holds only its own console's programs, but its thread is RIPTIDE's: closing a terminal must be able to end the loop with clients alive. It can (rstd N376): the wait is canceled and the console closed, after which a program's writes fail. Its process does not end by that alone; the terminal's job ends it.
 - **Not known yet:** speed of programs that make many small calls, `AttachConsole` from outside the terminal's job.
@@ -646,7 +646,7 @@ rstd N377: a workflow in rstd, beside the code, with the commit last looked at i
 
 #### The steps
 
-Each lands with its tests; the packaged and the built-in host stay the defaults until emanspeaks says otherwise.
+Each lands with its tests; the packaged and the built-in host stayed the defaults until emanspeaks said otherwise (#576).
 
 | Step | rstd |
 | --- | --- |
@@ -665,7 +665,7 @@ Each lands with its tests; the packaged and the built-in host stay the defaults 
 | Clients of lower integrity and of 32 bits | N387 |
 | `rstd.pty`'s third host | N388 |
 
-Then in RIPTIDE: real programs traced and compared (#575; done), and the setting, with rstd's own server the default once emanspeaks says so (#576). The whole is estimated at 4,000 to 5,000 lines of Zig without tests, of which the first two steps are about a tenth.
+Then in RIPTIDE: real programs traced and compared (#575; done), and the setting, with rstd's own server the default (#576; done). The whole is estimated at 4,000 to 5,000 lines of Zig without tests, of which the first two steps are about a tenth.
 
 ## Packages
 
