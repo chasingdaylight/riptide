@@ -244,6 +244,66 @@ static void riptide_show_page(const RiptideForm *form, int place) {
     }
 }
 
+// The color the tab control `tabs` paints its pages in, or the form's own
+// when it cannot be had; `dc` is a device context like the control's
+static COLORREF riptide_page_color(HDC dc, HWND tabs) {
+    RECT r;
+    GetClientRect(tabs, &r);
+    SendMessageW(tabs, TCM_ADJUSTRECT, FALSE, (LPARAM)&r);
+    HDC memory = CreateCompatibleDC(dc);
+    HBITMAP bitmap = CreateCompatibleBitmap(dc, 1, 1);
+    HGDIOBJ before = SelectObject(memory, bitmap);
+    // without visual styles it paints no background of its own
+    SetPixel(memory, 0, 0, GetSysColor(COLOR_BTNFACE));
+    // the middle of its pages
+    SetViewportOrgEx(memory, -(r.left + r.right) / 2, -(r.top + r.bottom) / 2, NULL);
+    SendMessageW(tabs, WM_PRINTCLIENT, (WPARAM)memory, PRF_CLIENT);
+    SetViewportOrgEx(memory, 0, 0, NULL);
+    COLORREF color = GetPixel(memory, 0, 0);
+    SelectObject(memory, before);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    return color == CLR_INVALID ? GetSysColor(COLOR_BTNFACE) : color;
+}
+
+// The brush for what is behind the control `window`, which draws in `dc`,
+// when it is on a page and shows it; NULL otherwise
+static HBRUSH riptide_page_brush(const RiptideForm *form, HDC dc, HWND window) {
+    int i = GetDlgCtrlID(window) - RIPTIDE_FIRST_ID;
+    if (!form->made || i < 0 || i >= form->desc->count || form->controls[i] != window) return NULL;
+    const RiptideControl *row = &form->desc->controls[i];
+    if (row->page == 0 || row->tab < 0 || row->tab >= form->desc->count) return NULL;
+    switch (row->kind) {
+    case RIPTIDE_LABEL:
+    case RIPTIDE_BUTTON:
+    case RIPTIDE_CHECKBOX:
+    case RIPTIDE_RADIO:
+    case RIPTIDE_GROUPBOX:
+    case RIPTIDE_SLIDER:
+    case RIPTIDE_PICTURE:
+        break;
+    // the others have a background of their own
+    default:
+        return NULL;
+    }
+    COLORREF color = riptide_page_color(dc, form->controls[row->tab]);
+    SetBkColor(dc, color);
+    SetDCBrushColor(dc, color);
+    return (HBRUSH)GetStockObject(DC_BRUSH);
+}
+
+// The window procedure of a group box on a page: it draws its frame alone,
+// and what is behind it is not the form
+static LRESULT CALLBACK riptide_group_box(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data) {
+    (void)id;
+    (void)data;
+    if (message != WM_ERASEBKGND) return DefSubclassProc(window, message, wparam, lparam);
+    RECT r;
+    GetClientRect(window, &r);
+    FillRect((HDC)wparam, &r, (HBRUSH)SendMessageW(GetParent(window), WM_CTLCOLORSTATIC, wparam, (LPARAM)window));
+    return 1;
+}
+
 // Makes the controls of the table; FALSE when one could not be made
 static BOOL riptide_controls(RiptideForm *form) {
     UINT dpi = GetDpiForWindow(form->hwnd);
@@ -259,6 +319,7 @@ static BOOL riptide_controls(RiptideForm *form) {
         form->controls[i] = control;
         if (control == NULL) return FALSE;
         SendMessageW(control, WM_SETFONT, (WPARAM)form->font, TRUE);
+        if (row->kind == RIPTIDE_GROUPBOX && row->page != 0) SetWindowSubclass(control, riptide_group_box, 1, 0);
         for (int p = 0; p < row->page_count; p++) {
             TCITEMW item = {.mask = TCIF_TEXT, .pszText = (WCHAR *)row->pages[p]};
             if (SendMessageW(control, TCM_INSERTITEMW, (WPARAM)p, (LPARAM)&item) < 0) return FALSE;
@@ -942,6 +1003,13 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
             return 0;
         }
         break;
+    }
+    // a control on a page is drawn on the page, not on the form
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLORBTN: {
+        LRESULT own = DefWindowProcW(hwnd, message, wparam, lparam);
+        HBRUSH page = riptide_page_brush(form, (HDC)wparam, (HWND)lparam);
+        return page != NULL ? (LRESULT)page : own;
     }
     case WM_SIZE:
         riptide_lay_out(form);
