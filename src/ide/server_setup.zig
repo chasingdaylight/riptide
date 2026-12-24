@@ -3,7 +3,8 @@
 //! initialization options (`zig_exe_path`), where the setting is a path;
 //! clangd the folder of the project's compilation database
 //! (`--compile-commands-dir`) and the compilers its commands name, which it
-//! may then ask for their headers (`--query-driver`).
+//! may then ask for their headers (`--query-driver`), and whether it is to
+//! run clang-tidy (#489).
 
 const std = @import("std");
 const project_mod = @import("../project/__root__.zig");
@@ -35,8 +36,10 @@ pub fn of(arena: Allocator, lang: Language, p: *const Project, root: []const u8,
             return .{ .options = .{ .object = o } };
         },
         .c => {
-            const db = p.compile_commands orelse return .{};
             var args: std.ArrayList([]const u8) = .empty;
+            // clang-tidy is on in clangd unless it is told
+            if (!p.settings.analysis.contains(.clang_tidy)) try args.append(arena, no_tidy);
+            const db = p.compile_commands orelse return .{ .arguments = args.items };
             try args.append(arena, try arena.print("--compile-commands-dir={s}", .{database}));
             // in a database of its own, `zig cc` is not a driver any more
             const globs = try driverGlobs(arena, db.entries, root, !std.mem.eql(u8, database, root));
@@ -46,12 +49,14 @@ pub fn of(arena: Allocator, lang: Language, p: *const Project, root: []const u8,
     }
 }
 
-/// What `of` reads of the settings, which restart the server when it
-/// changes; clangd reads a database that changes again itself.
-pub fn key(lang: Language, p: *const Project, database: []const u8) []const u8 {
+const no_tidy = "--clang-tidy=0";
+
+/// What `of` reads of the settings, in `arena`, which restart the server when
+/// it changes; clangd reads a database that changes again itself.
+pub fn key(arena: Allocator, lang: Language, p: *const Project, database: []const u8) Allocator.Error![]const u8 {
     return switch (lang) {
         .zig => p.settings.zig,
-        .c => if (p.compile_commands != null) database else "",
+        .c => std.mem.concat(arena, u8, &.{ if (p.compile_commands != null) database else "", if (p.settings.analysis.contains(.clang_tidy)) "" else no_tidy }),
     };
 }
 

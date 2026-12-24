@@ -471,7 +471,7 @@ pub fn beginFrame(self: *Frame, events: *core.EventList, arena: Allocator) Alloc
     const hotkeys: ui.commands.dispatch.TextHotkeys = .{ .all = !self.text_edit_mode, .multiline = !self.text_edit_multiline };
     self.text_edit_mode = false;
     self.text_edit_multiline = false;
-    try self.projects.poll();
+    try self.projects.poll(self.io);
     try build_commands.poll(self);
     try debugger_commands.poll(self, arena);
     try new_project_mod.poll(self, arena);

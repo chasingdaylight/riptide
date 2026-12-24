@@ -108,7 +108,7 @@ pub fn follow(fr: *Frame, s: *ui.core.State, tab: u64, doc: *Document, focused: 
         try as.closeCall(fr);
     } else if (typed and isTrigger(ch, try ask.characters(fr, arena, doc, "signatureHelpProvider", "triggerCharacters"))) {
         try askCall(fr, arena, doc);
-    } else if (call_open and (r.edited or r.moved)) try askCall(fr, arena, doc);
+    } else if (call_open and (r.edited or r.moved or (as.call.again and as.call.pending == null))) try askCall(fr, arena, doc);
 
     // hover
     const h = &as.hover;

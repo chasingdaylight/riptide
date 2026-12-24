@@ -40,6 +40,9 @@ const Running = struct {
     start: u64,
     /// The server's diagnostics version last counted.
     counted: u64 = 0,
+    /// The project's changes and its database's, when clangd was last told
+    /// of a save.
+    written: u64 = 0,
     /// Whether its end was told in the status bar.
     told: bool = false,
 };
@@ -110,6 +113,12 @@ pub const Servers = struct {
         return r.server;
     }
 
+    /// Whether a server of `lang` was started and has not ended.
+    pub fn runs(self: *const Servers, lang: Language) bool {
+        const s = self.get(lang) orelse return false;
+        return s.end == null;
+    }
+
     /// Which start the server of `lang` was, while one runs; 0 for none.
     pub fn startOf(self: *const Servers, lang: Language) u64 {
         const r = self.running.get(lang) orelse return 0;
@@ -157,7 +166,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         const wanted = command.len != 0 and (s.running.get(lang) != null or anyOpen(fr, lang));
         // clangd starts once Zig has said where its headers are
         const database = if (lang == .c and wanted and p.compile_commands != null) try clangd_database.poll(fr, arena, io, p, root) orelse continue else "";
-        const key = server_setup.key(lang, p, database);
+        const key = try server_setup.key(arena, lang, p, database);
         if (s.running.get(lang)) |r| {
             if (!std.mem.eql(u8, r.command, command) or !std.mem.eql(u8, r.root, root) or !std.mem.eql(u8, r.setup, key)) s.stop(lang);
         }
@@ -193,7 +202,12 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             r.told = true;
             continue;
         }
-        try give(fr, arena, io, r.server, lang);
+        const told = try give(fr, arena, io, r.server, lang);
+        if (lang == .c) {
+            const written = fr.projects.stales() + s.database.writes;
+            if (r.written != written and !told) try r.server.lookAgain();
+            r.written = written;
+        }
     }
 }
 
@@ -215,17 +229,20 @@ fn anyOpen(fr: *const Frame, lang: Language) bool {
     return false;
 }
 
-/// Gives `server` the open files of `lang` that changed, and closes on it
-/// those no longer open.
-fn give(fr: *Frame, arena: Allocator, io: Io, server: *Server, lang: Language) Allocator.Error!void {
+/// Gives `server` the open files of `lang` that changed or were saved, and
+/// closes on it those no longer open; whether it was told of a save.
+fn give(fr: *Frame, arena: Allocator, io: Io, server: *Server, lang: Language) Allocator.Error!bool {
+    var told = false;
     var open: std.ArrayList([]const u8) = .empty;
     for (fr.documents.list.items) |d| {
         if (languageOf(d.path) != lang or d.buf.len() > max_bytes) continue;
         const path = try fr.projects.absolute(arena, io, d.path);
         try open.append(arena, path);
-        if (!server.wants(path, d.buf.version)) continue;
-        const text = try d.buf.slice(arena, .{ .min = 0, .max = d.buf.len() });
-        try server.update(path, d.buf.version, text);
+        if (server.wants(path, d.buf.version)) {
+            const text = try d.buf.slice(arena, .{ .min = 0, .max = d.buf.len() });
+            try server.update(path, d.buf.version, text);
+        }
+        if (try server.saved(path, d.saves)) told = true;
     }
     var i = server.opened().len;
     while (i > 0) {
@@ -236,6 +253,7 @@ fn give(fr: *Frame, arena: Allocator, io: Io, server: *Server, lang: Language) A
         } else false;
         if (!still) try server.close(path);
     }
+    return told;
 }
 
 /// Says in the status bar that the server of `r` ended, and how.

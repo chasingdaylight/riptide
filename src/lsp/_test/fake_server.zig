@@ -1,7 +1,8 @@
 //! A language server for the tests, built by `zig build test`: it keeps
 //! each document's text from `didOpen` and every change of `didChange`,
 //! and publishes a diagnostic for each line of it that holds `bad` (an
-//! error at the word) or `odd` (a warning), so that a client that sends a
+//! error at the word) or `odd` (a warning), and one for `tidy`, given
+//! twice, with a message of several lines, a check's name and a place; so that a client that sends a
 //! wrong change sees wrong diagnostics. It answers `initialize` (with
 //! incremental changes) and `shutdown`, logs a message when it starts,
 //! then its arguments and its initialization options,
@@ -60,6 +61,17 @@ const Server = struct {
                         .source = "fake",
                     });
                 }
+                if (std.mem.find(u8, line, "tidy") != null) {
+                    const d: lsp.types.Diagnostic = .{
+                        .range = .{ .start = .{ .line = n, .character = 0 }, .end = .{ .line = n, .character = 4 } },
+                        .severity = .warning,
+                        .message = "untidy\n\n  (fix available)",
+                        .source = "clang-tidy",
+                        .code = .{ .string = "a-check" },
+                        .relatedInformation = try a.dupe(lsp.types.Related, &.{.{ .location = .{ .uri = uri, .range = .{ .start = .{ .line = 0, .character = 1 }, .end = .{ .line = 0, .character = 2 } } }, .message = "from here" }}),
+                    };
+                    try list.appendSlice(a, &.{ d, d });
+                }
             }
         }
         try self.send(try jsonrpc.notification(self.gpa, "textDocument/publishDiagnostics", .{ .uri = uri, .diagnostics = list.items }));
@@ -112,6 +124,10 @@ const Server = struct {
                         const parsed = try std.json.parseFromValueLeaky(lsp.types.ContentChange, arena.allocator(), c, .{ .ignore_unknown_fields = true });
                         try self.put(uri, try apply(self.gpa, old, parsed));
                     }
+                } else if (std.mem.eql(u8, n.method, "textDocument/didSave")) {
+                    const text = str(field(params, "text") orelse .null) orelse "";
+                    const same = std.mem.eql(u8, text, self.docs.get(uri) orelse return true);
+                    return self.logged(try arena.allocator().print("saved {s}: {s}", .{ std.Io.Dir.path.basenamePosix(uri), if (same) "its text" else "another text" }));
                 } else if (std.mem.eql(u8, n.method, "textDocument/didClose")) {
                     if (self.docs.fetchSwapRemove(uri)) |kv| {
                         self.gpa.free(kv.key);
@@ -121,6 +137,11 @@ const Server = struct {
                 try self.publish(uri);
             },
         }
+        return true;
+    }
+
+    fn logged(self: *Server, message: []const u8) !bool {
+        try self.send(try jsonrpc.notification(self.gpa, "window/logMessage", .{ .type = 3, .message = message }));
         return true;
     }
 

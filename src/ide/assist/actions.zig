@@ -115,8 +115,20 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     var kept: std.ArrayList(code_actions.Action) = .empty;
     for (all) |a| if (a.disabled == null and (a.edits.len != 0 or a.command != null)) try kept.append(arena, a);
     if (kept.items.len == 0) return fr.setStatus("No code actions here");
+    std.mem.sort(code_actions.Action, kept.items, {}, struct {
+        fn lt(_: void, a: code_actions.Action, b: code_actions.Action) bool {
+            return rank(a) < rank(b);
+        }
+    }.lt);
     x.items = kept.items;
     x.open = true;
+}
+
+/// Fixes come first, then the rest, each with those the server prefers
+/// before the others: ZLS prefers its @import sorting too.
+fn rank(a: code_actions.Action) u8 {
+    const other: u8 = if (std.mem.startsWith(u8, a.kind, "quickfix")) 0 else 2;
+    return if (a.preferred) other else other + 1;
 }
 
 /// Builds the list, while it is open for `doc`, at `at` within `window`,

@@ -44,6 +44,8 @@ pub const Database = struct {
     dir: []const u8 = "",
     /// Whether `db` is written.
     written: bool = false,
+    /// Counts the times its file changed.
+    writes: u64 = 0,
 
     pub fn init(gpa: Allocator) Database {
         return .{ .gpa = gpa, .arena = .init(gpa) };
@@ -177,7 +179,10 @@ fn write(fr: *Frame, self: *Database, arena: Allocator, io: Io, local: []const u
     var dir = Io.Dir.cwd().createDirPathOpen(io, path, .{}) catch return failed(fr);
     defer dir.close(io);
     const old = dir.readFileAlloc(io, CompileCommands.file_name, arena, .limited(1 << 28)) catch "";
-    if (!std.mem.eql(u8, old, text)) dir.writeFile(io, .{ .sub_path = CompileCommands.file_name, .data = text }) catch return failed(fr);
+    if (!std.mem.eql(u8, old, text)) {
+        dir.writeFile(io, .{ .sub_path = CompileCommands.file_name, .data = text }) catch return failed(fr);
+        self.writes += 1;
+    }
     if (self.dir.len == 0) self.dir = try self.arena.allocator().dupe(u8, path);
 }
 

@@ -52,6 +52,8 @@ files_arena: std.heap.ArenaAllocator,
 all_files: ?[]const []const u8 = null,
 /// Counts `markStale`, for what reads the folder in its own way (the Git view).
 stales: u64 = 0,
+/// `stales` when the compilation database was last read.
+commands_read_at: u64 = 0,
 
 /// The project of the folder `root`, which it copies: its settings and
 /// compilation database read; the tree is read as it is shown, and the
@@ -308,6 +310,20 @@ pub fn markStale(self: *Project) void {
     self.stales += 1;
     self.all_files = null;
     _ = self.files_arena.reset(.retain_capacity);
+}
+
+/// Reads the compilation database again where files were written since it
+/// was read: a build may have made it.
+pub fn refreshCommands(self: *Project, io: Io) Allocator.Error!void {
+    if (self.commands_read_at == self.stales) return;
+    self.commands_read_at = self.stales;
+    const db = CompileCommands.load(self.gpa, io, self.root) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // written at this moment, perhaps: the one before stands
+        error.NotADatabase => return,
+    };
+    if (self.compile_commands) |*old| old.deinit();
+    self.compile_commands = db;
 }
 
 /// The flags of the C file `file` from the compilation database, in

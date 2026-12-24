@@ -110,9 +110,12 @@ pub const Projects = struct {
         return if (self.current) |*p| p.stales else 0;
     }
 
-    /// Takes what the processes run for the project gave.
-    pub fn poll(self: *Projects) Allocator.Error!void {
-        if (self.current) |*p| _ = try p.poll();
+    /// Takes what the processes run for the project gave, and reads its
+    /// compilation database again where it may have changed.
+    pub fn poll(self: *Projects, io: ?Io) Allocator.Error!void {
+        const p = &(self.current orelse return);
+        _ = try p.poll();
+        if (io) |i| try p.refreshCommands(i);
     }
 
     /// Reads the project's settings again if `path` is its settings file,

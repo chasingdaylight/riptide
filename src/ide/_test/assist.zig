@@ -6,6 +6,7 @@ const core = @import("../../ui/core/__root__.zig");
 const fake_project = @import("fake_project.zig");
 const frame_test = @import("frame.zig");
 const semantic = @import("../assist/semantic.zig");
+const text = @import("rstd").text;
 const Document = @import("../documents.zig").Document;
 const ui = @import("../../ui/__root__.zig");
 
@@ -18,6 +19,11 @@ const waitFor = fake_project.waitFor;
 
 fn listOpen(f: *Fixture) bool {
     return f.frame.assist.completion.open;
+}
+
+fn onSecond(f: *Fixture) bool {
+    const c = f.frame.assist.call.shown orelse return false;
+    return c.active_start == 13;
 }
 
 fn helperShown(f: *Fixture) bool {
@@ -69,6 +75,18 @@ test "ide assist: completion as a word is typed, the call helper and hover" {
     // Escape closes it
     try f.key(.esc, 0);
     try testing.expect(f.frame.assist.call.shown == null);
+
+    // a comma typed before the answer came is asked about after it
+    const doc = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;
+    try doc.buf.replace(.{ .min = 5, .max = doc.buf.len() }, "");
+    try doc.buf.setSelections(&.{text.Selection.at(5)}, 0);
+    try f.step();
+    for ([_][]const u8{ "(", "," }) |t| {
+        try f.h.push(.{ .kind = .text, .string = t });
+        try f.step();
+    }
+    try waitFor(&f, onSecond);
+    try f.key(.esc, 0);
 
     // Ctrl+Space asks for the list, and types no space; Escape closes it
     try f.key(.space, m.ctrl);
