@@ -1,12 +1,30 @@
-//! Tests: a place in a file named by the Output view's text, gone to by
-//! Return with the cursor in it, a relative path from the project's folder.
+//! Tests: the Output view's text: a run's command line with the quotes it
+//! needs, and a place in a file it names, gone to by Return with the cursor
+//! in it, a relative path from the project's folder.
 
 const std = @import("std");
 const frame_test = @import("frame.zig");
 const output_view = @import("../output_view.zig");
+const Build = @import("../../project/__root__.zig").Build;
+const Output = @import("../output.zig").Output;
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
+
+test "ide output: a run's command line keeps the quotes of its arguments" {
+    const gpa = testing.allocator;
+    var build: Build = .init(gpa);
+    defer build.deinit();
+    build.argv = &.{ "zig", "build", "run-form", "--", "one", "two words" };
+    build.runs = 1;
+    var output: Output = try .init(gpa);
+    defer output.deinit();
+    try testing.expect(try output.sync(gpa, &build));
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const shown = try output.buf.slice(arena.allocator(), .{ .min = 0, .max = output.buf.len() });
+    try testing.expectEqualStrings("zig build run-form -- one \"two words\"\n", shown);
+}
 
 test "ide output: Return on a place in the output opens its file there" {
     var tmp = testing.tmpDir(.{});
