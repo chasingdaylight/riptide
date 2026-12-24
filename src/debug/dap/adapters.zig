@@ -4,25 +4,19 @@
 //! extra arguments put over them as they are written. From the adapters'
 //! own documentation, read 2026-12-23: lldb-dap, `package.json` of its VS
 //! Code extension (llvm-project, `lldb/tools/lldb-dap/extension`, 0.6.1);
-//! gdb, its manual's "Debug Adapter Protocol"; cpptools (`OpenDebugAD7` for
-//! `cppdbg`, `vsdbg` for `cppvsdbg`), `Extension/package.json` of
-//! vscode-cpptools (1.36.0) and `OpenDebugAD7` of MIEngine, which finds its
-//! engine by `initialize`'s `adapterID`.
+//! gdb, its manual's "Debug Adapter Protocol". Both take the process to
+//! attach to as `pid`.
 
 const std = @import("std");
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
 
-/// The names an adapter reads. `program`, `args` and `cwd` are the same in
-/// all of them.
+/// The names an adapter reads. `program`, `args`, `cwd` and `pid` are the
+/// same in all of them.
 pub const Names = struct {
-    /// `initialize`'s `adapterID`; empty for the program's name.
-    id: []const u8 = "",
     /// Stops the program where it starts.
     stop_at_entry: []const u8,
-    /// `attach`'s process ID.
-    process: []const u8,
 };
 
 const Known = struct { program: []const u8, names: Names };
@@ -32,13 +26,11 @@ const Known = struct { program: []const u8, names: Names };
 /// stops at the first instruction, its other is where the rest stop.
 const known = [_]Known{
     .{ .program = "lldb-dap", .names = default },
-    .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram", .process = "pid" } },
-    .{ .program = "OpenDebugAD7", .names = .{ .id = "cppdbg", .stop_at_entry = "stopAtEntry", .process = "processId" } },
-    .{ .program = "vsdbg", .names = .{ .id = "cppvsdbg", .stop_at_entry = "stopAtEntry", .process = "processId" } },
+    .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram" } },
 };
 
 /// An adapter not known is taken to read lldb-dap's names.
-pub const default: Names = .{ .stop_at_entry = "stopOnEntry", .process = "pid" };
+pub const default: Names = .{ .stop_at_entry = "stopOnEntry" };
 
 /// The names the adapter `program` (a path or a name) reads.
 pub fn namesOf(program: []const u8) Names {
@@ -74,9 +66,9 @@ pub const Attach = struct {
 
 /// `attach`'s arguments, in `arena`: whether the process then stops is
 /// left to the adapter.
-pub fn attachArguments(arena: Allocator, names: Names, x: Attach) Allocator.Error!Value {
+pub fn attachArguments(arena: Allocator, x: Attach) Allocator.Error!Value {
     var o: std.json.ObjectMap = .empty;
-    try o.put(arena, names.process, .{ .integer = x.process });
+    try o.put(arena, "pid", .{ .integer = x.process });
     if (std.Io.Dir.path.dirname(x.program) != null) try o.put(arena, "program", .{ .string = x.program });
     return .{ .object = o };
 }

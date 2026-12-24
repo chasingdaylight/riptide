@@ -7,21 +7,14 @@ const adapters = @import("../adapters.zig");
 const testing = std.testing;
 
 test "dap adapters: the names each reads" {
-    const cases = [_]struct { []const u8, []const u8, []const u8, []const u8 }{
-        .{ "C:/llvm/bin/lldb-dap.exe", "stopOnEntry", "pid", "" },
-        .{ "lldb-dap-21", "stopOnEntry", "pid", "" },
-        .{ "GDB.exe", "stopAtBeginningOfMainSubprogram", "pid", "" },
-        .{ "x86_64-w64-mingw32-gdb", "stopAtBeginningOfMainSubprogram", "pid", "" },
-        .{ "C:/ext/debugAdapters/bin/OpenDebugAD7.exe", "stopAtEntry", "processId", "cppdbg" },
-        .{ "vsdbg.exe", "stopAtEntry", "processId", "cppvsdbg" },
-        .{ "another", "stopOnEntry", "pid", "" },
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ "C:/llvm/bin/lldb-dap.exe", "stopOnEntry" },
+        .{ "lldb-dap-21", "stopOnEntry" },
+        .{ "GDB.exe", "stopAtBeginningOfMainSubprogram" },
+        .{ "x86_64-w64-mingw32-gdb", "stopAtBeginningOfMainSubprogram" },
+        .{ "another", "stopOnEntry" },
     };
-    for (cases) |c| {
-        const n = adapters.namesOf(c[0]);
-        try testing.expectEqualStrings(c[1], n.stop_at_entry);
-        try testing.expectEqualStrings(c[2], n.process);
-        try testing.expectEqualStrings(c[3], n.id);
-    }
+    for (cases) |c| try testing.expectEqualStrings(c[1], adapters.namesOf(c[0]).stop_at_entry);
 }
 
 test "dap adapters: launch's arguments, with a target's extra ones" {
@@ -33,14 +26,14 @@ test "dap adapters: launch's arguments, with a target's extra ones" {
         .args = &.{ "x", "y" },
         .cwd = "C:/w",
         .stop_on_entry = true,
-        .extra = "{ \"MIMode\": \"gdb\", \"cwd\": \"C:/other\", \"setupCommands\": [{ \"text\": \"-x\" }] }",
+        .extra = "{ \"runInTerminal\": false, \"cwd\": \"C:/other\", \"initCommands\": [\"settings list\"] }",
     };
-    const v = try adapters.launchArguments(a, adapters.namesOf("OpenDebugAD7"), l);
+    const v = try adapters.launchArguments(a, adapters.namesOf("lldb-dap"), l);
     try testing.expectEqualStrings(
-        \\{"program":"a.exe","args":["x","y"],"cwd":"C:/other","stopAtEntry":true,"MIMode":"gdb","setupCommands":[{"text":"-x"}]}
+        \\{"program":"a.exe","args":["x","y"],"cwd":"C:/other","stopOnEntry":true,"runInTerminal":false,"initCommands":["settings list"]}
     , try std.json.Stringify.valueAlloc(a, v, .{}));
 
-    for ([_][]const u8{ "[1]", "MIMode: gdb", "{" }) |bad| {
+    for ([_][]const u8{ "[1]", "runInTerminal: false", "{" }) |bad| {
         try testing.expectError(error.BadExtraArguments, adapters.launchArguments(a, adapters.default, .{ .program = "a", .cwd = "", .extra = bad }));
     }
     _ = try adapters.launchArguments(a, adapters.default, .{ .program = "a", .cwd = "", .extra = " " });
@@ -50,8 +43,8 @@ test "dap adapters: attach's arguments, the program given where its path is know
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const x = try adapters.attachArguments(a, adapters.namesOf("vsdbg"), .{ .process = 7, .program = "C:/w/a.exe" });
-    try testing.expectEqualStrings("{\"processId\":7,\"program\":\"C:/w/a.exe\"}", try a.print("{f}", .{std.json.fmt(x, .{})}));
-    const y = try adapters.attachArguments(a, adapters.namesOf("gdb"), .{ .process = 7, .program = "a.exe" });
+    const x = try adapters.attachArguments(a, .{ .process = 7, .program = "C:/w/a.exe" });
+    try testing.expectEqualStrings("{\"pid\":7,\"program\":\"C:/w/a.exe\"}", try a.print("{f}", .{std.json.fmt(x, .{})}));
+    const y = try adapters.attachArguments(a, .{ .process = 7, .program = "a.exe" });
     try testing.expectEqualStrings("{\"pid\":7}", try a.print("{f}", .{std.json.fmt(y, .{})}));
 }
