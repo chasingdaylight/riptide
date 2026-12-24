@@ -201,9 +201,9 @@ const ws_vscroll = 0x00200000;
 const ws_clipsiblings = 0x04000000;
 const ws_ex_clientedge = 0x00000200;
 
-/// The window styles of a control of `kind` with `flags`, `alignment` and
-/// `image`, besides WS_CHILD and WS_VISIBLE, as the standard files give them
-pub fn style(kind: Kind, flags: Flags, alignment: Alignment, image: []const u8) u32 {
+/// The window styles of a control of `kind` with `flags`, `alignment`, `text`
+/// and `image`, besides WS_CHILD and WS_VISIBLE, as the standard files give them
+pub fn style(kind: Kind, flags: Flags, alignment: Alignment, text: []const u8, image: []const u8) u32 {
     // every control clips its siblings, drawn in the order they are stacked
     var s = kind.info().style | ws_clipsiblings;
     if (flags.contains(.disabled)) s |= ws_disabled;
@@ -216,9 +216,11 @@ pub fn style(kind: Kind, flags: Flags, alignment: Alignment, image: []const u8) 
             // ES_MULTILINE, ES_AUTOVSCROLL and ES_WANTRETURN, scrolling down instead of across
             if (flags.contains(.multiline)) s = (s & ~@as(u32, 0x0080)) | ws_vscroll | 0x0004 | 0x0040 | 0x1000;
         },
-        // BS_DEFPUSHBUTTON
-        .button => if (flags.contains(.default_button)) {
-            s |= 0x0001;
+        .button => {
+            // BS_DEFPUSHBUTTON
+            if (flags.contains(.default_button)) s |= 0x0001;
+            // an image alone: BS_ICON for an icon, BS_BITMAP for a bitmap
+            if (text.len == 0 and image.len != 0) s |= if (isIcon(image)) 0x0040 else 0x0080;
         },
         // LBS_SORT, CBS_SORT
         .listbox => if (flags.contains(.sorted)) {
@@ -228,10 +230,14 @@ pub fn style(kind: Kind, flags: Flags, alignment: Alignment, image: []const u8) 
             s |= 0x0100;
         },
         // SS_ICON for an icon, SS_BITMAP for a bitmap
-        .picture => s |= if (std.ascii.endsWithIgnoreCase(image, ".ico")) 0x0003 else 0x000E,
+        .picture => s |= if (isIcon(image)) 0x0003 else 0x000E,
         else => {},
     }
     return s;
+}
+
+fn isIcon(image: []const u8) bool {
+    return std.ascii.endsWithIgnoreCase(image, ".ico");
 }
 
 // in the order of Kind's tags
