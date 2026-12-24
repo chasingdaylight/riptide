@@ -149,7 +149,7 @@ pub fn spaceOfTree(c: *eval.Ctx, root: *const core.IrNode) core.Error!core.Space
     defer scratch.deinit();
     const ops = try eval.ir.lower.fromIrtree(c, scratch.allocator(), root);
     const bytecode = try eval.ir.lower.bytecodeFromOplist(scratch.allocator(), &ops);
-    return eval.interpret.interpret(c, bytecode).space;
+    return (try eval.interpret.interpret(c, bytecode)).space;
 }
 
 pub const CfgRef = struct { schema: Schema, index: usize };

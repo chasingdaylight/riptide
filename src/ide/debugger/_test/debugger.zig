@@ -6,13 +6,13 @@
 //! (#351), then killed (#250).
 
 const std = @import("std");
-const build_options = @import("build_options");
 const rstd = @import("rstd");
 const availability = @import("../../availability.zig");
 const commands = @import("../commands.zig");
 const margins = @import("../margins.zig");
 const engine = @import("../../../debug/engine/__root__.zig");
 const engine_harness = @import("../../../debug/engine/_test/harness.zig");
+const Session = @import("Session.zig");
 const frame_test = @import("../../_test/frame.zig");
 const harness = @import("../../../ui/core/_test/harness.zig");
 const Availability = @import("../../../ui/commands/Availability.zig");
@@ -21,7 +21,6 @@ const eval = @import("../../../debug/eval/__root__.zig");
 const watch_views = @import("../watch/views.zig");
 const commit_value = @import("../commit_value.zig");
 const watch_rows = @import("../watch/text_rows.zig");
-const Engine = @import("../Engine.zig");
 const frames = @import("../frames.zig");
 const Mark = @import("../../../ui/__root__.zig").editor.debug_margins.Mark;
 const Settings = @import("../../../project/Settings.zig");
@@ -261,7 +260,7 @@ pub fn stepUntil(f: *Fixture, woke: *Io.Event, comptime cond: fn (*Fixture) bool
     return error.TestTimedOut;
 }
 
-fn stoppedWithPlace(f: *Fixture) bool {
+pub fn stoppedWithPlace(f: *Fixture) bool {
     const s = f.frame.debugger.stopped orelse return false;
     return s.place != null and !f.frame.debugger.place_new;
 }
@@ -272,7 +271,7 @@ fn stoppedRunTo(f: *Fixture) bool {
     return ls.cause == .user_breakpoint and ls.u64_code == 0 and stoppedWithPlace(f);
 }
 
-fn stackFound(f: *Fixture) bool {
+pub fn stackFound(f: *Fixture) bool {
     return f.frame.debugger.stack.done;
 }
 
@@ -315,13 +314,6 @@ fn commitAt(f: *Fixture, a: std.mem.Allocator, i: usize, expr: []const u8, text:
     try testing.expect(try commit_value.commit(c, a, dst, text));
 }
 
-/// A path for the settings: absolute, with forward slashes.
-fn settingsPath(a: std.mem.Allocator, cwd: []const u8, p: []const u8) ![]const u8 {
-    const full = try Io.Dir.path.resolveAlloc(a, &.{ cwd, p });
-    std.mem.replaceScalar(u8, full, '\\', '/');
-    return full;
-}
-
 test "ide debugger: Run debugs a C program to its breakpoint, its line marked, and Kill All ends it" {
     try expectDebugged(engine_harness.c_program);
 }
@@ -334,43 +326,15 @@ test "ide debugger: a C program with DWARF is debugged as one with a PDB" {
 /// `program`, built from debuggee.c, run to a breakpoint in its inlined
 /// function: the margins, the call stack, the locals, a run to a line.
 fn expectDebugged(program: engine_harness.Program) !void {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
+    var s: Session = undefined;
+    try s.init(program, "twice_body");
+    defer s.deinit();
+    const f = &s.f;
     const io = testing.io;
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const cwd = try std.process.currentPathAlloc(io, a);
-    const src = try settingsPath(a, cwd, program.src);
-    const line = try engine_harness.markedLine(program.src, "twice_body");
-    const settings = try a.print("target: {{ executable: \"{s}\", enabled: 1 }}\nbreakpoint: {{ source_location: \"{s}:{d}\" }}\n", .{ try settingsPath(a, cwd, program.exe), src, line });
-    try tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = settings });
-
-    const job: Job = try .create();
-    defer job.close();
-    var dog: Watchdog = .{ .job = job };
-    dog.thread = try std.Thread.spawn(.{}, Watchdog.watch, .{&dog});
-    defer dog.end();
-    var woke: Io.Event = .unset;
-
-    var f: Fixture = undefined;
-    try f.init();
-    defer f.deinit();
-    f.frame.io = io;
-    const root = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
-    f.frame.debugger.engine = try Engine.start(testing.allocator, io, .{
-        .converter = &.{build_options.converter_exe},
-        .rdis_dir = try a.print("{s}/rdis", .{root}),
-        .job = job.handle,
-        .launch_job = job.handle,
-        .wake = wakeTest,
-        .wake_ctx = &woke,
-    });
-    try f.frame.queue.push("open_project", .{ .string = root });
-    try f.step();
-    try f.frame.queue.push("run", .{});
-    try stepUntil(&f, &woke, stoppedWithPlace);
-    try testing.expect(enabled(&f, "kill_all") and !enabled(&f, "halt"));
+    const a = s.arena.allocator();
+    const line = s.line;
+    const view = &s.view;
+    try testing.expect(enabled(f, "kill_all") and !enabled(f, "halt"));
     const stop = f.frame.debugger.last_stop orelse return error.TestUnexpectedResult;
     try testing.expectEqual(engine.EventCause.user_breakpoint, stop.cause);
     const expect_status = try a.print("Stopped at a breakpoint at debuggee.c:{d}", .{line});
@@ -387,7 +351,7 @@ fn expectDebugged(program: engine_harness.Program) !void {
     try testing.expectEqual(@as(?u64, line - 1), thread_line);
 
     // the call stack: the inlined function first, then its callers by line
-    try stepUntil(&f, &woke, stackFound);
+    try s.stepUntil(stackFound);
     const rows = f.frame.debugger.stack.rows;
     const names = [_][]const u8{ "deb_twice", "deb_inner", "deb_middle", "deb_outer", "main" };
     const marks = [_][]const u8{ "twice_body", "inner_body", "middle_call", "outer_call", "main_call" };
@@ -401,19 +365,17 @@ fn expectDebugged(program: engine_harness.Program) !void {
 
     // the locals of the inlined function with those of the one it is in, as
     // the reference lists them, then of that one
-    var view: eval.viz.View = .init(testing.allocator);
-    defer view.deinit();
-    const twice = try rowsOf(&f, &woke, a, &view, 0, "query:locals", "v", "3");
+    const twice = try rowsOf(f, &s.woke, a, view, 0, "query:locals", "v", "3");
     try testing.expect(watch_rows.find(twice, "r") != null);
-    const inner = try rowsOf(&f, &woke, a, &view, 1, "query:locals", "v", "3");
+    const inner = try rowsOf(f, &s.woke, a, view, 1, "query:locals", "v", "3");
     try testing.expectEqualStrings("3", (watch_rows.find(inner, "v") orelse return error.TestUnexpectedResult).value);
     const r = watch_rows.find(inner, "r") orelse return error.TestUnexpectedResult;
     try testing.expect(!r.is_error);
     // values edited: a local in memory and a register, read back (#351)
-    try commitAt(&f, a, 1, "v", "40");
-    _ = try rowsOf(&f, &woke, a, &view, 1, "query:locals", "v", "40");
-    try commitAt(&f, a, 0, "rax", "0x1234");
-    try stepUntil(&f, &woke, stackFound);
+    try commitAt(f, a, 1, "v", "40");
+    _ = try rowsOf(f, &s.woke, a, view, 1, "query:locals", "v", "40");
+    try commitAt(f, a, 0, "rax", "0x1234");
+    try s.stepUntil(stackFound);
     try testing.expectEqual(@as(u64, 0x1234), f.frame.debugger.stack.rows[0].regs.rax);
     // the frame's CFA in its scope
     {
@@ -426,7 +388,7 @@ fn expectDebugged(program: engine_harness.Program) !void {
     }
     // a thread-local in Watch, read at the thread's storage
     try (try f.frame.projects.get(io)).setWatch(io, 0, "deb_tls");
-    _ = try rowsOf(&f, &woke, a, &view, 0, "query:watches", "deb_tls", "5");
+    _ = try rowsOf(f, &s.woke, a, view, 0, "query:watches", "deb_tls", "5");
     f.frame.debugger.stack.selected = 0;
     // the call stack's table: each frame's function, from its address
     {
@@ -434,7 +396,7 @@ fn expectDebugged(program: engine_harness.Program) !void {
         defer ev.release();
         ev.invalidate();
         const c = try ev.scope(0, watch_views.inputOf(&f.frame));
-        const table_rows = try watch_rows.of(c, a, &view, &ev.rules, "query:call_stack");
+        const table_rows = try watch_rows.of(c, a, view, &ev.rules, "query:call_stack");
         try testing.expectEqual(rows.len, table_rows.len);
         for (names, table_rows[0..names.len]) |n, tr| try testing.expect(std.mem.find(u8, tr.value, n) != null);
         try testing.expect(std.mem.find(u8, table_rows[0].value, "[inlined]") != null);
@@ -461,18 +423,18 @@ fn expectDebugged(program: engine_harness.Program) !void {
     // run to main's return: a breakpoint for that run alone, marked while
     // it runs, a stop there, and the breakpoint gone
     const ret = try engine_harness.markedLine(program.src, "main_return");
-    try f.frame.queue.push("run_to_line", .{ .string = try a.print("{s}:{d}", .{ src, ret }) });
+    try f.frame.queue.push("run_to_line", .{ .string = try a.print("{s}:{d}", .{ s.src, ret }) });
     try f.step();
     var run_to = false;
     for (try margins.marks(&f.frame, a, t.expr)) |m| if (m.kind == .run_to and m.line == ret - 1) {
         run_to = true;
     };
     try testing.expect(run_to);
-    try stepUntil(&f, &woke, stoppedRunTo);
-    try testing.expectEqual(@as(?u32, ret), if (f.frame.debugger.stopped) |s| if (s.place) |pl| pl.line else null else null);
+    try s.stepUntil(stoppedRunTo);
+    try testing.expectEqual(@as(?u32, ret), if (f.frame.debugger.stopped) |st| if (st.place) |pl| pl.line else null else null);
     try testing.expectEqual(@as(u32, 0), f.frame.debugger.run_to_line);
     // the thread marked there alone, from registers read after the run
-    try stepUntil(&f, &woke, stackFound);
+    try s.stepUntil(stackFound);
     var thread_lines: usize = 0;
     for (try margins.marks(&f.frame, a, t.expr)) |m| if (m.kind == .thread and m.selected) {
         try testing.expectEqual(ret - 1, m.line);
@@ -484,6 +446,6 @@ fn expectDebugged(program: engine_harness.Program) !void {
     try testing.expectEqual(@as(u64, 1), p.settings.debugging.breakpoints.items[0].hit_count);
 
     try f.frame.queue.push("kill_all", .{});
-    try stepUntil(&f, &woke, ended);
+    try s.stepUntil(ended);
     try testing.expectEqualStrings("The program exited with code 1", f.frame.status);
 }

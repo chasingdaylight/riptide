@@ -118,7 +118,7 @@ pub fn interpretationFromBundle(c: *Ctx, b: *Bundle) Error!core.Interpretation {
     if (b != &Ctx.bundle_nil and b.flags & BundleFlag.interpret == 0) {
         b.flags |= BundleFlag.interpret;
         const bytecode = try bytecodeFromBundle(c, b);
-        const interp = interpret_.interpret(c, bytecode);
+        const interp = try interpret_.interpret(c, bytecode);
         if (interp.code != .good) try b.msgs.push(c.arena(), .interpretation_error, .{}, interp.code.displayString());
         b.interpretation = interp;
         b.space_gen = c.spaceGen(interp.space);

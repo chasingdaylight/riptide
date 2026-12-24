@@ -83,6 +83,11 @@ pub fn stop(f: *Fixture, p: *Process, ip: u64) !void {
 
 /// `stop`, with `options` for the scope.
 pub fn stopWith(f: *Fixture, p: *Process, ip: u64, options: eval.scope.Options) !void {
+    return stopWithFrames(f, p, ip, options, &.{});
+}
+
+/// `stopWith`, with the thread's stack.
+pub fn stopWithFrames(f: *Fixture, p: *Process, ip: u64, options: eval.scope.Options, frames: []const eval.entry_values.Frame) !void {
     const mods = [_]eval.scope.Module{.{
         .vaddr_range = f.modules[0].vaddr_range,
         .name = "C:\\out\\prog.exe",
@@ -97,6 +102,7 @@ pub fn stopWith(f: *Fixture, p: *Process, ip: u64, options: eval.scope.Options) 
         .process_space = Process.memory,
         .modules = &mods,
         .spaces = p.hooks(),
+        .frames = try f.a().dupe(eval.entry_values.Frame, frames),
     }, options);
 }
 

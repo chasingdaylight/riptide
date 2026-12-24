@@ -129,6 +129,8 @@ parent_keys: std.ArrayList(core.Key) = .empty,
 // [locals / members] maps by debug information and address
 locals_maps: std.AutoHashMapUnmanaged(MapsKey, *const maps.NumMap) = .empty,
 member_maps: std.AutoHashMapUnmanaged(MapsKey, *const maps.NumMap) = .empty,
+/// [entry values] functions decoded, by their address (`entry_values.zig`)
+functions: std.AutoHashMapUnmanaged(u64, *const rstd.unwind.entry.Function) = .empty,
 
 /// `E_IRCtx`: the names an expression's identifiers resolve to.
 pub const IrCtx = struct {
@@ -224,6 +226,7 @@ pub fn selectBase(c: *Ctx, base: Base) void {
     c.parent_keys = .empty;
     c.locals_maps = .empty;
     c.member_maps = .empty;
+    c.functions = .empty;
 }
 
 /// `e_select_ir_ctx`: an empty macro map where there is none.
