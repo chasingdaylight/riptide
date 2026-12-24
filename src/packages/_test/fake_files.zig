@@ -36,6 +36,10 @@ pub const Files = struct {
 pub const font = @embedFile("manifests/font.riptide_package");
 pub const font_url = "https://example.com/fonts/NotoSansJP-Regular.otf";
 
+/// A terminal profile package's manifest, `powershell`.
+pub const shell = @embedFile("manifests/shell.riptide_package");
+pub const shell_url = "https://example.com/shell/PowerShell.zip";
+
 /// `zls`'s manifest, whose download is `data`.
 pub fn fakeManifest(a: Allocator, data: []const u8) ![]const u8 {
     return withDownload(a, zls, data);

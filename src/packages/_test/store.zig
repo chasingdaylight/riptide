@@ -1,4 +1,5 @@
 const std = @import("std");
+const sysinfo = @import("builtin");
 const rstd = @import("rstd");
 const Manifest = @import("../Manifest.zig");
 const Store = @import("../Store.zig");
@@ -87,7 +88,19 @@ test "install, list, update and remove" {
     try testing.expectEqualStrings("fake/2.0.0", installed[0].path);
     try testing.expectError(error.FileNotFound, root.statFile(io, "fake/1.0.0", .{}));
 
-    try Store.remove(io, root, "fake");
+    // a file of it held open, as a running program's is: nothing of it goes
+    if (sysinfo.target.os.tag == .windows) {
+        const held = try root.openFile(io, "fake/2.0.0/bin/fake.exe", .{});
+        defer held.close(io);
+        try testing.expectError(error.InUse, Store.remove(a, io, root, "fake"));
+        try testing.expectError(error.InUse, Store.install(a, io, root, &m1, text1, "x86_64-windows", tmp.dir, "fake-1.zip"));
+        installed = try Store.list(a, io, root);
+        try testing.expectEqual(1, installed.len);
+        try testing.expectEqualStrings("fake/2.0.0", installed[0].path);
+        _ = try root.statFile(io, "fake/2.0.0/bin/fake.exe", .{});
+    }
+
+    try Store.remove(a, io, root, "fake");
     try testing.expectEqual(0, (try Store.list(a, io, root)).len);
 }
 
