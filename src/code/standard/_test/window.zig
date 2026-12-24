@@ -725,6 +725,18 @@ test "a progress bar and a slider take their rows' ranges and values" {
     _ = try made.done();
 }
 
+test "a text box's own text, as it is made, is no change" {
+    var made: Made = undefined;
+    try made.make(&.{ .title = "told", .width = 200, .height = 100, .controls = &.{
+        .{ .kind = .textbox, .text = "text", .x = 10, .y = 10, .width = 160, .height = 23, .change = changed },
+        .{ .kind = .button, .text = "after", .x = 10, .y = 40, .width = 80, .height = 26 },
+    } });
+    try testing.expectEqual(0, made.log.change);
+    _ = win32.SetWindowTextW(made.controls[0], win32.L("other"));
+    try testing.expectEqual(1, made.log.change);
+    _ = try made.done();
+}
+
 test "closing the form lets go of its window and font" {
     var made: Made = undefined;
     try made.make(&desc);
