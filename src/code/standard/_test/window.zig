@@ -656,6 +656,34 @@ test "a tab control shows the controls of the page chosen, and is under them" {
     _ = try made.done();
 }
 
+const GroupedControl = enum { free, tabs, paged, around_paged, around_free, last };
+
+// group boxes whose rows come after the controls they are drawn around
+const grouped_desc: riptide_form.Form = .{
+    .title = "grouped",
+    .width = 400,
+    .height = 200,
+    .controls = &.{
+        .{ .kind = .radio, .text = "free", .x = 20, .y = 30, .width = 80, .height = 20 },
+        .{ .kind = .tabs, .x = 140, .y = 8, .width = 240, .height = 180, .pages = &.{"One"} },
+        .{ .kind = .button, .text = "paged", .x = 170, .y = 60, .width = 80, .height = 26, .tab = @backingInt(GroupedControl.tabs), .page = 1 },
+        .{ .kind = .groupbox, .text = "around paged", .x = 160, .y = 40, .width = 200, .height = 120, .tab = @backingInt(GroupedControl.tabs), .page = 1 },
+        .{ .kind = .groupbox, .text = "around free", .x = 8, .y = 8, .width = 120, .height = 60 },
+        .{ .kind = .groupbox, .text = "last", .x = 8, .y = 80, .width = 120, .height = 60 },
+    },
+};
+
+test "the group boxes are under every other control, those on a page over its tab control" {
+    var made: Made = undefined;
+    try made.make(&grouped_desc);
+    var w = win32.GetWindow(made.form.hwnd, win32.GW_CHILD);
+    for ([_]GroupedControl{ .paged, .free, .around_paged, .tabs, .last, .around_free }) |which| {
+        try testing.expectEqual(made.form.control(which), w);
+        w = win32.GetWindow(w, win32.GW_HWNDNEXT);
+    }
+    _ = try made.done();
+}
+
 const NestedControl = enum { inner, deep, outer, top };
 
 // a tab control on the second page of another, before it in the table

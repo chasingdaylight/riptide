@@ -699,6 +699,28 @@ static void tabs(void) {
     done(&made);
 }
 
+// group boxes whose rows come after the controls they are drawn around
+static const RiptideControl grouped_rows[] = {
+    {.kind = RIPTIDE_RADIO, .text = L"free", .x = 20, .y = 30, .width = 80, .height = 20},
+    {.kind = RIPTIDE_TABS, .x = 140, .y = 8, .width = 240, .height = 180, .pages = (const WCHAR *[]){L"One"}, .page_count = 1},
+    {.kind = RIPTIDE_BUTTON, .text = L"paged", .x = 170, .y = 60, .width = 80, .height = 26, .tab = 1, .page = 1},
+    {.kind = RIPTIDE_GROUPBOX, .text = L"around paged", .x = 160, .y = 40, .width = 200, .height = 120, .tab = 1, .page = 1},
+    {.kind = RIPTIDE_GROUPBOX, .text = L"around free", .x = 8, .y = 8, .width = 120, .height = 60},
+    {.kind = RIPTIDE_GROUPBOX, .text = L"last", .x = 8, .y = 80, .width = 120, .height = 60},
+};
+static const RiptideFormDesc grouped_desc = {
+    .title = L"grouped", .width = 400, .height = 200, .controls = grouped_rows, .count = 6,
+};
+
+static void grouped(void) {
+    static const int order[] = {2, 0, 3, 1, 5, 4};
+    Made made;
+    if (!make(&made, &grouped_desc)) return;
+    HWND w = GetWindow(made.form.hwnd, GW_CHILD);
+    for (int i = 0; i < 6; i++, w = GetWindow(w, GW_HWNDNEXT)) CHECK(w == made.controls[order[i]]);
+    done(&made);
+}
+
 // a tab control on the second page of another, before it in the table
 static const RiptideControl nested_rows[] = {
     {.kind = RIPTIDE_TABS, .x = 16, .y = 40, .width = 260, .height = 140, .pages = (const WCHAR *[]){L"A", L"B"}, .page_count = 2, .tab = 2, .page = 2},
@@ -811,6 +833,7 @@ int main(void) {
     keys();
     asked_to_close();
     tabs();
+    grouped();
     nested();
     ranges();
     told();

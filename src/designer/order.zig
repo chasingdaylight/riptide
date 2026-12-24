@@ -1,5 +1,6 @@
 //! The orders of a form's controls: the drawing order, which is the order
-//! of its rows (each drawn over those before it), given as the old indices
+//! of its rows (each drawn over those before it, the group boxes under all
+//! the others: `Form.pages.over`), given as the old indices
 //! in their new places; and the tab order, which is the rows' order unless
 //! the form has one of its own, given as the controls' IDs.
 
@@ -94,22 +95,21 @@ pub fn numberBox(control: *const Form.Control, number: usize) geometry.Rect {
 
 /// The control that a click at a point of the form renumbers in tab-order
 /// mode: the one whose number (`places`, see `tabPlaces`) is there, or else
-/// the topmost one there, each searched from the last, which is drawn over
-/// the others
+/// the topmost one there
 pub fn numberAt(controls: []const Form.Control, places: []const usize, x: i32, y: i32) ?usize {
     var i = controls.len;
     while (i > 0) {
         i -= 1;
         if (numberBox(&controls[i], places[i]).contains(x, y)) return i;
     }
-    i = controls.len;
-    while (i > 0) {
-        i -= 1;
-        const c = &controls[i];
+    var topmost: ?usize = null;
+    for (controls, 0..) |*c, k| {
         const r: geometry.Rect = .{ .x = c.x, .y = c.y, .width = c.width, .height = c.height };
-        if (r.contains(x, y)) return i;
+        if (!r.contains(x, y)) continue;
+        if (topmost) |t| if (!Form.pages.over(controls, k, t)) continue;
+        topmost = k;
     }
-    return null;
+    return topmost;
 }
 
 /// How many places are numbered once the control at `index` took the next

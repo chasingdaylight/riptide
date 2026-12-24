@@ -683,8 +683,7 @@ fn controls(form: *Instance) bool {
             _ = win32.SendMessageW(hwnd.*, win32.TBM_SETPOS, 1, row.value);
         }
     }
-    // the last row on top: each over those before it (null is HWND_TOP)
-    for (form.controls[0..form.desc.controls.len]) |w| _ = win32.SetWindowPos(w, null, 0, 0, 0, 0, .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 });
+    stack(form);
     for (form.desc.controls, 0..) |*row, tab| {
         if (row.kind != .tabs) continue;
         // a tab control goes under every control on its pages, at any depth
@@ -713,6 +712,38 @@ fn within(desc: *const Form, i: usize, tab: usize) bool {
         if (at == tab) return true;
     }
     return false;
+}
+
+/// How many tab controls' pages the control at `i` is on, one within another
+fn depthOf(desc: *const Form, i: usize) usize {
+    var at = i;
+    // a loop of pages ends the walk
+    for (0..desc.controls.len) |depth| {
+        const row = &desc.controls[at];
+        if (row.page == 0 or row.tab >= desc.controls.len) return depth;
+        at = row.tab;
+    }
+    return desc.controls.len;
+}
+
+/// Stacks the controls: the group boxes under all the others, whatever their
+/// rows, those on pages over those on none; the last row on top of each
+fn stack(form: *const Instance) void {
+    // null is HWND_TOP
+    const flags: win32.SET_WINDOW_POS_FLAGS = .{ .NOMOVE = 1, .NOSIZE = 1, .NOACTIVATE = 1 };
+    var depth: usize = 0;
+    var deepest: usize = 0;
+    while (depth <= deepest) : (depth += 1) {
+        for (form.desc.controls, 0..) |*row, i| {
+            if (row.kind != .groupbox) continue;
+            const d = depthOf(form.desc, i);
+            deepest = @max(deepest, d);
+            if (d == depth) _ = win32.SetWindowPos(form.controls[i], null, 0, 0, 0, 0, flags);
+        }
+    }
+    for (form.desc.controls, 0..) |*row, i| {
+        if (row.kind != .groupbox) _ = win32.SetWindowPos(form.controls[i], null, 0, 0, 0, 0, flags);
+    }
 }
 
 /// Shows the controls on the selected pages of the tab control at `place` in
