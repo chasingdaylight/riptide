@@ -14,6 +14,7 @@ const maps = @import("maps.zig");
 const scope_maps = @import("scope_maps.zig");
 const interpret = @import("interpret.zig");
 const lenses_ = @import("lenses.zig");
+const entry_values = @import("entry_values.zig");
 
 const Allocator = std.mem.Allocator;
 const Ctx = @import("Ctx.zig");
@@ -46,6 +47,8 @@ pub const Thread = struct {
     /// (`rd_frame`), the engine's does not.
     tls_base: u64 = 0,
     cfa: u64 = 0,
+    /// Its stack from its frame on, for what its function was given.
+    frames: []const entry_values.Frame = &.{},
 };
 
 /// What the scope adds to the IR context, as the interface's scope does:
@@ -162,6 +165,7 @@ pub fn begin(c: *Ctx, a: Allocator, thread: Thread, options: Options) core.Error
         .module_base = thread_module.vaddr_range.min,
         .tls_base = thread.tls_base,
         .cfa = thread.cfa,
+        .frames = thread.frames,
     };
     try interpret.selectInterpret(c, scope.interp, primary_dbg_info.rdi, ip_voff);
     return scope;

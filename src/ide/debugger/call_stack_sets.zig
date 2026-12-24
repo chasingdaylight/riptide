@@ -79,7 +79,7 @@ fn frameOf(c: *eval.Ctx, tree: *const IrTreeAndType) Error!?Found {
     defer scratch.deinit();
     const ops = try eval.ir.lower.fromIrtree(c, scratch.allocator(), tree.root);
     const bytecode = try eval.ir.lower.bytecodeFromOplist(scratch.allocator(), &ops);
-    const got = eval.interpret.interpret(c, bytecode);
+    const got = try eval.interpret.interpret(c, bytecode);
     const all = try framesOf(c, got.space);
     if (got.value.int >= all.len) return null;
     return .{ .frame = all[@intCast(got.value.int)], .thread = threadOf(c, got.space) };

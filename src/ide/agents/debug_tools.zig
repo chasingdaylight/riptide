@@ -296,6 +296,7 @@ pub fn inputAt(fr: *Frame, frame: ?u64) ?Evaluator.Input {
     if (fr.debugger.stopped == null or i >= rows.len) return null;
     in.regs = rows[@intCast(i)].regs;
     in.cfa = rows[@intCast(i)].cfa;
+    in.callers = rows[@intCast(i)..];
     return in;
 }
 

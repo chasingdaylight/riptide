@@ -8,6 +8,7 @@
 const inst = @import("inst.zig");
 
 pub const ctrl_flow = @import("ctrl_flow.zig");
+pub const effects = @import("effects.zig");
 pub const text = @import("text.zig");
 pub const regs = @import("regs.zig");
 pub const Cache = @import("Cache.zig");
@@ -21,9 +22,11 @@ pub const maxInstructionSize = inst.maxInstructionSize;
 test {
     _ = inst;
     _ = ctrl_flow;
+    _ = effects;
     _ = text;
     _ = regs;
     _ = Cache;
+    _ = @import("_test/effects.zig");
     _ = @import("_test/inst.zig");
     _ = @import("_test/program.zig");
 }

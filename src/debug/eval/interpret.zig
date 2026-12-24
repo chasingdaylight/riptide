@@ -9,6 +9,7 @@ const core = @import("core.zig");
 const build = @import("ir/builder.zig");
 const location = @import("ir/location.zig");
 const lower = @import("ir/lower.zig");
+const entry_values = @import("entry_values.zig");
 
 const Composite = @import("Composite.zig");
 const Ctx = @import("Ctx.zig");
@@ -27,6 +28,13 @@ pub const InterpretCtx = struct {
     frame_base: ?u64 = null,
     tls_base: ?u64 = null,
     cfa: u64 = 0,
+    /// The selected frame and those it was called from, for what its
+    /// function was given (`entry_values.zig`).
+    frames: []const entry_values.Frame = &.{},
+    /// How many callers up from the evaluation's own frame these are.
+    entry_depth: u8 = 0,
+    /// The registers are those the function began with.
+    at_entry: bool = false,
 };
 
 const stack_cap = 128;
@@ -110,13 +118,13 @@ pub fn selectInterpret(c: *Ctx, ctx: InterpretCtx, primary_rdi: *const rstd.rdi.
     const loc = primary_rdi.locationFromLocationVoff(proc.location, ip_voff);
     const oplist = try location.oplistFromLocation(scratch.allocator(), primary_rdi, loc);
     const bytecode = try lower.bytecodeFromOplist(scratch.allocator(), &oplist);
-    const frame_base = interpret(c, bytecode);
+    const frame_base = try interpret(c, bytecode);
     c.interp.frame_base = if (frame_base.code == .good) frame_base.value.int else null;
 }
 
 /// `e_interpret`: runs `bytecode`; the value is the bottom of the stack,
 /// and the space is the one last selected.
-pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
+pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpretation {
     var result: Interpretation = .{};
     var stack: [stack_cap]Value = undefined;
     var stack_count: usize = 0;
@@ -192,14 +200,13 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
                 const rdi_code: u8 = @truncate(imm.int);
                 const byte_size: u8 = @truncate(imm.int >> 8);
                 const byte_off: u8 = @truncate(imm.int >> 16);
-                const arch = c.interp.reg_arch;
-                const info = rstd.arch.infoFromArch(arch);
-                const code = rstd.arch.regCodeFromRdi(arch, rdi_code);
                 var good = false;
-                if (code < info.regCodeCount() and byte_size <= 64) {
-                    const off = @as(u64, info.ranges[code].min) + byte_off;
-                    good = c.spaceRead(c.interp.reg_space, nval.bytes[0..byte_size], null, .{ .min = off, .max = off + byte_size });
-                }
+                if (c.interp.at_entry) {
+                    if (@as(u32, byte_off) + byte_size <= 8) if (try entry_values.register(c, rdi_code)) |v| {
+                        @memcpy(nval.bytes[0..byte_size], std.mem.asBytes(&std.mem.nativeToLittle(u64, v))[byte_off..][0..byte_size]);
+                        good = true;
+                    };
+                } else if (byte_size <= 64) good = readRegister(c, c.interp.reg_space, rdi_code, byte_off, nval.bytes[0..byte_size]);
                 if (!good) {
                     result.code = .bad_reg_read;
                     break :run;
@@ -389,12 +396,24 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
                 },
             },
             .call_site_value => {
-                // the caller's entry-time registers are not known: skip the
-                // embedded bytecode and fail, as the reference does
+                // what the embedded bytecode computes with the registers the
+                // function began with, where the reference fails
                 const sub_size: usize = u32v(imm);
-                if (ptr + sub_size <= opl) ptr += sub_size;
-                result.code = .bad_op;
-                break :run;
+                if (sub_size > opl - ptr or c.interp.at_entry) {
+                    result.code = .malformed_bytecode;
+                    break :run;
+                }
+                c.interp.at_entry = true;
+                defer c.interp.at_entry = false;
+                const sub = try interpret(c, bytecode[ptr..][0..sub_size]);
+                ptr += sub_size;
+                if (sub.code != .good) {
+                    result.code = sub.code;
+                    break :run;
+                }
+                nval = sub.value;
+                // which the format's table does not count
+                pushes = 1;
             },
             .partial_value, .partial_value_bit => {
                 const bits = if (op == .partial_value) imm.int * 8 else imm.int >> 32;
@@ -428,6 +447,17 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
     if (stack_count >= 1) result.value = stack[0];
     result.space = selected_space;
     return result;
+}
+
+/// The bytes from `off` on of the register of RDI code `rdi_code` in
+/// `space`; false where they cannot be read.
+pub fn readRegister(c: *Ctx, space: core.Space, rdi_code: u8, off: u8, out: []u8) bool {
+    const arch = c.interp.reg_arch;
+    const info = rstd.arch.infoFromArch(arch);
+    const code = rstd.arch.regCodeFromRdi(arch, rdi_code);
+    if (code >= info.regCodeCount()) return false;
+    const min = @as(u64, info.ranges[code].min) + off;
+    return c.spaceRead(space, out, null, .{ .min = min, .max = min + out.len });
 }
 
 fn convert(nval: *Value, v: Value, in: core.EvalTypeGroup, out: core.EvalTypeGroup) void {
