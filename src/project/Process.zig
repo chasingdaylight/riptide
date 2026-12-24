@@ -37,9 +37,12 @@ pub const Wake = struct {
 /// What ends a process with the processes it started (a job object on
 /// Windows), given by the window, since it is the platform's. The process
 /// starts suspended; `adopt` takes it in and lets it go on, and `kill`
-/// ends it and those it started.
+/// ends it and those it started. `spawn`, where there is one, starts a
+/// process whose standard output and error are one pipe, its `stdout`, so
+/// that they come in the order they are written; `std` cannot.
 pub const Group = struct {
     ctx: ?*anyopaque = null,
+    spawn: ?*const fn (ctx: ?*anyopaque, gpa: Allocator, io: Io, options: std.process.SpawnOptions) std.process.SpawnError!Child = null,
     adopt: *const fn (ctx: ?*anyopaque, child: *Child) ?*anyopaque,
     kill: *const fn (ctx: ?*anyopaque, group: *anyopaque) void,
     release: *const fn (ctx: ?*anyopaque, group: *anyopaque) void,
@@ -83,7 +86,8 @@ pub const Options = struct {
     /// Whether it reads standard input, which `write` gives.
     input: bool = false,
     /// Whether standard error is kept apart, for `takeErrors`, rather than
-    /// with standard output.
+    /// with standard output; together, they are in order where `group` can
+    /// give the process one pipe.
     split_errors: bool = false,
 };
 
@@ -194,7 +198,7 @@ fn runChild(self: *Process) End {
     var map: std.process.Environ.Map = .init(self.gpa);
     defer map.deinit();
     if (self.env) |env| for (env) |v| map.put(v.name, v.value) catch return .{ .failed = error.OutOfMemory };
-    var child = std.process.spawn(io, .{
+    const options: std.process.SpawnOptions = .{
         .argv = self.argv,
         .cwd = if (self.cwd.len == 0) .inherit else .{ .path = self.cwd },
         .environ_map = if (self.env != null) &map else null,
@@ -203,18 +207,25 @@ fn runChild(self: *Process) End {
         .stderr = .pipe,
         .create_no_window = true,
         .start_suspended = self.group != null,
-    }) catch |err| return .{ .failed = err };
+    };
+    var child = self.spawn(options) catch |err| return .{ .failed = err };
     const group = if (self.group) |g| g.adopt(g.ctx, &child) else null;
     defer if (group) |h| if (self.group) |g| g.release(g.ctx, h);
     // the input's own thread; without one, input is never written
     const writer: ?std.Thread = if (child.stdin) |f| std.Thread.spawn(.{}, writeInput, .{ self, f }) catch null else null;
     // the writer closes standard input, so that ending the child leaves it be
     if (writer != null) child.stdin = null;
-    // zwanzig-disable-next-line optional-unwrap -- spawn made both pipes, as asked
-    const files = [_]Io.File{ child.stdout.?, child.stderr.? };
-    var streams: Io.File.MultiReader.Buffer(2) = undefined;
+    // one of them where they are together
+    var files: [2]Io.File = undefined;
+    var count: usize = 0;
+    for ([_]?Io.File{ child.stdout, child.stderr }) |file| if (file) |f| {
+        files[count] = f;
+        count += 1;
+    };
+    var both: Io.File.MultiReader.Buffer(2) = undefined;
+    var one: Io.File.MultiReader.Buffer(1) = undefined;
     var reader: Io.File.MultiReader = undefined;
-    reader.init(self.gpa, io, streams.toStreams(), &files);
+    reader.init(self.gpa, io, if (count == 2) both.toStreams() else one.toStreams(), files[0..count]);
     var stopped = false;
     while (true) {
         if (self.stop_asked.load(.acquire)) {
@@ -225,7 +236,7 @@ fn runChild(self: *Process) End {
             error.Timeout => continue,
             else => break,
         };
-        self.keep(&reader) catch break;
+        self.keep(&reader, count) catch break;
     }
     // ended first: letting go of reads still waiting waits for one of them
     // to finish (std 0.17.1 on Windows), which a live process may never do
@@ -233,7 +244,7 @@ fn runChild(self: *Process) End {
         if (group) |h| if (self.group) |g| g.kill(g.ctx, h);
         child.kill(io);
     }
-    self.keep(&reader) catch {};
+    self.keep(&reader, count) catch {};
     reader.deinit();
     if (stopped) {
         self.endInput(writer);
@@ -245,6 +256,13 @@ fn runChild(self: *Process) End {
         .exited => |code| .{ .exited = code },
         else => .killed,
     };
+}
+
+/// Starts the process, its output and error output one pipe where they are
+/// shown together and the group can.
+fn spawn(self: *Process, options: std.process.SpawnOptions) std.process.SpawnError!Child {
+    if (!self.split_errors) if (self.group) |g| if (g.spawn) |f| return f(g.ctx, self.gpa, self.io, options);
+    return std.process.spawn(self.io, options);
 }
 
 /// Lets the input's thread end, once the process has, and waits for it.
@@ -279,12 +297,12 @@ fn writeInput(self: *Process, file: Io.File) void {
     }
 }
 
-/// Moves what the reader holds to `output`, and `errors` when standard
-/// error is apart, and wakes the interface.
-fn keep(self: *Process, reader: *Io.File.MultiReader) Allocator.Error!void {
+/// Moves what the reader holds of its `count` files to `output`, and
+/// `errors` when standard error is apart, and wakes the interface.
+fn keep(self: *Process, reader: *Io.File.MultiReader, count: usize) Allocator.Error!void {
     var any = false;
     self.mutex.lockUncancelable(self.io);
-    for (0..2) |i| {
+    for (0..count) |i| {
         const r = reader.reader(i);
         const bytes = r.buffered();
         if (bytes.len == 0) continue;

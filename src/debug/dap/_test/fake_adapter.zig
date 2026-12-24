@@ -7,7 +7,7 @@
 //! file, then to the one at an address, which is on line 18. It has two threads; a frame
 //! of `main` and one of `start`; scopes of locals (`x` = 3, and `p`, a
 //! struct of two), registers (`rip`) and globals, said to be expensive; it
-//! evaluates `x` and `x + 1`, and sets `x` to a number. A step goes a
+//! evaluates `x`, `x + 1`, `&p` (0x140001020), `p` and `&(x)` (0x140001018), and sets `x` to a number. A step goes a
 //! line on, and a jump to a line up to 20. Its memory is one page, at
 //! 0x140001000, whose code is a few instructions at 0x140001010. A program named
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
@@ -277,6 +277,12 @@ const Fake = struct {
                 try self.respond(r.seq, cmd, .{ .result = try arena.print("{d}", .{self.x}), .type = "int", .variablesReference = 0 });
             } else if (eq(expr, "x + 1")) {
                 try self.respond(r.seq, cmd, .{ .result = try arena.print("{d}", .{self.x + 1}), .type = "int", .variablesReference = 0 });
+            } else if (eq(expr, "&(x)")) {
+                try self.respond(r.seq, cmd, .{ .result = "0x140001018", .type = "int *", .variablesReference = 0 });
+            } else if (eq(expr, "&p")) {
+                try self.respond(r.seq, cmd, .{ .result = "0x140001020 <p>", .type = "struct point *", .variablesReference = 0 });
+            } else if (eq(expr, "p")) {
+                try self.respond(r.seq, cmd, .{ .result = "{x=1, y=2}", .type = "struct point", .variablesReference = 11, .memoryReference = "0x140001020" });
             } else try self.fail(r.seq, cmd, "Cannot evaluate this.");
         } else if (eq(cmd, "next") or eq(cmd, "stepIn") or eq(cmd, "stepOut")) {
             try self.respond(r.seq, cmd, null);
