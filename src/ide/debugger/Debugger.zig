@@ -344,6 +344,7 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
         .entry_points = entries,
         .env_inherit = true,
         .no_window = t.console != .new,
+        .new_console = t.console == .new,
         .capture_output = t.console == .output,
         .job = if (self.engine) |e| e.launch_job else null,
     };
