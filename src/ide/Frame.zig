@@ -323,7 +323,6 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     if (user) |text| try self.projects.readRecent(text);
     if (user) |text| try self.packages.read(text);
     if (user) |text| try self.terminals.profiles.read(text);
-    if (user) |text| try self.mcp.readUser(text);
     if (user) |text| try self.acp.profiles.read(text);
     if (user) |text| try self.trust.read(text);
     self.panel_frame.availability = availability.of(self);
@@ -829,8 +828,6 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(package_index);
     const terminal_settings = try self.terminals.profiles.write(gpa);
     defer gpa.free(terminal_settings);
-    const agent_settings = try self.mcp.writeUser(gpa);
-    defer gpa.free(agent_settings);
     const acp_settings = try self.acp.profiles.write(gpa);
     defer gpa.free(acp_settings);
     const trusted = try self.trust.write(gpa);
@@ -841,7 +838,7 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(unusual);
     const infer = try infer_setting.write(gpa, self.infer_parameters);
     defer gpa.free(infer);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, agent_settings, acp_settings, trusted, renderer, unusual, infer });
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, renderer, unusual, infer });
 }
 
 /// What the lister and binding buttons read and change.

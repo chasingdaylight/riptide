@@ -2,7 +2,8 @@
 //! characters the editor marks (#598), the package index's
 //! address (`package_index`), the terminal's default profile, scrollback
 //! and the user's own profiles (#382), what the agents of a trusted project
-//! may do without asking (#588, #683), opencode's entry for RIPTIDE's MCP
+//! may do without asking, in the one open or in every one (#588, #683,
+//! #685), opencode's entry for RIPTIDE's MCP
 //! server to copy into its configuration (#460), the window's
 //! `use_project_theme`, and the theme's colors of the user's own, a row
 //! each as the RAD Debugger's settings rows; and the Project Theme view,
@@ -73,8 +74,7 @@ const Row = union(enum) {
     terminal_host,
     terminal_profile: usize,
     terminal_add,
-    agents_control,
-    agents_commands,
+    agents: trust.Switch,
     opencode_mcp,
     color: usize,
     color_buttons,
@@ -114,7 +114,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
             try rows.appendSlice(arena, &.{ .{ .heading = "Editor" }, .unusual_characters, .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .infer_parameters, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
-            try rows.appendSlice(arena, &.{ .{ .heading = "Agents in trusted projects, without asking" }, .agents_control, .agents_commands });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Agents in trusted projects, without asking" }, .{ .agents = .control }, .{ .agents = .commands }, .{ .agents = .every } });
             if (try hasOpencode(fr, arena)) try rows.append(arena, .opencode_mcp);
         },
         .project => try rows.appendSlice(arena, &.{ .{ .heading = "Theme" }, .theme }),
@@ -313,14 +313,7 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             if (sig.clicked()) try fr.terminals.profiles.addProfile("New Profile", "cmd.exe");
             return .{ .pressed = sig.pressed() };
         },
-        .agents_control => {
-            try nameCell(s, "Control the Debugger");
-            return agentsSwitch(fr, s, &fr.mcp.allow_control, "###agents_control_debugger");
-        },
-        .agents_commands => {
-            try nameCell(s, "Run Commands");
-            return agentsSwitch(fr, s, &fr.acp.profiles.allow_commands, "###agents_run_commands");
-        },
+        .agents => |which| return agentsRow(fr, s, which),
         .opencode_mcp => {
             try nameCell(s, "opencode's MCP Entry");
             const entry = try launch.opencodeEntry(arena, fr.mcp.exe);
@@ -485,31 +478,46 @@ fn nameCell(s: *core.State, string: []const u8) core.Error!void {
     _ = try widgets.label(s, string);
 }
 
-/// The switch of a setting that lets agents act without asking: turned on
-/// only while a trusted project is open (#683), turned off at any time.
-fn agentsSwitch(fr: *Frame, s: *core.State, on: *bool, key: []const u8) core.Error!Outcome {
-    const available = trust.trusted(fr);
+/// The row of a setting that lets agents act without asking: turned on
+/// only while a trusted project is open (#683), and for that project alone
+/// unless the settings hold in every trusted one (#685).
+fn agentsRow(fr: *Frame, s: *core.State, which: trust.Switch) core.Error!Outcome {
+    try nameCell(s, switch (which) {
+        .control => "Control the Debugger",
+        .commands => "Run Commands",
+        .every => "In Every Trusted Project",
+    });
+    const on = trust.isOn(fr, which);
     const sig = sig: {
         // the switch's own column would take the rest of the row
         _ = try s.setNext(.pref_width, s.em(4.5, 1));
         _ = try s.rowBegin();
         defer _ = s.rowEnd();
-        break :sig try widgets.toggleSwitch(s, on.*, key);
+        break :sig try widgets.toggleSwitch(s, on, switch (which) {
+            .control => "###" ++ trust.control_setting,
+            .commands => "###" ++ trust.commands_setting,
+            .every => "###" ++ trust.every_setting,
+        });
     };
-    if (!available) {
-        _ = try s.setNext(.pref_width, .pct(1, 0));
-        _ = try s.setNextTag("weak");
-        _ = try widgets.label(s, "Only while a trusted project is open");
-    }
+    _ = try s.setNext(.pref_width, .pct(1, 0));
+    _ = try s.setNextTag("weak");
+    _ = try widgets.label(s, if (!trust.trusted(fr))
+        "Only while a trusted project is open"
+    else if (which == .every)
+        "The two above, in place of each project's own"
+    else if (fr.trust.every)
+        "In every trusted project"
+    else
+        "In this project");
     if (sig.pressed()) {
-        const allowed = on.* or available;
-        if (allowed) on.* = !on.*;
-        fr.setStatus(if (!allowed)
-            if (fr.projects.current == null) "Open a project and trust it first" else "Trust this project first, with the shield at the end of this bar"
-        else if (trust.allowance(fr)) |what|
-            try s.buildArena().print("Agents {s} without asking in trusted projects", .{what})
-        else
-            "RIPTIDE asks before an agent runs a command or controls the debugger");
+        const arena = s.buildArena();
+        if (!try trust.set(fr, which, !on, arena))
+            fr.setStatus(if (fr.projects.current == null) "Open a project and trust it first" else "Trust this project first, with the shield at the end of this bar")
+        else if (!fr.trust.unsaved)
+            fr.setStatus(if (trust.words(if (fr.trust.every) fr.trust.shared else trust.allowed(fr))) |what|
+                try arena.print("Agents {s} without asking in {s}", .{ what, if (fr.trust.every) "every trusted project" else "this project" })
+            else
+                "RIPTIDE asks before an agent runs a command or controls the debugger");
     }
     return .{ .pressed = sig.pressed() };
 }
