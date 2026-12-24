@@ -8,17 +8,35 @@ const files = @import("../files.zig");
 const read = @import("../read.zig");
 const write = @import("../write.zig");
 
-pub const examples_dir = @import("build_options").examples_dir;
 const testing = std.testing;
+
+/// The examples' files the tests read, as they were when the tests were
+/// built, so that older tests never read newer examples (#475);
+/// `build/__root__.zig` names them.
+const example_files = std.StaticStringMap([]const u8).initComptime(.{
+    .{ "hello/clear.form.c", @embedFile("examples/hello/clear.form.c") },
+    .{ "hello/clear.form.h", @embedFile("examples/hello/clear.form.h") },
+    .{ "hello/clear.form.zig", @embedFile("examples/hello/clear.form.zig") },
+    .{ "hello/hello.form.c", @embedFile("examples/hello/hello.form.c") },
+    .{ "hello/hello.form.h", @embedFile("examples/hello/hello.form.h") },
+    .{ "hello/hello.form.zig", @embedFile("examples/hello/hello.form.zig") },
+    .{ "hello/resources.rc", @embedFile("examples/hello/resources.rc") },
+});
+
+/// The text of the examples' file `path`
+pub fn exampleText(path: []const u8) ![]const u8 {
+    return example_files.get(path) orelse error.FileNotFound;
+}
 
 /// An example's form, read
 pub fn example(arena: std.mem.Allocator, path: []const u8) !Source {
-    const io = testing.io;
-    var dir = try std.Io.Dir.cwd().openDir(io, examples_dir, .{});
-    defer dir.close(io);
     const where = try files.paths(arena, path);
+    var texts: [2][]const u8 = .{ "", "" };
+    for (where.paths, &texts) |p, *text| if (p.len != 0) {
+        text.* = try exampleText(p);
+    };
     var diagnostic: read.Diagnostic = .{};
-    return files.load(arena, io, dir, &where, &diagnostic);
+    return read.read(arena, where.language, texts, &diagnostic);
 }
 
 /// `text` with its one `old` replaced by `new`

@@ -10,13 +10,12 @@
 //! waits for the engine is asked again for a few frames, and one that
 //! waits for the user's answer to RIPTIDE's question until it is given.
 //! In a project the user trusts (`trust.zig`, #588), the agents control the
-//! debugger without asking once the user's `agents_control_debugger` is 1.
+//! debugger without asking once the user has turned that on.
 const std = @import("std");
 const rstd = @import("rstd");
 const Endpoint = @import("Endpoint.zig");
 const Frame = @import("../Frame.zig");
 const Question = @import("Question.zig");
-const settings_text = @import("../settings_text.zig");
 const agent_tools = @import("tools.zig");
 const Var = @import("../terminal/Pty.zig").Var;
 const Wake = @import("../../project/Process.zig").Wake;
@@ -42,10 +41,6 @@ const Session = struct { conn: u32, server: Server };
 /// A tool call not answered yet: its message, handled again each frame,
 /// and its number, which RIPTIDE's question about it keeps.
 const Waiting = struct { conn: u32, body: []u8, serial: u64, tries: u32 = 0 };
-
-/// The user's file's setting that lets the agents of a trusted project
-/// control the debugger.
-pub const allow_setting = "agents_control_debugger";
 
 /// How many frames a call waits for what the engine has not read yet:
 /// about a second.
@@ -76,10 +71,6 @@ waiting: std.ArrayList(Waiting) = .empty,
 next_serial: u64 = 1,
 /// The question asked about a waiting call, if one is.
 question: Question = .{},
-/// The user's `agents_control_debugger`: the debugger's tools that change
-/// something run without asking in a trusted project (`trust.zig`); off by
-/// default (#683).
-allow_control: bool = false,
 
 pub fn deinit(self: *Mcp) void {
     if (self.endpoint) |e| e.close();
@@ -103,23 +94,6 @@ pub fn asked(self: *const Mcp) ?*const Question.Asked {
 /// The user's Yes or No to the question shown.
 pub fn answerAsked(self: *Mcp, yes: bool) void {
     self.question.answer(yes);
-}
-
-/// Reads the user's file's `text`.
-pub fn readUser(self: *Mcp, text: []const u8) Allocator.Error!void {
-    var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const parsed = try rstd.metadesk.parseText(arena, "", text);
-    if (try settings_text.value(arena, parsed.root, allow_setting)) |v| self.allow_control = settings_text.flag(v) orelse false;
-}
-
-/// The user's file's setting, in `gpa`; empty for the default.
-pub fn writeUser(self: *const Mcp, gpa: Allocator) Allocator.Error![]u8 {
-    if (!self.allow_control) return gpa.dupe(u8, "");
-    var arena_state: std.heap.ArenaAllocator = .init(gpa);
-    defer arena_state.deinit();
-    return gpa.dupe(u8, try settings_text.setting(arena_state.allocator(), allow_setting, "1"));
 }
 
 /// The endpoint's name, empty until it started.

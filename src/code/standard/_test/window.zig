@@ -1,12 +1,13 @@
 //! The standard Zig file at run time, on forms that are made and never
 //! shown: the window procedure gets the messages Windows would send, and
 //! the test reads back what the form did. No form is shown or activated,
-//! nothing calls SetFocus, and each test checks the foreground is left alone.
+//! nothing calls SetFocus, and each test checks none has the foreground.
 
 const std = @import("std");
 const rstd = @import("rstd");
 const win32 = rstd.win32.everything;
 
+const foreground = @import("foreground.zig");
 const riptide_form = @import("riptide_form");
 
 const testing = std.testing;
@@ -101,24 +102,22 @@ const Made = struct {
     controls: [8]?win32.HWND = @splat(null),
     form: Instance,
     log: Log = .{},
-    foreground: ?win32.HWND,
 
     /// Makes it in place, since the window keeps a pointer to the instance
     fn make(self: *Made, form_desc: *const riptide_form.Form) !void {
-        self.* = .{ .form = .{ .desc = form_desc, .controls = undefined }, .foreground = win32.GetForegroundWindow() };
+        self.* = .{ .form = .{ .desc = form_desc, .controls = undefined } };
         self.form.controls = &self.controls;
         self.form.user = &self.log;
         try self.form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
     }
 
-    /// Destroys the window, handles what its thread was sent, and checks the
-    /// foreground window is the one there was. Returns whether it saw the
-    /// WM_QUIT that closing the form posts.
+    /// Checks the window did not take the foreground, destroys it, and
+    /// handles what its thread was sent. Returns whether it saw the WM_QUIT
+    /// that closing the form posts.
     fn done(self: *Made) !bool {
+        try testing.expect(!foreground.has());
         if (self.form.hwnd) |hwnd| _ = win32.DestroyWindow(hwnd);
-        const quit = drain();
-        try testing.expectEqual(self.foreground, win32.GetForegroundWindow());
-        return quit;
+        return drain();
     }
 
     fn window(self: *const Made, which: Control) win32.HWND {
@@ -780,7 +779,7 @@ test "a form owned by another is above it, and closing it does not end the loop"
     var main: Made = undefined;
     try main.make(&desc);
     var second: Made = undefined;
-    second = .{ .form = .{ .desc = &desc, .controls = undefined, .owner = &main.form }, .foreground = main.foreground };
+    second = .{ .form = .{ .desc = &desc, .controls = undefined, .owner = &main.form } };
     second.form.controls = &second.controls;
     second.form.user = &second.log;
     try second.form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
