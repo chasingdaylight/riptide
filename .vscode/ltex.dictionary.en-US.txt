@@ -266,3 +266,9 @@ Noto
 cppdbg
 cppvsdbg
 vsdbg
+gdwarf
+mcpu
+nostd
+nostdlibinc
+isysroot
+libcxx

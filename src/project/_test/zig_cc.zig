@@ -1,6 +1,5 @@
 //! Tests: commands of `zig cc` as Clang's (#470): the question for Zig, its
 //! answer read, and the command written again.
-//! cspell:ignore mcpu nostdlibinc libcxx
 
 const std = @import("std");
 const zig_cc = @import("../zig_cc.zig");
