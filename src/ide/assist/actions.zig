@@ -69,7 +69,7 @@ pub fn begin(fr: *Frame, arena: Allocator, doc: *Document) Allocator.Error!void 
     const path = try fr.projects.absolute(arena, fr.io orelse return, doc.path);
     var problems: std.ArrayList(types.Diagnostic) = .empty;
     for (c.server.diagnostics.items) |fd| if (std.mem.eql(u8, fd.path, path)) {
-        for (fd.list) |d| if (d.range.start.line <= end.line and d.range.end.line >= start.line) try problems.append(arena, d);
+        for (fd.list, 0..) |d, i| if (d.range.start.line <= end.line and d.range.end.line >= start.line and !fd.repeated(i)) try problems.append(arena, d);
     };
     const id = (try c.server.request("textDocument/codeAction", .{
         .textDocument = .{ .uri = c.uri },

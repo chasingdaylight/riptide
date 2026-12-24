@@ -3,10 +3,12 @@
 //! notes on the lines of the text tabs that show their files, the Problems
 //! view's list, and going to one, or to the next or the one before among
 //! the errors and warnings, which opens its file at its line and column.
+//! They stay on their text as it is edited (`problem_texts.zig`).
 
 const std = @import("std");
 const file_tabs = @import("file_tabs.zig");
 const history = @import("history.zig");
+const problem_texts = @import("problem_texts.zig");
 const project_mod = @import("../project/__root__.zig");
 const text_view = @import("text_view.zig");
 const ui = @import("../ui/__root__.zig");
@@ -30,20 +32,40 @@ pub const List = struct {
     arena: std.heap.ArenaAllocator,
     items: []const Problem = &.{},
     key: Key = .{},
+    /// The texts the last build read.
+    build_texts: problem_texts.Texts = .{},
+    /// The texts open as `poll` saw them (`Documents.textsKey`).
+    texts: u64 = 0,
     /// Counts the times the list changed other than by a build's new
     /// problems, for the cursor.
     generation: u64 = 0,
 
-    const Key = struct { runs: u64 = 0, found: usize = 0, servers: u64 = 0, analysis: u64 = 0 };
+    const Key = struct {
+        runs: u64 = 0,
+        found: usize = 0,
+        servers: u64 = 0,
+        analysis: u64 = 0,
+        /// Where the texts edited moved them.
+        texts: u64 = 0,
+        moves: u64 = 0,
+    };
 
     pub fn init(gpa: Allocator) List {
         return .{ .arena = .init(gpa) };
     }
 
     pub fn deinit(self: *List) void {
+        self.build_texts.deinit(self.arena.child_allocator);
         self.arena.deinit();
     }
 };
+
+/// Makes the list again where the texts were edited; before a frame is
+/// built, as its views keep the list's strings.
+pub fn poll(fr: *Frame) Allocator.Error!void {
+    fr.problem_list.texts = fr.documents.textsKey();
+    _ = try list(fr);
+}
 
 /// The problems of the project's last build, or of the one going on, then
 /// those of its language servers, then those of the analysis.
@@ -51,21 +73,29 @@ pub fn list(fr: *Frame) Allocator.Error![]const Problem {
     const l = &fr.problem_list;
     const build: []const Problem = if (fr.projects.current) |*p| p.build.problemsFound() else &.{};
     const runs = if (fr.projects.current) |*p| p.build.runs else 0;
-    const key: List.Key = .{ .runs = runs, .found = build.len, .servers = fr.servers.version, .analysis = fr.analysis.version };
+    const key: List.Key = .{ .runs = runs, .found = build.len, .servers = fr.servers.version, .analysis = fr.analysis.version, .texts = l.texts, .moves = fr.servers.moves() };
     if (std.meta.eql(key, l.key)) return l.items;
+    // a build has just saved what it reads
+    const gpa = l.arena.child_allocator;
+    if (key.runs != l.key.runs) l.build_texts.clear(gpa);
+    try l.build_texts.addOpen(gpa, fr);
     if (key.runs != l.key.runs or key.servers != l.key.servers or key.analysis != l.key.analysis or key.found < l.key.found) l.generation += 1;
+    const texts_were = l.key.texts;
     l.key = key;
     _ = l.arena.reset(.retain_capacity);
     const a = l.arena.allocator();
+    var follower: problem_texts.Follower = .init(fr, a);
     var out: std.ArrayList(Problem) = .empty;
     for (build) |p| {
-        var copy = p;
+        var copy = try follower.follow(&l.build_texts, p);
         copy.path = try a.dupe(u8, p.path);
         copy.message = try a.dupe(u8, p.message);
         try out.append(a, copy);
     }
     try fr.servers.appendProblems(a, &out);
-    try fr.analysis.appendProblems(a, &out);
+    try fr.analysis.appendProblems(a, &out, &follower);
+    // an edit may bring together two that are the same
+    if (out.items.len != l.items.len and key.texts != texts_were) l.generation += 1;
     l.items = out.items;
     return l.items;
 }

@@ -17,6 +17,7 @@ const lsp = @import("rstd").lsp;
 const Process = @import("../project/Process.zig");
 const sync = @import("sync.zig");
 const diagnostics_mod = @import("diagnostics.zig");
+const Move = @import("Move.zig");
 const Requests = @import("Requests.zig");
 const answers = @import("answers.zig");
 
@@ -47,6 +48,8 @@ pub const Doc = struct {
     text: []u8,
     /// The caller's count of its saves; null until it is given.
     saves: ?u64 = null,
+    /// What changed it since it was saved.
+    since_save: std.ArrayList(Move) = .empty,
 };
 
 /// Edits the server asks the client to make (`workspace/applyEdit`), in
@@ -80,6 +83,8 @@ docs: std.ArrayList(Doc) = .empty,
 diagnostics: std.ArrayList(FileDiagnostics) = .empty,
 /// Counts the changes of `diagnostics`.
 diagnostics_version: u64 = 0,
+/// Counts the changes of the texts, which move the diagnostics.
+moves: u64 = 0,
 /// What the server wrote to standard error, the messages it logged, and
 /// those of its messages passed over; the last `max_log` bytes at most.
 log: std.ArrayList(u8) = .empty,
@@ -204,6 +209,7 @@ pub fn finish(self: *Server) void {
 }
 
 fn freeDoc(gpa: Allocator, d: *Doc) void {
+    d.since_save.deinit(gpa);
     gpa.free(d.path);
     gpa.free(d.uri);
     gpa.free(d.text);
@@ -376,6 +382,10 @@ fn change(self: *Server, d: *Doc, text: []const u8) Allocator.Error!void {
             .contentChanges = &[_]types.ContentChange{sent},
         }));
     }
+    if (Move.of(c)) |m| {
+        try d.since_save.append(self.gpa, m);
+        try diagnostics_mod.follow(self, d.path, m);
+    }
     const copy = try self.gpa.dupe(u8, text);
     self.gpa.free(d.text);
     d.text = copy;
@@ -388,6 +398,7 @@ pub fn saved(self: *Server, path: []const u8, saves: u64) Allocator.Error!bool {
     for (self.docs.items) |*d| if (std.mem.eql(u8, d.path, path)) {
         defer d.saves = saves;
         if (d.saves == null or d.saves == saves) return false;
+        d.since_save.clearRetainingCapacity();
         return self.sendSave(d);
     };
     return false;

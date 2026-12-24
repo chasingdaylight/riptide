@@ -107,6 +107,14 @@ pub const Servers = struct {
         }
     }
 
+    /// Counts the changes of the texts the servers have, which move their
+    /// diagnostics.
+    pub fn moves(self: *const Servers) u64 {
+        var n: u64 = 0;
+        for (self.running.values) |r| n +%= if (r) |x| x.server.moves else 0;
+        return n;
+    }
+
     /// The server of `lang`, while one runs.
     pub fn get(self: *const Servers, lang: Language) ?*Server {
         const r = self.running.get(lang) orelse return null;
