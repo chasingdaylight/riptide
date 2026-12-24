@@ -132,7 +132,7 @@ pub fn read(gpa: Allocator, text: []const u8) Allocator.Error!Settings {
     const parsed = try metadesk.parseText(arena, "", text);
     var self: Settings = .{ .gpa = gpa };
     errdefer self.deinit();
-    if (try settings_text.value(arena, parsed.root, "use_alternative_font_for_ui")) |v| self.use_alternative_font_for_ui = !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "false"));
+    if (try settings_text.value(arena, parsed.root, "use_alternative_font_for_ui")) |v| self.use_alternative_font_for_ui = settings_text.flag(v);
     inline for (.{ "main_font", "code_font", "font", "fallback_fonts" }) |name| {
         if (try settings_text.value(arena, parsed.root, name)) |v| @field(self, name) = try gpa.dupe(u8, v);
     }

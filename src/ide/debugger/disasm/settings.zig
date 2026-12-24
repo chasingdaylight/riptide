@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const debug = @import("../../../debug/__root__.zig");
+const settings_text = @import("../../settings_text.zig");
 const ui = @import("../../../ui/__root__.zig");
 const layout = @import("layout.zig");
 const memory_settings = @import("../memory/settings.zig");
@@ -49,8 +50,7 @@ const flags = [_]Flag{
 };
 
 fn flag(tab: *const Tab, name: []const u8, default: bool) bool {
-    const v = tab.setting(name) orelse return default;
-    return !(std.mem.eql(u8, v, "0") or std.mem.eql(u8, v, "false"));
+    return settings_text.flag(tab.setting(name) orelse "") orelse default;
 }
 
 /// `tab`'s settings; a size out of range is the default.

@@ -93,7 +93,7 @@ pub const Debugging = struct {
                     .console = std.meta.stringToEnum(Console, try field(a, n, "console")) orelse .output,
                     .stdin_path = try field(a, n, "stdin_path"),
                     .launch_arguments = try field(a, n, "launch_arguments"),
-                    .enabled = flag(try field(a, n, "enabled"), false),
+                    .enabled = settings_text.flag(try field(a, n, "enabled")) orelse false,
                 });
             } else if (std.mem.eql(u8, n.string, "breakpoint")) {
                 const loc = parseLocation(try field(a, n, "source_location"));
@@ -104,13 +104,13 @@ pub const Debugging = struct {
                     .column = loc.column,
                     .address = try field(a, n, "address_location"),
                     .condition = try field(a, n, "condition"),
-                    .enabled = flag(try field(a, n, "enabled"), true),
+                    .enabled = settings_text.flag(try field(a, n, "enabled")) orelse true,
                 });
             } else if (std.mem.eql(u8, n.string, "watch_expression")) {
                 try self.watches.append(a, try field(a, n, "expression"));
             } else if (exception_codes.indexOfSetting(n.string)) |i| {
                 const v = if (n.first) |c| c.string else "";
-                self.exception_filters.setValue(i, flag(v, exception_codes.kinds[i].default));
+                self.exception_filters.setValue(i, settings_text.flag(v) orelse exception_codes.kinds[i].default);
             }
         }
     }
@@ -334,11 +334,6 @@ fn parse(s: []const u8) u32 {
 
 fn field(arena: Allocator, n: *const Node, name: []const u8) Allocator.Error![]const u8 {
     return try settings_text.value(arena, n, name) orelse "";
-}
-
-fn flag(v: []const u8, default: bool) bool {
-    if (v.len == 0) return default;
-    return !std.mem.eql(u8, v, "0");
 }
 
 fn put(arena: Allocator, parent: *Node, name: []const u8, v: []const u8) Allocator.Error!void {

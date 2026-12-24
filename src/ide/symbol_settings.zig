@@ -1,7 +1,7 @@
 //! The user's symbol settings in the user file (#387):
 //! `auto_download_debug_info`, the RAD Debugger's user setting of that
 //! name (`src/raddbg/raddbg.mdesk`, commit d33d0a49 of
-//! EpicGames/raddebugger), on unless it is 0, and `symbol_path`, the
+//! EpicGames/raddebugger), on unless it is 0 or `false`, and `symbol_path`, the
 //! servers and folders in order: `symbol_path: {
 //! "https://msdl.microsoft.com/download/symbols", "C:/symbols" }`. Where
 //! the file has none, `_NT_SYMBOL_PATH` gives it, as it gives the
@@ -37,7 +37,7 @@ pub const Owned = struct {
         const a = self.arena.allocator();
         const parsed = try metadesk.parseText(a, "", text);
         if (try settings_text.value(a, parsed.root, "auto_download_debug_info")) |v| {
-            self.value.download = !std.mem.eql(u8, std.mem.trim(u8, v, " \t"), "0");
+            self.value.download = settings_text.flag(v) orelse self.value.download;
         }
         if (parsed.root.childFromString("symbol_path")) |n| {
             var list: std.ArrayList([]const u8) = .empty;

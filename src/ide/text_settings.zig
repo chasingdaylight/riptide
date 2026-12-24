@@ -13,6 +13,7 @@ const std = @import("std");
 const ui = @import("../ui/__root__.zig");
 const whitespace = @import("whitespace.zig");
 const Frame = @import("Frame.zig");
+const settings_text = @import("settings_text.zig");
 const Settings = @import("../project/Settings.zig");
 
 const core = ui.core;
@@ -27,8 +28,7 @@ pub const line_numbers_setting = "show_line_numbers";
 
 /// Whether `tab`'s lines are numbered: yes unless its setting is 0.
 pub fn lineNumbers(tab: *const Tab) bool {
-    const v = tab.setting(line_numbers_setting) orelse return true;
-    return !(v.len == 1 and v[0] == '0');
+    return settings_text.flag(tab.setting(line_numbers_setting) orelse "") orelse true;
 }
 
 /// The tab's setting of whether characters outside plain ASCII, and
@@ -37,8 +37,7 @@ pub const unusual_setting = "mark_unusual_characters";
 
 /// Whether `tab` marks unusual characters: yes unless its setting is 0.
 pub fn markUnusual(tab: *const Tab) bool {
-    const v = tab.setting(unusual_setting) orelse return true;
-    return !std.mem.eql(u8, v, "0");
+    return settings_text.flag(tab.setting(unusual_setting) orelse "") orelse true;
 }
 
 /// The tab's setting of whether long lines wrap at the view's width (#285).
@@ -46,8 +45,7 @@ pub const wrap_setting = "line_wrapping";
 
 /// Whether `tab`'s long lines wrap: no unless its setting is 1.
 pub fn lineWrapping(tab: *const Tab) bool {
-    const v = tab.setting(wrap_setting) orelse return false;
-    return std.mem.eql(u8, v, "1");
+    return settings_text.flag(tab.setting(wrap_setting) orelse "") orelse false;
 }
 
 /// The indentation choices of the tab, as its setting writes them, and

@@ -11,6 +11,7 @@ const shown = @import("shown.zig");
 const text_view = @import("text_view.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
+const settings_text = @import("settings_text.zig");
 const Settings = @import("../project/Settings.zig");
 
 const Allocator = std.mem.Allocator;
@@ -55,15 +56,10 @@ pub fn tabWidth(fr: *Frame) Allocator.Error!u8 {
     return if (try project(fr)) |s| s.tab_width else 4;
 }
 
-fn isOn(v: []const u8) bool {
-    return !std.mem.eql(u8, v, "0");
-}
-
 /// Whether `tab` trims its text's lines when saved: its own setting, else
 /// the project's.
 pub fn trims(fr: *Frame, tab: *const Tab) Allocator.Error!bool {
-    if (tab.setting(trim_setting)) |v| return isOn(v);
-    return projectTrims(fr);
+    return settings_text.flag(tab.setting(trim_setting) orelse "") orelse projectTrims(fr);
 }
 
 fn projectTrims(fr: *Frame) Allocator.Error!bool {
@@ -75,7 +71,7 @@ fn projectTrims(fr: *Frame) Allocator.Error!bool {
 /// first text tab showing `d` with a setting of its own, else the
 /// project's.
 pub fn beforeSave(fr: *Frame, d: *documents.Document, tab: ?*const Tab) Allocator.Error!void {
-    const on = if (tab) |t| try trims(fr, t) else if (shown.textTabSetting(fr, d, trim_setting)) |v| isOn(v) else try projectTrims(fr);
+    const on = if (tab) |t| try trims(fr, t) else settings_text.flag(shown.textTabSetting(fr, d, trim_setting) orelse "") orelse try projectTrims(fr);
     if (!on) return;
     _ = whitespace.trimTrailing(fr.documents.gpa, &d.buf) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
