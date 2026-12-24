@@ -11,6 +11,7 @@ const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
+const build_commands = @import("../build_commands.zig");
 const unsaved = @import("../unsaved.zig");
 const disasm_view = @import("disasm/view.zig");
 const download = @import("download.zig");
@@ -333,6 +334,8 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         error.OutOfMemory => return error.OutOfMemory,
         error.NoTarget => fr.setStatus("No target to run: add one (Add Target), or enable one in Targets"),
     };
+    // the view its output goes to, as a build's (#650)
+    for (d.msgs.items) |m| if (m.kind == .launch and m.capture_output) build_commands.showOutput(fr);
     if (!d.launch_after_build) d.launch_only = null;
     if (d.user_error) |text| {
         fr.setStatus(text);
