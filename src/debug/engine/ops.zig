@@ -194,16 +194,20 @@ pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 }
 
 /// `d_ctrl_thread__detach`; a process that cannot be let go stays, where
-/// the reference runs it on until it ends. One that was launched outlives
-/// the engine from then on.
+/// the reference runs it on until it ends. One that was launched, or started
+/// by one that was, outlives the engine from then on.
 pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     const pid = if (c.store.fromHandle(m.entity)) |p| p.os_id else 0;
+    // before it runs on, and may start another
+    const free = if (c.jobs.letGo(c.gpa, pid)) true else |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.CannotLetGo => false,
+    };
     const worked = try c.dmn.detach(m.entity);
-    const free = !worked or if (c.jobs.letGo(pid)) true else |_| false;
     const cause: EventCause = if (worked) try waitForExit(c, arena, m, m.entity) else .finished;
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
     if (!worked) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "The process could not be detached from" }});
-    if (!free) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "The process was detached from, but it ends when RIPTIDE closes" }});
+    if (worked and !free) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "The process was detached from, but it ends when RIPTIDE closes" }});
 }
 
 /// The engine ends: the processes attached to are let go, the others
