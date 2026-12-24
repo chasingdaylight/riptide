@@ -1,7 +1,8 @@
-//! riptide rdi: a PDB converted to an RDI file, and an RDI file's text
-//! dump. The converting half of the RAD Debugger's `radbin/radbin.c` at
-//! d33d0a49 (MIT; Epic Games Tools), the options `dbg_info` runs it with,
-//! on rstd's converter (`rstd.rdi.frompdb`).
+//! riptide rdi: a PDB, or an image with DWARF in it, converted to an RDI
+//! file, and an RDI file's text dump. The converting half of the RAD
+//! Debugger's `radbin/radbin.c` at d33d0a49 (MIT; Epic Games Tools), the
+//! options `dbg_info` runs it with, on rstd's converters
+//! (`rstd.rdi.frompdb`, `rstd.rdi.fromdwarf`).
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -10,14 +11,16 @@ const rdi = rstd.rdi;
 const Allocator = std.mem.Allocator;
 
 pub const usage =
-    \\Usage: riptide rdi --out:FILE [--threads:N] PDB
+    \\Usage: riptide rdi --out:FILE [--threads:N] FILE
     \\       riptide rdi --dump FILE
+    \\
+    \\FILE to convert is a PDB, or a program or DLL with DWARF in it.
     \\
 ;
 
 /// What the command line asks for.
 pub const Request = union(enum) {
-    convert: struct { out: []const u8, threads: ?usize, pdb: []const u8 },
+    convert: struct { out: []const u8, threads: ?usize, file: []const u8 },
     dump: []const u8,
     /// What is wrong with the command line.
     bad: []const u8,
@@ -28,7 +31,7 @@ pub fn parse(args: []const []const u8) Request {
     if (args.len == 2 and std.mem.eql(u8, args[0], "--dump")) return .{ .dump = args[1] };
     var out: ?[]const u8 = null;
     var threads: ?usize = null;
-    var pdb: ?[]const u8 = null;
+    var file: ?[]const u8 = null;
     for (args) |a| {
         if (std.mem.startsWith(u8, a, "--out:")) {
             out = a["--out:".len..];
@@ -37,15 +40,15 @@ pub fn parse(args: []const []const u8) Request {
             const n = std.fmt.parseInt(usize, a["--threads:".len..], 10) catch 0;
             if (n == 0) return .{ .bad = "--threads: wants a count of 1 or more" };
             threads = n;
-        } else if (std.mem.startsWith(u8, a, "--") or pdb != null) {
+        } else if (std.mem.startsWith(u8, a, "--") or file != null) {
             return .{ .bad = "unknown option or a second file" };
         } else {
-            pdb = a;
+            file = a;
         }
     }
     const o = out orelse return .{ .bad = "name the RDI file to write, --out:FILE" };
     if (o.len == 0) return .{ .bad = "name the RDI file to write, --out:FILE" };
-    return .{ .convert = .{ .out = o, .threads = threads, .pdb = pdb orelse return .{ .bad = "name the PDB to convert" } } };
+    return .{ .convert = .{ .out = o, .threads = threads, .file = file orelse return .{ .bad = "name the PDB or the image to convert" } } };
 }
 
 /// Runs `riptide rdi` with `args`, the arguments after `rdi`, and returns
@@ -57,26 +60,27 @@ pub fn run(gpa: Allocator, io: std.Io, args: []const []const u8, out: *std.Io.Wr
             try out.print("riptide rdi: {s}\n\n{s}", .{ why, usage });
             return 2;
         },
-        .convert => |c| return convert(gpa, io, c.pdb, c.out, c.threads orelse std.Thread.getCpuCount() catch 1, out),
+        .convert => |c| return convert(gpa, io, c.file, c.out, c.threads orelse std.Thread.getCpuCount() catch 1, out),
         .dump => |path| return dump(gpa, io, path, out),
     }
 }
 
-/// The PDB at `pdb_path` converted and written to `out_path` on `threads`
-/// threads (the converter's bytes are the same for any count).
-fn convert(gpa: Allocator, io: std.Io, pdb_path: []const u8, out_path: []const u8, threads: usize, out: *std.Io.Writer) !u8 {
-    const data = std.Io.Dir.cwd().readFileAlloc(io, pdb_path, gpa, .unlimited) catch |err| switch (err) {
+/// The PDB, or the image's DWARF, at `path` converted and written to
+/// `out_path` on `threads` threads (the converter's bytes are the same for
+/// any count).
+fn convert(gpa: Allocator, io: std.Io, path: []const u8, out_path: []const u8, threads: usize, out: *std.Io.Writer) !u8 {
+    const data = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            try out.print("{s}: cannot read the file: {s}\n", .{ pdb_path, @errorName(err) });
+            try out.print("{s}: cannot read the file: {s}\n", .{ path, @errorName(err) });
             return 1;
         },
     };
     defer gpa.free(data);
-    const file = rdi.frompdb.toFile(gpa, .{ .pdb_data = data, .producer_name = "RIPTIDE", .thread_count = threads }) catch |err| switch (err) {
+    const file = toFile(gpa, path, data, threads) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            try out.print("{s}: does not convert: {s}\n", .{ pdb_path, @errorName(err) });
+            try out.print("{s}: does not convert: {s}\n", .{ path, @errorName(err) });
             return 1;
         },
     };
@@ -86,6 +90,13 @@ fn convert(gpa: Allocator, io: std.Io, pdb_path: []const u8, out_path: []const u
         return 1;
     };
     return 0;
+}
+
+fn toFile(gpa: Allocator, path: []const u8, data: []const u8, threads: usize) (rdi.frompdb.FileError || rdi.fromdwarf.FileError)![]u8 {
+    if (rstd.pe.BinInfo.checkMagic(data)) {
+        return rdi.fromdwarf.toFile(gpa, .{ .exe_name = path, .exe_data = data, .producer_name = "RIPTIDE", .thread_count = threads });
+    }
+    return rdi.frompdb.toFile(gpa, .{ .pdb_data = data, .producer_name = "RIPTIDE", .thread_count = threads });
 }
 
 /// The text dump of the RDI file at `path`, every subset, its packed

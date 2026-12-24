@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
+const embedded = @import("embedded.zig");
 const exception_codes = @import("exception_codes.zig");
 const types = @import("types.zig");
 const paths = @import("paths.zig");
@@ -139,9 +140,12 @@ fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, out:
         pdatas = pdatas[0..@intCast(got)];
     }
 
-    // the first debug-info path that names a file with something in it
+    // the first debug-info path that names a file with something in it. The
+    // control layer names the image itself where it has a COFF symbol table;
+    // that counts only with DWARF in it, as GCC writes the table without -g
     var candidates: std.ArrayList([]const u8) = .empty;
-    if (mi.debug_info_path.len != 0) {
+    const names_image = std.mem.eql(u8, mi.debug_info_path, mi.module_path);
+    if (mi.debug_info_path.len != 0 and (!names_image or try embedded.hasDwarf(c.gpa, c.io, mi.module_path))) {
         if (!Io.Dir.path.isAbsolute(mi.debug_info_path)) {
             try candidates.append(arena, try arena.print("{s}/{s}", .{ paths.folder(mi.module_path), mi.debug_info_path }));
         }

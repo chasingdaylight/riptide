@@ -323,6 +323,17 @@ fn settingsPath(a: std.mem.Allocator, cwd: []const u8, p: []const u8) ![]const u
 }
 
 test "ide debugger: Run debugs a C program to its breakpoint, its line marked, and Kill All ends it" {
+    try expectDebugged(engine_harness.c_program);
+}
+
+test "ide debugger: a C program with DWARF is debugged as one with a PDB" {
+    try expectDebugged(engine_harness.dwarf4_program);
+    try expectDebugged(engine_harness.dwarf5_program);
+}
+
+/// `program`, built from debuggee.c, run to a breakpoint in its inlined
+/// function: the margins, the call stack, the locals, a run to a line.
+fn expectDebugged(program: engine_harness.Program) !void {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const io = testing.io;
@@ -330,9 +341,9 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     defer arena.deinit();
     const a = arena.allocator();
     const cwd = try std.process.currentPathAlloc(io, a);
-    const src = try settingsPath(a, cwd, build_options.debuggee_c_src);
-    const line = try engine_harness.markedLine(build_options.debuggee_c_src, "twice_body");
-    const settings = try a.print("target: {{ executable: \"{s}\", enabled: 1 }}\nbreakpoint: {{ source_location: \"{s}:{d}\" }}\n", .{ try settingsPath(a, cwd, build_options.debuggee_c_exe), src, line });
+    const src = try settingsPath(a, cwd, program.src);
+    const line = try engine_harness.markedLine(program.src, "twice_body");
+    const settings = try a.print("target: {{ executable: \"{s}\", enabled: 1 }}\nbreakpoint: {{ source_location: \"{s}:{d}\" }}\n", .{ try settingsPath(a, cwd, program.exe), src, line });
     try tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = settings });
 
     const job: Job = try .create();
@@ -382,7 +393,7 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     try testing.expect(rows.len > names.len);
     for (names, marks, rows[0..names.len]) |n, m, r| {
         try testing.expectEqualStrings(n, r.place.procedure);
-        try testing.expectEqual(@as(u64, try engine_harness.markedLine(build_options.debuggee_c_src, m)), r.place.line);
+        try testing.expectEqual(@as(u64, try engine_harness.markedLine(program.src, m)), r.place.line);
     }
     try testing.expect(rows[0].inline_depth != 0 and rows[1].inline_depth == 0);
     try testing.expectEqual(rows[0].regs.rip, rows[1].regs.rip);
@@ -434,7 +445,7 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
         unwound = m;
     };
     const um = unwound orelse return error.TestUnexpectedResult;
-    try testing.expectEqual(try engine_harness.markedLine(build_options.debuggee_c_src, "middle_call") - 1, um.line);
+    try testing.expectEqual(try engine_harness.markedLine(program.src, "middle_call") - 1, um.line);
     try testing.expect(um.unwound);
     f.frame.debugger.stack.selected = 0;
     // the inlined function's line, and the line it is inlined at (#330)
@@ -442,13 +453,13 @@ test "ide debugger: Run debugs a C program to its breakpoint, its line marked, a
     var at_inner = false;
     for (try margins.marks(&f.frame, a, t.expr)) |m| if (m.kind == .thread and m.selected) {
         if (m.line == line - 1) at_twice = true;
-        if (m.line == try engine_harness.markedLine(build_options.debuggee_c_src, "inner_body") - 1) at_inner = true;
+        if (m.line == try engine_harness.markedLine(program.src, "inner_body") - 1) at_inner = true;
     };
     try testing.expect(at_twice and at_inner);
 
     // run to main's return: a breakpoint for that run alone, marked while
     // it runs, a stop there, and the breakpoint gone
-    const ret = try engine_harness.markedLine(build_options.debuggee_c_src, "main_return");
+    const ret = try engine_harness.markedLine(program.src, "main_return");
     try f.frame.queue.push("run_to_line", .{ .string = try a.print("{s}:{d}", .{ src, ret }) });
     try f.step();
     var run_to = false;

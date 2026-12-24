@@ -38,13 +38,14 @@ fn hasLine(a: Allocator, dump: []const u8, line: u32) !bool {
     return false;
 }
 
-/// The PDB `pdb` written to a new folder, converted, and the result dumped.
-fn convertAndDump(a: Allocator, dir: []const u8, tmp: std.Io.Dir, pdb: []const u8) ![]const u8 {
-    try tmp.writeFile(testing.io, .{ .sub_path = "prog.pdb", .data = pdb });
-    const pdb_path = try a.print("{s}/prog.pdb", .{dir});
+/// `data`, a PDB or an image, written to a new folder, converted, and the
+/// result dumped.
+fn convertAndDump(a: Allocator, dir: []const u8, tmp: std.Io.Dir, data: []const u8) ![]const u8 {
+    try tmp.writeFile(testing.io, .{ .sub_path = "prog", .data = data });
+    const path = try a.print("{s}/prog", .{dir});
     const rdi_path = try a.print("{s}/prog.rdi", .{dir});
     const out_arg = try a.print("--out:{s}", .{rdi_path});
-    const converted = try rdiWith(a, &.{ out_arg, "--threads:2", pdb_path });
+    const converted = try rdiWith(a, &.{ out_arg, "--threads:2", path });
     try testing.expectEqualStrings("", converted.text);
     try testing.expectEqual(0, converted.code);
     const dumped = try rdiWith(a, &.{ "--dump", rdi_path });
@@ -91,6 +92,29 @@ test "rdi converts the Zig program's PDB, and its dump has the procedures, local
     for ([_][]const u8{ "add_sum", "slice_len_body", "main_point", "main_add", "main_counter" }) |mark| {
         try testing.expect(try hasLine(a, dump, try markLine(bins.prog_zig_src, mark)));
     }
+}
+
+test "rdi converts an image's DWARF, and says when it has none" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const dir = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
+    for ([_][]const u8{ bins.dwarf4_c_image, bins.dwarf5_c_image }) |image| {
+        const dump = try convertAndDump(a, dir, tmp.dir, image);
+        for ([_][]const u8{ "'dw_add': // procedures[", "'main': // procedures[", "'a': {type_idx", "'sum': {type_idx", "'dw_counter': // global_variables[", "dwarf.c" }) |text| {
+            try testing.expect(std.mem.find(u8, dump, text) != null);
+        }
+        for ([_][]const u8{ "add_sum", "add_return", "scale_body", "main_return" }) |mark| {
+            try testing.expect(try hasLine(a, dump, try markLine(bins.dwarf5_c_src, mark)));
+        }
+    }
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "none.exe", .data = bins.prog_c_image });
+    const none = try rdiWith(a, &.{ try a.print("--out:{s}/x.rdi", .{dir}), try a.print("{s}/none.exe", .{dir}) });
+    try testing.expectEqual(1, none.code);
+    try testing.expect(std.mem.find(u8, none.text, "does not convert: NoDebugInfo") != null);
 }
 
 test "rdi says what is wrong with a missing or damaged PDB and a bad command line" {

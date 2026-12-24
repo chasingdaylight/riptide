@@ -42,6 +42,7 @@ pub const CallStack = call_stack.CallStack;
 
 test {
     _ = @import("_test/engine.zig");
+    _ = @import("_test/embedded.zig");
     _ = @import("_test/stack.zig");
     _ = @import("_test/paths.zig");
     _ = @import("_test/step.zig");
