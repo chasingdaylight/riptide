@@ -12,6 +12,8 @@ const icons = @import("../../ui/icons/__root__.zig");
 const fake_files = @import("../../packages/_test/fake_files.zig");
 const frame_test = @import("frame.zig");
 const packages_view = @import("../packages_view.zig");
+const Fake = @import("fake_pty.zig").Fake;
+const terminal_view = @import("../terminal_view.zig");
 const view_tabs = @import("../view_tabs.zig");
 const Packages = @import("../packages.zig").Packages;
 
@@ -128,6 +130,58 @@ test "ide packages: a font package's font is a fallback font once installed, unt
     try waitJob(&f);
     try f.step();
     try testing.expectEqual(2, f.cache.fallbacks.items.len);
+}
+
+test "ide packages: a shell package's profile once installed, kept while a terminal runs it" {
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const local = try Io.Dir.cwd().realPathFileAlloc(io, try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}), a);
+    var archive: rstd.zip.Archive = .init(a);
+    try archive.add("pwsh.exe", "not a program");
+    const zip = try archive.finish();
+    var files: fake_files.Files = .{ .urls = &.{.{ fake_files.shell_url, zip }} };
+    try tmp.dir.createDirPath(io, "local/index/packages/powershell");
+    try tmp.dir.writeFile(io, .{ .sub_path = "local/index/packages/powershell/7.7.1.riptide_package", .data = try fake_files.withDownload(a, fake_files.shell, zip) });
+
+    var pty: Fake = .{};
+    defer pty.deinit();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    f.frame.terminals.starter = .{ .ctx = &pty, .start = Fake.start };
+    f.frame.terminals.profiles.setHost("packaged");
+    f.frame.packages.local = try Io.Dir.path.join(a, &.{ local, "local" });
+    f.frame.packages.fetcher = files.fetcher();
+    try f.step();
+    const profiles = &f.frame.terminals.profiles;
+    try testing.expect(profiles.find("PowerShell") == null);
+    try f.frame.queue.push("install_package", .{ .string = "powershell" });
+    try waitJob(&f);
+    try testing.expectEqualStrings("PowerShell 7.7.1 installed", f.frame.status);
+    const p = profiles.find("PowerShell") orelse return error.TestUnexpectedResult;
+    try testing.expect(std.mem.endsWith(u8, p.command, "\\local\\packages\\powershell\\7.7.1\\pwsh.exe\" \"-NoLogo\""));
+
+    // a terminal of it holds the package, until it ends
+    const tab = try view_tabs.show(&f.frame, terminal_view.name);
+    try f.frame.tree.setTabExpr(tab, "PowerShell");
+    try f.step();
+    try f.step();
+    try testing.expectEqualStrings(p.command, pty.command);
+    try f.frame.queue.push("remove_package", .{ .string = "powershell" });
+    try f.step();
+    try testing.expect(f.frame.packages.job == null);
+    try testing.expect(std.mem.find(u8, f.frame.status, "close its tab") != null);
+    pty.exit = 0;
+    try f.step();
+    try f.frame.queue.push("remove_package", .{ .string = "powershell" });
+    try waitJob(&f);
+    try testing.expectEqualStrings("powershell removed", f.frame.status);
+    try testing.expect(profiles.find("PowerShell") == null);
 }
 
 test "ide packages: the package_index setting is read and written" {

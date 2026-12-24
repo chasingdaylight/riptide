@@ -1,6 +1,6 @@
 //! The Terminal view's profiles (#354, #382), as Windows Terminal has
-//! them: named command lines, those found installed (`detect.zig`) and the
-//! user's own, one of them the default; and the lines a terminal keeps
+//! them: named command lines, those found installed (`detect.zig`), those
+//! of installed packages (#692) and the user's own, one of them the default; and the lines a terminal keeps
 //! above its screen. The user's file keeps the user's profiles, the
 //! default's name and the lines:
 //! `terminal_profile: {name: "Zsh", command: "C:/msys64/usr/bin/zsh.exe -l"}`,
@@ -8,7 +8,8 @@
 //! and the console host of the terminals started from then on:
 //! `terminal_host: server` (rstd's, in this process; the default),
 //! `packaged` (Microsoft's, beside `riptide.exe`) or `system` (Windows' own).
-//! A user's profile named as a found one takes its place. A profile that
+//! A user's profile named as a found one takes its place, and a found one a
+//! package's. A profile that
 //! runs a coding agent (#457) names its kind:
 //! `terminal_profile: {name: "Claude Code", command: "claude", agent: "claude"}`.
 
@@ -46,6 +47,8 @@ gpa: Allocator,
 /// Those found installed, in the order the default is looked for; the
 /// window's, which outlive these.
 found: []const Profile = &.{},
+/// The installed packages', which `packages.zig` keeps.
+packaged: []const Profile = &.{},
 /// The user's own; the strings are these settings'.
 own: std.ArrayList(Profile) = .empty,
 /// The default's name; empty for the first profile.
@@ -85,19 +88,23 @@ pub fn setHost(self: *Profiles, text: []const u8) void {
     self.host = std.meta.stringToEnum(Host, std.mem.trim(u8, text, " ")) orelse return;
 }
 
-/// The profile named `name`, the user's first.
-pub fn find(self: *const Profiles, name: []const u8) ?Profile {
-    for (self.own.items) |p| if (std.mem.eql(u8, p.name, name)) return p;
-    for (self.found) |p| if (std.mem.eql(u8, p.name, name)) return p;
+fn named(list: []const Profile, name: []const u8) ?Profile {
+    for (list) |p| if (std.mem.eql(u8, p.name, name)) return p;
     return null;
 }
 
-/// Every profile: those found, but those the user's replace, then the user's.
+/// The profile named `name`: the user's, else one found, else a package's.
+pub fn find(self: *const Profiles, name: []const u8) ?Profile {
+    return named(self.own.items, name) orelse named(self.found, name) orelse named(self.packaged, name);
+}
+
+/// Every profile: those found and the packages', but those that another
+/// takes the place of (`find`), then the user's.
 pub fn all(self: *const Profiles, arena: Allocator) Allocator.Error![]const Profile {
     var out: std.ArrayList(Profile) = .empty;
-    outer: for (self.found) |p| {
-        for (self.own.items) |o| if (std.mem.eql(u8, o.name, p.name)) continue :outer;
-        try out.append(arena, p);
+    for (self.found) |p| if (named(self.own.items, p.name) == null) try out.append(arena, p);
+    for (self.packaged) |p| {
+        if (named(self.own.items, p.name) == null and named(self.found, p.name) == null) try out.append(arena, p);
     }
     try out.appendSlice(arena, self.own.items);
     return out.items;

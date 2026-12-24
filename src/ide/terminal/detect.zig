@@ -3,7 +3,7 @@
 //! settings start it), then Command Prompt, Windows PowerShell,
 //! PowerShell 7, Git Bash and WSL, each where its program is in its usual
 //! place, found from the environment's folders as Windows Terminal finds
-//! its own; then the coding agents whose programs are on `PATH` (#457).
+//! its own (PowerShell 7 on `PATH` too, #692); then the coding agents whose programs are on `PATH` (#457).
 
 const std = @import("std");
 const Profiles = @import("Profiles.zig");
@@ -51,8 +51,7 @@ pub fn profiles(arena: Allocator, environ: *const Environ.Map, exists: Exists) A
     const windows_ps = try path.join(arena, &.{ root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe" });
     if (exists.has(windows_ps)) try out.append(arena, .{ .name = "Windows PowerShell", .command = try withArgs(arena, windows_ps, "") });
 
-    const pwsh = try path.join(arena, &.{ program_files, "PowerShell", "7", "pwsh.exe" });
-    if (exists.has(pwsh)) try out.append(arena, .{ .name = "PowerShell", .command = try withArgs(arena, pwsh, "") });
+    if (try powerShell(arena, environ, program_files, exists)) |pwsh| try out.append(arena, .{ .name = "PowerShell", .command = try withArgs(arena, pwsh, "") });
 
     if (try gitBash(arena, environ, program_files, exists)) |bash| try out.append(arena, .{ .name = "Git Bash", .command = try withArgs(arena, bash, "--login -i") });
 
@@ -75,6 +74,26 @@ pub fn onPath(arena: Allocator, environ: *const Environ.Map, program: []const u8
     var it = std.mem.tokenizeScalar(u8, dirs, ';');
     while (it.next()) |dir| {
         const file = try path.join(arena, &.{ std.mem.trimEnd(u8, dir, "\\/"), program });
+        if (exists.has(file)) return file;
+    }
+    return null;
+}
+
+/// PowerShell 7's `pwsh.exe`: the one on `PATH`, else in the folders its
+/// installers and archives use, those Windows Terminal looks in, the
+/// Store's alias among them.
+fn powerShell(arena: Allocator, environ: *const Environ.Map, program_files: []const u8, exists: Exists) Allocator.Error!?[]const u8 {
+    if (try onPath(arena, environ, "pwsh.exe", exists)) |p| return p;
+    const usual = [_]struct { ?[]const u8, []const u8 }{
+        .{ program_files, "PowerShell\\7" },
+        .{ environ.get("ProgramFiles(x86)"), "PowerShell\\7" },
+        .{ environ.get("LOCALAPPDATA"), "Microsoft\\powershell" },
+        .{ environ.get("LOCALAPPDATA"), "Microsoft\\WindowsApps" },
+        .{ environ.get("USERPROFILE"), ".dotnet\\tools" },
+        .{ environ.get("USERPROFILE"), "scoop\\shims" },
+    };
+    for (usual) |u| {
+        const file = try path.join(arena, &.{ u[0] orelse continue, u[1], "pwsh.exe" });
         if (exists.has(file)) return file;
     }
     return null;

@@ -184,6 +184,7 @@ fn install(self: *Job, a: Allocator, text: []const u8) Allocator.Error!Outcome {
         error.CannotUnpack => "the download is not a ZIP archive that can be unpacked",
         error.Missing => "what its manifest names is not in the download",
         error.CannotWrite => "its folder cannot be written",
+        error.InUse => "a program of the version installed runs",
     } });
     return .{ .done = try a.print("{s} {s} installed", .{ m.title, m.version_text }) };
 }
@@ -193,7 +194,11 @@ fn remove(self: *Job, a: Allocator, name: []const u8) Allocator.Error!Outcome {
         return failed(a, "{s} is not installed", .{name});
     defer root.close(self.io);
     root.access(self.io, name, .{}) catch return failed(a, "{s} is not installed", .{name});
-    Store.remove(self.io, root, name) catch return failed(a, "{s} could not be removed", .{name});
+    Store.remove(a, self.io, root, name) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InUse => return failed(a, "{s} could not be removed: a program of it runs", .{name}),
+        else => return failed(a, "{s} could not be removed", .{name}),
+    };
     return .{ .done = try a.print("{s} removed", .{name}) };
 }
 

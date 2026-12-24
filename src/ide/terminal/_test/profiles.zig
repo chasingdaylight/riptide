@@ -119,6 +119,65 @@ test "ide terminal profiles: those found, MSYS2 first, Git Bash from PATH" {
     try testing.expectEqualStrings("E:\\Tools\\Git\\bin\\bash.exe --login -i", ps[4].command);
 }
 
+test "ide terminal profiles: PowerShell 7 on PATH, in the usual folders, by the Store's alias" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var env: std.process.Environ.Map = .init(testing.allocator);
+    defer env.deinit();
+    try env.put("ProgramFiles", "C:\\Program Files");
+    try env.put("ProgramFiles(x86)", "C:\\Program Files (x86)");
+    try env.put("LOCALAPPDATA", "C:\\Users\\me\\AppData\\Local");
+    try env.put("USERPROFILE", "C:\\Users\\me");
+    try env.put("PATH", "C:\\Windows;D:\\Tools\\ps7\\");
+    // in the order they are looked for, each found where those before it are not there
+    const places = [_]struct { []const u8, []const u8 }{
+        .{ "D:\\Tools\\ps7\\pwsh.exe", "D:\\Tools\\ps7\\pwsh.exe" },
+        .{ "C:\\Program Files\\PowerShell\\7\\pwsh.exe", "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"" },
+        .{ "C:\\Program Files (x86)\\PowerShell\\7\\pwsh.exe", "\"C:\\Program Files (x86)\\PowerShell\\7\\pwsh.exe\"" },
+        .{ "C:\\Users\\me\\AppData\\Local\\Microsoft\\powershell\\pwsh.exe", "C:\\Users\\me\\AppData\\Local\\Microsoft\\powershell\\pwsh.exe" },
+        .{ "C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe", "C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe" },
+        .{ "C:\\Users\\me\\.dotnet\\tools\\pwsh.exe", "C:\\Users\\me\\.dotnet\\tools\\pwsh.exe" },
+        .{ "C:\\Users\\me\\scoop\\shims\\pwsh.exe", "C:\\Users\\me\\scoop\\shims\\pwsh.exe" },
+    };
+    var files: [places.len][]const u8 = undefined;
+    for (places, &files) |p, *f| f.* = p[0];
+    for (places, 0..) |p, i| {
+        var disk: Disk = .{ .files = files[i..] };
+        const ps = try detect.profiles(arena, &env, .{ .ctx = &disk, .func = Disk.has });
+        try testing.expectEqual(2, ps.len);
+        try testing.expectEqualStrings("PowerShell", ps[1].name);
+        try testing.expectEqualStrings(p[1], ps[1].command);
+    }
+    var none: Disk = .{ .files = &.{} };
+    try testing.expectEqual(1, (try detect.profiles(arena, &env, .{ .ctx = &none, .func = Disk.has })).len);
+}
+
+test "ide terminal profiles: a package's, unless one found or the user's has its name" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var p: Profiles = .init(testing.allocator);
+    defer p.deinit();
+    p.found = &found;
+    p.packaged = &.{ .{ .name = "PowerShell", .command = "packaged.exe" }, .{ .name = "Command Prompt", .command = "other.exe" } };
+    try testing.expectEqualStrings("packaged.exe", p.commandOf("PowerShell"));
+    try testing.expectEqualStrings(found[1].command, p.commandOf("Command Prompt"));
+    try testing.expectEqual(3, (try p.all(arena)).len);
+    // never the default by itself
+    try testing.expectEqualStrings("MSYS2 UCRT64", p.default().name);
+    try p.setDefault("PowerShell");
+    try testing.expectEqualStrings("packaged.exe", p.commandOf(""));
+    p.found = &.{ found[0], found[1], .{ .name = "PowerShell", .command = "found.exe" } };
+    try testing.expectEqualStrings("found.exe", p.commandOf("PowerShell"));
+    try testing.expectEqual(3, (try p.all(arena)).len);
+    try p.addProfile("PowerShell", "mine.exe");
+    try testing.expectEqualStrings("mine.exe", p.commandOf("PowerShell"));
+    const all = try p.all(arena);
+    try testing.expectEqual(3, all.len);
+    try testing.expectEqualStrings("mine.exe", all[2].command);
+}
+
 test "ide terminal profiles: the agents found on PATH, and an agent's profile written and read back" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
