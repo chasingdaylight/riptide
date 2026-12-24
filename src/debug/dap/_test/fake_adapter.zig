@@ -13,7 +13,10 @@
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
 //! adapter ends as it is launched; with `--stuck` it does not answer
 //! `terminate` and `disconnect`; with `--runs` the program runs until it is
-//! paused, at line 10, whatever its breakpoints. Attached to a process, whose ID 13 is
+//! paused, at line 10, whatever its breakpoints. With `--lldb` or `--gdb` it
+//! says a pause as those do on Windows: the first as an exception of a third
+//! thread, whose frame's source is no file, as it says the stop at the entry, the second as "stopped", and a
+//! crash, once continued, as "signal"; the second names its module by path. Attached to a process, whose ID 13 is
 //! refused, it runs until it is paused; let go, it writes that, and ended,
 //! that too; a launched program let go is said as well. It writes `launch`'s
 //! `greeting`, says an event no client knows when it starts, and a module.
@@ -50,7 +53,9 @@ const Fake = struct {
     next_bp: i64 = 100,
     stuck: bool = false,
     runs: bool = false,
+    words: enum { protocol, lldb, gdb } = .protocol,
     attached: bool = false,
+    paused: bool = false,
 
     const Bp = struct { id: i64, verified: bool = true, line: u64 };
 
@@ -71,6 +76,7 @@ const Fake = struct {
 
     /// Goes on to the first breakpoint from line `from`, else to the end.
     fn goOn(self: *Fake, from: u64) !void {
+        if (self.words == .gdb and self.paused) return self.stop("signal");
         if (self.runs) return;
         var next: ?Bp = null;
         for (self.bps.items) |b| if (b.line >= from and b.line < (if (next) |n| n.line else std.math.maxInt(u64))) {
@@ -149,6 +155,10 @@ const Fake = struct {
             for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--runs")) {
                 self.runs = true;
             };
+            for (try types.list(args, "args")) |a| if (a == .string and (eq(a.string, "--lldb") or eq(a.string, "--gdb"))) {
+                self.words = if (eq(a.string, "--gdb")) .gdb else .lldb;
+                self.runs = true;
+            };
             self.program = try self.gpa.dupe(u8, program);
             const dir = std.Io.Dir.path.dirname(program) orelse ".";
             if (self.file.len == 0) self.file = try std.Io.Dir.path.join(self.gpa, &.{ dir, "main.c" });
@@ -156,7 +166,7 @@ const Fake = struct {
             // an argument of its own, from the target's setting
             if (types.optString(args, "greeting")) |g| try self.event("output", .{ .category = "stdout", .output = g });
             try self.respond(r.seq, cmd, null);
-            try self.event("module", .{ .reason = "new", .module = .{ .id = 1, .name = std.Io.Dir.path.basename(program), .path = program, .symbolStatus = "Symbols loaded." } });
+            try self.event("module", .{ .reason = "new", .module = .{ .id = 1, .name = if (self.words == .gdb) program else std.Io.Dir.path.basename(program), .path = program, .symbolStatus = "Symbols loaded." } });
         } else if (eq(cmd, "attach")) {
             if (types.optInt(args, "pid") == 13) {
                 try self.fail(r.seq, cmd, "Access is denied.");
@@ -224,7 +234,10 @@ const Fake = struct {
             try self.respond(r.seq, cmd, .{ .value = try arena.print("{d}", .{self.x}), .type = "int" });
         } else if (eq(cmd, "configurationDone")) {
             try self.respond(r.seq, cmd, null);
-            if (self.stop_on_entry) {
+            if (!self.attached) try self.event("process", .{ .name = self.program, .systemProcessId = 4242, .startMethod = "launch" });
+            if (self.stop_on_entry and self.words == .lldb) {
+                try self.event("stopped", .{ .reason = "exception", .description = "Exception 0x80000003 encountered at address 0x7ff800001000", .threadId = 1, .allThreadsStopped = true });
+            } else if (self.stop_on_entry) {
                 try self.stop("entry");
             } else if (!self.attached) try self.goOn(10);
         } else if (eq(cmd, "threads")) {
@@ -232,12 +245,12 @@ const Fake = struct {
             try self.respond(r.seq, cmd, .{ .threads = &[_]T{ .{ .id = 1, .name = "main" }, .{ .id = 2, .name = "worker" } } });
         } else if (eq(cmd, "stackTrace")) {
             const thread = types.optInt(args, "threadId") orelse 0;
-            const Src = struct { name: []const u8, path: []const u8 };
-            const F = struct { id: i64, name: []const u8, source: ?Src, line: u64, column: u64, instructionPointerReference: []const u8 };
+            const Src = struct { name: []const u8, path: []const u8, sourceReference: i64 = 0 };
+            const F = struct { id: i64, name: []const u8, source: ?Src, line: u64, column: u64, instructionPointerReference: []const u8, moduleId: i64 = 1 };
             const src: Src = .{ .name = std.Io.Dir.path.basename(self.file), .path = self.file };
             const frames = [_]F{
                 .{ .id = 1000 + thread * 10, .name = if (thread == 1) "main" else "work", .source = src, .line = self.line, .column = 1, .instructionPointerReference = "0x140001010" },
-                .{ .id = 1001 + thread * 10, .name = "start", .source = null, .line = 0, .column = 0, .instructionPointerReference = "0x140000500" },
+                .{ .id = 1001 + thread * 10, .name = "start", .source = if (self.words == .lldb) .{ .name = "start", .path = "k.dll`start", .sourceReference = 1 } else null, .line = 0, .column = 0, .instructionPointerReference = "0x140000500" },
             };
             try self.respond(r.seq, cmd, .{ .stackFrames = &frames, .totalFrames = frames.len });
         } else if (eq(cmd, "scopes")) {
@@ -274,7 +287,12 @@ const Fake = struct {
             try self.goOn(self.line + 1);
         } else if (eq(cmd, "pause")) {
             try self.respond(r.seq, cmd, null);
-            try self.stop("pause");
+            self.paused = true;
+            switch (self.words) {
+                .protocol => try self.stop("pause"),
+                .gdb => try self.stop("stopped"),
+                .lldb => try self.event("stopped", .{ .reason = "exception", .description = "Exception 0x80000003 encountered at address 0x7ff800001000", .threadId = 3, .allThreadsStopped = true }),
+            }
         } else if (self.stuck and (eq(cmd, "terminate") or eq(cmd, "disconnect"))) {} else if (eq(cmd, "terminate")) {
             try self.respond(r.seq, cmd, null);
             try self.event("terminated", null);

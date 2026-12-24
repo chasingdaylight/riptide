@@ -423,3 +423,36 @@ test "dap session: an attached process is killed when asked, and one that cannot
     const e = x.last(.@"error") orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("There was an error attaching to prog.exe: Access is denied.", e.string);
 }
+
+test "dap session: lldb-dap's stop at the entry is no exception" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{"--lldb"}, true);
+    defer r.deinit();
+    try r.until(framesReady);
+    const stop = r.last(.stopped) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(engine.EventCause.entry_point, stop.cause);
+}
+
+test "dap session: a pause and a crash in lldb-dap's and gdb's words on Windows" {
+    for ([_][]const u8{ "--lldb", "--gdb" }) |arg| {
+        var r: Run = undefined;
+        try r.start("prog.exe", &.{arg}, false);
+        defer r.deinit();
+        const s = r.session;
+        try r.until(isBegun);
+        try s.pause();
+        try r.until(framesReady);
+        try testing.expectEqual(@as(u32, 4242), s.process_id);
+        const stop = r.last(.stopped) orelse return error.TestUnexpectedResult;
+        try testing.expectEqual(engine.EventCause.interrupted_by_halt, stop.cause);
+        // not the thread Windows broke in with
+        try testing.expectEqual(s.threadHandle(1), stop.entity);
+        try testing.expect(s.frames[0].source != null and s.frames[1].source == null);
+        if (!std.mem.eql(u8, arg, "--gdb")) continue;
+        try s.continueRun();
+        try r.until(framesReady);
+        const crash = r.last(.stopped) orelse return error.TestUnexpectedResult;
+        try testing.expectEqual(engine.EventCause.interrupted_by_exception, crash.cause);
+        try testing.expectEqualStrings("signal", crash.string);
+    }
+}

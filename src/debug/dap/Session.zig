@@ -93,7 +93,7 @@ launch_arena: std.heap.ArenaAllocator,
 /// The debuggee ran before: it goes on when the session ends, unless it
 /// is `killed`.
 attached: bool = false,
-/// The ID of the process attached to.
+/// The debuggee's process ID, once the adapter or Attach says it; else 0.
 process_id: u32 = 0,
 killed: bool = false,
 /// The debuggee was let go: it goes on when the session ends.
@@ -130,6 +130,8 @@ stop: ?dap.events.Stopped = null,
 pause_waits: bool = false,
 /// A pause was asked for, and neither came nor failed yet.
 pausing: bool = false,
+/// The program was to stop at its entry point, and has not stopped yet.
+entry_waits: bool = false,
 /// `disconnect` was asked for.
 disconnect_asked: bool = false,
 values: Values,
@@ -177,6 +179,7 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
             for (args, launch.args) |*d, s| d.* = try a.dupe(u8, s);
             copy.args = args;
             self.program = copy.program;
+            self.entry_waits = launch.stop_on_entry;
             self.arguments = try adapters.launchArguments(a, names, copy);
         },
         .attach => |x| {
@@ -339,7 +342,8 @@ pub fn setBreakpoints(self: *Session, list: []const Breakpoint) Allocator.Error!
 }
 
 /// The thread a run or step is of: the stopped one, else the first.
-fn runThread(self: *const Session) ?i64 {
+/// The thread a request that needs one is of.
+pub fn runThread(self: *const Session) ?i64 {
     if (self.thread) |t| return t;
     return if (self.threads.len != 0) self.threads[0].id else null;
 }

@@ -269,7 +269,7 @@ pub fn noMemory(ctx: Context, fr: *Frame) core.Error!bool {
 pub fn notStopped(ctx: Context, fr: *Frame) core.Error!bool {
     if (fr.debugger.stack.selectedRow() != null) return false;
     if (fr.debugger.dap.session == null and fr.debugger.stopped != null and !fr.debugger.stack.done) ctx.ui.is_animating = true;
-    try text_view.message(ctx, if (fr.debugger.stopped == null) "Nothing is stopped." else "Finding the call stack.");
+    try text_view.message(ctx, if (fr.debugger.stopped == null or fr.debugger.running) "Nothing is stopped." else "Finding the call stack.");
     return true;
 }
 

@@ -117,6 +117,9 @@ fn event(s: *Session, e: dap.events.Event) Allocator.Error!void {
             try s.say(.{ .kind = .started });
         },
         .thread, .breakpoint => {},
+        .process => |p| if (p.id) |id| {
+            s.process_id = std.math.cast(u32, id) orelse 0;
+        },
         .module => |m| try module(s, m.reason, m.module),
         .output => |o| switch (o.category) {
             .telemetry => {},
@@ -194,15 +197,40 @@ pub fn stoppedEvent(s: *const Session) engine.Event {
     return ev;
 }
 
+/// Why it stopped, in the protocol's words, which an adapter may not use:
+/// to lldb-dap on Windows the stop asked for is the exception of the thread
+/// Windows breaks in with, to gdb "stopped"; an exception is "signal" to gdb.
+/// The stop at the entry is an exception of the same code to lldb-dap.
+fn reasonOf(s: *const Session, st: dap.events.Stopped) dap.events.StopReason {
+    if (s.pausing) switch (st.reason) {
+        .other => return .pause,
+        .exception => if (isBreakIn(st)) return .pause,
+        else => {},
+    };
+    if (s.entry_waits and st.reason == .exception and isBreakIn(st)) return .entry;
+    return if (st.reason == .other and std.mem.eql(u8, st.reason_text, "signal")) .exception else st.reason;
+}
+
+/// `EXCEPTION_BREAKPOINT`, as lldb-dap writes it.
+fn isBreakIn(st: dap.events.Stopped) bool {
+    return std.mem.find(u8, st.description orelse "", "0x80000003") != null;
+}
+
 fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
     if (s.state == .ending or s.state == .ended) return;
+    const reason = reasonOf(s, st);
+    // the thread Windows broke in with is of no interest
+    const thread = if (reason == .pause and st.reason == .exception) s.runThread() orelse st.thread else st.thread;
     try sayBegun(s);
     s.state = .stopped;
     s.pausing = false;
     s.pause_waits = false;
+    s.entry_waits = false;
     _ = s.stop_arena.reset(.retain_capacity);
     const a = s.stop_arena.allocator();
     var copy = st;
+    copy.reason = reason;
+    copy.thread = thread;
     copy.reason_text = try a.dupe(u8, st.reason_text);
     copy.description = if (st.description) |d| try a.dupe(u8, d) else null;
     copy.text = if (st.text) |t| try a.dupe(u8, t) else null;
@@ -216,9 +244,9 @@ fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
     s.values.reset();
     s.memory.invalidate();
     s.stops += 1;
-    s.thread = st.thread;
+    s.thread = thread;
     try s.ask(.threads, try s.adapter.client.threads(s.gpa));
-    if (st.thread) |t| {
+    if (thread) |t| {
         try s.say(stoppedEvent(s));
         try askStack(s, t);
     } else s.stop_waits = true;
@@ -263,7 +291,8 @@ fn gotStack(s: *Session, thread: i64, frames: []const dap.types.StackFrame) Allo
     for (copy, frames) |*d, f| {
         d.* = f;
         d.name = try a.dupe(u8, f.name);
-        d.source = if (f.source) |src| .{ .name = try a.dupe(u8, src.name), .path = try a.dupe(u8, src.path), .reference = src.reference } else null;
+        // one the adapter has the text of is no file, whatever its path
+        d.source = if (f.source) |src| if (src.reference != 0) null else .{ .name = try a.dupe(u8, src.name), .path = try a.dupe(u8, src.path) } else null;
         d.instruction_pointer = if (f.instruction_pointer) |ip| try a.dupe(u8, ip) else null;
         d.module = if (f.module) |m| switch (m) {
             .number => m,
