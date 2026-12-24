@@ -111,3 +111,31 @@ test "ide navigate: definition, references, rename, outline and symbols" {
     try testing.expectEqualStrings("const omega = 1;\nfn beta() void {\n    _ = omega + omega;\n}\n", try fake_project.textOf(a, &f, path));
     try testing.expectEqualStrings("Renamed in 1 file", f.frame.status);
 }
+
+test "ide navigate: a reference in a file not open has its line and column" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.h.size = .{ .x = 1200, .y = 900 };
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "b.zig", .data = "\n    /* \u{e9} */ use(alpha); alpha\r\n" });
+    const path = try fake_project.open(&f, a, &tmp, "a.zig", source);
+    try f.step();
+    const doc = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;
+    try doc.buf.setSelections(&.{.at(use)}, 0);
+    try f.key(.f12, m.shift);
+    try waitFor(&f, listed);
+    const items = f.frame.assist.nav.items;
+    try testing.expectEqual(@as(usize, 5), items.len);
+    try testing.expectEqualStrings("const alpha = 1;", items[0].detail);
+    for (items[3..], [_][]const u8{ "b.zig:2:18", "b.zig:2:26" }) |it, at| {
+        try testing.expectEqualStrings("b.zig:2", it.name);
+        try testing.expectEqualStrings("/* \u{e9} */ use(alpha); alpha", it.detail);
+        try testing.expect(std.mem.endsWith(u8, it.string, at));
+    }
+}
