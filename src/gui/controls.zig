@@ -167,7 +167,7 @@ fn take(h: *Host, control: *const Form.Control) ?Child {
 // the designer shows a hidden control all the same, and a picture without
 // an image as a frame (SS_ETCHEDFRAME)
 fn styleOf(control: *const Form.Control) u32 {
-    const s = kinds.style(control.kind, control.flags, control.alignment, control.image);
+    const s = kinds.style(control.kind, control.flags, control.alignment, control.text, control.image);
     if (control.kind == .picture and control.image.len == 0) return (s & ~@as(u32, 0x1F)) | 0x12;
     return s;
 }
