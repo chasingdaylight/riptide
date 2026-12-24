@@ -1,4 +1,4 @@
-//! The debugger's engine as the window starts it (#250): its debuggees and
+//! The debugger's engine as the window starts it (#250): its
 //! converters in a job that ends them when it is closed, `riptide rdi` as
 //! its converter, PDBs fetched into RIPTIDE's `symbols` folder as the
 //! user's settings say, and frames asked for from its threads.
@@ -15,7 +15,7 @@ const Job = rstd.windows.job.Job;
 /// there if it cannot be. The job `job` must stay open until the frame has
 /// let the engine go.
 pub fn start(gpa: Allocator, arena: Allocator, io: std.Io, fr: *ide.Frame, job: ?Job, rdis_dir: ?[]const u8, wake: *const fn (?*anyopaque) void) Allocator.Error!void {
-    const j = job orelse return fr.setStatus("The debugger is not there: no job could be made for its programs");
+    const j = job orelse return fr.setStatus("The debugger is not there: no job could be made for its converters");
     const dir = rdis_dir orelse return fr.setStatus("The debugger is not there: LOCALAPPDATA is not set");
     const exe = std.process.executablePathAlloc(io, arena) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,

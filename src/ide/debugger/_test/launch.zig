@@ -45,6 +45,7 @@ test "ide debugger: a target that cannot be started says so and does not stay ru
         .converter = &.{build_options.converter_exe},
         .rdis_dir = try a.print("{s}/rdis", .{root}),
         .job = job.handle,
+        .launch_job = job.handle,
         .wake = dbg_test.wakeTest,
         .wake_ctx = &woke,
     });

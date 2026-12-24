@@ -6,8 +6,8 @@
 //! an agent's before it controls the debugger (#463) or saves a file with
 //! changes not saved (#464), an ACP agent's before it reads or writes a
 //! file it asks about (#467), the Agent Changes view's before it puts a
-//! file back (#458), and the shield's before a project is trusted or no
-//! longer is (#588).
+//! file back (#458), the shield's before a project is trusted or no longer
+//! is (#588), and the window's before it closes with live processes (#611).
 //!
 //! After the popup of `rd_window_frame` and its accept and cancel commands
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -18,6 +18,7 @@ const std = @import("std");
 const Design = @import("../designer/Design.zig");
 const agent_changes_view = @import("agents/changes_view.zig");
 const disk_changes = @import("disk_changes.zig");
+const exit_question = @import("exit_question.zig");
 const Frame = @import("Frame.zig");
 const git_actions = @import("git_actions.zig");
 const linked_undo = @import("linked_undo.zig");
@@ -43,16 +44,18 @@ pub fn asking(fr: *const Frame) ?*Design {
 
 /// Whether a question is asked.
 pub fn open(fr: *const Frame) bool {
-    return asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null or fr.disk_asked != null or fr.trust.asked != null or fr.agent_changes.asking != null or fr.mcp.asked() != null or fr.claude_ide.core.asked() != null or fr.acp.asked() != null;
+    return fr.exit_question.asked != null or asking(fr) != null or fr.git_writes.asking != null or fr.link_asked != null or fr.disk_asked != null or fr.trust.asked != null or fr.agent_changes.asking != null or fr.mcp.asked() != null or fr.claude_ide.core.asked() != null or fr.acp.asked() != null;
 }
 
-/// Asks the question of the form `asking` gives, if any, else the Git
+/// Asks the window's question before it closes (`exit_question.zig`), if
+/// any, else that of the form `asking` gives, else the Git
 /// view's, else a text tab's (`linked_undo.zig`, then `disk_changes.zig`),
 /// else the shield's (`trust.zig`), else the Agent Changes view's (`agents/changes_view.zig`), else an
 /// agent's call's (`agents/Question.zig`), over `window`, first in the
 /// frame so that it takes the events first; an answer given goes to the
 /// form, to git, to the files or to the call.
 pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
+    if (fr.exit_question.asked != null) return exit_question.build(fr, s, window);
     const d = asking(fr) orelse {
         if (fr.git_writes.asking == null) {
             if (fr.link_asked != null) return linked_undo.build(fr, s, window);

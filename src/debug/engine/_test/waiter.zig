@@ -45,6 +45,16 @@ pub const Waiter = struct {
         return error.NoEvent;
     }
 
+    /// The one that runs already as the process `pid`.
+    pub fn open(pid: u32) !Waiter {
+        const h = kernel32.OpenProcess(.{ .SYNCHRONIZE = 1, .QUERY_LIMITED_INFORMATION = 1 }, 0, pid) orelse return error.NoProcess;
+        errdefer _ = kernel32.CloseHandle(h);
+        var buf: [64]u8 = undefined;
+        const name = try std.mem.printSentinel(&buf, "riptide-waiter-{d}", .{pid}, 0);
+        const e = kernel32.OpenEventA(.{ .EVENT_MODIFY_STATE = 1 }, 0, name.ptr) orelse return error.NoEvent;
+        return .{ .pid = pid, .handle = h, .event = e };
+    }
+
     pub fn deinit(w: Waiter) void {
         _ = kernel32.CloseHandle(w.event);
         _ = kernel32.CloseHandle(w.handle);

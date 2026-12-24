@@ -22,8 +22,11 @@ pub const Options = struct {
     /// The user's symbol path and whether it downloads.
     symbols: debug.info.symbols.Settings = .{},
     /// A job object (a `HANDLE`) that ends what it holds when closed: the
-    /// debuggees and the converters go in it.
+    /// converters go in it.
     job: ?*anyopaque = null,
+    /// One that the job each debuggee has of its own nests in: the tests'
+    /// watchdogs' alone, since closing it ends what was detached from too.
+    launch_job: ?*anyopaque = null,
     /// Asks the window for a frame, from the engine's threads.
     wake: ?*const fn (ctx: ?*anyopaque) void = null,
     wake_ctx: ?*anyopaque = null,
@@ -32,7 +35,7 @@ pub const Options = struct {
 
 di: *DebugInfo,
 ctrl: *Ctrl,
-job: ?*anyopaque,
+launch_job: ?*anyopaque,
 
 pub const StartError = DebugInfo.InitError || Ctrl.InitError;
 
@@ -52,7 +55,7 @@ pub fn start(gpa: Allocator, io: std.Io, opts: Options) StartError!Engine {
         .wakeup_hook = opts.wake,
         .wakeup_ctx = opts.wake_ctx,
     });
-    return .{ .di = di, .ctrl = ctrl, .job = opts.job };
+    return .{ .di = di, .ctrl = ctrl, .launch_job = opts.launch_job };
 }
 
 /// Lets go the debuggees attached to, kills the others, waits for that, and
