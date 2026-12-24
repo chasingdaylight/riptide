@@ -125,7 +125,7 @@ test "ide agent editor tools: the Problems view's entries, for one file or all" 
         .{ .path = "C:\\p\\a.zig", .line = 3, .column = 5, .severity = .@"error", .message = "unused local", .source = "ast" },
         .{ .path = "C:\\p\\b.zig", .line = 1, .severity = .warning, .message = "shadowed" },
     };
-    try f.frame.analysis.results.append(testing.allocator, .{ .arena = .init(testing.allocator), .kind = .ast, .path = "C:\\p\\a.zig", .version = 1, .problems = &found });
+    try f.frame.analysis.results.append(testing.allocator, .{ .arena = .init(testing.allocator), .kind = .ast, .path = "C:\\p\\a.zig", .version = 1, .problems = &found, .texts = .{} });
     f.frame.analysis.version += 1;
     const all = (try get(try call(&f, a, "get_diagnostics", null), "diagnostics")).array.items;
     try testing.expectEqual(@as(usize, 2), all.len);
