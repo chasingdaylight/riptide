@@ -55,12 +55,26 @@ test "ide debugger: run launches the target without a window, then runs with the
     try testing.expectEqualStrings("-v", l.cmd_line[1]);
     try testing.expectEqualStrings("\"a b\"", l.cmd_line[2]);
     try testing.expectEqualStrings("C:/p", l.path);
-    try testing.expect(l.no_window and l.env_inherit);
+    try testing.expect(l.no_window and !l.new_console and l.env_inherit);
     const r = d.msgs.items[1];
     try testing.expectEqual(@as(usize, 1), r.user_bps.len);
     try testing.expectEqual(@as(u32, 4), r.user_bps[0].line);
     try testing.expect(r.msg_id > l.msg_id);
     try testing.expect(d.running and d.active());
+}
+
+test "ide debugger: a target's console is a window of its own, none, or the Output view" {
+    for (std.enums.values(@FieldType(Target, "console"))) |console| {
+        var d: Debugger = .init(testing.allocator);
+        defer d.deinit();
+        const targets = [_]Target{.{ .executable = "C:/p/app.exe", .console = console }};
+        try d.push(.run);
+        try d.tick(.{ .targets = &targets, .folder = "C:/p" });
+        const l = d.msgs.items[0];
+        try testing.expectEqual(console == .new, l.new_console);
+        try testing.expectEqual(console != .new, l.no_window);
+        try testing.expectEqual(console == .output, l.capture_output);
+    }
 }
 
 test "ide debugger: a stop is kept, run continues, restart kills and launches, the end clears" {
