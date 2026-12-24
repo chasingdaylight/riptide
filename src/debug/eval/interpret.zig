@@ -35,6 +35,8 @@ pub const InterpretCtx = struct {
     entry_depth: u8 = 0,
     /// The registers are those the function began with.
     at_entry: bool = false,
+    /// Infers those from the code where the debug information does not say.
+    infer: bool = false,
 };
 
 const stack_cap = 128;
@@ -202,8 +204,9 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                 const byte_off: u8 = @truncate(imm.int >> 16);
                 var good = false;
                 if (c.interp.at_entry) {
-                    if (@as(u32, byte_off) + byte_size <= 8) if (try entry_values.register(c, rdi_code)) |v| {
-                        @memcpy(nval.bytes[0..byte_size], std.mem.asBytes(&std.mem.nativeToLittle(u64, v))[byte_off..][0..byte_size]);
+                    if (@as(u32, byte_off) + byte_size <= 8) if (try entry_values.register(c, rdi_code)) |h| {
+                        if (h.inferred) result.inferred = true;
+                        @memcpy(nval.bytes[0..byte_size], std.mem.asBytes(&std.mem.nativeToLittle(u64, h.value))[byte_off..][0..byte_size]);
                         good = true;
                     };
                 } else if (byte_size <= 64) good = readRegister(c, c.interp.reg_space, rdi_code, byte_off, nval.bytes[0..byte_size]);
@@ -412,6 +415,7 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                     break :run;
                 }
                 nval = sub.value;
+                if (sub.inferred) result.inferred = true;
                 // which the format's table does not count
                 pushes = 1;
             },

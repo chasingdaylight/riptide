@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
+const producer = @import("info/producer.zig");
 
 const rdi = rstd.rdi;
 const Allocator = std.mem.Allocator;
@@ -94,9 +95,9 @@ fn convert(gpa: Allocator, io: std.Io, path: []const u8, out_path: []const u8, t
 
 fn toFile(gpa: Allocator, path: []const u8, data: []const u8, threads: usize) (rdi.frompdb.FileError || rdi.fromdwarf.FileError)![]u8 {
     if (rstd.pe.BinInfo.checkMagic(data)) {
-        return rdi.fromdwarf.toFile(gpa, .{ .exe_name = path, .exe_data = data, .producer_name = "RIPTIDE", .thread_count = threads });
+        return rdi.fromdwarf.toFile(gpa, .{ .exe_name = path, .exe_data = data, .producer_name = producer.name, .thread_count = threads });
     }
-    return rdi.frompdb.toFile(gpa, .{ .pdb_data = data, .producer_name = "RIPTIDE", .thread_count = threads });
+    return rdi.frompdb.toFile(gpa, .{ .pdb_data = data, .producer_name = producer.name, .thread_count = threads });
 }
 
 /// The text dump of the RDI file at `path`, every subset, its packed

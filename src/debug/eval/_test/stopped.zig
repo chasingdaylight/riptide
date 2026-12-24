@@ -61,11 +61,18 @@ pub fn message(f: *Fixture, text: []const u8) ![]const u8 {
     return m.text;
 }
 
-/// The address of the procedure named `name`, a little past its start.
+/// An address in the procedure named `name`, where its first variable has
+/// a place, or else a little past its start.
 pub fn ipIn(f: *Fixture, name: []const u8) !u64 {
     const m = f.c.matchName(name, 0, 0, eval.match.Flag.procedures, f.c.base.primary_dbg_info);
     if (m.section_kind != .procedures) return error.NoSuchProcedure;
-    return module_base + f.parsed.firstVoffFromProcedure(f.parsed.element(.procedures, m.idx)) + 8;
+    const proc = f.parsed.element(.procedures, m.idx);
+    const start = f.parsed.firstVoffFromProcedure(proc) + 8;
+    const scope = f.parsed.element(.scopes, proc.root_scope_idx);
+    const loc = f.parsed.element(.local_variables, scope.local_first).location;
+    if (scope.local_count == 0 or rstd.rdi.location.kind(loc) != .set) return module_base + start;
+    const first = f.parsed.element(.locations_set_elements, rstd.rdi.location.setFirstIndex(loc));
+    return module_base + @max(start, first.voff_first);
 }
 
 /// The address of the global named `name`.

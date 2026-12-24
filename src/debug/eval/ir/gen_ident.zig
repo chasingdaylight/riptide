@@ -201,6 +201,10 @@ fn resolvePath(g: *gen.Gen, expr: *Expr, path: Path, m: *Mapped, result: *IrTree
             if (m.location != 0) {
                 m.dbg_info = dbg_info;
                 m.location_module = module;
+            } else if (try entry_values.keptParameter(c, rdi, &local)) |code| {
+                m.bytecode = code;
+                m.bytecode_space = module.space;
+                m.bytecode_mode = .value;
             } else {
                 try result.msgs.pushPrint(g.a, .missing_info, expr.range, "Could not find location info for `{s}`.", .{m.redirected});
             }

@@ -49,6 +49,8 @@ pub const Thread = struct {
     cfa: u64 = 0,
     /// Its stack from its frame on, for what its function was given.
     frames: []const entry_values.Frame = &.{},
+    /// Infers that from the code where the debug information does not say.
+    infer: bool = true,
 };
 
 /// What the scope adds to the IR context, as the interface's scope does:
@@ -166,6 +168,7 @@ pub fn begin(c: *Ctx, a: Allocator, thread: Thread, options: Options) core.Error
         .tls_base = thread.tls_base,
         .cfa = thread.cfa,
         .frames = thread.frames,
+        .infer = thread.infer,
     };
     try interpret.selectInterpret(c, scope.interp, primary_dbg_info.rdi, ip_voff);
     return scope;
