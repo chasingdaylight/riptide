@@ -33,6 +33,7 @@ pub const Lang = enum {
         return switch (l) {
             .c => .c,
             .zig => .zig,
+            .markdown, .markdown_inline => .none,
         };
     }
 

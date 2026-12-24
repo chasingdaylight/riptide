@@ -16,6 +16,7 @@ const Language = languages.Language;
 const Range = text.Range;
 const Syntax = @This();
 
+pub const Tree = ts.TSTree;
 pub const Error = error{ParseFailed};
 pub const UpdateError = Error || Allocator.Error;
 
@@ -141,7 +142,11 @@ pub const Capture = struct { range: Range, id: u32 };
 /// The captures of `query` in `range` that meet its predicates, in the
 /// order tree-sitter gives them (by start, then by pattern), in `arena`.
 pub fn captures(self: *const Syntax, arena: Allocator, buf: *const Buffer, query: *const Query, range: Range) Allocator.Error![]Capture {
-    const tree = self.tree orelse return &.{};
+    return capturesIn(self.tree orelse return &.{}, arena, buf, query, range);
+}
+
+/// As `captures`, of `tree`, which is of `buf`'s text.
+pub fn capturesIn(tree: *const ts.TSTree, arena: Allocator, buf: *const Buffer, query: *const Query, range: Range) Allocator.Error![]Capture {
     const cursor = ts.ts_query_cursor_new() orelse return error.OutOfMemory;
     defer ts.ts_query_cursor_delete(cursor);
     _ = ts.ts_query_cursor_set_byte_range(cursor, @intCast(range.min), @intCast(range.max));
@@ -161,7 +166,8 @@ pub fn captures(self: *const Syntax, arena: Allocator, buf: *const Buffer, query
 pub const Fold = struct { row: u64, last: u64 };
 
 /// The folds of `query` (its `@fold` captures) of two lines or more,
-/// sorted by row, the outer first; one per starting row.
+/// sorted by row, the outer first; one per starting row. Blank lines at a
+/// node's end stay in view.
 pub fn folds(self: *const Syntax, arena: Allocator, buf: *const Buffer, query: *const Query) Allocator.Error![]Fold {
     const all = try self.captures(arena, buf, query, .{ .min = 0, .max = buf.len() });
     var out: std.ArrayList(Fold) = .empty;
@@ -170,7 +176,8 @@ pub fn folds(self: *const Syntax, arena: Allocator, buf: *const Buffer, query: *
         const row = buf.lineOf(c.range.min);
         // a node ending at a line's start ends on the line before
         const end = if (c.range.max > c.range.min) c.range.max - 1 else c.range.max;
-        const last = buf.lineOf(end);
+        var last = buf.lineOf(end);
+        while (last > row and std.mem.trim(u8, try buf.slice(arena, buf.lineRange(last)), " \t\r\n").len == 0) last -= 1;
         if (last <= row) continue;
         if (out.items.len != 0 and out.items[out.items.len - 1].row == row) {
             const prev = &out.items[out.items.len - 1];

@@ -53,6 +53,30 @@ test "ide code colors: a Markdown fence's code" {
     try testing.expectEqual(0, (try code_colors.ofText(arena.allocator(), &queries, "", "x")).len);
 }
 
+test "ide code colors: a Markdown document, its fences in their languages" {
+    var docs: documents.Documents = .init(testing.allocator);
+    defer docs.deinit();
+    const src = "# Head\n\nplain *slanted* **strong** `code` [name](http://a.b)\n\n> ```zig\n> const x = 1;\n> fn y() void {}\n> ```\n\n```unknown\nconst z\n```\n";
+    const d = try docs.adopt("a.md", try testing.allocator.dupe(u8, src));
+    const h = code_colors.highlighter(d) orelse return error.TestUnexpectedResult;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const all: text.Range = .{ .min = 0, .max = d.buf.len() };
+    const spans = try h.spans(h.ctx, arena.allocator(), &d.buf, all);
+    const Want = struct { []const u8, ?editor.CodeColor };
+    for ([_]Want{
+        .{ "Head", .symbol },  .{ "plain", null },    .{ "slanted", .local }, .{ "strong", .type },
+        .{ "code`", .string }, .{ "name", .symbol },  .{ "http", .meta },     .{ "const x", .keyword },
+        .{ "1;", .numeric },   .{ "fn y", .keyword }, .{ "const z", null },
+        // the quote's mark within the code
+          .{ "> fn", .delimiter_or_operator },
+    }) |w| try testing.expectEqual(w[1], colorAt(spans, std.mem.find(u8, src, w[0]) orelse return error.NoText));
+    // a range that starts within the fence has the same colors
+    const from = std.mem.find(u8, src, "x = 1") orelse return error.NoText;
+    const part = try h.spans(h.ctx, arena.allocator(), &d.buf, .{ .min = from, .max = d.buf.len() });
+    for (from..src.len) |at| try testing.expectEqual(colorAt(spans, at), colorAt(part, at));
+}
+
 test "ide code colors: Return indents a Zig block by its grammar" {
     var docs: documents.Documents = .init(testing.allocator);
     defer docs.deinit();

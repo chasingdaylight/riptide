@@ -1,7 +1,8 @@
 //! A tree-sitter query compiled for a language, with the text predicates
 //! of its patterns, which tree-sitter leaves to its caller: `#eq?`,
-//! `#any-of?`, `#match?` and `#lua-match?`, and their `not-` forms. Other
-//! predicates and directives (`#set!`) are passed over.
+//! `#any-of?`, `#match?` and `#lua-match?`, and their `not-` forms. Of the
+//! directives, `#set! injection.language` is read; other predicates and
+//! directives are passed over.
 
 const std = @import("std");
 const ts = @import("tree_sitter");
@@ -28,6 +29,8 @@ const Predicate = struct {
 query: *ts.TSQuery,
 /// By pattern; their strings are the query's.
 predicates: []const []const Predicate,
+/// By pattern: the language its `#set! injection.language` gives.
+injected: []const ?[]const u8,
 arena: std.heap.ArenaAllocator,
 
 pub fn init(gpa: Allocator, language: ?*const ts.TSLanguage, source: []const u8) InitError!Query {
@@ -39,7 +42,9 @@ pub fn init(gpa: Allocator, language: ?*const ts.TSLanguage, source: []const u8)
     errdefer arena.deinit();
     const a = arena.allocator();
     const all = try a.alloc([]const Predicate, ts.ts_query_pattern_count(q));
-    for (all, 0..) |*p, i| {
+    const injected = try a.alloc(?[]const u8, all.len);
+    for (all, injected, 0..) |*p, *in, i| {
+        in.* = null;
         var len: u32 = 0;
         const steps_ptr = ts.ts_query_predicates_for_pattern(q, @intCast(i), &len);
         var list: std.ArrayList(Predicate) = .empty;
@@ -50,12 +55,13 @@ pub fn init(gpa: Allocator, language: ?*const ts.TSLanguage, source: []const u8)
                 var end = at;
                 while (end < steps.len and steps[end].type != ts.TSQueryPredicateStepTypeDone) end += 1;
                 if (try parse(a, q, steps[at..end])) |pred| try list.append(a, pred);
+                if (injectionOf(q, steps[at..end])) |name| in.* = name;
                 at = end + 1;
             }
         }
         p.* = list.items;
     }
-    return .{ .query = q, .predicates = all, .arena = arena };
+    return .{ .query = q, .predicates = all, .injected = injected, .arena = arena };
 }
 
 pub fn deinit(self: *Query) void {
@@ -67,6 +73,14 @@ fn string(q: *const ts.TSQuery, id: u32) []const u8 {
     var len: u32 = 0;
     const p = ts.ts_query_string_value_for_id(q, id, &len);
     return if (len == 0) "" else p[0..len];
+}
+
+/// The language `steps` set for a pattern's injection, if they do.
+fn injectionOf(q: *const ts.TSQuery, steps: []const ts.TSQueryPredicateStep) ?[]const u8 {
+    if (steps.len != 3) return null;
+    for (steps) |s| if (s.type != ts.TSQueryPredicateStepTypeString) return null;
+    if (!std.mem.eql(u8, string(q, steps[0].value_id), "set!") or !std.mem.eql(u8, string(q, steps[1].value_id), "injection.language")) return null;
+    return string(q, steps[2].value_id);
 }
 
 /// The predicate of `steps`, one predicate's steps; null for one not had.
