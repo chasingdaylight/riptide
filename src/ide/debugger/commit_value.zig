@@ -27,10 +27,10 @@ fn isTextUnit(k: TypeKind) bool {
 }
 
 /// `string` written where `dst` is, in `dst`'s space; false where it is not
-/// a place, its type takes no such text, or the write fails. An expression
+/// a place, or one that is a guess, its type takes no such text, or the write fails. An expression
 /// that does not evaluate writes nothing, where the reference writes zero.
 pub fn commit(c: *eval.Ctx, a: Allocator, dst: core.Eval, string_in: []const u8) core.Error!bool {
-    if (dst.irtree.mode != .offset) return false;
+    if (dst.irtree.mode != .offset or dst.inferred) return false;
     const type_key = try ops.unwrap(c, dst.irtree.type_key, ops.Unwrap.all_decorative);
     const type_kind = keys.kindFromKey(type_key);
     const direct_key = try ops.unwrap(c, dst.irtree.type_key, ops.Unwrap.all);

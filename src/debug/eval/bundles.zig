@@ -167,6 +167,7 @@ pub fn evalFromBundle(c: *Ctx, b: *Bundle) Error!Eval {
     eval.code = interp.code;
     eval.value = interp.value;
     eval.space = interp.space;
+    eval.inferred = interp.inferred;
     return eval;
 }
 

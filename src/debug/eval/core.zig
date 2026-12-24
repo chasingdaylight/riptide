@@ -302,6 +302,8 @@ pub const Interpretation = struct {
     value: Value = .zero,
     space: Space = .{},
     code: InterpretationCode = .good,
+    /// It is from what a function was given, inferred from the code (#632).
+    inferred: bool = false,
 };
 
 /// `E_Eval`: an evaluation's artifacts at every stage.
@@ -315,6 +317,8 @@ pub const Eval = struct {
     code: InterpretationCode = .good,
     value: Value = .zero,
     space: Space = .{},
+    /// As `Interpretation.inferred`: shown as a guess, and not edited.
+    inferred: bool = false,
     msgs: MsgList = .{},
 
     /// `e_eval_nil`.

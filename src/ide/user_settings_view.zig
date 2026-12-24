@@ -64,6 +64,7 @@ const Row = union(enum) {
     package_index,
     auto_download,
     symbol_path,
+    infer_parameters,
     exception: usize,
     analysis: Check,
     terminal_default,
@@ -109,7 +110,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
                 try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
             } else try rows.append(arena, .{ .font = .font });
             try rows.append(arena, .{ .font = .fallback_fonts });
-            try rows.appendSlice(arena, &.{ .{ .heading = "Editor" }, .unusual_characters, .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Editor" }, .unusual_characters, .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .infer_parameters, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
             try rows.appendSlice(arena, &.{ .{ .heading = "Agents in trusted projects, without asking" }, .agents_control, .agents_commands });
@@ -255,6 +256,15 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             if (sig.pressed()) {
                 fr.symbols.value.download = !on;
                 try applySymbols(fr);
+            }
+            return .{ .pressed = sig.pressed() };
+        },
+        .infer_parameters => {
+            try nameCell(s, "Infer Parameters");
+            const sig = try widgets.toggleSwitch(s, fr.infer_parameters, "###infer_parameters");
+            if (sig.pressed()) {
+                fr.infer_parameters = !fr.infer_parameters;
+                fr.debugger.tables.evaluator.invalidate();
             }
             return .{ .pressed = sig.pressed() };
         },
