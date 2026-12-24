@@ -27,7 +27,7 @@ fn icon(hwnd: win32.HWND, which: u32) usize {
 /// Makes a form of `desc`, hidden, and gives its window to `check`
 fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerror!void) !void {
     const foreground = win32.GetForegroundWindow();
-    var controls: [5]?win32.HWND = @splat(null);
+    var controls: [6]?win32.HWND = @splat(null);
     var form: Instance = .{ .desc = desc, .controls = &controls };
     try form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
     const hwnd = form.hwnd orelse return error.NoWindow;
