@@ -1,12 +1,12 @@
 const std = @import("std");
 
+const common = @import("common.zig");
 const Layout = @import("../Layout.zig");
 const Source = @import("../Source.zig");
 const files = @import("../files.zig");
 const read = @import("../read.zig");
 const syntax = @import("../syntax.zig");
 
-const examples_dir = @import("build_options").examples_dir;
 const testing = std.testing;
 
 /// The form of `texts`, which must read
@@ -36,14 +36,8 @@ test "the examples' forms read, and say the same in both languages" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const io = testing.io;
-    var dir = try std.Io.Dir.cwd().openDir(io, examples_dir, .{});
-    defer dir.close(io);
-    var diagnostic: read.Diagnostic = .{};
-    const zig_paths = try files.paths(a, "hello/hello.form.zig");
-    const zig = try files.load(a, io, dir, &zig_paths, &diagnostic);
-    const c_paths = try files.paths(a, "hello/hello.form.h");
-    const c = try files.load(a, io, dir, &c_paths, &diagnostic);
+    const zig = try common.example(a, "hello/hello.form.zig");
+    const c = try common.example(a, "hello/hello.form.h");
 
     try testing.expectEqualStrings("Hello from RIPTIDE", zig.form.title);
     try testing.expectEqual(340, zig.form.width);
