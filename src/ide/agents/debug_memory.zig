@@ -55,9 +55,10 @@ pub fn read(fr: *Frame, arena: Allocator, last: bool, address: []const u8, size:
     if (size == 0 or size > max_size) return fail("size is from 1 to 4096");
     const d = &fr.debugger;
     const s = d.stopped orelse return fail(not_stopped);
-    const at = try addressOf(fr, address) orelse return notAddress(arena, address);
     const m = dapMemory(fr) catch return fail(no_memory);
-    const got = try spaces.slice(if (d.engine) |*x| x else null, m, arena, s.process, at, at +| size);
+    const engine: ?*Engine = if (m != null) null else if (d.engine) |*x| x else return fail(not_stopped);
+    const at = try addressOf(fr, address) orelse return notAddress(arena, address);
+    const got = try spaces.slice(engine, m, arena, s.process, at, at +| size);
     if (got.stale and !last) return .later;
     return debug_tools.json(arena, .{
         .address = try debug_tools.hex(arena, at),
