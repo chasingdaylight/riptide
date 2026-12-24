@@ -17,6 +17,9 @@ const Io = std.Io;
 /// A file's buffer, by its path.
 pub const Document = struct {
     path: []const u8,
+    /// Which document made it was, counting from 1: a file opened again is
+    /// another.
+    id: u64,
     buf: text.Buffer,
     /// The syntax of a file in a language the editor knows.
     syntax: ?syntax.Syntax = null,
@@ -68,6 +71,8 @@ const Failure = struct { path: []u8, err: OpenError };
 pub const Documents = struct {
     gpa: Allocator,
     list: std.ArrayList(*Document) = .empty,
+    /// Counts the documents made.
+    made: u64 = 0,
     queries: syntax.Queries,
     /// The files being read on threads of their own.
     loads: std.ArrayList(*Load) = .empty,
@@ -110,6 +115,13 @@ pub const Documents = struct {
         d.buf.deinit();
         self.gpa.free(d.path);
         self.gpa.destroy(d);
+    }
+
+    /// A number that changes with the texts and with which are open.
+    pub fn textsKey(self: *const Documents) u64 {
+        var h: std.hash.Wyhash = .init(0);
+        for (self.list.items) |d| h.update(std.mem.asBytes(&[_]u64{ d.id, d.buf.version, d.saves }));
+        return h.final();
     }
 
     /// The document of `path`, if it is open.
@@ -227,7 +239,8 @@ pub const Documents = struct {
         var opened: text.Snapshot = try .original(self.gpa, &b);
         errdefer opened.deinit(self.gpa);
         const own_path = try self.gpa.dupe(u8, path);
-        d.* = .{ .path = own_path, .buf = b, .queries = &self.queries, .layers = .init(self.gpa), .opened = opened };
+        self.made += 1;
+        d.* = .{ .path = own_path, .id = self.made, .buf = b, .queries = &self.queries, .layers = .init(self.gpa), .opened = opened };
         d.indent = text.whitespace.detectIndent(&d.buf);
         if (syntax.Language.fromPath(path)) |lang| {
             // a parser that cannot be made leaves the text plain

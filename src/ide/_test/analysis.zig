@@ -65,6 +65,21 @@ test "ide analysis: a check build, ast-check as the text changes, and a check tu
     const built = try waitFor(&f, "expected type 'u8'", 120);
     try testing.expectEqualStrings("check build", built.source);
     try testing.expectEqual(@as(u32, 2), built.line);
+    const word = "expected type 'u8'";
+
+    // the text edited and not saved, it stays on its text, here and on its line
+    const edited = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;
+    try edited.buf.replace(.{ .min = 0, .max = 0 }, "// above\n\n");
+    edited.buf.closeStep();
+    const moved = try waitFor(&f, word, 1);
+    try testing.expectEqual(4, moved.line);
+    try testing.expectEqual(built.column, moved.column);
+    for (try problems.notesOf(&f.frame, a, path)) |n| if (std.mem.find(u8, n.message, word) != null) try testing.expectEqual(3, n.line);
+    try edited.buf.replace(.{ .min = edited.buf.lineStart(3), .max = edited.buf.lineStart(3) + 3 }, "");
+    try testing.expectEqual(built.column - 3, (try waitFor(&f, word, 1)).column);
+    try testing.expect(try edited.buf.undo());
+    try testing.expect(try edited.buf.undo());
+    try testing.expectEqual(2, (try waitFor(&f, word, 1)).line);
 
     // a syntax error not saved, which ast-check finds in the text
     const doc = f.frame.documents.find(path) orelse return error.TestUnexpectedResult;

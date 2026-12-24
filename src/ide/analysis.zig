@@ -11,7 +11,9 @@ const std = @import("std");
 const project_mod = @import("../project/__root__.zig");
 const clangd_database = @import("clangd_database.zig");
 const language_servers = @import("language_servers.zig");
+const problem_texts = @import("problem_texts.zig");
 const server_setup = @import("server_setup.zig");
+const Document = @import("documents.zig").Document;
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -21,6 +23,7 @@ const Problem = project_mod.problems.Problem;
 const Process = project_mod.Process;
 const Project = project_mod.Project;
 const Settings = project_mod.Settings;
+const Texts = problem_texts.Texts;
 const analysis = project_mod.analysis;
 const samePath = project_mod.CompileCommands.samePath;
 
@@ -35,6 +38,8 @@ const Job = struct {
     path: []u8,
     /// The text's version checked (`ast`).
     version: u64,
+    /// The texts it reads.
+    texts: Texts,
     output: std.ArrayList(u8) = .empty,
 };
 
@@ -44,6 +49,13 @@ const Result = struct {
     path: []const u8,
     version: u64,
     problems: []const Problem,
+    /// The texts they are about.
+    texts: Texts,
+
+    fn deinit(self: *Result, gpa: Allocator) void {
+        self.texts.deinit(gpa);
+        self.arena.deinit();
+    }
 };
 
 /// An open file as last seen.
@@ -89,7 +101,7 @@ pub const Analysis = struct {
     /// Stops the jobs and forgets everything.
     fn reset(self: *Analysis) void {
         for (std.enums.values(Kind)) |k| self.stopJob(k);
-        for (self.results.items) |*r| r.arena.deinit();
+        for (self.results.items) |*r| r.deinit(self.gpa);
         self.results.clearRetainingCapacity();
         for (self.seen.items) |s| self.gpa.free(s.path);
         self.seen.clearRetainingCapacity();
@@ -107,26 +119,29 @@ pub const Analysis = struct {
         var j = slot.* orelse return;
         j.process.finish();
         j.output.deinit(self.gpa);
+        j.texts.deinit(self.gpa);
         self.gpa.free(j.path);
         slot.* = null;
     }
 
-    /// Keeps `problems` as the result of `kind` for `path`, in place of the last.
-    fn keep(self: *Analysis, kind: Kind, path: []const u8, version: u64, output: []const u8, source: []const u8) Allocator.Error!void {
+    /// Keeps the problems `j`'s output reports as the result of `kind`, in
+    /// place of the last for its file, with the texts it read.
+    fn keep(self: *Analysis, kind: Kind, j: *Job, source: []const u8) Allocator.Error!void {
         var arena: std.heap.ArenaAllocator = .init(self.gpa);
         errdefer arena.deinit();
         const a = arena.allocator();
-        const own_path = try a.dupe(u8, path);
-        const found = try analysis.parse(a, output, self.root, own_path, source);
-        self.drop(kind, path);
-        try self.results.append(self.gpa, .{ .arena = arena, .kind = kind, .path = own_path, .version = version, .problems = found });
+        const own_path = try a.dupe(u8, j.path);
+        const found = try analysis.parse(a, j.output.items, self.root, own_path, source);
+        self.drop(kind, j.path);
+        try self.results.append(self.gpa, .{ .arena = arena, .kind = kind, .path = own_path, .version = j.version, .problems = found, .texts = j.texts });
+        j.texts = .{};
         self.version += 1;
     }
 
     /// Forgets the result of `kind` for `path`.
     fn drop(self: *Analysis, kind: Kind, path: []const u8) void {
         for (self.results.items, 0..) |*r, i| if (r.kind == kind and std.mem.eql(u8, r.path, path)) {
-            r.arena.deinit();
+            r.deinit(self.gpa);
             _ = self.results.orderedRemove(i);
             self.version += 1;
             return;
@@ -141,9 +156,11 @@ pub const Analysis = struct {
     /// The problems found, appended to `out` in `arena`, but those `out`
     /// has already at the same place with the same message (a check build's
     /// and the build's, ast-check's and the server's, and the compiler's
-    /// errors, which clang-tidy always gives).
-    pub fn appendProblems(self: *const Analysis, arena: Allocator, out: *std.ArrayList(Problem)) Allocator.Error!void {
-        for (self.results.items) |r| for (r.problems) |p| {
+    /// errors, which clang-tidy always gives), each where `follower` finds
+    /// its text now.
+    pub fn appendProblems(self: *const Analysis, arena: Allocator, out: *std.ArrayList(Problem), follower: *problem_texts.Follower) Allocator.Error!void {
+        for (self.results.items) |*r| for (r.problems) |was| {
+            const p = try follower.follow(&r.texts, was);
             const message = withoutError(p.message);
             const known = for (out.items) |q| {
                 if (q.line == p.line and q.column == p.column and std.ascii.eqlIgnoreCase(q.message, message) and samePath(q.path, p.path)) break true;
@@ -188,7 +205,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             i -= 1;
             if (self.results.items[i].kind != k) continue;
             var r = self.results.orderedRemove(i);
-            r.arena.deinit();
+            r.deinit(self.gpa);
             self.version += 1;
         }
     };
@@ -218,7 +235,7 @@ fn takeJobs(fr: *Frame, self: *Analysis) Allocator.Error!void {
         }
         // one that could not start is not tried again until its file changes
         switch (end) {
-            .failed, .exited, .killed => try self.keep(k, j.path, j.version, j.output.items, switch (k) {
+            .failed, .exited, .killed => try self.keep(k, j, switch (k) {
                 .ast => analysis.sourceName(.ast_check),
                 .build => analysis.sourceName(.check_build),
                 .tidy => analysis.sourceName(.clang_tidy),
@@ -240,6 +257,9 @@ fn see(fr: *Frame, self: *Analysis, arena: Allocator, io: Io, now: i64) Allocato
             if (std.mem.eql(u8, s.path, path)) break s;
         } else s: {
             try self.seen.append(self.gpa, .{ .path = try self.gpa.dupe(u8, path), .version = d.buf.version, .saves = d.saves, .changed_us = now });
+            // the files are as it is now, until it is edited
+            for (self.results.items) |*r| if (r.kind != .ast) try r.texts.addOpen(self.gpa, fr);
+            for ([_]Kind{ .build, .tidy }) |k| if (self.jobs.getPtr(k).*) |*j| try j.texts.addOpen(self.gpa, fr);
             try wanted(self, lang, path);
             break :s null;
         };
@@ -279,9 +299,9 @@ fn wanted(self: *Analysis, lang: Settings.Language, path: []const u8) Allocator.
     }
 }
 
-/// Starts `argv` as the job of `kind`, for `path` at `version`, with
-/// `input` on its standard input when given.
-fn startJob(fr: *Frame, self: *Analysis, kind: Kind, argv: []const []const u8, path: []const u8, version: u64, input: ?[]const u8) Allocator.Error!void {
+/// Starts `argv` as the job of `kind`, for `path`; for `edited`, its text
+/// as it is, `input`, on the standard input, else for the files saved.
+fn startJob(fr: *Frame, self: *Analysis, kind: Kind, argv: []const []const u8, path: []const u8, edited: ?*const Document, input: ?[]const u8) Allocator.Error!void {
     var o = fr.projects.process_options;
     o.cwd = self.root;
     o.input = input != null;
@@ -296,7 +316,10 @@ fn startJob(fr: *Frame, self: *Analysis, kind: Kind, argv: []const []const u8, p
         try process.write(text);
         process.closeInput();
     }
-    self.jobs.set(kind, .{ .process = process, .path = try self.gpa.dupe(u8, path), .version = version });
+    var texts: Texts = .{};
+    errdefer texts.deinit(self.gpa);
+    if (edited) |d| try texts.addNow(self.gpa, fr, d) else try texts.addOpen(self.gpa, fr);
+    self.jobs.set(kind, .{ .process = process, .path = try self.gpa.dupe(u8, path), .version = if (edited) |d| d.buf.version else 0, .texts = texts });
 }
 
 /// Checks the first open Zig file whose text changed since it was last
@@ -317,7 +340,7 @@ fn startAst(fr: *Frame, self: *Analysis, arena: Allocator, io: Io, p: *const Pro
             continue;
         }
         const text = try d.buf.slice(arena, .{ .min = 0, .max = d.buf.len() });
-        return startJob(fr, self, .ast, try analysis.astCheckArgs(arena, p.zig()), path, d.buf.version, text);
+        return startJob(fr, self, .ast, try analysis.astCheckArgs(arena, p.zig()), path, d, text);
     }
 }
 
@@ -334,7 +357,7 @@ fn startBuild(fr: *Frame, self: *Analysis, arena: Allocator, p: *const Project) 
         .listed => |list| {
             self.build_wanted = false;
             for (list) |s| if (std.mem.eql(u8, s.name, step)) {
-                return startJob(fr, self, .build, try analysis.checkBuildArgs(arena, p.zig(), step), "", 0, null);
+                return startJob(fr, self, .build, try analysis.checkBuildArgs(arena, p.zig(), step), "", null, null);
             };
         },
     }
@@ -352,5 +375,5 @@ fn startTidy(fr: *Frame, self: *Analysis, arena: Allocator, io: Io, p: *const Pr
     var on = p.settings.analysis;
     if (fr.servers.runs(.c)) on.remove(.clang_tidy);
     const argv = try analysis.tidyArgs(arena, program, path, db_dir, on) orelse return self.drop(.tidy, path);
-    try startJob(fr, self, .tidy, argv, path, 0, null);
+    try startJob(fr, self, .tidy, argv, path, null, null);
 }
