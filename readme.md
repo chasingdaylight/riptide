@@ -25,7 +25,7 @@ zig build
 zig build test
 ```
 
-The program is `zig-out/bin/riptide.exe`. Its terminal runs on the console host in the folder `conpty` beside it: Microsoft's `conpty.dll` and `OpenConsole.exe`, which the first build downloads (`zig build -Dconpty=false` does without them, and the terminal then runs on Windows' own host). [`examples/hello`](examples/hello) is a form, and a second shown from it as a modal dialog, with a C and a Zig program around them; `zig build examples` builds both.
+The program is `zig-out/bin/riptide.exe`. Its terminal runs on a console server of RIPTIDE's own, inside the program. Microsoft's console host is still beside it for this version, as a way back: `conpty.dll` and `OpenConsole.exe` in the folder `conpty`, which the first build downloads (`zig build -Dconpty=false` does without them) and the user setting `terminal_host: packaged` (Terminal Host in User Settings) chooses; `terminal_host: system` chooses Windows' own. [`examples/hello`](examples/hello) is a form, and a second shown from it as a modal dialog, with a C and a Zig program around them; `zig build examples` builds both.
 
 `zig build` also writes `compile_commands.json` at the top of the repository (`zig build compile-commands` writes only that), from which clangd in an editor knows how the C files are compiled. It names the packages' and Zig's own folders, so build again after a dependency or Zig changes.
 

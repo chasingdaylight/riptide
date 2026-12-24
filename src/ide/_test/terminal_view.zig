@@ -39,6 +39,7 @@ test "ide terminal view: output, keys, paste, a restart and the end with its tab
     try f.init();
     defer f.deinit();
     f.frame.terminals.starter = .{ .ctx = &fake, .start = Fake.start };
+    f.frame.terminals.profiles.setHost("packaged");
     _ = try view_tabs.show(&f.frame, terminal_view.name);
     try f.step();
     try f.step();
@@ -217,9 +218,11 @@ const Fakes = struct {
         self.fake.deinit();
     }
 
-    /// Shows a Terminal tab whose shell has written `output`.
+    /// Shows a Terminal tab whose shell has written `output`, on a host
+    /// whose bytes are read.
     fn open(self: *Fakes, f: *Fixture, output: []const u8) !void {
         f.frame.terminals.starter = .{ .ctx = &self.fake, .start = Fake.start };
+        f.frame.terminals.profiles.setHost("packaged");
         _ = try view_tabs.show(&f.frame, terminal_view.name);
         try f.step();
         try f.step();
@@ -341,14 +344,13 @@ test "ide terminal view: an agent's tab is the last agent's from its start, focu
     try testing.expect(f.frame.terminals.lastAgent() == s);
 }
 
-test "ide terminal view: a host that writes into the screen itself" {
+test "ide terminal view: the default host, which writes into the screen itself" {
     var fake: Fake = .{};
     defer fake.deinit();
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
     f.frame.terminals.starter = .{ .ctx = &fake, .start = Fake.start };
-    f.frame.terminals.profiles.setHost("server");
     _ = try view_tabs.show(&f.frame, terminal_view.name);
     try f.step();
     try f.step();
