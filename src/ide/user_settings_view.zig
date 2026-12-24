@@ -2,7 +2,7 @@
 //! characters the editor marks (#598), the package index's
 //! address (`package_index`), the terminal's default profile, scrollback
 //! and the user's own profiles (#382), what the agents of a trusted project
-//! do without asking (#588), opencode's entry for RIPTIDE's MCP
+//! may do without asking (#588, #683), opencode's entry for RIPTIDE's MCP
 //! server to copy into its configuration (#460), the window's
 //! `use_project_theme`, and the theme's colors of the user's own, a row
 //! each as the RAD Debugger's settings rows; and the Project Theme view,
@@ -27,6 +27,7 @@ const exception_codes = @import("../debug/__root__.zig").engine.exception_codes;
 const Check = @import("../project/__root__.zig").analysis.Check;
 const ui = @import("../ui/__root__.zig");
 const launch = @import("agents/launch.zig");
+const trust = @import("trust.zig");
 const Frame = @import("Frame.zig");
 const unusual_setting = @import("unusual_setting.zig");
 
@@ -313,18 +314,12 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
             return .{ .pressed = sig.pressed() };
         },
         .agents_control => {
-            try nameCell(s, "Agents Control the Debugger");
-            const on = fr.mcp.allow_control;
-            const sig = try widgets.toggleSwitch(s, on, "###agents_control_debugger");
-            if (sig.pressed()) fr.mcp.allow_control = !on;
-            return .{ .pressed = sig.pressed() };
+            try nameCell(s, "Control the Debugger");
+            return agentsSwitch(fr, s, &fr.mcp.allow_control, "###agents_control_debugger");
         },
         .agents_commands => {
-            try nameCell(s, "Agents Run Commands");
-            const on = fr.acp.profiles.allow_commands;
-            const sig = try widgets.toggleSwitch(s, on, "###agents_run_commands");
-            if (sig.pressed()) fr.acp.profiles.allow_commands = !on;
-            return .{ .pressed = sig.pressed() };
+            try nameCell(s, "Run Commands");
+            return agentsSwitch(fr, s, &fr.acp.profiles.allow_commands, "###agents_run_commands");
         },
         .opencode_mcp => {
             try nameCell(s, "opencode's MCP Entry");
@@ -488,6 +483,35 @@ fn nameCell(s: *core.State, string: []const u8) core.Error!void {
     _ = try s.setNext(.pref_width, s.em(17, 1));
     _ = try s.setNextTag("weak");
     _ = try widgets.label(s, string);
+}
+
+/// The switch of a setting that lets agents act without asking: turned on
+/// only while a trusted project is open (#683), turned off at any time.
+fn agentsSwitch(fr: *Frame, s: *core.State, on: *bool, key: []const u8) core.Error!Outcome {
+    const available = trust.trusted(fr);
+    const sig = sig: {
+        // the switch's own column would take the rest of the row
+        _ = try s.setNext(.pref_width, s.em(4.5, 1));
+        _ = try s.rowBegin();
+        defer _ = s.rowEnd();
+        break :sig try widgets.toggleSwitch(s, on.*, key);
+    };
+    if (!available) {
+        _ = try s.setNext(.pref_width, .pct(1, 0));
+        _ = try s.setNextTag("weak");
+        _ = try widgets.label(s, "Only while a trusted project is open");
+    }
+    if (sig.pressed()) {
+        const allowed = on.* or available;
+        if (allowed) on.* = !on.*;
+        fr.setStatus(if (!allowed)
+            if (fr.projects.current == null) "Open a project and trust it first" else "Trust this project first, with the shield at the end of this bar"
+        else if (trust.allowance(fr)) |what|
+            try s.buildArena().print("Agents {s} without asking in trusted projects", .{what})
+        else
+            "RIPTIDE asks before an agent runs a command or controls the debugger");
+    }
+    return .{ .pressed = sig.pressed() };
 }
 
 /// Whether a profile runs opencode, whose configuration takes RIPTIDE's MCP
