@@ -113,6 +113,8 @@ static DWORD riptide_style_of(const RiptideControl *row) {
         break;
     case RIPTIDE_BUTTON:
         if (row->default_button) style |= BS_DEFPUSHBUTTON;
+        // an image alone needs a style to be shown
+        if ((row->text == NULL || row->text[0] == 0) && row->image != NULL && row->image[0] != 0) style |= riptide_is_icon(row->image) ? BS_ICON : BS_BITMAP;
         break;
     case RIPTIDE_LISTBOX:
         if (row->sorted) style |= LBS_SORT;

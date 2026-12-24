@@ -93,16 +93,17 @@ static HANDLE image(HWND window, UINT type) {
 }
 
 static void pictures(void) {
-    static const RiptideControl rows[5] = {
+    static const RiptideControl rows[6] = {
         {.kind = RIPTIDE_PICTURE, .image = L"test.ico", .width = 32, .height = 32},
         {.kind = RIPTIDE_PICTURE, .image = L"test.bmp", .x = 40, .width = 40, .height = 20},
         {.kind = RIPTIDE_PICTURE, .image = L"missing.bmp", .x = 90, .width = 16, .height = 16},
         {.kind = RIPTIDE_BUTTON, .text = L"Icon", .image = L"test.ico", .y = 50, .width = 80, .height = 26},
         {.kind = RIPTIDE_BUTTON, .text = L"Bitmap", .image = L"test.bmp", .x = 90, .y = 50, .width = 80, .height = 26},
+        {.kind = RIPTIDE_BUTTON, .image = L"test.bmp", .y = 80, .width = 40, .height = 26},
     };
-    static const RiptideFormDesc desc = {.title = L"pictures", .width = 200, .height = 100, .controls = rows, .count = 5};
+    static const RiptideFormDesc desc = {.title = L"pictures", .width = 200, .height = 100, .controls = rows, .count = 6};
     RiptideForm form;
-    HWND controls[5];
+    HWND controls[6];
     if (!make(&form, controls, &desc)) return;
     CHECK(image(controls[0], IMAGE_ICON) != NULL);
     CHECK(image(controls[1], IMAGE_BITMAP) != NULL);
@@ -110,6 +111,9 @@ static void pictures(void) {
     // an icon's picture and a bitmap's, by the image's ending
     CHECK((GetWindowLongW(controls[0], GWL_STYLE) & SS_TYPEMASK) == SS_ICON);
     CHECK((GetWindowLongW(controls[1], GWL_STYLE) & SS_TYPEMASK) == SS_BITMAP);
+    // a button shows an image beside its text, or alone, which takes a style
+    CHECK((GetWindowLongW(controls[4], GWL_STYLE) & BS_BITMAP) == 0);
+    CHECK((GetWindowLongW(controls[5], GWL_STYLE) & BS_BITMAP) != 0);
     // a DPI change loads them again at the pictures' new sizes
     UINT dpi = 144;
     RECT rect;

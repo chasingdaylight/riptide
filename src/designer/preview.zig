@@ -62,7 +62,7 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
     const children = try arena.alloc(Child, form.controls.len);
     for (form.controls, children, 0..) |*control, *child, i| {
         const info = control.kind.info();
-        var style = ws_child | kinds.style(control.kind, control.flags, control.alignment, control.image);
+        var style = ws_child | kinds.style(control.kind, control.flags, control.alignment, control.text, control.image);
         const hidden = control.flags.contains(.hidden);
         if (!hidden and onFirstPages(form, i)) style |= ws_visible;
         child.* = .{
