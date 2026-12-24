@@ -230,6 +230,12 @@ fn low(v: u64, size: u8) u64 {
     return if (size >= 8) v else v & ((@as(u64, 1) << @intCast(size * 8)) - 1);
 }
 
+/// Whether a caller's register of RDI code `reg_code` is as it was at its
+/// call: the general ones that calls keep.
+pub fn isKeptRegister(reg_code: u8) bool {
+    return entry.kept_regs & entry.bit(generalReg(reg_code) orelse return false) != 0;
+}
+
 fn keptRegister(c: *Ctx, frame: Frame, reg: entry.Reg) ?u64 {
     if (entry.kept_regs & entry.bit(reg) == 0) return null;
     var buf: [8]u8 = undefined;
