@@ -37,6 +37,8 @@ pub const Query = struct {
     watches: ?[]const []const u8 = null,
 };
 
+const only_selected = "Through a debug adapter, only the selected frame has values.";
+
 const Rows = struct {
     frame: ?usize,
     values: []const Node,
@@ -49,6 +51,8 @@ const Rows = struct {
 fn values(fr: *Frame, arena: Allocator, last: bool, q: Query) Allocator.Error!?union(enum) { later, failed: []const u8, rows: Rows } {
     var in = debug_tools.inputAt(fr, q.frame) orelse return null;
     if (q.watches) |w| in.watches = w;
+    const session = fr.debugger.dap.session;
+    if (session != null) if (q.frame) |f| if (f != fr.debugger.stack.selected) return .{ .failed = only_selected };
     const ev = &fr.debugger.tables.agent;
     try ev.begin(in);
     var view: eval.viz.View = .init(arena);
@@ -57,7 +61,7 @@ fn values(fr: *Frame, arena: Allocator, last: bool, q: Query) Allocator.Error!?u
         error.OutOfMemory => return error.OutOfMemory,
         else => return .{ .failed = @errorName(err) },
     };
-    const waits = ev.pending or ev.stale;
+    const waits = ev.pending or ev.stale or if (session) |ds| ds.values.waiting() else false;
     if (waits and !last) return .later;
     var i: usize = 0;
     return .{ .rows = .{
@@ -107,6 +111,10 @@ pub fn rows(fr: *Frame, arena: Allocator, last: bool, q: Query) Allocator.Error!
 /// `expression` in a frame, as a watch row.
 pub fn evaluate(fr: *Frame, arena: Allocator, last: bool, expression: []const u8, frame: ?u64, depth: u64) Allocator.Error!Outcome {
     if (std.mem.trim(u8, expression, " \t\r\n").len == 0) return fail("expression is empty");
+    if (fr.debugger.dap.session) |ds| {
+        // asked as a hover, which runs nothing in the program
+        if (ds.framesReady() and try ds.hover(expression) == null) return fail("The debug adapter evaluates only names of locals for a tool, as it does not say that evaluating runs nothing.");
+    }
     const got = try values(fr, arena, last, .{ .query = "query:watches", .frame = frame, .depth = depth, .watches = &.{expression} }) orelse return noFrame(arena, frame);
     return switch (got) {
         .later => .later,
@@ -145,6 +153,7 @@ pub fn callStack(fr: *Frame, arena: Allocator, last: bool, thread: ?u64) Allocat
         } else return fail(try arena.print("No thread {d}.", .{want}));
         id = t.os_id;
         if (!t.handle.eql(s.thread)) {
+            if (d.dap.session != null) return fail("Through a debug adapter, only the selected thread has a call stack.");
             const e = if (d.engine) |*x| x else return fail(not_stopped);
             const got = try frames.rowsOf(e, arena, t.process, t.handle, false);
             list = got.rows;

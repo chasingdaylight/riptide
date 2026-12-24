@@ -7,6 +7,7 @@ pub const Adapter = @import("Adapter.zig");
 pub const Session = @import("Session.zig");
 pub const adapters = @import("adapters.zig");
 pub const Values = @import("Values.zig");
+pub const Memory = @import("Memory.zig");
 pub const breakpoints = @import("breakpoints.zig");
 
 test {

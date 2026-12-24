@@ -40,9 +40,23 @@ pub fn followIn(fr: *Frame, s: *core.State, buf: *const text.Buffer, lang: token
     const tables = &fr.debugger.tables;
     try tables.hover.setAtMouse(found.text);
     if (fr.debugger.stack.selectedRow() == null) return;
+    const x = try hv.xOf(s, found.min);
+    if (fr.debugger.dap.session != null) {
+        if (try dapQuery(fr, a, found.text) == null) return;
+        return tables.hover.set(s.input.now_us, false, .{ .x = x, .y = hv.anchor.y }, found.text);
+    }
     const c = try tables.evaluator.scope(s.build_index, views.inputOf(fr));
     const e = try eval.bundles.evalFromString(c, found.text);
     if (!shows(&e, found.explicit)) return;
-    const x = try hv.xOf(s, found.min);
     try tables.hover.set(s.input.now_us, false, .{ .x = x, .y = hv.anchor.y }, found.text);
+}
+
+/// `text` as a debug adapter's value, as an expression of its row; null
+/// until it has one, or where it has none.
+pub fn dapQuery(fr: *Frame, a: std.mem.Allocator, expr: []const u8) std.mem.Allocator.Error!?[]const u8 {
+    const ds = fr.debugger.dap.session orelse return null;
+    const id = try ds.hover(expr) orelse return null;
+    const e = ds.values.get(id) orelse return null;
+    if (e.pending or e.failed) return null;
+    return try a.print("dap[{d}]", .{id});
 }

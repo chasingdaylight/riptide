@@ -83,6 +83,8 @@ pub const Input = struct {
     /// A debug adapter's values, where one debugs: the collections are
     /// of them (`dap_sets.zig`).
     dap: ?*debug.dap.Values = null,
+    /// And the memory it reads.
+    dap_memory: ?*debug.dap.Memory = null,
 };
 
 gpa: Allocator,
@@ -299,6 +301,7 @@ fn moduleStates(self: *Evaluator, e: *Engine, es: []snapshot.Entity) Allocator.E
 /// `rd_eval_space_gen`: the engine's memory or register generation.
 fn genHook(user: ?*anyopaque, space: core.Space) u64 {
     const self: *Evaluator = @ptrCast(@alignCast(user orelse return 0));
+    if (space.kind == space_kind.memory) if (self.input.dap_memory) |m| return m.version;
     const e = self.input.engine orelse return 0;
     return switch (space.kind) {
         space_kind.memory => e.ctrl.memGen(),
@@ -323,8 +326,9 @@ fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceR
             return true;
         },
         space_kind.memory => {
-            const e = self.input.engine orelse return false;
-            return spaces.readMemory(e, handleOf(space), out, info, range, &self.stale) catch false;
+            const m = self.input.dap_memory;
+            if (self.input.engine == null and m == null) return false;
+            return spaces.readMemory(self.gpa, self.input.engine, m, handleOf(space), out, info, range, &self.stale) catch false;
         },
         space_kind.meta_ctrl_entity => return entity_sets.read(self.entities, space, out, range),
         space_kind.meta_cfg => return cfg_sets.read(self.cfgs, space, out, range),
@@ -337,6 +341,7 @@ fn readHook(user: ?*anyopaque, space: core.Space, out: []u8, info: ?*core.SpaceR
 /// through the engine. The settings' entries are written by the views.
 fn writeHook(user: ?*anyopaque, space: core.Space, in: []const u8, range: core.Range) bool {
     const self: *Evaluator = @ptrCast(@alignCast(user orelse return false));
+    if (space.kind == space_kind.memory) if (self.input.dap_memory) |m| return m.write(range.min, in[0..@intCast(@min(in.len, range.len()))]) catch false;
     const e = self.input.engine orelse return false;
     return switch (space.kind) {
         space_kind.memory => spaces.writeMemory(e, handleOf(space), in, range) catch false,

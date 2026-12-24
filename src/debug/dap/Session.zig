@@ -17,6 +17,7 @@ const Adapter = @import("Adapter.zig");
 const adapters = @import("adapters.zig");
 const answers = @import("answers.zig");
 const breakpoints = @import("breakpoints.zig");
+const Memory = @import("Memory.zig");
 const Values = @import("Values.zig");
 
 const Allocator = std.mem.Allocator;
@@ -59,8 +60,16 @@ pub const Purpose = union(enum) {
     scopes: Values.Ref,
     /// The children of an entry.
     children: Values.Ref,
-    /// A watch's value, into its entry.
+    /// A watch's or a hover's value, into its entry.
     evaluate: Values.Ref,
+    /// A value given.
+    set,
+    /// The places a thread can go to on a line.
+    goto_targets: u64,
+    goto,
+    /// A page of memory.
+    read_memory: Memory.Ref,
+    write_memory,
     end,
 };
 
@@ -123,6 +132,9 @@ pause_waits: bool = false,
 /// `disconnect` was asked for.
 disconnect_asked: bool = false,
 values: Values,
+memory: Memory,
+/// Counts the stops.
+stops: u64 = 0,
 /// The watch expressions as last given.
 watch_texts: std.ArrayList([]u8) = .empty,
 /// The modules the adapter told of, in `gpa`.
@@ -147,6 +159,7 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
         .stop_arena = .init(gpa),
         .module_arena = .init(gpa),
         .values = .init(gpa),
+        .memory = .init(gpa),
         .bps = .init(gpa),
     };
     errdefer self.freeAll();
@@ -177,6 +190,7 @@ fn freeAll(self: *Session) void {
     self.events_arena.deinit();
     self.stop_arena.deinit();
     self.values.deinit();
+    self.memory.deinit();
     for (self.watch_texts.items) |t| self.gpa.free(t);
     self.watch_texts.deinit(self.gpa);
     self.modules.deinit(self.gpa);
@@ -244,9 +258,27 @@ pub fn poll(self: *Session, arena: Allocator) Allocator.Error![]const Event {
     return out;
 }
 
-/// The children the views asked for, asked of the adapter.
+/// The children and the memory the views asked for, asked of the adapter,
+/// after what they wrote.
 fn askWanted(self: *Session) Allocator.Error!void {
     if (self.state != .stopped) return;
+    const m = &self.memory;
+    const c = &self.adapter.client;
+    if (m.writes.items.len != 0) {
+        for (m.writes.items) |w| {
+            var buf: [24]u8 = undefined;
+            const at = std.mem.print(&buf, "0x{x}", .{w.vaddr}) catch unreachable;
+            try self.ask(.write_memory, try c.writeMemory(self.gpa, at, 0, w.data));
+        }
+        for (m.writes.items) |w| self.gpa.free(w.data);
+        m.writes.clearRetainingCapacity();
+    }
+    for (m.wanted.items) |r| {
+        var buf: [24]u8 = undefined;
+        const at = std.mem.print(&buf, "0x{x}", .{r.page * Memory.page_size}) catch unreachable;
+        try self.ask(.{ .read_memory = r }, try c.readMemory(self.gpa, at, 0, Memory.page_size));
+    }
+    m.wanted.clearRetainingCapacity();
     for (self.values.wanted.items) |id| {
         const e = self.values.get(id) orelse continue;
         try self.ask(.{ .children = self.values.ref(id) }, try self.adapter.client.variables(self.gpa, e.ref));
@@ -339,6 +371,74 @@ pub fn selectThread(self: *Session, thread: i64) Allocator.Error!void {
     if (self.state != .stopped or self.frames_thread == thread) return;
     self.thread = thread;
     try answers.askStack(self, thread);
+}
+
+/// Gives entry `id` the value `text`; false where the adapter cannot be
+/// asked to.
+pub fn setValue(self: *Session, id: Values.Id, text: []const u8) Allocator.Error!bool {
+    if (self.state != .stopped) return false;
+    const e = self.values.get(id) orelse return false;
+    if (!self.values.canSet(e)) return false;
+    const c = &self.adapter.client;
+    try self.ask(.set, if (self.caps.set_variable and e.container != 0)
+        try c.setVariable(self.gpa, e.container, e.name, text)
+    else
+        try c.setExpression(self.gpa, e.expr, text, self.frameId()));
+    return true;
+}
+
+/// The local named `text`.
+fn local(self: *const Session, text: []const u8) ?Values.Id {
+    for (self.values.locals orelse return null) |id| {
+        const e = self.values.get(id) orelse continue;
+        if (std.mem.eql(u8, e.name, text)) return id;
+    }
+    return null;
+}
+
+/// Whether what `text` names in the selected frame can be given a value: by
+/// the adapter as an expression, or as a local.
+pub fn canSetExpression(self: *const Session, text: []const u8) bool {
+    if (self.caps.set_expression) return true;
+    const e = self.values.get(self.local(text) orelse return false) orelse return false;
+    return self.values.canSet(e);
+}
+
+/// Gives what `text` names in the selected frame the value `value`; false
+/// where the adapter cannot be asked to.
+pub fn setExpression(self: *Session, text: []const u8, value: []const u8) Allocator.Error!bool {
+    if (!self.framesReady()) return false;
+    if (self.caps.set_expression) {
+        try self.ask(.set, try self.adapter.client.setExpression(self.gpa, text, value, self.frameId()));
+        return true;
+    }
+    return self.setValue(self.local(text) orelse return false, value);
+}
+
+/// The adapter's ID of the selected frame.
+pub fn frameId(self: *const Session) ?i64 {
+    return if (self.selected < self.frames.len) self.frames[self.selected].id else null;
+}
+
+/// The entry of `text`, which the mouse rests on, in the selected frame:
+/// evaluated where the adapter evaluates for hovers without side effects,
+/// else the local of that name; null for none.
+pub fn hover(self: *Session, text: []const u8) Allocator.Error!?Values.Id {
+    const v = &self.values;
+    if (!self.framesReady() or text.len == 0) return null;
+    if (v.hover(text)) |id| return id;
+    if (self.caps.evaluate_for_hovers) {
+        const id = try v.addHover(text, null);
+        try self.ask(.{ .evaluate = v.ref(id) }, try self.adapter.client.evaluate(self.gpa, text, self.frameId(), .hover));
+        return id;
+    }
+    return try v.addHover(text, self.local(text) orelse return null);
+}
+
+/// Moves the stopped thread to line `line` of `file`, running nothing.
+pub fn setNext(self: *Session, file: []const u8, line: u32) Allocator.Error!void {
+    if (self.state != .stopped or !self.caps.goto_targets) return;
+    try self.ask(.{ .goto_targets = line }, try self.adapter.client.gotoTargets(self.gpa, file, line));
 }
 
 /// The project's watch expressions, evaluated where they are new.

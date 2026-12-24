@@ -8,7 +8,9 @@
 //! Step Over go by instructions (`prefer_disasm`). Ported from
 //! `RD_VIEW_UI_FUNCTION_DEF(disasm)` (`src/raddbg/raddbg_views.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
-//! without its other architectures.
+//! without its other architectures. Through a debug adapter it is the
+//! bytes the adapter reads, without symbols, source lines and the other
+//! threads, which are the engine's.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -22,6 +24,7 @@ const place_mod = @import("../place.zig");
 const settings = @import("settings.zig");
 const snapshot = @import("../snapshot.zig");
 const sources = @import("sources.zig");
+const spaces = @import("../spaces.zig");
 const Engine = @import("../Engine.zig");
 const Frame = @import("../../Frame.zig");
 const watch_views = @import("../watch/views.zig");
@@ -40,7 +43,6 @@ const artifact = rstd.artifact;
 const core = ui.core;
 const editor = ui.editor;
 const flag = core.box_flag;
-const memory = debug.engine.memory;
 const Context = ui.panels.View.Context;
 const debugging = project_mod.debugging;
 
@@ -72,13 +74,14 @@ pub fn gotoAddress(fr: *Frame, id: ui.panels.Panel.Id, expr: []const u8) Allocat
 
 pub fn build(ctx: Context) core.Error!void {
     const fr = watch_views.frameOf(ctx) orelse return;
-    if (try watch_views.notByAdapter(ctx, fr)) return;
+    if (try watch_views.noMemory(ctx, fr)) return;
     if (try watch_views.notStopped(ctx, fr)) return;
     const s = ctx.ui;
     const a = s.buildArena();
     const d = &fr.debugger;
     const stopped = d.stopped orelse return;
-    const e = if (d.engine) |*e| e else return;
+    const dap = d.dap.session;
+    const engine: ?*Engine = if (dap != null) null else if (d.engine) |*e| e else return;
     const set = settings.of(ctx.tab);
     const st = try ctx.state(TabState);
     d.disasm.begin(s.build_index);
@@ -101,11 +104,13 @@ pub fn build(ctx: Context) core.Error!void {
     const c = try ev.scope(s.build_index, watch_views.inputOf(fr));
     if (ev.pending) s.is_animating = true;
     const frame_vaddr = if (d.stack.selectedRow()) |r| r.vaddr else stopped.vaddr;
+    if (dap != null and frame_vaddr == 0 and ctx.tab.expr.len == 0) return text_view.message(ctx, "The debug adapter does not say where the code is.");
+    const run_gen = if (engine) |e| e.ctrl.runGen() else if (dap) |ds| ds.stops else 0;
     if (q.open) {
         const outcome = try query_bar.build(s, q, .{ .min = .{ .x = 0, .y = 0 }, .max = .{ .x = ctx.rect.size().x, .y = row_h } }, fr.fonts.main, fr.fonts.code);
-        try answer(fr, e, c, st, stopped.process, if (st.accept) .accepted else outcome);
+        try answer(fr, run_gen, c, st, stopped.process, if (st.accept) .accepted else outcome);
     }
-    const looking = st.look_vaddr != 0 and st.look_gen == e.ctrl.runGen() and st.look_process.eql(stopped.process);
+    const looking = st.look_vaddr != 0 and st.look_gen == run_gen and st.look_process.eql(stopped.process);
     const range: Range = if (ctx.tab.expr.len == 0) layout.around(if (looking) st.look_vaddr else frame_vaddr, set.size) else blk: {
         const r = try memory_view.viewRange(c, ctx.tab.expr, set.size);
         if (r.min == memory_view.whole.min and r.max == memory_view.whole.max) {
@@ -114,22 +119,28 @@ pub fn build(ctx: Context) core.Error!void {
         break :blk .{ .min = r.min, .max = r.max };
     };
 
-    const code = try memory.slice(e.ctrl, a, stopped.process, range.min, range.max, false, 0);
-    if (code.stale) s.is_animating = true;
-    if (code.data.len == 0) {
-        s.is_animating = true;
-        return text_view.message(ctx, "Reading the code.");
+    const code = try spaces.slice(engine, if (dap) |ds| &ds.memory else null, a, stopped.process, range.min, range.max);
+    watch_views.askWanted(fr, s);
+    // the adapter's answer draws a frame by itself
+    if (code.stale and engine != null) s.is_animating = true;
+    const bytes = if (engine == null) spaces.readable(code) else code.data;
+    if (bytes.len == 0) {
+        if (engine != null) s.is_animating = true;
+        return text_view.message(ctx, if (engine != null or code.stale) "Reading the code." else "No code here.");
     }
-    const mod = try place_mod.moduleOf(e, a, stopped.process, range.min);
-    var access: artifact.Access = .init(e.ctrl.gpa);
-    defer access.close(e.ctrl.io);
-    const rdi = if (mod) |m| if (m.key.isZero()) null else try e.di.rdiFromKey(&access, m.key, true, 0) else null;
+    const mod = if (engine) |e| try place_mod.moduleOf(e, a, stopped.process, range.min) else null;
+    var access: ?artifact.Access = if (engine) |e| .init(e.ctrl.gpa) else null;
+    defer if (access) |*x| if (engine) |e| x.close(e.ctrl.io);
+    var rdi: ?*const rstd.rdi.Parsed = null;
+    if (engine) |e| if (access) |*x| if (mod) |m| if (!m.key.isZero()) {
+        rdi = try e.di.rdiFromKey(x, m.key, true, 0);
+    };
     // made again without its source lines until the debug info is there
     if (mod) |m| if (rdi == null and !m.key.isZero()) {
         s.is_animating = true;
     };
     var files: sources.Files = .{ .io = fr.io, .arena = a };
-    const info = try d.disasm.cache.get(code.data, .{
+    const info = try d.disasm.cache.get(bytes, .{
         .vaddr = range.min,
         .style_flags = set.style(),
         .syntax = set.syntax,
@@ -153,7 +164,7 @@ pub fn build(ctx: Context) core.Error!void {
     const main_size = s.top(.font_size);
     const dim = ctx.rect.size();
     const bar_h = main_size * 2;
-    const shown = try layout.marks(a, info, range, try marksOf(fr, e, a, c, stopped.process, frame_vaddr, range.min));
+    const shown = try layout.marks(a, info, range, try marksOf(fr, engine, a, c, stopped.process, frame_vaddr, range.min));
     _ = try s.setNextRect(.{ .min = .{ .x = 0, .y = row_h }, .max = .{ .x = dim.x, .y = @max(row_h, dim.y - bar_h) } });
     const area = try s.buildBoxFromKey(0, .zero);
     {
@@ -185,13 +196,13 @@ pub fn build(ctx: Context) core.Error!void {
             try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
         }
     }
-    try bottomBar(s, fr, buf, info, range, if (mod) |m| m.name else "", .{ .min = .{ .x = 0, .y = dim.y - bar_h }, .max = dim });
+    try bottomBar(s, fr, buf, info, range, if (mod) |m| m.name else if (d.stack.selectedRow()) |r| r.place.module else "", .{ .min = .{ .x = 0, .y = dim.y - bar_h }, .max = dim });
 }
 
 /// Go To Address's row answered: the address its text evaluates to shown
 /// and gone to, as the reference's Disassembly view does with
 /// `RD_CmdKind_GoToAddress`.
-fn answer(fr: *Frame, e: *Engine, c: *eval.Ctx, st: *TabState, process: debug.engine.Handle, outcome: query_bar.Outcome) core.Error!void {
+fn answer(fr: *Frame, run_gen: u64, c: *eval.Ctx, st: *TabState, process: debug.engine.Handle, outcome: query_bar.Outcome) core.Error!void {
     st.accept = false;
     switch (outcome) {
         .none, .changed => {},
@@ -202,7 +213,7 @@ fn answer(fr: *Frame, e: *Engine, c: *eval.Ctx, st: *TabState, process: debug.en
             if (v.msgs.max_kind != .null or v.value.int == 0) return fr.setStatus("The address could not be evaluated.");
             st.look_vaddr = v.value.int;
             st.look_process = process;
-            st.look_gen = e.ctrl.runGen();
+            st.look_gen = run_gen;
             st.goto_vaddr = v.value.int;
         },
     }
@@ -218,26 +229,30 @@ fn labelsOf(a: Allocator, info: *const Info) Allocator.Error![]const u32 {
 
 /// The threads of `process`, the selected one at its selected frame, and
 /// the breakpoints in the module at `at` and the run's end, for the
-/// margins. Line breakpoints are not the reference's, whose margin shows
+/// margins; without an engine, the selected thread and the address
+/// breakpoints. Line breakpoints are not the reference's, whose margin shows
 /// address ones only.
-fn marksOf(fr: *Frame, e: *Engine, a: Allocator, c: *eval.Ctx, process: debug.engine.Handle, frame_vaddr: u64, at: u64) !layout.Marks {
+fn marksOf(fr: *Frame, engine: ?*Engine, a: Allocator, c: *eval.Ctx, process: debug.engine.Handle, frame_vaddr: u64, at: u64) !layout.Marks {
     const d = &fr.debugger;
     const s = d.stopped orelse return .{};
     var threads: std.ArrayList(layout.Thread) = .empty;
     const unwound = if (d.stack.selectedRow()) |r| r.unwind_count != 0 else false;
     try threads.append(a, .{ .vaddr = frame_vaddr, .id = margins.threadId(s.thread), .selected = true, .bad = margins.badStop(d), .unwound = unwound });
-    const list = blk: {
-        const store = e.ctrl.lockEntities();
-        defer e.ctrl.unlockEntities();
-        break :blk try snapshot.entitiesOf(a, store);
-    };
-    for (list) |t| {
-        if (t.schema != .thread or t.handle.eql(s.thread) or !t.process.eql(process)) continue;
-        try threads.append(a, .{ .vaddr = (try e.ctrl.regBlock(t.handle)).rip, .id = margins.threadId(t.handle) });
+    if (engine) |e| {
+        const list = blk: {
+            const store = e.ctrl.lockEntities();
+            defer e.ctrl.unlockEntities();
+            break :blk try snapshot.entitiesOf(a, store);
+        };
+        for (list) |t| {
+            if (t.schema != .thread or t.handle.eql(s.thread) or !t.process.eql(process)) continue;
+            try threads.append(a, .{ .vaddr = (try e.ctrl.regBlock(t.handle)).rip, .id = margins.threadId(t.handle) });
+        }
     }
     var bps: std.ArrayList(layout.Breakpoint) = .empty;
     if (fr.projects.current) |*p| for (p.settings.debugging.breakpoints.items, 0..) |b, i| {
         if (b.line != 0 and b.file.len != 0) {
+            const e = engine orelse continue;
             const path = try debugging.absolute(a, p.root, b.file);
             for (try debug.engine.resolve.lineAddresses(e.ctrl, a, process, at, path, b.line)) |v| {
                 try bps.append(a, .{ .vaddr = v, .id = i + 1, .disabled = !b.enabled });
@@ -276,6 +291,7 @@ fn clicked(fr: *Frame, a: Allocator, click: Click, shown: []const Mark, info: *c
     const vaddr = layout.vaddrOf(info, range, click.line);
     const d = &fr.debugger;
     if (click.priority) {
+        if (d.dap.session) |ds| if (!ds.caps.instruction_breakpoints) return fr.setStatus("The debug adapter does not run to an address");
         d.setRunToAddress(vaddr);
         try d.push(.run);
         return fr.setStatus(try a.print("Running to 0x{x}", .{vaddr}));

@@ -70,6 +70,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (dbg.dap.session) |s| {
         in.entity_engine = null;
         in.dap = &s.values;
+        in.dap_memory = &s.memory;
     }
     const st = dbg.stopped orelse return in;
     const row = dbg.stack.selectedRow() orelse return in;
@@ -107,16 +108,20 @@ fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
     below.rect.min.y += try filter.build(ctx, fr, fs);
     const out = try table.build(below, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .selected_frame = fr.debugger.stack.selected, .filter = fs.text() });
     if (out.text_input) fr.text_edit_mode = true;
-    // the values the rows asked a debug adapter for come at a later frame
-    if (fr.debugger.dap.session) |ds| {
-        if (ds.values.wanted.items.len != 0) s.is_animating = true;
-    }
+    askWanted(fr, s);
     if (out.pressed) {
         fs.query.contents_focused = true;
         try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
     }
     try take(fr, c, s.buildArena(), out);
     return out;
+}
+
+/// The next frame asks a debug adapter for the values and the memory the
+/// views want.
+pub fn askWanted(fr: *Frame, s: *core.State) void {
+    const ds = fr.debugger.dap.session orelse return;
+    if (ds.values.wanted.items.len != 0 or ds.memory.waiting()) s.is_animating = true;
 }
 
 /// What a table's rows did, done: to the debugger's own entries, and a
@@ -161,6 +166,11 @@ fn commitValue(fr: *Frame, c: *eval.Ctx, a: std.mem.Allocator, out: table.Outcom
     const e = out.committed orelse return;
     if (e.watch != null) return;
     const k = e.value.space.kind;
+    if (k == Evaluator.space_kind.meta_dap) {
+        const ds = fr.debugger.dap.session orelse return;
+        if (!try ds.setValue(@intCast(e.value.space.u64s[0]), e.text)) fr.setStatus("Could not commit value successfully.");
+        return;
+    }
     if (k != Evaluator.space_kind.memory and k != Evaluator.space_kind.registers) return;
     if (!try commit_value.commit(c, a, e.value, e.text)) fr.setStatus("Could not commit value successfully.");
     fr.debugger.tables.evaluator.invalidate();
@@ -208,11 +218,19 @@ pub fn notByAdapter(ctx: Context, fr: *Frame) core.Error!bool {
     return true;
 }
 
+/// `notByAdapter`, of a view of memory: where the adapter reads none.
+pub fn noMemory(ctx: Context, fr: *Frame) core.Error!bool {
+    const ds = fr.debugger.dap.session orelse return false;
+    if (ds.state == .starting or ds.caps.read_memory) return false;
+    try text_view.message(ctx, "The debug adapter does not read memory.");
+    return true;
+}
+
 /// The message where nothing is stopped, or its frames are still looked
 /// for; whether there was one.
 pub fn notStopped(ctx: Context, fr: *Frame) core.Error!bool {
     if (fr.debugger.stack.selectedRow() != null) return false;
-    if (fr.debugger.stopped != null and !fr.debugger.stack.done) ctx.ui.is_animating = true;
+    if (fr.debugger.dap.session == null and fr.debugger.stopped != null and !fr.debugger.stack.done) ctx.ui.is_animating = true;
     try text_view.message(ctx, if (fr.debugger.stopped == null) "Nothing is stopped." else "Finding the call stack.");
     return true;
 }
