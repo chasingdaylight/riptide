@@ -424,6 +424,15 @@ test "dap session: an attached process is killed when asked, and one that cannot
     try testing.expectEqualStrings("There was an error attaching to prog.exe: Access is denied.", e.string);
 }
 
+test "dap session: lldb-dap's stop at the entry is no exception" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{"--lldb"}, true);
+    defer r.deinit();
+    try r.until(framesReady);
+    const stop = r.last(.stopped) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(engine.EventCause.entry_point, stop.cause);
+}
+
 test "dap session: a pause and a crash in lldb-dap's and gdb's words on Windows" {
     for ([_][]const u8{ "--lldb", "--gdb" }) |arg| {
         var r: Run = undefined;

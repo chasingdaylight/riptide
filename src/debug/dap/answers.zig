@@ -200,17 +200,21 @@ pub fn stoppedEvent(s: *const Session) engine.Event {
 /// Why it stopped, in the protocol's words, which an adapter may not use:
 /// to lldb-dap on Windows the stop asked for is the exception of the thread
 /// Windows breaks in with, to gdb "stopped"; an exception is "signal" to gdb.
+/// The stop at the entry is an exception of the same code to lldb-dap.
 fn reasonOf(s: *const Session, st: dap.events.Stopped) dap.events.StopReason {
     if (s.pausing) switch (st.reason) {
         .other => return .pause,
-        .exception => if (std.mem.find(u8, st.description orelse "", break_in) != null) return .pause,
+        .exception => if (isBreakIn(st)) return .pause,
         else => {},
     };
+    if (s.entry_waits and st.reason == .exception and isBreakIn(st)) return .entry;
     return if (st.reason == .other and std.mem.eql(u8, st.reason_text, "signal")) .exception else st.reason;
 }
 
 /// `EXCEPTION_BREAKPOINT`, as lldb-dap writes it.
-const break_in = "0x80000003";
+fn isBreakIn(st: dap.events.Stopped) bool {
+    return std.mem.find(u8, st.description orelse "", "0x80000003") != null;
+}
 
 fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
     if (s.state == .ending or s.state == .ended) return;
@@ -221,6 +225,7 @@ fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
     s.state = .stopped;
     s.pausing = false;
     s.pause_waits = false;
+    s.entry_waits = false;
     _ = s.stop_arena.reset(.retain_capacity);
     const a = s.stop_arena.allocator();
     var copy = st;

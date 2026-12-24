@@ -15,7 +15,7 @@
 //! `terminate` and `disconnect`; with `--runs` the program runs until it is
 //! paused, at line 10, whatever its breakpoints. With `--lldb` or `--gdb` it
 //! says a pause as those do on Windows: the first as an exception of a third
-//! thread, whose frame's source is no file, the second as "stopped", and a
+//! thread, whose frame's source is no file, as it says the stop at the entry, the second as "stopped", and a
 //! crash, once continued, as "signal"; the second names its module by path. Attached to a process, whose ID 13 is
 //! refused, it runs until it is paused; let go, it writes that, and ended,
 //! that too; a launched program let go is said as well. It writes `launch`'s
@@ -235,7 +235,9 @@ const Fake = struct {
         } else if (eq(cmd, "configurationDone")) {
             try self.respond(r.seq, cmd, null);
             if (!self.attached) try self.event("process", .{ .name = self.program, .systemProcessId = 4242, .startMethod = "launch" });
-            if (self.stop_on_entry) {
+            if (self.stop_on_entry and self.words == .lldb) {
+                try self.event("stopped", .{ .reason = "exception", .description = "Exception 0x80000003 encountered at address 0x7ff800001000", .threadId = 1, .allThreadsStopped = true });
+            } else if (self.stop_on_entry) {
                 try self.stop("entry");
             } else if (!self.attached) try self.goOn(10);
         } else if (eq(cmd, "threads")) {
