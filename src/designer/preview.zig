@@ -68,8 +68,9 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
         child.* = .{
             .kind = control.kind,
             .class = info.class,
-            .text = control.text,
-            .image = control.image,
+            // read while the preview is open, whatever the form becomes
+            .text = try arena.dupe(u8, control.text),
+            .image = try arena.dupe(u8, control.image),
             .style = style,
             .ex_style = info.ex_style,
             .x = geometry.scale(control.x, dpi),
