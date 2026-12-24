@@ -1,9 +1,10 @@
 // The standard C files at run time, on forms that are made and never shown:
 // the window procedure gets the messages Windows would send, and the test
 // reads back what the form did. No form is shown or activated, nothing calls
-// SetFocus, and each test checks the foreground is left alone. The program
+// SetFocus, and each test checks none has the foreground. The program
 // returns the number of checks that failed.
 #include "../riptide_form.h"
+#include "foreground.h"
 
 #include <commctrl.h>
 #include <stdio.h>
@@ -115,13 +116,11 @@ typedef struct Made {
     HWND controls[T_COUNT];
     RiptideForm form;
     Log log;
-    HWND foreground;
 } Made;
 
 // Makes it in place, since the window keeps a pointer to the instance
 static BOOL make(Made *made, const RiptideFormDesc *form_desc) {
     memset(made, 0, sizeof *made);
-    made->foreground = GetForegroundWindow();
     made->form.desc = form_desc;
     made->form.controls = made->controls;
     made->form.user = &made->log;
@@ -145,14 +144,13 @@ static BOOL drain(void) {
     return quit;
 }
 
-// Destroys the window, handles what its thread was sent, and checks the
-// foreground window is the one there was. Returns whether it saw the WM_QUIT
-// that closing the form posts.
+// Checks the window did not take the foreground, destroys it, and handles what
+// its thread was sent. Returns whether it saw the WM_QUIT that closing the form
+// posts.
 static BOOL done(Made *made) {
+    CHECK(!has_foreground());
     if (made->form.hwnd != NULL) DestroyWindow(made->form.hwnd);
-    BOOL quit = drain();
-    CHECK(GetForegroundWindow() == made->foreground);
-    return quit;
+    return drain();
 }
 
 static LRESULT send_form(Made *made, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -493,7 +491,6 @@ static void owned(void) {
     if (!make(&main_form, &desc)) return;
     Made second;
     memset(&second, 0, sizeof second);
-    second.foreground = main_form.foreground;
     second.form = (RiptideForm){.desc = &desc, .controls = second.controls, .user = &second.log, .owner = &main_form.form};
     CHECK(riptide_create(&second.form, GetModuleHandleW(NULL), SW_HIDE));
     CHECK(GetWindow(second.form.hwnd, GW_OWNER) == main_form.form.hwnd);
