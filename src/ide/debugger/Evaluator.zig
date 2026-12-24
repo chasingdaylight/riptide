@@ -73,6 +73,9 @@ pub const Input = struct {
     /// The call stack from the selected frame on, for what its function
     /// was given.
     callers: []const frames.Row = &.{},
+    /// Infers that from the code where the debug information does not say
+    /// (`infer_setting.zig`).
+    infer: bool = true,
     /// The project's watch expressions, for the `watches` collection.
     watches: []const []const u8 = &.{},
     /// The stopped thread's call stack, for the `call_stack` collection.
@@ -230,6 +233,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
         .tls_base = tls_base,
         .cfa = in.cfa,
         .frames = entry_frames,
+        .infer = in.infer,
     }, .{ .type_views = &eval.zig_types.type_views, .hook_fallback = eval.zig_types.hookFromType });
     // zwanzig-disable-next-line optional-unwrap -- `scope.begin` always makes the macro map
     const macro_map = s.ir.macro_map.?;

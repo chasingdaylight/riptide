@@ -10,6 +10,7 @@ const rstd = @import("rstd");
 const types = @import("types.zig");
 const DebugInfo = @import("DebugInfo.zig");
 const converter = @import("converter.zig");
+const producer = @import("producer.zig");
 
 const artifact = rstd.artifact;
 const rdi = rstd.rdi;
@@ -112,7 +113,8 @@ fn folderIsWritable(io: Io, arena: Allocator, path: []const u8) bool {
     return true;
 }
 
-/// Older than `min_timestamp`, missing, or of another encoding version.
+/// Older than `min_timestamp`, missing, of another encoding version, or by
+/// an older converter of RIPTIDE's.
 fn isStale(io: Io, path: []const u8, min_timestamp: u64) bool {
     const file = Io.Dir.cwd().openFile(io, path, .{}) catch return true;
     defer file.close(io);
@@ -120,7 +122,18 @@ fn isStale(io: Io, path: []const u8, min_timestamp: u64) bool {
     if (timestampOf(st.mtime) < min_timestamp) return true;
     var header: rdi.format.Header = .{};
     const got = file.readPositionalAll(io, std.mem.asBytes(&header), 0) catch return true;
-    return got != @sizeOf(rdi.format.Header) or header.encoding_version != rdi.format.encoding_version;
+    if (got != @sizeOf(rdi.format.Header) or header.encoding_version != rdi.format.encoding_version) return true;
+    return byOlderConverter(io, file, st.size);
+}
+
+fn byOlderConverter(io: Io, file: Io.File, size: u64) bool {
+    const len = std.math.cast(usize, size) orelse return false;
+    var map = file.createMemoryMap(io, .{ .len = len, .protection = .{ .read = true, .write = false }, .populate = false }) catch return false;
+    defer map.destroy(io);
+    const p = rdi.parse(map.memory[0..len]) catch return true;
+    // ours are not packed
+    if (p.hasCompressedSections()) return false;
+    return producer.isOutdated(p.stringFromIdx(p.element(.top_level_info, 0).producer_name_string_idx));
 }
 
 /// A file time as the cache's time stamps count it: nanoseconds since the

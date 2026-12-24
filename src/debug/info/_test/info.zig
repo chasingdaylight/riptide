@@ -5,6 +5,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const info = @import("../__root__.zig");
 const harness = @import("harness.zig");
+const producer = @import("../producer.zig");
 
 const testing = std.testing;
 const Io = std.Io;
@@ -79,6 +80,31 @@ test "info: a newer PDB is converted again, and the older key let go" {
     try testing.expectEqual(1, h.count(events, .conversion_started));
     try testing.expectEqual(1, h.count(events, .conversion_ended));
     try testing.expectEqual(null, try h.di.rdiFromKey(&access, old, false, 0));
+}
+
+test "info: an RDI of an older converter of ours is made again, one of the reference's is not" {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    const pdb = try h.writePdb("prog.pdb");
+    const own = producer.name;
+    for ([_][own.len]u8{ own.*, (own[0 .. own.len - 1] ++ "0").*, ("X" ++ own[1..]).* }, [_]usize{ 1, 1, 0 }, 0..) |by, conversions, i| {
+        if (i != 0) {
+            const data = try h.tmp.dir.readFileAlloc(testing.io, "prog.pdb.rdi", h.arena(), .unlimited);
+            const at = std.mem.find(u8, data, own) orelse return error.TestUnexpectedResult;
+            @memcpy(data[at..][0..own.len], &by);
+            // which has the file mapped
+            h.di.deinit();
+            h.di = try h.newCache("");
+            try h.tmp.dir.writeFile(testing.io, .{ .sub_path = "prog.pdb.rdi", .data = data });
+        }
+        const key = try h.di.keyFromPathTimestamp(pdb.path, pdb.timestamp);
+        try h.di.open(key);
+        var access: artifact.Access = .init(testing.allocator);
+        defer access.close(testing.io);
+        try expectMain(try h.load(&access, key));
+        try testing.expectEqual(conversions, h.count(try h.di.takeEvents(h.arena()), .conversion_started));
+    }
 }
 
 fn loadOn(h: *Harness, key: Key, ok: *bool) void {

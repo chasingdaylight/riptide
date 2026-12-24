@@ -291,7 +291,8 @@ fn expansionStep(c: *Ctx, a: Allocator, task: *Task, step: *Step, opener: []cons
 }
 
 /// `ev_value_string_from_eval`: the pieces joined, cut to `cap` bytes
-/// with `...` where they run past it.
+/// with `...` where they run past it. One that was inferred is in
+/// `?!? 14 ?!?` (emanspeaks, 2026-12-24; #632).
 pub fn valueStringFromEval(c: *Ctx, a: Allocator, params: *const StringParams, eval: Eval, cap: u64) Error![]const u8 {
     var scratch_state: std.heap.ArenaAllocator = .init(c.gpa);
     defer scratch_state.deinit();
@@ -308,5 +309,6 @@ pub fn valueStringFromEval(c: *Ctx, a: Allocator, params: *const StringParams, e
         }
         try out.appendSlice(a, piece);
     }
+    if (eval.inferred and out.items.len != 0) return a.print("?!? {s} ?!?", .{out.items});
     return out.toOwnedSlice(a);
 }
