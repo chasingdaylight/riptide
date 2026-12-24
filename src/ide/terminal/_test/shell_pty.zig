@@ -7,6 +7,8 @@ const build_options = @import("build_options");
 const vt = @import("rstd").vt;
 const shell_pty = @import("../shell_pty.zig");
 const Pty = @import("../Pty.zig");
+const input = @import("../input.zig");
+const core = @import("../../../ui/core/__root__.zig");
 
 const testing = std.testing;
 const gpa = testing.allocator;
@@ -100,8 +102,8 @@ test "shell pty: a shell sees the variables added to the environment" {
 
 /// Whether row `r` of the screen that `p`'s host writes into starts with `want`.
 fn shows(p: Pty, screen: *const vt.Screen, r: u16, want: []const u8) bool {
-    p.lock.?.hold();
-    defer p.lock.?.letGo();
+    if (p.lock) |l| l.hold();
+    defer if (p.lock) |l| l.letGo();
     for (want, screen.row(r)[0..want.len]) |w, cell| if (cell.char != w) return false;
     return true;
 }
@@ -144,4 +146,76 @@ test "shell pty: on rstd's console server the shell writes into the screen" {
     try testing.expectEqual(3, code);
     try testing.expect(shows(p, &screen, 1, "yes") and shows(p, &screen, 2, "got-yes"));
     try testing.expectEqual(0, out.items.len);
+}
+
+/// The program on `host` reads keys as Windows gave them to the window.
+fn keysReach(host: ?Pty.Host) !void {
+    var environ = try testing.environ.createMap(gpa);
+    defer environ.deinit();
+    const base: shell_pty.Base = .{ .io = testing.io, .environ = &environ };
+    var screen: vt.Screen = try .init(gpa, 60, 12, 0);
+    defer screen.deinit();
+    const st = shell_pty.starter(&base);
+    var with = on(&screen);
+    with.host = host;
+    const p = try st.start(st.ctx, gpa, build_options.test_shell_exe, "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "records" }}, with, null);
+    defer p.close();
+    screen.win32_keys = if (p.lock != null) .always else .asked;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(gpa);
+    // the screen shows `want` in its row `r`, and the host asked for records
+    const Wait = struct {
+        fn row(pty: Pty, s: *vt.Screen, bytes: *std.ArrayList(u8), r: u16, want: []const u8) !void {
+            for (0..500) |_| {
+                bytes.clearRetainingCapacity();
+                try pty.take(gpa, bytes);
+                if (pty.lock == null and bytes.items.len != 0) {
+                    s.feed(bytes.items);
+                    var buf: [vt.Screen.max_replies]u8 = undefined;
+                    try pty.write(s.takeReplies(&buf));
+                }
+                if (s.takesKeyRecords() and shows(pty, s, r, want)) return;
+                try testing.io.sleep(.fromMilliseconds(10), .awake);
+            }
+            std.debug.print("row {d} is not \"{s}\"\n", .{ r, want });
+            return error.TestTimedOut;
+        }
+    };
+    try Wait.row(p, &screen, &out, 0, "ready records");
+    const m = core.wm.modifier;
+    const ctrl: core.wm.NativeKey = .{ .code = 0x11, .scan = 0x1d, .extended = false, .char = 0 };
+    const hash: core.wm.NativeKey = .{ .code = 0xbf, .scan = 0x2b, .extended = false, .char = 0x1c };
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var events: core.EventList = .empty;
+    for ([_]core.Event{
+        .{ .kind = .press, .key = .ctrl, .native = ctrl },
+        .{ .kind = .press, .key = .slash, .modifiers = m.ctrl, .native = hash },
+        .{ .kind = .release, .key = .slash, .modifiers = m.ctrl, .native = hash },
+        .{ .kind = .release, .key = .ctrl, .native = ctrl },
+        .{ .kind = .press, .key = .q, .modifiers = m.ctrl | m.alt, .native = .{ .code = 'Q', .scan = 0x10, .extended = false, .char = '@', .right_alt = true } },
+        .{ .kind = .text, .string = "@" },
+        .{ .kind = .press, .key = .esc, .native = .{ .code = 0x1b, .scan = 1, .extended = false, .char = 0x1b } },
+    }) |e| _ = try events.push(arena.allocator(), e);
+    var bytes: std.ArrayList(u8) = .empty;
+    var seen: input.Seen = .{};
+    try input.take(arena.allocator(), &events, &screen, false, &bytes, &seen);
+    try p.write(bytes.items);
+    for ([_][]const u8{ "17 29 0 1 8.", "191 43 28 1 8.", "191 43 28 0 8.", "17 29 0 0 0.", "81 16 64 1 9.", "27 1 27 1 0." }, 1..) |want, r|
+        try Wait.row(p, &screen, &out, @intCast(r), want);
+}
+
+test "shell pty: a program reads the window's key records on Microsoft's packaged host" {
+    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
+    try keysReach(null);
+}
+
+test "shell pty: a program reads the window's key records on Windows' own host" {
+    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
+    try keysReach(.system);
+}
+
+test "shell pty: a program reads the window's key records on rstd's console server" {
+    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
+    try keysReach(.server);
 }

@@ -84,6 +84,12 @@ const Window = struct {
     /// The close `ask_close` asks about.
     closing: ?ide.unsaved.Closing = null,
     failure: ?anyerror = null,
+    /// The first half of a character of two UTF-16 units, whose messages
+    /// come one after another.
+    high_surrogate: ?u16 = null,
+    /// What each key typed when it was pressed, by virtual-key code, for
+    /// its release.
+    typed: [256]u16 = @splat(0),
 };
 
 var window: Window = undefined;
@@ -308,11 +314,23 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         },
         else => {},
     }
+    var char = wparam;
+    if (message == win32.WM_CHAR) {
+        const unit: u16 = @truncate(wparam);
+        const high = window.high_surrogate;
+        window.high_surrogate = if (std.unicode.utf16IsHighSurrogate(unit)) unit else null;
+        if (window.high_surrogate != null) return 0;
+        if (high) |h| char = std.unicode.utf16DecodeSurrogatePair(&.{ h, unit }) catch wparam;
+    }
     var text: [4]u8 = undefined;
-    const t = ui_events.translate(message, wparam, lparam, modifiers(), clientOrigin(hwnd), &text) orelse
+    const t = ui_events.translate(message, char, lparam, modifiers(), clientOrigin(hwnd), &text) orelse
         return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     switch (t) {
-        .event => |ev| push(ev),
+        .event => |ev| {
+            var e = ev;
+            if (e.native) |*n| nativeState(hwnd, n, e.kind == .press);
+            push(e);
+        },
         .focus => |f| window.input.setFocused(f),
     }
     redraw(hwnd);
@@ -576,6 +594,22 @@ fn modifiers() core.wm.Modifiers {
     if (win32.GetKeyState(@backingInt(win32.VK_MENU)) < 0) out |= m.alt;
     // and those pressed through messages, which Windows does not count when posted
     return out | window.input.modifiers;
+}
+
+/// What a key's message does not say: the character it types, whose message
+/// is the next one in the queue (`TranslateMessage`), and the modifiers'
+/// sides and locks.
+fn nativeState(hwnd: win32.HWND, n: *core.wm.NativeKey, press: bool) void {
+    if (press) {
+        var next: win32.MSG = undefined;
+        const has = win32.PeekMessageW(&next, hwnd, win32.WM_KEYFIRST, win32.WM_KEYLAST, win32.PM_NOREMOVE) != 0;
+        window.typed[n.code] = if (has and (next.message == win32.WM_CHAR or next.message == win32.WM_SYSCHAR)) @truncate(next.wParam) else 0;
+    }
+    n.char = window.typed[n.code];
+    n.right_ctrl = win32.GetKeyState(@backingInt(win32.VK_RCONTROL)) < 0;
+    n.right_alt = win32.GetKeyState(@backingInt(win32.VK_RMENU)) < 0;
+    n.caps_lock = win32.GetKeyState(@backingInt(win32.VK_CAPITAL)) & 1 != 0;
+    n.num_lock = win32.GetKeyState(@backingInt(win32.VK_NUMLOCK)) & 1 != 0;
 }
 
 fn clientOrigin(hwnd: win32.HWND) core.PointF32 {

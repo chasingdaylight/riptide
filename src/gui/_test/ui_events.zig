@@ -15,9 +15,12 @@ fn at(x: i16, y: i16) isize {
     return @intCast(bits);
 }
 
+/// The event of a message; its text is good until the next one's.
 fn event(message: u32, wparam: usize, lparam: isize, mods: core.wm.Modifiers) !core.Event {
-    var text: [4]u8 = undefined;
-    const t = translate(message, wparam, lparam, mods, .{ .x = 100, .y = 50 }, &text) orelse return error.TestUnexpectedResult;
+    const kept = struct {
+        var text: [4]u8 = undefined;
+    };
+    const t = translate(message, wparam, lparam, mods, .{ .x = 100, .y = 50 }, &kept.text) orelse return error.TestUnexpectedResult;
     return switch (t) {
         .event => |e| e,
         .focus => error.TestUnexpectedResult,
@@ -66,6 +69,9 @@ test "ui_events: keys press and release, a modifier not modified by itself" {
     try testing.expectEqual(modifier.shift, ctrl.modifiers);
     const f10 = try event(win32.WM_SYSKEYDOWN, @backingInt(win32.VK_F10), 1, 0);
     try testing.expectEqual(@as(?core.wm.Key, .f10), f10.key);
+    // the scan code in bits 16 to 23 and the extended key's bit 24
+    const right = try event(win32.WM_KEYDOWN, @backingInt(win32.VK_CONTROL), 0x011D_0001, 0);
+    try testing.expectEqual(@as(?core.wm.NativeKey, .{ .code = 0x11, .scan = 0x1d, .extended = true }), right.native);
 }
 
 test "ui_events: virtual keys map as the reference's table" {
@@ -89,6 +95,9 @@ test "ui_events: characters are text, carriage return a new line, controls nothi
     const cr = try event(win32.WM_CHAR, '\r', 1 << 29, 0);
     try testing.expectEqualStrings("\n", cr.string);
     try testing.expectEqual(modifier.alt, cr.modifiers);
+    // both halves of a character, as the window joins them
+    const face = try event(win32.WM_CHAR, 0x1f600, 0, 0);
+    try testing.expectEqualStrings("\u{1f600}", face.string);
     var text: [4]u8 = undefined;
     try testing.expectEqual(@as(?ui_events.Translated, null), translate(win32.WM_CHAR, 8, 0, 0, .zero, &text));
     try testing.expectEqual(@as(?ui_events.Translated, null), translate(win32.WM_CHAR, 127, 0, 0, .zero, &text));
