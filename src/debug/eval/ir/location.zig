@@ -23,14 +23,18 @@ pub fn oplistFromLocation(a: Allocator, rdi: *const Parsed, loc: loc_.Location) 
             const first: usize = @intCast(@min(loc_.bytecodeDataOff(loc), all.len));
             var opl = first;
             var off = first;
+            var in_pieces = false;
             while (off < all.len) {
                 const opcode: core.EvalOp = @fromBackingInt(all[off]);
                 if (opcode == .stop) break;
+                if (opcode == .partial_value or opcode == .partial_value_bit) in_pieces = true;
                 const p_size: usize = opcode.info().decodes;
                 opl += 1 + p_size;
                 off += 1 + p_size;
             }
             try build.pushBytecode(a, &result, all[first..@min(opl, all.len)]);
+            // the end of the value, for `interpret`
+            if (in_pieces) try build.pushOp(a, &result, .partial_value, .fromU64(0));
         },
         .addr_reg_plus_off, .addr_addr_reg_plus_off => |k| {
             const arch = rstd.arch.fromRdiArch(rdi.element(.top_level_info, 0).arch);

@@ -10,6 +10,7 @@ const build = @import("ir/builder.zig");
 const location = @import("ir/location.zig");
 const lower = @import("ir/lower.zig");
 
+const Composite = @import("Composite.zig");
 const Ctx = @import("Ctx.zig");
 const EvalOp = core.EvalOp;
 const Value = core.Value;
@@ -122,6 +123,7 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
     var selected_space: core.Space = .{};
     if (bytecode.len != 0) selected_space = c.interp.primary_space;
     var base_off: u64 = c.interp.module_base orelse 0;
+    var composite: Composite = .{};
 
     var ptr: usize = 0;
     const opl = bytecode.len;
@@ -162,6 +164,7 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
             break :run;
         }
         stack_count -= pops;
+        composite.below(stack_count);
         const svals = stack[stack_count..][0..pops];
 
         var nval: Value = .zero;
@@ -394,8 +397,12 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) Interpretation {
                 break :run;
             },
             .partial_value, .partial_value_bit => {
-                result.code = .bad_op;
-                break :run;
+                const bits = if (op == .partial_value) imm.int * 8 else imm.int >> 32;
+                const from = if (op == .partial_value) 0 else imm.int & std.math.maxInt(u32);
+                stack_count = composite.take(stack[0..stack_count], bits, from) orelse {
+                    result.code = .bad_op;
+                    break :run;
+                };
             },
             .swap => {
                 // the popped pair pushed back exchanged (emanspeaks, #326;

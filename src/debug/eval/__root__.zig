@@ -94,6 +94,7 @@ test {
     _ = @import("_test/types.zig");
     _ = @import("_test/eval.zig");
     _ = @import("_test/interpret.zig");
+    _ = @import("_test/pieces.zig");
     _ = @import("_test/lenses.zig");
     _ = @import("_test/viz.zig");
     _ = @import("_test/decls.zig");
