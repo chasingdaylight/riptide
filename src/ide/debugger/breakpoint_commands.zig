@@ -7,8 +7,8 @@
 const std = @import("std");
 const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
-const file_tabs = @import("../file_tabs.zig");
 const Frame = @import("../Frame.zig");
+const watch_views = @import("watch/views.zig");
 
 const Allocator = std.mem.Allocator;
 const Spec = ui.commands.Spec;
@@ -38,7 +38,7 @@ pub fn status(fr: *const Frame, kind: Kind) Status {
 pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     const io = fr.io orelse return;
     const where = std.mem.trim(u8, regs.string, " \t\"");
-    if (kind == .add_breakpoint and where.len == 0) return file_tabs.openQuery(fr, regs.tab, .add_breakpoint);
+    if (kind == .add_breakpoint and where.len == 0) return watch_views.openQuery(fr, regs.tab, .add_breakpoint);
     const p = try fr.projects.get(io);
     const kept = switch (kind) {
         .add_breakpoint => blk: {

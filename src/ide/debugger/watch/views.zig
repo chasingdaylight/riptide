@@ -17,6 +17,8 @@ const ui = @import("../../../ui/__root__.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
 const debug = @import("../../../debug/__root__.zig");
 const project = @import("../../../project/__root__.zig");
+const file_tabs = @import("../../file_tabs.zig");
+const query_bar = @import("../../query_bar.zig");
 const text_view = @import("../../text_view.zig");
 const Frame = @import("../../Frame.zig");
 const Evaluator = @import("../Evaluator.zig");
@@ -90,11 +92,25 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     return in;
 }
 
-/// Opens or closes the query row of tab `id`, or of the focused panel's
-/// for 0, if it is a watch table's.
+/// The query row of tab `id`, or of the focused panel's for 0, if it is a
+/// watch table's.
+fn filterOf(fr: *Frame, id: u64) std.mem.Allocator.Error!?*filter.State {
+    const t = (if (id != 0) fr.tree.tabFromId(id) else fr.tree.focused.selected_tab) orelse return null;
+    for (table_names) |n| if (std.mem.eql(u8, t.view, n)) return &(try fr.panel_frame.states.get(table.TabState, t.id)).filter;
+    return null;
+}
+
+/// Opens or closes the query row of tab `id`, as `filterOf`.
 pub fn openFilter(fr: *Frame, id: u64) std.mem.Allocator.Error!void {
-    const t = (if (id != 0) fr.tree.tabFromId(id) else fr.tree.focused.selected_tab) orelse return;
-    for (table_names) |n| if (std.mem.eql(u8, t.view, n)) return filter.open(&(try fr.panel_frame.states.get(table.TabState, t.id)).filter);
+    filter.open(try filterOf(fr, id) orelse return);
+}
+
+/// Asks for the text of the command `kind` in the query row of tab `id`,
+/// as `filterOf`, else in a text tab's.
+pub fn openQuery(fr: *Frame, id: u64, kind: query_bar.Kind) std.mem.Allocator.Error!void {
+    const st = try filterOf(fr, id) orelse return file_tabs.openQuery(fr, id, kind);
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    st.query.begin(kind, file_tabs.folder(fr, &buf));
 }
 
 /// The table of `query` in `ctx`'s tab, below its query row, its outcome.

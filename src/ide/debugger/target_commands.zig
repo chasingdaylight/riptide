@@ -2,9 +2,10 @@
 //! a program's path in a query, and `select_target`, `enable_target`,
 //! `disable_target` and `remove_target`, which take a target from a list,
 //! and write the project's settings; `launch_and_run` and
-//! `launch_and_step_into`, which start the one taken, enabled or not. And, where the project has a
-//! `build.zig` and no target, a target made from what its install step put
-//! in `zig-out/bin`. The commands are the RAD Debugger's
+//! `launch_and_step_into`, which start the one taken, enabled or not. And,
+//! where the project has a `build.zig` and no target, a target made from
+//! what its install step put in `zig-out/bin`. The commands are the RAD
+//! Debugger's
 //! (`src/raddbg/raddbg.mdesk`, `RD_CmdKind_AddTarget` and the `Cfg`
 //! commands of `rd_frame`, `src/raddbg/raddbg_core.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
@@ -12,10 +13,10 @@
 const std = @import("std");
 const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
-const file_tabs = @import("../file_tabs.zig");
 const Frame = @import("../Frame.zig");
 const commands = @import("commands.zig");
 const Debugger = @import("Debugger.zig");
+const watch_views = @import("watch/views.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -71,7 +72,7 @@ pub fn status(fr: *Frame, kind: Kind) Status {
 pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     const io = fr.io orelse return;
     if (kind == .add_target) {
-        if (regs.string.len == 0) return file_tabs.openQuery(fr, regs.tab, .add_target);
+        if (regs.string.len == 0) return watch_views.openQuery(fr, regs.tab, .add_target);
         return add(fr, io, arena, regs.string);
     }
     const n = std.fmt.parseInt(usize, regs.string, 10) catch 0;

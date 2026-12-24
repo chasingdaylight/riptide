@@ -225,7 +225,7 @@ fn existing(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error!?[]c
 
 /// The project.s folder with a separator after it, in `buf`, to start a
 /// query for a path; empty for the working folder.
-fn folder(fr: *Frame, buf: []u8) []const u8 {
+pub fn folder(fr: *Frame, buf: []u8) []const u8 {
     const p = fr.projects.current orelse return "";
     if (!fr.projects.named) return "";
     const dir = p.root;

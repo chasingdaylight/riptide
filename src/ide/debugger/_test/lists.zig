@@ -256,4 +256,18 @@ test "ide debugger lists: a breakpoint disabled from its row in the Breakpoints 
     try f.frame.queue.push("clear_breakpoints", .{});
     try f.step();
     try testing.expectEqual(@as(usize, 0), bps.items.len);
+
+    // its row asks in the view's own query row, which filters nothing then
+    try f.key(.down, 0);
+    try f.key(.@"return", 0);
+    try f.step();
+    const tab = f.frame.tree.focused.selected_tab orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(views.breakpoints_name, tab.view);
+    try testing.expect(has(&f, "Clear Breakpoints"));
+    try f.typeText("helper");
+    try f.key(.@"return", 0);
+    try f.step();
+    try testing.expectEqual(@as(usize, 1), bps.items.len);
+    try testing.expectEqualStrings("helper", bps.items[0].address);
+    try testing.expect(has(&f, "helper"));
 }
