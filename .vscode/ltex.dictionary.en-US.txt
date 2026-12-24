@@ -272,3 +272,6 @@ nostd
 nostdlibinc
 isysroot
 libcxx
+movzx
+PUSHFQ
+POPFQ

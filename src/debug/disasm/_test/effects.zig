@@ -43,7 +43,6 @@ test "effects: what a register gets" {
     try expectLoad(&.{ 0x31, 0xc9 }, rcx, .{ .constant = 0 });
     // lea rcx, [rip + 0x10]
     try expectLoad(&.{ 0x48, 0x8d, 0x0d, 0x10, 0, 0, 0 }, rcx, .{ .constant = base + 7 + 0x10 });
-    // cspell:ignore movzx
     // mov cl, bl; movzx ecx, bl; add ecx, ebx; mov rcx, gs:[rbx]
     for ([_][]const u8{ &.{ 0x88, 0xd9 }, &.{ 0x0f, 0xb6, 0xcb }, &.{ 0x01, 0xd9 }, &.{ 0x65, 0x48, 0x8b, 0x0b } }) |x| {
         const i = try one(x);

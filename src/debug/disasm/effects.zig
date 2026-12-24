@@ -141,7 +141,6 @@ fn absolute(z: *const c.ZydisDecodedInstruction, op: *const c.ZydisDecodedOperan
 /// What an instruction that writes the stack pointer adds to it.
 fn stackDelta(z: *const c.ZydisDecodedInstruction, visible: []const c.ZydisDecodedOperand, i: *const Inst) ?i64 {
     switch (z.mnemonic) {
-        // cspell:ignore PUSHFQ POPFQ
         c.ZYDIS_MNEMONIC_PUSH, c.ZYDIS_MNEMONIC_PUSHFQ => return -@as(i64, z.operand_width / 8),
         c.ZYDIS_MNEMONIC_POP, c.ZYDIS_MNEMONIC_POPFQ => {
             // `pop rsp` leaves what was there
