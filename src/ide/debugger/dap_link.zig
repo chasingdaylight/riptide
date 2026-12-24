@@ -327,9 +327,10 @@ fn fillStack(d: *Debugger, s: *Session) Allocator.Error!void {
 /// The name of the module the adapter calls `id`.
 fn moduleName(s: *const Session, id: ?dap_types.ModuleId) []const u8 {
     const want = id orelse return "";
-    for (s.modules.items) |m| if (m.id.eql(want)) return m.name;
+    // gdb names a module by its path
+    for (s.modules.items) |m| if (m.id.eql(want)) return std.Io.Dir.path.basename(m.name);
     return switch (want) {
-        .string => |t| t,
+        .string => |t| std.Io.Dir.path.basename(t),
         .number => "",
     };
 }

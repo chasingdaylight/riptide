@@ -93,7 +93,7 @@ launch_arena: std.heap.ArenaAllocator,
 /// The debuggee ran before: it goes on when the session ends, unless it
 /// is `killed`.
 attached: bool = false,
-/// The ID of the process attached to.
+/// The debuggee's process ID, once the adapter or Attach says it; else 0.
 process_id: u32 = 0,
 killed: bool = false,
 /// The debuggee was let go: it goes on when the session ends.
@@ -339,7 +339,8 @@ pub fn setBreakpoints(self: *Session, list: []const Breakpoint) Allocator.Error!
 }
 
 /// The thread a run or step is of: the stopped one, else the first.
-fn runThread(self: *const Session) ?i64 {
+/// The thread a request that needs one is of.
+pub fn runThread(self: *const Session) ?i64 {
     if (self.thread) |t| return t;
     return if (self.threads.len != 0) self.threads[0].id else null;
 }
