@@ -11,6 +11,7 @@ const types = @import("types.zig");
 const DebugInfo = @import("DebugInfo.zig");
 const converter = @import("converter.zig");
 const producer = @import("producer.zig");
+const split_dwarf = @import("split_dwarf.zig");
 
 const artifact = rstd.artifact;
 const rdi = rstd.rdi;
@@ -78,7 +79,7 @@ fn run(di: *DebugInfo, key: Key, gen: u64, cancel: *const Atomic(bool)) Allocato
         }
     }
 
-    if (!og.is_rdi and isStale(di.io, rdi_path, kp.min_timestamp)) {
+    if (!og.is_rdi and try isStale(di.io, arena, rdi_path, og_path, kp.min_timestamp)) {
         if (og.size == 0) {
             di.pushEvent(.conversion_failed, rdi_path);
         } else {
@@ -113,9 +114,10 @@ fn folderIsWritable(io: Io, arena: Allocator, path: []const u8) bool {
     return true;
 }
 
-/// Older than `min_timestamp`, missing, of another encoding version, or by
-/// an older converter of RIPTIDE's.
-fn isStale(io: Io, path: []const u8, min_timestamp: u64) bool {
+/// Older than `min_timestamp` or than a `.dwo` file the original names,
+/// missing, of another encoding version, or by an older converter of
+/// RIPTIDE's.
+fn isStale(io: Io, arena: Allocator, path: []const u8, og_path: []const u8, min_timestamp: u64) Allocator.Error!bool {
     const file = Io.Dir.cwd().openFile(io, path, .{}) catch return true;
     defer file.close(io);
     const st = file.stat(io) catch return true;
@@ -123,7 +125,7 @@ fn isStale(io: Io, path: []const u8, min_timestamp: u64) bool {
     var header: rdi.format.Header = .{};
     const got = file.readPositionalAll(io, std.mem.asBytes(&header), 0) catch return true;
     if (got != @sizeOf(rdi.format.Header) or header.encoding_version != rdi.format.encoding_version) return true;
-    return byOlderConverter(io, file, st.size);
+    return byOlderConverter(io, file, st.size) or try split_dwarf.changedAfter(arena, io, og_path, st.mtime);
 }
 
 fn byOlderConverter(io: Io, file: Io.File, size: u64) bool {

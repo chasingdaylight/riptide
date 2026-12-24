@@ -94,6 +94,17 @@ test "C, optimized: a parameter as the caller gave it" {
     try s.expectUint(&f, "first + 1", 15);
     try s.expectType(&f, "first", "long long");
 
+    // the caller's register is one its call lost, as GCC writes it: from
+    // the code instead, which says that it was argc's
+    try testing.expect(!(try s.value(&f, "first")).inferred);
+    const at = code.ptr - f.file.ptr;
+    f.file[at + 1] = @backingInt(rdi.regs.RegCodeX64.rdx);
+    p.setReg("rdx", 22);
+    try stopIn(&f, &p, ip, ret);
+    try s.expectUint(&f, "first", 14);
+    try testing.expect((try s.value(&f, "first")).inferred);
+    f.file[at + 1] = @backingInt(argc);
+
     // a call of another function: one between them went on by a jump
     try stopIn(&f, &p, ip, try returnAfterCall(&f, "main", "dw_sum"));
     _ = try s.message(&f, "first");

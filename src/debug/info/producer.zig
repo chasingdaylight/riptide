@@ -8,7 +8,8 @@ const std = @import("std");
 const own = "RIPTIDE";
 /// Raised where the converter writes something new or mends a fault.
 /// 1: a lone location keeps its range (rstd N425); the table of calls.
-const version = "1";
+/// 2: `.dwo` files.
+const version = "2";
 
 pub const name = own ++ " " ++ version;
 

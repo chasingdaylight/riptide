@@ -209,6 +209,8 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                         @memcpy(nval.bytes[0..byte_size], std.mem.asBytes(&std.mem.nativeToLittle(u64, h.value))[byte_off..][0..byte_size]);
                         good = true;
                     };
+                } else if (c.interp.entry_depth != 0 and !entry_values.isKeptRegister(rdi_code)) {
+                    // a caller's, lost by its call, though GCC names it
                 } else if (byte_size <= 64) good = readRegister(c, c.interp.reg_space, rdi_code, byte_off, nval.bytes[0..byte_size]);
                 if (!good) {
                     result.code = .bad_reg_read;
