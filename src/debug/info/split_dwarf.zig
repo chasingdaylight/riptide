@@ -1,6 +1,6 @@
 //! The `.dwo` files an image names where its DWARF is split (#626), as
-//! GCC's and Clang's `-gsplit-dwarf` write them: found at the path the
-//! image has, or beside the image, where it was moved with them.
+//! GCC and Clang do on request: found at the path the image has, or beside
+//! the image, where it was moved with them.
 
 const std = @import("std");
 const rstd = @import("rstd");
