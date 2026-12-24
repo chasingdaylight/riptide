@@ -128,6 +128,7 @@ pub fn languageOf(path: []const u8) ?Language {
     return switch (syntax.Language.fromPath(path) orelse return null) {
         .c => .c,
         .zig => .zig,
+        .markdown, .markdown_inline => null,
     };
 }
 

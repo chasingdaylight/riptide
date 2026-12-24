@@ -1,7 +1,8 @@
 //! A document's colors and indentation from its syntax: the theme's code
 //! colors of tree-sitter's capture names, as the RAD Debugger colors its
 //! tokens (`RD_CodeColorSlot`), and the indentation of the grammar's
-//! indents query.
+//! indents query. A part in another language (a Markdown fence's code) is
+//! colored over what is around it, by its own tree (`syntax.Layers`).
 
 const std = @import("std");
 const text = @import("rstd").text;
@@ -40,6 +41,12 @@ pub fn colorOf(name: []const u8) ?CodeColor {
         .{ "operator", .delimiter_or_operator },
         .{ "punctuation", .delimiter_or_operator },
         .{ "delimiter", .delimiter_or_operator },
+        .{ "text.title", .symbol },
+        .{ "text.literal", .string },
+        .{ "text.uri", .meta },
+        .{ "text.reference", .symbol },
+        .{ "text.emphasis", .local },
+        .{ "text.strong", .type },
     };
     for (table) |e| {
         if (std.mem.startsWith(u8, name, e[0]) and (name.len == e[0].len or name[e[0].len] == '.')) return e[1];
@@ -76,21 +83,56 @@ pub fn indenter(d: *Document) ?editor.Indenter {
 /// The spans of `range`: the tree brought up to the text, then each
 /// capture painted over those before it; for C, whose queries are
 /// tree-sitter's own, the first capture of a node keeps it, and for Zig,
-/// whose queries are Neovim's, the last.
+/// and Markdown, whose queries are Neovim's, the last.
 fn spans(ctx: *anyopaque, arena: Allocator, _: *const text.Buffer, range: Range) Allocator.Error![]const Span {
     const d = docOf(ctx);
     const s = if (d.syntax) |*s| s else return &.{};
     if (!try updated(s, &d.buf)) return &.{};
-    const q = (try d.queries.get(s.language, .highlights)) orelse return &.{};
-    const caps = try s.captures(arena, &d.buf, q, range);
-    return painted(arena, s.language, q, caps, range);
+    d.layers.begin();
+    return painted(.{ .arena = arena, .queries = d.queries, .layers = &d.layers }, s, &d.buf, range);
 }
 
-/// The colors of `caps`, the captures of `q` in `range`.
-fn painted(arena: Allocator, language: syntax.Language, q: *const syntax.Query, caps: []const syntax.Syntax.Capture, range: Range) Allocator.Error![]const Span {
-    const n: usize = @intCast(range.len());
-    const paint = try arena.alloc(?CodeColor, n);
+/// Parts within parts further in than this keep the colors around them.
+const max_depth = 3;
+
+const Painter = struct { arena: Allocator, queries: *syntax.Queries, layers: *syntax.Layers };
+
+/// The colors of `range` of `buf`, whose tree `s` has.
+fn painted(p: Painter, s: *const syntax.Syntax, buf: *const text.Buffer, range: Range) Allocator.Error![]const Span {
+    const tree = s.tree orelse return &.{};
+    const paint = try p.arena.alloc(?CodeColor, @intCast(range.len()));
     @memset(paint, null);
+    try paintTree(p, s.language, tree, buf, range, paint, 0);
+    return editor.fromPaint(p.arena, range.min, paint);
+}
+
+/// Paints `paint`, a color for each byte of `range` of `buf`, by `tree`'s
+/// captures, then by those of the parts in other languages, whose holes
+/// keep the color they had.
+fn paintTree(p: Painter, language: syntax.Language, tree: *const syntax.Syntax.Tree, buf: *const text.Buffer, range: Range, paint: []?CodeColor, depth: u8) Allocator.Error!void {
+    if (try p.queries.get(language, .highlights)) |q| paintCaptures(language, q, try syntax.Syntax.capturesIn(tree, p.arena, buf, q, range), range, paint);
+    if (depth == max_depth) return;
+    const q = (try p.queries.get(language, .injections)) orelse return;
+    for (try syntax.Layers.find(p.arena, tree, buf, q, range)) |part| {
+        const layer = (try p.layers.get(buf, part)) orelse continue;
+        const at: Range = .{ .min = @max(part.range.min, range.min), .max = @min(part.range.max, range.max) };
+        if (at.max <= at.min) continue;
+        const under = paint[@intCast(at.min - range.min)..@intCast(at.max - range.min)];
+        const over = try p.arena.dupe(?CodeColor, under);
+        try paintTree(p, part.language, layer.tree, &layer.buf, .{ .min = at.min - part.range.min, .max = at.max - part.range.min }, over, depth + 1);
+        var from = at.min;
+        for (part.holes) |h| {
+            const lo = std.math.clamp(h.min, from, at.max);
+            @memcpy(under[@intCast(from - at.min)..@intCast(lo - at.min)], over[@intCast(from - at.min)..@intCast(lo - at.min)]);
+            from = std.math.clamp(h.max, lo, at.max);
+        }
+        @memcpy(under[@intCast(from - at.min)..], over[@intCast(from - at.min)..]);
+    }
+}
+
+/// Paints `caps`, the captures of `q` in `range`; `@none` takes the color
+/// of what it is in away.
+fn paintCaptures(language: syntax.Language, q: *const syntax.Query, caps: []const syntax.Syntax.Capture, range: Range, paint: []?CodeColor) void {
     const first_wins = language == .c;
     var last: Range = .{ .min = 1, .max = 0 };
     var last_painted = false;
@@ -99,33 +141,33 @@ fn painted(arena: Allocator, language: syntax.Language, q: *const syntax.Query, 
         if (!same) last_painted = false;
         last = c.range;
         if (first_wins and same and last_painted) continue;
-        const color = colorOf(q.captureName(c.id)) orelse continue;
+        const name = q.captureName(c.id);
+        const color = colorOf(name);
+        if (color == null and !std.mem.eql(u8, name, "none")) continue;
         const lo: usize = @intCast(@max(c.range.min, range.min) - range.min);
         const hi: usize = @intCast(@min(c.range.max, range.max) -| range.min);
         if (hi > lo) @memset(paint[lo..hi], color);
         last_painted = true;
     }
-    return editor.fromPaint(arena, range.min, paint);
 }
 
 /// The colors of `code`, in the language a Markdown fence names; none for
 /// one RIPTIDE has no grammar of.
 pub fn ofText(arena: Allocator, queries: *syntax.Queries, name: []const u8, code: []const u8) Allocator.Error![]const Span {
-    // a fence names a language as its files' extension does
-    const language = syntax.Language.fromPath(try std.mem.concat(arena, u8, &.{ "x.", name })) orelse return &.{};
-    const q = (try queries.get(language, .highlights)) orelse return &.{};
+    const language = syntax.Language.fromName(name) orelse return &.{};
     var buf: text.Buffer = try .initText(arena, code);
     defer buf.deinit();
     var s = syntax.Syntax.init(language) catch return &.{};
     defer s.deinit();
     s.async_min_bytes = std.math.maxInt(u64);
     if (!try updated(&s, &buf)) return &.{};
-    const all: Range = .{ .min = 0, .max = buf.len() };
-    return painted(arena, language, q, try s.captures(arena, &buf, q, all), all);
+    var layers: syntax.Layers = .init(arena);
+    defer layers.deinit();
+    return painted(.{ .arena = arena, .queries = queries, .layers = &layers }, &s, &buf, .{ .min = 0, .max = buf.len() });
 }
 
-/// The editor's folder of `d`; null without a grammar. C's folds query is
-/// RIPTIDE's own, Zig's its grammar's.
+/// The editor's folder of `d`; null without a grammar. C's and
+/// Markdown's folds queries are RIPTIDE's own, Zig's its grammar's.
 pub fn folder(d: *Document) ?editor.Folder {
     if (d.syntax == null) return null;
     return .{ .ctx = d, .folds = folds };

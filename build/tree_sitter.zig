@@ -41,14 +41,19 @@ pub fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lan
 
 /// The grammars' queries RIPTIDE reads, by the grammar's name and the
 /// query's (tree-sitter-c has highlights only; tree-sitter-zig has folds
-/// and indents too), and RIPTIDE's own where a grammar has none, taken
-/// from `src/syntax/queries/GRAMMAR/NAME.scm`.
-const queries = [_]struct { grammar: []const u8, name: []const u8, own: bool = false }{
+/// and indents too), and RIPTIDE's own where a grammar has none or needs
+/// others, taken from `src/syntax/queries/GRAMMAR/NAME.scm`. A package with
+/// two grammars has them in folders of their own.
+const queries = [_]struct { grammar: []const u8, name: []const u8, own: bool = false, package: ?[]const u8 = null, dir: []const u8 = "queries" }{
     .{ .grammar = "tree_sitter_c", .name = "highlights" },
     .{ .grammar = "tree_sitter_c", .name = "folds", .own = true },
     .{ .grammar = "tree_sitter_zig", .name = "highlights" },
     .{ .grammar = "tree_sitter_zig", .name = "folds" },
     .{ .grammar = "tree_sitter_zig", .name = "indents" },
+    .{ .grammar = "tree_sitter_markdown", .name = "highlights", .dir = "tree-sitter-markdown/queries" },
+    .{ .grammar = "tree_sitter_markdown", .name = "folds", .own = true },
+    .{ .grammar = "tree_sitter_markdown", .name = "injections", .own = true },
+    .{ .grammar = "tree_sitter_markdown_inline", .name = "highlights", .package = "tree_sitter_markdown", .dir = "tree-sitter-markdown-inline/queries" },
 };
 
 /// The module "tree_sitter_queries": each query of `queries` as a string,
@@ -62,7 +67,7 @@ pub fn queriesModule(b: *std.Build) *std.Build.Module {
         const path = if (q.own)
             b.path(b.fmt("src/syntax/queries/{s}/{s}.scm", .{ q.grammar, q.name }))
         else
-            b.dependency(q.grammar, .{}).path(b.fmt("queries/{s}.scm", .{q.name}));
+            b.dependency(q.package orelse q.grammar, .{}).path(b.fmt("{s}/{s}.scm", .{ q.dir, q.name }));
         _ = wf.addCopyFile(path, file);
         source = b.fmt("{s}pub const {s}_{s} = @embedFile(\"{s}\");\n", .{ source, q.grammar, q.name, file });
     }

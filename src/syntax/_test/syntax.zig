@@ -32,7 +32,7 @@ test "syntax: the languages' queries compile, and C has no indents" {
     try testing.expect(try qs.get(.zig, .indents) != null);
     try testing.expectEqual(syntax.Language.c, syntax.Language.fromPath("a/b.H").?);
     try testing.expectEqual(syntax.Language.zig, syntax.Language.fromPath("build.zig.zon").?);
-    try testing.expect(syntax.Language.fromPath("readme.md") == null);
+    try testing.expect(syntax.Language.fromPath("notes.txt") == null);
 }
 
 test "syntax: highlights with their predicates, parsed again after edits" {

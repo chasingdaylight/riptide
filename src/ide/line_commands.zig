@@ -38,6 +38,7 @@ comptime {
 pub fn commentPrefix(path: []const u8) ?[]const u8 {
     return switch (syntax.Language.fromPath(path) orelse return null) {
         .c, .zig => "//",
+        .markdown, .markdown_inline => null,
     };
 }
 

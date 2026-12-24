@@ -24,6 +24,8 @@ pub const Document = struct {
     queries: *syntax.Queries,
     /// The folds of the text at the buffer's version `folds_version`.
     folds: []editor.Fold = &.{},
+    /// The trees of its parts in other languages.
+    layers: syntax.Layers,
     folds_version: ?u64 = null,
     /// The syntax tree they were read from (`Syntax.generation`).
     folds_tree: u64 = 0,
@@ -103,6 +105,7 @@ pub const Documents = struct {
         d.opened.deinit(self.gpa);
         if (d.saved) |*s| s.deinit(self.gpa);
         if (d.syntax) |*s| s.deinit();
+        d.layers.deinit();
         self.gpa.free(d.folds);
         d.buf.deinit();
         self.gpa.free(d.path);
@@ -224,7 +227,7 @@ pub const Documents = struct {
         var opened: text.Snapshot = try .original(self.gpa, &b);
         errdefer opened.deinit(self.gpa);
         const own_path = try self.gpa.dupe(u8, path);
-        d.* = .{ .path = own_path, .buf = b, .queries = &self.queries, .opened = opened };
+        d.* = .{ .path = own_path, .buf = b, .queries = &self.queries, .layers = .init(self.gpa), .opened = opened };
         d.indent = text.whitespace.detectIndent(&d.buf);
         if (syntax.Language.fromPath(path)) |lang| {
             // a parser that cannot be made leaves the text plain

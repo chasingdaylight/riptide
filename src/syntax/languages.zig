@@ -11,39 +11,61 @@ const Allocator = std.mem.Allocator;
 pub const Language = enum {
     c,
     zig,
+    /// Its blocks; what their text has is `markdown_inline`'s, a layer.
+    markdown,
+    markdown_inline,
 
     /// The language of a file named `path`; null for one not known.
     pub fn fromPath(path: []const u8) ?Language {
         const ext = std.Io.Dir.path.extension(path);
-        const exts = [_]struct { []const u8, Language }{ .{ ".c", .c }, .{ ".h", .c }, .{ ".zig", .zig }, .{ ".zon", .zig } };
+        const exts = [_]struct { []const u8, Language }{ .{ ".c", .c }, .{ ".h", .c }, .{ ".zig", .zig }, .{ ".zon", .zig }, .{ ".md", .markdown }, .{ ".markdown", .markdown } };
         for (exts) |e| if (std.ascii.eqlIgnoreCase(ext, e[0])) return e[1];
         return null;
+    }
+
+    /// The language a Markdown fence or an injections query calls `name`:
+    /// as its files' extension does, or `markdown_inline`.
+    pub fn fromName(name: []const u8) ?Language {
+        if (std.mem.eql(u8, name, @tagName(Language.markdown_inline))) return .markdown_inline;
+        var buf: [32]u8 = undefined;
+        return fromPath(std.fmt.bufPrint(&buf, "x.{s}", .{name}) catch return null);
     }
 
     pub fn grammar(self: Language) ?*const ts.TSLanguage {
         return switch (self) {
             .c => ts.tree_sitter_c(),
             .zig => ts.tree_sitter_zig(),
+            .markdown => ts.tree_sitter_markdown(),
+            .markdown_inline => ts.tree_sitter_markdown_inline(),
         };
     }
 };
 
-pub const Kind = enum { highlights, folds, indents };
+pub const Kind = enum { highlights, folds, indents, injections };
 
 /// A query's text; empty where there is none (tree-sitter-c has no
-/// indents, and its folds query is RIPTIDE's own).
+/// indents; its folds query and Markdown's folds and injections are
+/// RIPTIDE's own).
 fn source(lang: Language, kind: Kind) []const u8 {
     return switch (lang) {
         .c => switch (kind) {
             .highlights => sources.tree_sitter_c_highlights,
             .folds => sources.tree_sitter_c_folds,
-            .indents => "",
+            .indents, .injections => "",
         },
         .zig => switch (kind) {
             .highlights => sources.tree_sitter_zig_highlights,
             .folds => sources.tree_sitter_zig_folds,
             .indents => sources.tree_sitter_zig_indents,
+            .injections => "",
         },
+        .markdown => switch (kind) {
+            .highlights => sources.tree_sitter_markdown_highlights,
+            .folds => sources.tree_sitter_markdown_folds,
+            .indents => "",
+            .injections => sources.tree_sitter_markdown_injections,
+        },
+        .markdown_inline => if (kind == .highlights) sources.tree_sitter_markdown_inline_highlights else "",
     };
 }
 
