@@ -88,6 +88,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     in.thread = st.thread;
     in.regs = row.regs;
     in.cfa = row.cfa;
+    in.infer = fr.infer_parameters;
     in.callers = dbg.stack.rows[dbg.stack.selected..];
     in.frames = dbg.stack.rows;
     return in;
