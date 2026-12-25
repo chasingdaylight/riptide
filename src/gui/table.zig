@@ -188,8 +188,21 @@ pub const Answer = enum(u8) { save, discard, cancel };
 /// With which settings the frame is drawn.
 pub const Painter = enum(u8) { gpu, software };
 
+/// What the interface's DLL gives the window (`src/__interface__.zig`), in
+/// the split build.
+pub const Exports = extern struct {
+    table: *const Table,
+    /// `layouts.shared` as the DLL was built.
+    shared: u64,
+    /// The hash of the layout of all that the interface keeps.
+    state: u64,
+};
+
 pub const Table = struct {
     make: *const fn (start: *const Start, made: *Made) callconv(.c) Result,
+    /// Goes on with an interface that another build of this code made, with
+    /// the same layouts: only `out_of_memory` can fail it, with nothing changed.
+    adopt: *const fn (ui: *Handle) callconv(.c) Result,
     /// Ends the interface; the window is gone.
     end: *const fn (ui: *Handle) callconv(.c) void,
     /// The name of the error behind the last `failed`; it stays.

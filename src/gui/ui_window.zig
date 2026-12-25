@@ -14,8 +14,9 @@ const std = @import("std");
 const rstd = @import("rstd");
 
 const GpuFrame = @import("gpu_frame.zig");
-const interface = @import("Interface.zig").table;
+const current = @import("current.zig");
 const Lasting = @import("Lasting.zig");
+const Live = @import("live.zig");
 const line = @import("table.zig");
 const procedures = @import("procedures.zig");
 
@@ -40,6 +41,10 @@ const wake_message = win32.WM_APP + 2;
 const capture_message = win32.WM_APP + 3;
 /// The timer of a frame a view asked for later (`Frame.redraw_in_us`).
 const redraw_timer: usize = 1;
+/// The timer that lets the message loop look for a new interface, and how
+/// often in milliseconds (`live.zig`).
+const live_timer: usize = 2;
+const live_ms = 250;
 
 const Window = struct {
     gpa: Allocator,
@@ -75,6 +80,16 @@ var window: Window = undefined;
 /// `environ`, to which a tab adds its own. `_NT_SYMBOL_PATH`'s value gives the
 /// symbol path where the user file has none.
 pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const u8, project: ?[]const u8, open: ?[]const u8, rdis_dir: ?[]const u8, local_dir: ?[]const u8, profiles: []const Profile, environ: *const std.process.Environ.Map, nt_symbol_path: ?[]const u8) !u8 {
+    var live_arena: std.heap.ArenaAllocator = .init(gpa);
+    defer live_arena.deinit();
+    var live: if (current.hot_reload) Live else void = if (current.hot_reload) Live.init(gpa, live_arena.allocator(), io) catch |err| {
+        try out.print("riptide: riptide-ui.dll, the interface, {s}\n", .{switch (err) {
+            error.NoInterface => "could not be loaded",
+            error.OtherInterface => "was not built with this program",
+            error.OutOfMemory => return err,
+        }});
+        return 1;
+    } else {};
     var cache: font.Cache = .init(gpa);
     defer cache.deinit();
     // after the fallback fonts the frame opens (`ide.fallback_fonts`)
@@ -84,7 +99,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     defer lasting.deinit();
     const starters = lasting.starters();
     var made: line.Made = .{};
-    switch (interface.make(&.{
+    switch (current.table.make(&.{
         .gpa = gpa,
         .io = io,
         .cache = &cache,
@@ -111,7 +126,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         },
     }
     const handle = made.handle orelse return error.InterfaceFailed;
-    defer interface.end(handle);
+    defer current.table.end(handle);
     if (made.bad_font) |p| try out.print("riptide: the font {s} could not be read; the default is used\n", .{p});
     window = .{
         .gpa = gpa,
@@ -146,21 +161,28 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), @bitCast(@as(u32, @bitCast(win32.WS_OVERLAPPEDWINDOW)) | @as(u32, @bitCast(win32.WS_CLIPCHILDREN))), win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
     if (made.renderer != .software) openGpu(instance, made.renderer);
     // once the window is there for the debugger's threads to wake
-    try check(interface.windowMade(handle, window.hwnd));
+    try check(current.table.windowMade(handle, window.hwnd));
     _ = win32.ShowWindow(window.hwnd, win32.SW_SHOWDEFAULT);
+
+    if (current.hot_reload) _ = win32.SetTimer(window.hwnd, live_timer, live_ms, null);
 
     var msg: win32.MSG = undefined;
     while (win32.GetMessageW(&msg, null, 0, 0) > 0) {
-        if (interface.dialogMessage(handle, &msg)) continue;
+        if (current.table.dialogMessage(handle, &msg)) continue;
         _ = win32.TranslateMessage(&msg);
         _ = win32.DispatchMessageW(&msg);
+        // not while the mouse holds something
+        if (current.hot_reload and msg.message == win32.WM_TIMER and msg.wParam == live_timer and win32.GetCapture() == null) if (live.look(handle)) |said| {
+            current.table.status(handle, &said);
+            redraw(window.hwnd);
+        };
     }
     var unsaved: ?[]const u8 = null;
-    try check(interface.save(handle, &unsaved));
+    try check(current.table.save(handle, &unsaved));
     if (unsaved) |name| try out.print("riptide: the settings were not saved to {s}: {s}\n", .{ user_path orelse "", name });
     if (window.failure) |err| if (err == error.InterfaceFailed) {
         var name: []const u8 = "";
-        interface.failure(handle, &name);
+        current.table.failure(handle, &name);
         try out.print("riptide: the window was closed by an error: {s}\n", .{name});
     };
     if (window.failure) |err| return err;
@@ -190,7 +212,9 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             redraw(hwnd);
             return 0;
         },
-        win32.WM_TIMER => if (wparam == redraw_timer) {
+        win32.WM_TIMER => if (wparam == live_timer) {
+            return 0;
+        } else if (wparam == redraw_timer) {
             _ = win32.KillTimer(hwnd, redraw_timer);
             redraw(hwnd);
             return 0;
@@ -207,7 +231,7 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             return 0;
         },
         win32.WM_CLOSE => {
-            if (!interface.mayClose(window.ui)) {
+            if (!current.table.mayClose(window.ui)) {
                 // the question is in the window, which must be seen
                 if (win32.IsIconic(hwnd) != 0) _ = win32.ShowWindow(hwnd, win32.SW_RESTORE);
                 redraw(hwnd);
@@ -221,7 +245,7 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             return 0;
         },
         win32.WM_DESTROY => {
-            interface.windowGoing(window.ui);
+            current.table.windowGoing(window.ui);
             win32.PostQuitMessage(0);
             return 0;
         },
@@ -233,7 +257,7 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         win32.WM_DPICHANGED => {
             const r: *const win32.RECT = @ptrFromInt(@as(usize, @bitCast(lparam)));
             _ = win32.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
-            check(interface.rescale(window.ui, @as(u16, @truncate(wparam)))) catch |err| {
+            check(current.table.rescale(window.ui, @as(u16, @truncate(wparam)))) catch |err| {
                 window.failure = err;
             };
             redraw(hwnd);
@@ -242,7 +266,7 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         win32.WM_LBUTTONDOWN, win32.WM_MBUTTONDOWN, win32.WM_RBUTTONDOWN => _ = win32.SetCapture(hwnd),
         win32.WM_LBUTTONUP, win32.WM_MBUTTONUP, win32.WM_RBUTTONUP, win32.WM_KILLFOCUS => _ = win32.ReleaseCapture(),
         win32.WM_ACTIVATE => if (wparam & 0xffff != win32.WA_INACTIVE) {
-            interface.activated(window.ui);
+            current.table.activated(window.ui);
             redraw(hwnd);
         },
         // Alt with a letter opens the window's own menus, not the system's,
@@ -251,7 +275,7 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         win32.WM_MOUSEMOVE => trackLeave(hwnd),
         else => {},
     }
-    switch (interface.message(window.ui, hwnd, message, wparam, lparam)) {
+    switch (current.table.message(window.ui, hwnd, message, wparam, lparam)) {
         .passed => return win32.DefWindowProcW(hwnd, message, wparam, lparam),
         .held => return 0,
         .taken => {},
@@ -294,7 +318,7 @@ fn frame(hwnd: win32.HWND) !void {
 
     const hz = win32.GetDeviceCaps(hdc, win32.VREFRESH);
     var out: line.FrameOut = .{};
-    try check(interface.frame(w.ui, &.{ .hwnd = hwnd, .width = width, .height = height, .hz = @intCast(@max(hz, 0)), .dpi = win32.GetDpiForWindow(hwnd) }, &out));
+    try check(current.table.frame(w.ui, &.{ .hwnd = hwnd, .width = width, .height = height, .hz = @intCast(@max(hz, 0)), .dpi = win32.GetDpiForWindow(hwnd) }, &out));
     // asked outside of painting
     if (out.ask_close) _ = win32.PostMessageW(hwnd, ask_close, 0, 0);
     if (out.exit) _ = win32.PostMessageW(hwnd, win32.WM_CLOSE, 0, 0);
@@ -311,7 +335,7 @@ fn frame(hwnd: win32.HWND) !void {
     };
     const any_asked = asked.x0 < asked.x1 and asked.y0 < asked.y1;
     if (w.gpu) |*g| {
-        try check(interface.draw(w.ui, .gpu, &bucket));
+        try check(current.table.draw(w.ui, .gpu, &bucket));
         if (g.frame(w.gpa, arena, &w.damage, bucket, width, height, any_asked)) |_| {
             flush = false;
             g.writeShown(w.gpa) catch |err| status("The frame was not captured ({s})", err);
@@ -328,7 +352,7 @@ fn frame(hwnd: win32.HWND) !void {
             w.surface = resized;
             w.bgra = try w.gpa.realloc(w.bgra, @as(usize, width) * height * 4);
         }
-        try check(interface.draw(w.ui, .software, &bucket));
+        try check(current.table.draw(w.ui, .software, &bucket));
         const drawn = try w.damage.submit(w.gpa, arena, &w.surface, bucket, .blank);
         // what changed, and what Windows asks for
         var part = drawn orelse asked;
@@ -337,7 +361,7 @@ fn frame(hwnd: win32.HWND) !void {
     }
 
     var next: line.Next = .{};
-    interface.next(w.ui, &next);
+    current.table.next(w.ui, &next);
     if (next.cursor) |c| if (c != w.cursor) {
         w.cursor = c;
         _ = win32.SetCursor(win32.LoadCursorW(null, c));
@@ -376,17 +400,17 @@ fn capture(n: usize) !void {
 fn status(comptime fmt: []const u8, err: anyerror) void {
     var buf: [160]u8 = undefined;
     const text: []const u8 = std.fmt.bufPrint(&buf, fmt, .{@errorName(err)}) catch fmt;
-    interface.status(window.ui, &text);
+    current.table.status(window.ui, &text);
 }
 
 /// Whether the window may close: nothing has changes not saved, or the
 /// user saved them all or gave them up.
 fn settled(hwnd: win32.HWND) !bool {
     var text: ?[:0]const u16 = null;
-    try check(interface.ask(window.ui, .window, &text));
+    try check(current.table.ask(window.ui, .window, &text));
     const given = ask(hwnd, text orelse return true);
     var done = false;
-    try check(interface.answer(window.ui, .window, given, &done));
+    try check(current.table.answer(window.ui, .window, given, &done));
     // the status bar says why
     if (given == .save and !done) redraw(hwnd);
     return done;
@@ -396,9 +420,9 @@ fn settled(hwnd: win32.HWND) !bool {
 /// before they close.
 fn askClose(hwnd: win32.HWND) !void {
     var text: ?[:0]const u16 = null;
-    try check(interface.ask(window.ui, .tabs, &text));
+    try check(current.table.ask(window.ui, .tabs, &text));
     var done = false;
-    try check(interface.answer(window.ui, .tabs, ask(hwnd, text orelse return), &done));
+    try check(current.table.answer(window.ui, .tabs, ask(hwnd, text orelse return), &done));
     redraw(hwnd);
 }
 
