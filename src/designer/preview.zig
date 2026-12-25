@@ -168,6 +168,19 @@ pub fn nextTabStop(order: []const usize, stops: []const bool, from: ?usize, back
     return null;
 }
 
+/// Leaves in `stops`, of each group's radio buttons that are visible and
+/// enabled, the one that `checked` marks, or else the first by the tab order,
+/// as the standard files' Tab does
+pub fn oneRadioStop(children: []const Child, order: []const usize, checked: []const bool, stops: []bool) void {
+    for (order, 0..) |place, at| {
+        if (children[place].kind != .radio or !stops[place] or checked[place]) continue;
+        for (order, 0..) |other, k| {
+            if (k == at or children[other].kind != .radio or !stops[other] or children[other].group != children[place].group) continue;
+            if (k < at or checked[other]) stops[place] = false;
+        }
+    }
+}
+
 /// The child an arrow key takes the focus to from the child at `from`: the
 /// next, or the one before when `back`, of a kind that takes the focus and
 /// that `usable` marks as visible and enabled, among the children of its

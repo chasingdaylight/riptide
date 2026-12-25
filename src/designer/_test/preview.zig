@@ -88,6 +88,16 @@ test "preview: the arrows go round a group by the rows' order" {
     try testing.expectEqual(0, preview.nextGroupItem(children, &usable, null, false));
     try testing.expectEqual(4, preview.nextGroupItem(children, &usable, null, true));
     try testing.expectEqual(null, preview.nextGroupItem(&.{}, &.{}, null, false));
+
+    // Tab stops at one radio button of each group: the first by the tab order, or the one checked
+    const order = [_]usize{ 4, 0, 5, 2, 6, 1, 3 };
+    const none: [7]bool = @splat(false);
+    var stops = [_]bool{ true, false, true, false, true, false, true };
+    preview.oneRadioStop(children, &order, &none, &stops);
+    try testing.expectEqual([_]bool{ false, false, true, false, true, false, false }, stops);
+    stops = .{ true, false, true, false, true, false, true };
+    preview.oneRadioStop(children, &order, &.{ true, false, false, false, false, true, true }, &stops);
+    try testing.expectEqual([_]bool{ true, false, false, false, false, false, true }, stops);
 }
 
 test "preview: a form with no tab order of its own tabs by its rows" {

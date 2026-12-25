@@ -40,6 +40,8 @@ pub const Open = struct {
     children: []?win32.HWND = &.{},
     /// Which children take the focus by Tab, as of the last Tab
     stops: []bool = &.{},
+    /// Which are radio buttons that are checked, as of then
+    checked: []bool = &.{},
     /// Where `WM_SIZE` puts the children (`Plan.layOut`)
     places: []?layout.Rect = &.{},
     font: ?win32.HFONT = null,
@@ -64,6 +66,7 @@ pub fn show(slot: *?*Open, gpa: Allocator, instance: ?win32.HINSTANCE, owner: wi
     p.children = try a.alloc(?win32.HWND, p.plan.children.len);
     @memset(p.children, null);
     p.stops = try a.alloc(bool, p.plan.children.len);
+    p.checked = try a.alloc(bool, p.plan.children.len);
     p.places = try a.alloc(?layout.Rect, p.plan.children.len);
     const title = try Host.widen(a, p.plan.title);
     const classes = try a.alloc([:0]const u16, p.plan.children.len);
@@ -143,20 +146,34 @@ fn survey(p: *const Open, also: u32) ?usize {
     var from: ?usize = null;
     const focus = win32.GetFocus();
     for (p.children, p.stops, 0..) |child, *stop, i| {
-        const window = child orelse {
-            stop.* = false;
-            continue;
-        };
-        const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
-        stop.* = s & also == also and s & bits(win32.WS_VISIBLE) != 0 and s & bits(win32.WS_DISABLED) == 0;
+        stop.* = usable(child, also);
+        const window = child orelse continue;
         if (focus != null and (window == focus or win32.IsChild(window, focus) != 0)) from = i;
     }
     return from;
 }
 
+fn usable(child: ?win32.HWND, also: u32) bool {
+    const window = child orelse return false;
+    const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+    return s & also == also and s & bits(win32.WS_VISIBLE) != 0 and s & bits(win32.WS_DISABLED) == 0;
+}
+
+// the place of the child with the focus, and in `p.stops` where Tab stops
+fn surveyStops(p: *const Open) ?usize {
+    const from = survey(p, bits(win32.WS_TABSTOP));
+    // Windows keeps the style only on the radio buttons that are checked
+    for (p.plan.children, p.children, p.stops, p.checked) |child, window, *stop, *checked| {
+        checked.* = child.kind == .radio and win32.SendMessageW(window, win32.BM_GETCHECK, 0, 0) == @backingInt(win32.BST_CHECKED);
+        if (child.kind == .radio) stop.* = usable(window, 0);
+    }
+    plans.oneRadioStop(p.plan.children, p.plan.tab_order, p.checked, p.stops);
+    return from;
+}
+
 // moves the focus on a Tab the user pressed, by the form's tab order
 fn tab(p: *const Open, back: bool) void {
-    const from = survey(p, bits(win32.WS_TABSTOP));
+    const from = surveyStops(p);
     const next = plans.nextTabStop(p.plan.tab_order, p.stops, from, back) orelse return;
     showFocus(p);
     giveFocus(p, next);
@@ -196,7 +213,7 @@ fn labelKey(p: *const Open, msg: *const win32.MSG) bool {
     }
     _ = survey(p, 0);
     const label = plans.labelWithLetter(p.plan.children, p.stops, @truncate(msg.wParam)) orelse return false;
-    _ = survey(p, bits(win32.WS_TABSTOP));
+    _ = surveyStops(p);
     const next = plans.nextTabStop(p.plan.tab_order, p.stops, label, false) orelse return false;
     showFocus(p);
     giveFocus(p, next);
