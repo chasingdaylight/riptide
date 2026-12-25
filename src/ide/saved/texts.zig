@@ -7,9 +7,9 @@
 
 const std = @import("std");
 const text = @import("rstd").text;
-const designer = @import("../designer/__root__.zig");
-const designs_mod = @import("designs.zig");
-const documents = @import("documents.zig");
+const designer = @import("../../designer/__root__.zig");
+const designs_mod = @import("../designs.zig");
+const documents = @import("../documents.zig");
 
 const Allocator = std.mem.Allocator;
 
