@@ -5,11 +5,70 @@
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
+const metadesk = @import("rstd").metadesk;
+const settings_text = @import("../ide/settings_text.zig");
 
 const Allocator = std.mem.Allocator;
+const Node = metadesk.Node;
+const basename = std.Io.Dir.path.basename;
 
 /// `file_path_map` of the reference.
 pub const PathMap = struct { source: []const u8 = "", dest: []const u8 = "" };
+
+/// A map's name in the project's file and the user's.
+pub const setting = "file_path_map";
+
+/// The map the config text's node `n` has, in `a`.
+pub fn read(a: Allocator, n: *const Node) Allocator.Error!PathMap {
+    return .{ .source = try settings_text.value(a, n, "source") orelse "", .dest = try settings_text.value(a, n, "dest") orelse "" };
+}
+
+/// `m` as config text.
+pub fn write(arena: Allocator, m: PathMap) Allocator.Error![]const u8 {
+    const n = try Node.new(arena, null, setting);
+    if (m.source.len != 0) _ = try Node.new(arena, try Node.new(arena, n, "source"), m.source);
+    if (m.dest.len != 0) _ = try Node.new(arena, try Node.new(arena, n, "dest"), m.dest);
+    return metadesk.text(arena, n);
+}
+
+/// `m`'s member `name` given `text`, kept in `a`; whether it has that one.
+pub fn setField(a: Allocator, m: *PathMap, name: []const u8, text: []const u8) Allocator.Error!bool {
+    const slot = if (std.mem.eql(u8, name, "source")) &m.source else if (std.mem.eql(u8, name, "dest")) &m.dest else return false;
+    slot.* = try a.dupe(u8, text);
+    return true;
+}
+
+pub fn eql(a: []const PathMap, b: []const PathMap) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |x, y| if (!std.mem.eql(u8, x.source, y.source) or !std.mem.eql(u8, x.dest, y.dest)) return false;
+    return true;
+}
+
+/// Whether two maps' folders are the same one.
+pub fn sameFolder(a: []const u8, b: []const u8) bool {
+    const x = trimmed(a);
+    const y = trimmed(b);
+    if (x.len != y.len) return false;
+    for (x, y) |c, d| if (folded(c) != folded(d)) return false;
+    return true;
+}
+
+/// The map that makes the file `source` the file `dest`: without the names
+/// both end in, as `RD_CmdKind_SetFileReplacementPath`
+/// (`src/raddbg/raddbg_core.c`) finds it. `D:/ci/app/src/a.c` and
+/// `C:/me/app/src/a.c` give `D:/ci` and `C:/me`.
+pub fn between(source: []const u8, dest: []const u8) PathMap {
+    var s = trimmed(source);
+    var d = trimmed(dest);
+    while (std.ascii.eqlIgnoreCase(basename(s), basename(d))) {
+        const s_up = trimmed(s[0 .. s.len - basename(s).len]);
+        const d_up = trimmed(d[0 .. d.len - basename(d).len]);
+        if (s_up.len == 0 or d_up.len == 0 or s_up.len == s.len or d_up.len == d.len) break;
+        s = s_up;
+        d = d_up;
+    }
+    return .{ .source = s, .dest = d };
+}
 
 /// `file` and what debug info may name it: a path under a map's `dest`,
 /// under its `source`.
@@ -54,11 +113,7 @@ pub const Kept = struct {
     }
 
     pub fn set(self: *Kept, list: []const PathMap) Allocator.Error!void {
-        if (list.len == self.list.len) {
-            for (list, self.list) |a, b| {
-                if (!std.mem.eql(u8, a.source, b.source) or !std.mem.eql(u8, a.dest, b.dest)) break;
-            } else return;
-        }
+        if (eql(list, self.list)) return;
         self.list = &.{};
         _ = self.arena.reset(.retain_capacity);
         const a = self.arena.allocator();

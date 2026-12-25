@@ -6,6 +6,7 @@ const engine_harness = @import("../../../debug/engine/_test/harness.zig");
 const dbg_test = @import("debugger.zig");
 const debugging = @import("../../../project/debugging.zig");
 const margins = @import("../margins.zig");
+const path_map_commands = @import("../path_map_commands.zig");
 const Session = @import("Session.zig");
 const Fixture = @import("../../_test/frame.zig").Fixture;
 
@@ -132,9 +133,29 @@ test "ide path maps: a moved file's breakpoint stops there, and one without code
     try testing.expectEqual(.yes, bps[0].bound);
     try testing.expectEqual(.no, bps[1].bound);
     try testing.expect((try margins.marks(f, a, other))[0].unbound);
+
+    // the file it was built from is offered, and stays so after the program
+    try testing.expectEqual(0, path_map_commands.offered(&bps[0]).len);
+    try testing.expectEqual(1, path_map_commands.offered(&bps[1]).len);
     try s.kill();
     try s.stepUntil(ended);
     try testing.expect(!(try margins.marks(f, a, other))[0].unbound);
+    f.user_path = try a.print("{s}/test.riptide_user", .{p.root});
+    try f.queue.push("map_source_folder", .{ .string = "2" });
+    try s.f.step();
+    try testing.expect(f.lister.open);
+    const rows = try path_map_commands.items(f, a);
+    try testing.expectEqual(1, rows.len);
+    try testing.expectEqualStrings("conditions.c", std.fs.path.basename(rows[0].name));
+    try f.queue.push(rows[0].command, .{ .string = rows[0].string });
+    try s.f.step();
+    try testing.expectEqual(1, f.user_path_maps.list.items.len);
+    try testing.expectEqual(0, path_map_commands.offered(&bps[1]).len);
+    // it has code in the next run
+    try f.queue.push("run", .{});
+    try s.stepUntil(dbg_test.stoppedWithPlace);
+    try testing.expectEqual(.yes, bps[1].bound);
+    try s.kill();
 }
 
 fn hitTwice(f: *Fixture) bool {

@@ -33,6 +33,7 @@ test {
     _ = @import("_test/launch.zig");
     _ = @import("_test/stepping.zig");
     _ = @import("_test/targets.zig");
+    _ = @import("_test/path_maps.zig");
     _ = @import("_test/margins.zig");
     _ = @import("_test/commit_value.zig");
     _ = @import("_test/memory.zig");

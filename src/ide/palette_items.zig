@@ -14,6 +14,7 @@ const std = @import("std");
 const navigate = @import("assist/navigate.zig");
 const palette_settings = @import("palette_settings.zig");
 const attach_commands = @import("debugger/attach.zig");
+const path_map_commands = @import("debugger/path_map_commands.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const git_commands = @import("git_commands.zig");
 const terminal_view = @import("terminal_view.zig");
@@ -51,6 +52,7 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         if (std.mem.eql(u8, l.filter_tag, attach_commands.processes_tag)) return attach_commands.items(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, attach_commands.debuggees_tag)) return attach_commands.debuggeeItems(fr, arena);
         if (std.mem.startsWith(u8, l.filter_tag, target_commands.tag_prefix)) return target_commands.items(fr, arena, l.filter_tag);
+        if (std.mem.eql(u8, l.filter_tag, path_map_commands.folders_tag)) return path_map_commands.items(fr, arena);
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};
     }
     var out: std.ArrayList(Item) = .empty;

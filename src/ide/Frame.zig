@@ -19,7 +19,11 @@ const Debugger = @import("debugger/Debugger.zig");
 const debugger_commands = @import("debugger/commands.zig");
 const attach_commands = @import("debugger/attach.zig");
 const breakpoint_commands = @import("debugger/breakpoint_commands.zig");
+const path_map_commands = @import("debugger/path_map_commands.zig");
+const samePath = @import("../project/__root__.zig").CompileCommands.samePath;
 const target_commands = @import("debugger/target_commands.zig");
+const UserPathMaps = @import("debugger/UserPathMaps.zig");
+const user_file = @import("user_file.zig");
 const default_bindings = @import("default_bindings.zig");
 const default_layout = @import("default_layout.zig");
 const designer_view = @import("designer_view.zig");
@@ -176,6 +180,11 @@ agent_changes: agents.Changes,
 acp: agents.acp.Agents,
 /// The projects in which agents act without asking (#588).
 trust: trust_mod.Trust,
+/// The user's file path maps (#731).
+user_path_maps: UserPathMaps,
+/// A change made that the user's file does not have, as it could not be
+/// written.
+user_unsaved: bool = false,
 /// The package index cached, the packages installed, and the job on them.
 packages: packages_mod.Packages,
 /// The panel that last showed a text or designer tab with the focus, by ID.
@@ -317,6 +326,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .agent_changes = .init(gpa),
         .acp = .init(gpa),
         .trust = .init(gpa),
+        .user_path_maps = .init(gpa),
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -326,7 +336,10 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     if (user) |text| try self.packages.read(text);
     if (user) |text| try self.terminals.profiles.read(text);
     if (user) |text| try self.acp.profiles.read(text);
-    if (user) |text| try self.trust.read(text);
+    if (user) |text| {
+        try self.trust.read(text);
+        _ = try self.user_path_maps.read(text);
+    }
     self.panel_frame.availability = availability.of(self);
 }
 
@@ -367,6 +380,7 @@ pub fn deinit(self: *Frame) void {
     self.claude_ide.deinit(self.io);
     self.agent_changes.deinit();
     self.trust.deinit();
+    self.user_path_maps.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
@@ -543,6 +557,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try breakpoint_commands.run(self, kind, c.regs, arena);
             continue;
         }
+        if (std.meta.stringToEnum(path_map_commands.Kind, c.name)) |kind| {
+            try path_map_commands.run(self, kind, c.regs, arena);
+            continue;
+        }
         if (std.meta.stringToEnum(attach_commands.Kind, c.name)) |kind| {
             try attach_commands.run(self, kind, c.regs, arena);
             continue;
@@ -682,7 +700,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                     error.CannotWrite => self.status = "Not saved: the file could not be written",
                 };
                 if (try self.projects.saved(io, d.path)) try self.applyTheme();
-                try trust_mod.saved(self, d.path);
+                if (samePath(d.path, self.user_path orelse "")) _ = try self.rereadUserFile();
             } else if (self.commandDesign(c.regs.tab)) |d| {
                 const io = self.io orelse continue;
                 if (d.busy) continue;
@@ -812,8 +830,8 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
 
 /// The user file's config text: the layout, the key bindings, the theme,
 /// the fonts, the symbol settings, the recent projects, the package index,
-/// the terminal's settings, the agents', the trusted projects, the renderer
-/// and which unusual characters are marked.
+/// the terminal's settings, the agents', the trusted projects, the file
+/// path maps, the renderer and which unusual characters are marked.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -835,13 +853,40 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(acp_settings);
     const trusted = try self.trust.write(gpa);
     defer gpa.free(trusted);
+    const maps = try self.user_path_maps.write(gpa);
+    defer gpa.free(maps);
     const renderer = try renderer_setting.write(gpa, self.renderer);
     defer gpa.free(renderer);
     const unusual = try unusual_setting.write(gpa, self.unusual_marking);
     defer gpa.free(unusual);
     const infer = try infer_setting.write(gpa, self.infer_parameters);
     defer gpa.free(infer);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, renderer, unusual, infer });
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, renderer, unusual, infer });
+}
+
+/// Writes the user's file for a change that is not to wait for the window
+/// to close; where it cannot be written the status bar says so, and the
+/// change is false.
+pub fn saveUserFile(self: *Frame, arena: Allocator) Allocator.Error!bool {
+    self.user_unsaved = true;
+    if (self.io) |io| if (self.user_path) |path| {
+        if (user_file.save(io, path, try self.userText(arena))) self.user_unsaved = false else |_| {}
+    };
+    if (self.user_unsaved) self.setStatus("The change holds, but your settings file could not be written");
+    return !self.user_unsaved;
+}
+
+/// Reads the trusted projects and the file path maps again from the user's
+/// file, which may have been edited since; as they are while it cannot be
+/// read, or does not have the last change. Whether the maps are the same.
+pub fn rereadUserFile(self: *Frame) Allocator.Error!bool {
+    if (self.user_unsaved) return true;
+    const io = self.io orelse return true;
+    var arena_state: std.heap.ArenaAllocator = .init(self.trust.gpa);
+    defer arena_state.deinit();
+    const text = try user_file.load(arena_state.allocator(), io, self.user_path orelse return true) orelse return true;
+    try self.trust.read(text);
+    return self.user_path_maps.read(text);
 }
 
 /// What the lister and binding buttons read and change.

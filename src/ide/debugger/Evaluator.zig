@@ -84,9 +84,9 @@ pub const Input = struct {
     /// list, whether stopped or not; where null, `entities`.
     entity_engine: ?*Engine = null,
     entities: []const snapshot.Entity = &.{},
-    /// The project's, for the `breakpoints` and `targets` collections.
-    breakpoints: []const project.debugging.Breakpoint = &.{},
-    targets: []const project.debugging.Target = &.{},
+    /// The project's and the user's, for the `breakpoints`, `targets` and
+    /// `file_path_maps` collections.
+    entries: snapshot.Entries = .{},
     /// The breakpoint the last stop was at, by its number from 1; 0 for none.
     stop_breakpoint: u64 = 0,
     /// A debug adapter's values, where one debugs: the collections are
@@ -212,9 +212,8 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
         self.entities = es;
     }
     self.input.entities = &.{};
-    self.cfgs = try snapshot.cfgsOf(a, in.breakpoints, in.targets);
-    self.input.breakpoints = &.{};
-    self.input.targets = &.{};
+    self.cfgs = try snapshot.cfgsOf(a, in.entries);
+    self.input.entries = .{};
     const regs = in.regs orelse std.mem.zeroes(RegBlock);
     var modules: []const eval.scope.Module = &.{};
     var tls_base: u64 = 0;

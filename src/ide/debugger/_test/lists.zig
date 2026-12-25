@@ -161,7 +161,7 @@ test "ide debugger lists: breakpoints and targets from the project's settings" {
         .{ .address = "main", .condition = "x > 1", .enabled = false },
     };
     const targets = [_]project.debugging.Target{.{ .label = "tests", .executable = "zig-out/bin/app.exe", .arguments = "--fast", .enabled = true }};
-    const c = try ev.scope(1, .{ .breakpoints = &bps, .targets = &targets, .stop_breakpoint = 1 });
+    const c = try ev.scope(1, .{ .entries = .{ .breakpoints = &bps, .targets = &targets }, .stop_breakpoint = 1 });
     var view: eval.viz.View = .init(testing.allocator);
     defer view.deinit();
 
