@@ -9,7 +9,8 @@ const own = "RIPTIDE";
 /// Raised where the converter writes something new or mends a fault.
 /// 1: a lone location keeps its range (rstd N425); the table of calls.
 /// 2: `.dwo` files.
-const version = "2";
+/// 3: a local at an address at a register's offset (rstd N441).
+const version = "3";
 
 pub const name = own ++ " " ++ version;
 
