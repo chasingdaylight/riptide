@@ -18,6 +18,7 @@ pub const notes = @import("notes.zig");
 pub const unusual = @import("unusual.zig");
 pub const wrap = @import("wrap.zig");
 
+pub const Saved = @import("Saved.zig");
 pub const State = view.State;
 pub const Params = view.Params;
 pub const Result = view.Result;
@@ -45,6 +46,7 @@ test {
     _ = @import("_test/folds.zig");
     _ = @import("_test/keys.zig");
     _ = @import("_test/notes.zig");
+    _ = @import("_test/saved.zig");
     _ = @import("_test/view.zig");
     _ = @import("_test/wrap.zig");
 }
