@@ -56,7 +56,8 @@ static const RiptideInfo riptide_infos[] = {
     {L"STATIC", SS_LEFT, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, STN_DBLCLK, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, SS_NOTIFY},
     {L"BUTTON", WS_TABSTOP | BS_PUSHBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, BN_SETFOCUS, BN_KILLFOCUS, BS_NOTIFY},
     {L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, BN_SETFOCUS, BN_KILLFOCUS, BS_NOTIFY},
-    {L"BUTTON", WS_TABSTOP | BS_AUTORADIOBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, BN_SETFOCUS, BN_KILLFOCUS, BS_NOTIFY},
+    // checked by the form, by its own groups (see riptide_check_radio)
+    {L"BUTTON", WS_TABSTOP | BS_RADIOBUTTON, 0, BN_CLICKED, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, BN_SETFOCUS, BN_KILLFOCUS, BS_NOTIFY},
     {L"BUTTON", BS_GROUPBOX, 0, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, 0},
     {L"EDIT", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, EN_CHANGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, EN_SETFOCUS, EN_KILLFOCUS, 0},
     {L"LISTBOX", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, RIPTIDE_NO_EVENT, RIPTIDE_NO_EVENT, LBN_SELCHANGE, LBN_DBLCLK, LBN_SETFOCUS, LBN_KILLFOCUS, 0},
@@ -204,6 +205,45 @@ static int riptide_depth(const RiptideFormDesc *desc, int i) {
         at = row->tab;
     }
     return depth;
+}
+
+static BOOL riptide_same_page(const RiptideControl *a, const RiptideControl *b) {
+    return a->page == b->page && (a->page == 0 || a->tab == b->tab);
+}
+
+// The place in the table of the innermost group box the control at `i` lies
+// in: the smallest on the same page, or on none as it, that its top left
+// corner is in, the last of those of one size; -1 for none
+static int riptide_box_of(const RiptideFormDesc *desc, int i) {
+    const RiptideControl *row = &desc->controls[i];
+    int found = -1;
+    long long smallest = 0;
+    for (int k = 0; k < desc->count; k++) {
+        const RiptideControl *box = &desc->controls[k];
+        if (box->kind != RIPTIDE_GROUPBOX || k == i || !riptide_same_page(box, row)) continue;
+        if (row->x < box->x || row->y < box->y || row->x >= box->x + box->width || row->y >= box->y + box->height) continue;
+        long long area = (long long)box->width * box->height;
+        if (found >= 0 && area > smallest) continue;
+        smallest = area;
+        found = k;
+    }
+    return found;
+}
+
+// Whether the controls at `a` and `b` are in one group, as in one container
+// of Windows Forms: in the same group box, or in none and on the same page of
+// a tab control, or on none. The rows' places decide, as designed.
+static BOOL riptide_same_group(const RiptideFormDesc *desc, int a, int b) {
+    return riptide_same_page(&desc->controls[a], &desc->controls[b]) && riptide_box_of(desc, a) == riptide_box_of(desc, b);
+}
+
+// Checks the radio button at `place`, which was clicked, and unchecks the
+// others of its group, disabled and hidden ones too
+static void riptide_check_radio(const RiptideForm *form, int place) {
+    for (int i = 0; i < form->desc->count; i++) {
+        if (form->desc->controls[i].kind != RIPTIDE_RADIO || !riptide_same_group(form->desc, place, i)) continue;
+        SendMessageW(form->controls[i], BM_SETCHECK, i == place ? BST_CHECKED : BST_UNCHECKED, 0);
+    }
 }
 
 // Stacks the controls: the group boxes under all the others, whatever their
@@ -758,12 +798,6 @@ HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
     return NULL;
 }
 
-// Whether the control at `place` begins a group of the arrow keys
-static BOOL riptide_starts_group(const RiptideForm *form, int place) {
-    HWND window = riptide_window(form, place);
-    return window != NULL && (GetWindowLongW(window, GWL_STYLE) & WS_GROUP) != 0;
-}
-
 HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back) {
     int n = form->desc->count;
     if (n <= 0) return NULL;
@@ -772,23 +806,20 @@ HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back) {
         HWND window = riptide_window(form, k);
         if (window != NULL && from != NULL && (window == from || IsChild(window, from))) at = k;
     }
-    int start = at >= 0 ? at : 0;
-    while (start > 0 && !riptide_starts_group(form, start)) start--;
-    int end = start + 1;
-    while (end < n && !riptide_starts_group(form, end)) end++;
-    int len = end - start;
-    int k = at >= 0 ? at : back ? start : end - 1;
-    for (int i = 0; i < len; i++) {
-        k = start + (back ? (k - start + len - 1) % len : (k - start + 1) % len);
+    int k = at >= 0 ? at : back ? 0 : n - 1;
+    for (int i = 0; i < n; i++) {
+        k = back ? (k + n - 1) % n : (k + 1) % n;
+        // the kinds made as no tab stop take no focus
+        if ((riptide_infos[form->desc->controls[k].kind].style & WS_TABSTOP) == 0) continue;
         HWND window = riptide_window(form, k);
-        if (window != NULL && riptide_usable(window, 0)) return window;
+        if (window != NULL && riptide_usable(window, 0) && riptide_same_group(form->desc, at >= 0 ? at : 0, k)) return window;
     }
     return NULL;
 }
 
 // On an arrow key in a control that does not take the arrows, moves the focus
-// within its group by the rows' order, and checks an automatic radio button it
-// comes to, as a dialog does. Returns whether it took the message.
+// within its group by the rows' order, and clicks a radio button it comes to,
+// as a dialog does. Returns whether it took the message.
 static BOOL riptide_arrow(RiptideForm *form, const MSG *msg) {
     if (msg->message != WM_KEYDOWN) return FALSE;
     BOOL back;
@@ -807,8 +838,7 @@ static BOOL riptide_arrow(RiptideForm *form, const MSG *msg) {
     riptide_focus(form, next);
     LRESULT code = SendMessageW(next, WM_GETDLGCODE, msg->wParam, (LPARAM)msg);
     if ((code & DLGC_RADIOBUTTON) != 0) {
-        BOOL automatic = (GetWindowLongW(next, GWL_STYLE) & BS_TYPEMASK) == BS_AUTORADIOBUTTON;
-        if (automatic && SendMessageW(next, BM_GETCHECK, 0, 0) != BST_CHECKED) SendMessageW(next, BM_CLICK, 1, 0);
+        if (SendMessageW(next, BM_GETCHECK, 0, 0) != BST_CHECKED) SendMessageW(next, BM_CLICK, 1, 0);
     } else if ((code & DLGC_HASSETSEL) != 0) {
         SendMessageW(next, EM_SETSEL, 0, -1);
     }
@@ -957,7 +987,9 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
             if (item != NULL && item->click != NULL) item->click(form);
             return 0;
         }
-        RiptideHandler handler = riptide_handler(form, (int)LOWORD(wparam) - RIPTIDE_FIRST_ID, HIWORD(wparam));
+        int place = (int)LOWORD(wparam) - RIPTIDE_FIRST_ID;
+        if (HIWORD(wparam) == BN_CLICKED && place >= 0 && place < form->desc->count && form->desc->controls[place].kind == RIPTIDE_RADIO) riptide_check_radio(form, place);
+        RiptideHandler handler = riptide_handler(form, place, HIWORD(wparam));
         if (handler != NULL) {
             handler(form);
             return 0;

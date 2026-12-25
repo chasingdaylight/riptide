@@ -246,10 +246,10 @@ void riptide_close(RiptideForm *form, int result);
 HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back);
 
 // The control an arrow key takes the focus to from the control `from`: the
-// next, or the one before when `back`, that is visible and enabled, by the
-// rows' order, among the rows of its group (from a row whose control has
-// WS_GROUP to the next, the first row starting one), going round its ends;
-// from NULL, in the first group
+// next, or the one before when `back`, that takes the focus, is visible and
+// enabled, by the rows' order, among the controls of its group (those in the
+// same group box, or in none and on the same page of a tab control, or on
+// none), going round its ends; from NULL, in the first row's group
 HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back);
 
 // The control a label's & letter `letter` takes the focus to: the next tab
