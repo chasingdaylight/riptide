@@ -92,6 +92,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         try output_pipe.start(c, p.read, m.msg_id);
         reading = true;
     }
+    startCounts(c);
     c.launch_or_attach_counter += 1;
     const store = c.storeWriteBegin();
     defer c.storeWriteEnd();
@@ -102,6 +103,13 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     // the reference makes this one for each entry point, so none without
     const id = try store.alloc(store.root, .launch_msg_id, .null, .zero, pid);
     id.src_msg_id = m.msg_id;
+}
+
+/// The breakpoints' hits are counted anew where nothing is debugged yet.
+fn startCounts(c: *Ctrl) void {
+    var it = c.store.root.first;
+    while (it) |e| : (it = e.next) if (e.kind == .process) return;
+    c.hit_counts.map.clearRetainingCapacity();
 }
 
 /// `d_ctrl_thread__attach`: attaches and runs to the handshake, then stops
@@ -118,6 +126,7 @@ pub fn attach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     const good = why.len == 0;
     if (good) {
         try c.attached.ensureUnusedCapacity(c.gpa, 1);
+        startCounts(c);
         c.launch_or_attach_counter += 1;
         var unfrozen: [1]Handle = .{.zero};
         var ctrls: demon.RunCtrls = .{ .run_entities_are_processes = true, .run_entities_are_unfrozen = true };

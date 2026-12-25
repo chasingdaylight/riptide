@@ -208,6 +208,8 @@ fn hashBreakpoints(bps: []const dbg_engine.Breakpoint) u64 {
         h.update(std.mem.asBytes(&b.line));
         h.update(b.vaddr_expr);
         h.update(b.condition);
+        h.update(std.mem.asBytes(&b.ignore_hits));
+        h.update(b.log_message);
         h.update(std.mem.asBytes(&b.size));
     }
     return h.final();
@@ -287,6 +289,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 d.file_path = try a.dupe(u8, b.file_path);
                 d.vaddr_expr = try a.dupe(u8, b.vaddr_expr);
                 d.condition = try a.dupe(u8, b.condition);
+                d.log_message = try a.dupe(u8, b.log_message);
             }
             // `run_extra_bps` of `D_CmdKind_RunToLine`
             if (extra != 0) bps[bps.len - 1] = .{
@@ -347,11 +350,18 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
         .stdin_path = if (stdin.len == 0 or t.console == .new) "" else try project.debugging.absolute(a, run_in, stdin),
         .entry_points = entries,
         .env_inherit = true,
+        .env = try environment(a, t.environment),
         .no_window = t.console != .new,
         .new_console = t.console == .new,
         .capture_output = t.console == .output,
         .job = if (self.engine) |e| e.launch_job else null,
     };
+}
+
+fn environment(a: Allocator, list: []const []const u8) Allocator.Error![]const []const u8 {
+    const out = try a.alloc([]const u8, list.len);
+    for (out, list) |*d, s| d.* = try a.dupe(u8, s);
+    return out;
 }
 
 /// `args` split at spaces outside quotes, the quotes kept, each appended to

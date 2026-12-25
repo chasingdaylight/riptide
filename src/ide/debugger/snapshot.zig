@@ -85,6 +85,8 @@ pub fn cfgsOf(a: Allocator, breakpoints: []const project.debugging.Breakpoint, t
         try out.append(a, .{ .schema = .breakpoint, .index = i, .enabled = b.enabled, .hit_count = b.hit_count, .values = try texts(a, .breakpoint, &.{
             .{ "label", b.label },
             .{ "condition", b.condition },
+            .{ "ignore_hits", if (b.ignore_hits != 0) try a.print("{d}", .{b.ignore_hits}) else "" },
+            .{ "log_message", b.log_message },
             .{ "source_location", loc },
             .{ "address_location", b.address },
         }) });
@@ -99,6 +101,7 @@ pub fn cfgsOf(a: Allocator, breakpoints: []const project.debugging.Breakpoint, t
             .{ "console", @tagName(t.console) },
             .{ "stdin_path", t.stdin_path },
             .{ "launch_arguments", t.launch_arguments },
+            .{ "environment", try project.environment.text(a, t.environment) },
         }) });
     }
     return out.items;

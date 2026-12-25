@@ -26,6 +26,7 @@ const programs = [_]Program{
     .{ .name = "entry_dwarf", .src = "src/debug/engine/_test/entry_values.c", .dwarf = .v4, .optimize = .fast },
     .{ .name = "conditions", .src = "src/debug/engine/_test/conditions.c" },
     .{ .name = "conditions_dwarf", .src = "src/debug/engine/_test/conditions.c", .dwarf = .v4 },
+    .{ .name = "environment", .src = "src/debug/engine/_test/environment.c" },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
 
