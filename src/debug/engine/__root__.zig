@@ -58,4 +58,5 @@ test {
     _ = @import("_test/children.zig");
     _ = @import("_test/export_names.zig");
     _ = @import("_test/data_breakpoints.zig");
+    _ = @import("_test/output_order.zig");
 }

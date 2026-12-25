@@ -12,6 +12,7 @@ const embedded = @import("embedded.zig");
 const exception_codes = @import("exception_codes.zig");
 const types = @import("types.zig");
 const export_names = @import("export_names.zig");
+const output_pipe = @import("output_pipe.zig");
 const paths = @import("paths.zig");
 const Ctrl = @import("Ctrl.zig");
 const info = @import("../info/__root__.zig");
@@ -44,6 +45,8 @@ pub fn next(c: *Ctrl, arena: Allocator, msg: *const Msg, ctrls: *demon.RunCtrls)
         var new_events = false;
         if (c.launch_or_attach_counter > 0 or c.process_counter > 0) {
             _ = scratch_state.reset(.retain_capacity);
+            // each in its place among what the program writes to its pipe
+            ctrls.debug_strings_apart = output_pipe.reading(c);
             const evs = try c.dmn.run(scratch_state.allocator(), ctrls.*);
             try c.dmn_events.ensureUnusedCapacity(c.gpa, evs.len);
             for (evs) |e| c.dmn_events.appendAssumeCapacity(try e.clone(c.dmn_arena.allocator()));
@@ -99,6 +102,7 @@ fn translate(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event) Alloc
         }),
         .load_module => try loadModule(c, arena, msg, ev, &out),
         .exit_process => {
+            output_pipe.settle(c);
             if (c.process_counter > 0) c.process_counter -= 1;
             try out.append(arena, .{ .kind = .end_proc, .msg_id = msg.msg_id, .entity = ev.process, .u64_code = ev.code });
         },
@@ -110,7 +114,10 @@ fn translate(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event) Alloc
             try out.append(arena, .{ .kind = .end_module, .msg_id = msg.msg_id, .entity = ev.module });
             if (!key.isZero()) c.di.close(key, false);
         },
-        .debug_string => try out.append(arena, .{ .kind = .debug_string, .msg_id = msg.msg_id, .entity = ev.thread, .parent = ev.process, .string = ev.string }),
+        .debug_string => {
+            output_pipe.settle(c);
+            try out.append(arena, .{ .kind = .debug_string, .msg_id = msg.msg_id, .entity = ev.thread, .parent = ev.process, .string = ev.string });
+        },
         .set_thread_name => try out.append(arena, .{ .kind = .thread_name, .msg_id = msg.msg_id, .entity = ev.thread, .parent = ev.process, .string = ev.string, .os_id = ev.code }),
         .set_thread_color => try out.append(arena, .{ .kind = .thread_color, .msg_id = msg.msg_id, .entity = ev.thread, .parent = ev.process, .os_id = ev.code, .rgba = @truncate(ev.user_data) }),
         .set_vaddr_range_note => try out.append(arena, .{ .kind = .set_vaddr_range_note, .msg_id = msg.msg_id, .parent = ev.process, .vaddr_rng = .{ .min = ev.address, .max = ev.address + ev.size }, .string = ev.string }),

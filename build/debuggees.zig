@@ -30,6 +30,7 @@ const programs = [_]Program{
     .{ .name = "conditions_dwarf", .src = "src/debug/engine/_test/conditions.c", .other = "src/debug/engine/_test/conditions_other.c", .dwarf = .v4 },
     .{ .name = "environment", .src = "src/debug/engine/_test/environment.c" },
     .{ .name = "exports", .src = "src/debug/engine/_test/exports.c" },
+    .{ .name = "interleaved", .src = "src/debug/engine/_test/interleaved.c" },
     .{ .name = "two_writers", .src = "src/debug/engine/_test/two_writers.c" },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };

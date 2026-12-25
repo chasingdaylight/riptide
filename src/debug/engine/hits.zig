@@ -11,6 +11,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const eval_scope = @import("eval_scope.zig");
+const output_pipe = @import("output_pipe.zig");
 const resolve = @import("resolve.zig");
 const types = @import("types.zig");
 const Ctrl = @import("Ctrl.zig");
@@ -98,6 +99,7 @@ pub fn of(c: *Ctrl, arena: Allocator, m: *const types.Msg, ev: demon.Event, trap
         if (why.len == 0 and bp.log_message.len != 0) {
             const s = scope orelse try begun(c, arena, m, ev);
             scope = s;
+            output_pipe.settle(c);
             try c.pushEvents(&.{.{ .kind = .output, .msg_id = m.msg_id, .string = try s.message(arena, bp.log_message) }});
             hit.filtered = true;
             continue;

@@ -7,7 +7,11 @@
 //! requests of `smsv_async_tick`) at d33d0a49 (MIT; Epic Games Tools). Its
 //! servers come from `_NT_SYMBOL_PATH` there and from a setting here, with
 //! folders among them; a fetch runs on the debug-info cache's worker that
-//! needs the file, rather than on an HTTP layer's threads.
+//! needs the file, rather than on an HTTP layer's threads. Not the
+//! reference's either (#427): a file kept compressed, `NAME.pd_`, by a
+//! server or a folder, and a folder's `file.ptr`, which names the file's
+//! place. A server's `file.ptr` is not asked for: it would have RIPTIDE
+//! open a path the server chooses.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -16,6 +20,7 @@ const Allocator = std.mem.Allocator;
 const Atomic = std.atomic.Value;
 const Io = std.Io;
 const http = rstd.windows.http;
+const compressed_file = rstd.windows.compressed_file;
 
 /// Microsoft's public symbol server, the reference's fallback.
 pub const microsoft = "https://msdl.microsoft.com/download/symbols";
@@ -131,29 +136,85 @@ pub const Symbols = struct {
     }
 
     /// Where a module's PDB may be, in `arena`: the folders' entries in the
-    /// order they are listed, and the cache's entry, which a fetch fills
-    /// where downloads are on (`smsv_local_debug_info_path_from_key`).
+    /// order they are listed, each followed by what its `file.ptr` names,
+    /// and the cache's entry, which a fetch fills where downloads are on or
+    /// a folder has the file compressed
+    /// (`smsv_local_debug_info_path_from_key`).
     pub fn places(s: *Symbols, arena: Allocator, name: []const u8, guid: [16]u8, age: u64) Allocator.Error!struct { folders: []const []const u8, cache: []const u8, download: bool } {
         if (name.len == 0) return .{ .folders = &.{}, .cache = "", .download = false };
         const entry = try storeEntry(arena, name, guid, age);
-        s.mutex.lockUncancelable(s.io);
-        defer s.mutex.unlock(s.io);
+        var files: []const []const u8 = &.{};
+        var cache: []const u8 = "";
+        const download = blk: {
+            s.mutex.lockUncancelable(s.io);
+            defer s.mutex.unlock(s.io);
+            files = try s.inFolders(arena, entry);
+            if (s.cache_dir.len != 0) cache = try std.mem.concat(arena, u8, &.{ s.cache_dir, "/", entry });
+            break :blk s.settings.download;
+        };
         var folders: std.ArrayList([]const u8) = .empty;
-        for (s.settings.path) |p| {
-            if (p.len == 0 or isServer(p)) continue;
-            try folders.append(arena, try std.mem.concat(arena, u8, &.{ try slashes(arena, std.mem.trimEnd(u8, p, "/\\")), "/", entry }));
+        for (files) |file| {
+            try folders.append(arena, file);
+            if (try s.pointedTo(arena, file)) |to| try folders.append(arena, to);
         }
-        const cache = if (s.cache_dir.len == 0) "" else try std.mem.concat(arena, u8, &.{ s.cache_dir, "/", entry });
-        return .{ .folders = folders.items, .cache = cache, .download = s.settings.download and cache.len != 0 };
+        const fills = cache.len != 0 and (download or (try s.compressedOf(arena, files)).len != 0);
+        return .{ .folders = folders.items, .cache = cache, .download = fills };
     }
 
-    /// Whether `fetch` would ask the servers for `path`.
+    /// `entry` in each folder of the symbol path, in `arena`; the caller
+    /// holds the lock, and looks at the files without it, since a folder
+    /// may be on another machine.
+    fn inFolders(s: *const Symbols, arena: Allocator, entry: []const u8) Allocator.Error![]const []const u8 {
+        var out: std.ArrayList([]const u8) = .empty;
+        for (s.settings.path) |p| {
+            if (p.len == 0 or isServer(p)) continue;
+            try out.append(arena, try std.mem.concat(arena, u8, &.{ try slashes(arena, std.mem.trimEnd(u8, p, "/\\")), "/", entry }));
+        }
+        return out.items;
+    }
+
+    /// The path the `file.ptr` beside `file` has, as `PATH:C:\there\x.pdb`
+    /// (`symstore /p`), in `arena`.
+    fn pointedTo(s: *Symbols, arena: Allocator, file: []const u8) Allocator.Error!?[]const u8 {
+        const ptr = try std.mem.concat(arena, u8, &.{ Io.Dir.path.dirname(file) orelse return null, "/file.ptr" });
+        const text = Io.Dir.cwd().readFileAlloc(s.io, ptr, arena, .limited(4096)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return null,
+        };
+        const said = std.mem.trim(u8, text, " \t\r\n");
+        if (!std.ascii.startsWithIgnoreCase(said, "PATH:")) return null;
+        return try slashes(arena, std.mem.trim(u8, said["PATH:".len..], " \t"));
+    }
+
+    fn isThere(s: *Symbols, path: []const u8) bool {
+        const st = Io.Dir.cwd().statFile(s.io, path, .{}) catch return false;
+        return st.kind == .file;
+    }
+
+    /// The compressed files there are of `files`, in `arena`.
+    fn compressedOf(s: *Symbols, arena: Allocator, files: []const []const u8) Allocator.Error![]const []const u8 {
+        var out: std.ArrayList([]const u8) = .empty;
+        for (files) |f| {
+            const file = try compressedName(arena, f);
+            if (s.isThere(file)) try out.append(arena, file);
+        }
+        return out.items;
+    }
+
+    /// Whether `fetch` would ask the servers for `path`, or a folder has it
+    /// compressed.
     pub fn wants(s: *Symbols, path: []const u8) Allocator.Error!bool {
-        const full = try slashes(s.gpa, path);
-        defer s.gpa.free(full);
-        s.mutex.lockUncancelable(s.io);
-        defer s.mutex.unlock(s.io);
-        return s.entryOf(full) != null;
+        var arena_state: std.heap.ArenaAllocator = .init(s.gpa);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        const full = try slashes(a, path);
+        const files = blk: {
+            s.mutex.lockUncancelable(s.io);
+            defer s.mutex.unlock(s.io);
+            if (s.entryOf(full) != null) return true;
+            break :blk try s.inFolders(a, s.inCache(full) orelse return false);
+        };
+        return (try s.compressedOf(a, files)).len != 0;
     }
 
     /// `path`, an entry of the cache folder, fetched at its next load
@@ -177,46 +238,60 @@ pub const Symbols = struct {
     /// downloads are on and no server lacked it before; the caller holds
     /// the lock.
     fn entryOf(s: *const Symbols, full: []const u8) ?[]const u8 {
-        if (s.cache_dir.len == 0) return null;
         if (!s.asked.contains(full) and (!s.settings.download or s.missing.contains(full))) return null;
+        return s.inCache(full);
+    }
+
+    /// `full`'s entry where it is in the cache folder.
+    fn inCache(s: *const Symbols, full: []const u8) ?[]const u8 {
         const n = s.cache_dir.len;
+        if (n == 0) return null;
         if (full.len <= n + 1 or !std.ascii.eqlIgnoreCase(full[0..n], s.cache_dir) or full[n] != '/') return null;
         return full[n + 1 ..];
     }
 
     /// `smsv_fill_local_path`: fetches `path`, an entry of the cache
-    /// folder, from the servers in order, unless downloads are off, it is
-    /// not the cache's, or no server had it before, unless it was asked
-    /// for; whether it is there
-    /// now. A file is written whole or not at all.
+    /// folder, from a folder that has it compressed, else from the servers
+    /// in order, unless downloads are off, it is not the cache's, or no
+    /// server had it before, unless it was asked for; whether it is there
+    /// now. Each server is asked for the file, then for it compressed. A
+    /// file is written whole or not at all.
     pub fn fetch(s: *Symbols, path: []const u8, cancel: ?*const Atomic(bool)) Allocator.Error!bool {
         var arena_state: std.heap.ArenaAllocator = .init(s.gpa);
         defer arena_state.deinit();
         const a = arena_state.allocator();
         const full = try slashes(a, path);
         var servers: std.ArrayList([]const u8) = .empty;
-        const entry = blk: {
+        var files: []const []const u8 = &.{};
+        const ask_servers = blk: {
             s.mutex.lockUncancelable(s.io);
             defer s.mutex.unlock(s.io);
-            const e = s.entryOf(full) orelse return false;
+            const entry = s.inCache(full) orelse return false;
+            const allowed = s.entryOf(full) != null;
             if (s.asked.fetchRemove(full)) |kv| s.gpa.free(kv.key);
-            for (s.settings.path) |p| if (isServer(p)) try servers.append(a, try a.dupe(u8, std.mem.trimEnd(u8, p, "/")));
-            break :blk e;
+            files = try s.inFolders(a, entry);
+            if (allowed) for (s.settings.path) |p| if (isServer(p)) {
+                try servers.append(a, try a.print("{s}/{s}", .{ std.mem.trimEnd(u8, p, "/"), entry }));
+            };
+            break :blk allowed;
         };
+        const compressed = try s.compressedOf(a, files);
+        if (!ask_servers and compressed.len == 0) return false;
         const folder = Io.Dir.path.dirname(full) orelse return false;
         Io.Dir.cwd().createDirPath(s.io, folder) catch return false;
         const partial = try std.mem.concat(a, u8, &.{ full, ".download" });
-        for (servers.items) |server| {
-            const url = try a.print("{s}/{s}", .{ server, entry });
-            if (try get(s, url, partial, cancel)) {
-                Io.Dir.rename(Io.Dir.cwd(), partial, Io.Dir.cwd(), full, s.io) catch {
-                    Io.Dir.cwd().deleteFile(s.io, partial) catch {};
-                    return false;
-                };
-                return true;
+        for (compressed) |file| if (try s.expand(file, partial)) return s.keep(partial, full);
+        const partial_compressed = try std.mem.concat(a, u8, &.{ partial, "_" });
+        for (servers.items) |url| {
+            if (try get(s, url, partial, cancel)) return s.keep(partial, full);
+            if (cancel) |c| if (c.load(.acquire)) return false;
+            if (try get(s, try compressedName(a, url), partial_compressed, cancel)) {
+                defer Io.Dir.cwd().deleteFile(s.io, partial_compressed) catch {};
+                if (try s.expand(partial_compressed, partial)) return s.keep(partial, full);
             }
             if (cancel) |c| if (c.load(.acquire)) return false;
         }
+        if (!ask_servers) return false;
         s.mutex.lockUncancelable(s.io);
         defer s.mutex.unlock(s.io);
         const key = try s.gpa.dupe(u8, full);
@@ -227,7 +302,34 @@ pub const Symbols = struct {
         if (got.found_existing) s.gpa.free(key);
         return false;
     }
+
+    /// `partial`, written whole, given its name; whether it could be.
+    fn keep(s: *Symbols, partial: []const u8, full: []const u8) bool {
+        Io.Dir.rename(Io.Dir.cwd(), partial, Io.Dir.cwd(), full, s.io) catch {
+            Io.Dir.cwd().deleteFile(s.io, partial) catch {};
+            return false;
+        };
+        return true;
+    }
+
+    /// The file `file` holds compressed written to `partial`; whether it
+    /// could be.
+    fn expand(s: *Symbols, file: []const u8, partial: []const u8) Allocator.Error!bool {
+        compressed_file.expand(s.gpa, file, partial) catch |err| {
+            Io.Dir.cwd().deleteFile(s.io, partial) catch {};
+            return if (err == error.OutOfMemory) error.OutOfMemory else false;
+        };
+        return true;
+    }
 };
+
+/// The name a store gives `path` compressed: its last letter an
+/// underscore, as `x.pd_`.
+fn compressedName(arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
+    const out = try arena.dupe(u8, path);
+    if (out.len != 0) out[out.len - 1] = '_';
+    return out;
+}
 
 /// `url`'s body written to `partial`; whether it all came.
 fn get(s: *Symbols, url: []const u8, partial: []const u8, cancel: ?*const Atomic(bool)) Allocator.Error!bool {
