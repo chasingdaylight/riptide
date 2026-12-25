@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const sysinfo = @import("builtin");
+const rstd = @import("rstd");
 
 const check = @import("commands/check.zig");
 const files = @import("code/files.zig");
@@ -61,15 +62,22 @@ const usage =
 ;
 
 pub fn main(init: std.process.Init) !u8 {
+    var buf: [4096]u8 = undefined;
+    var stdout = rstd.io.stdout().writerStreaming(init.io, &buf);
+    const out = &stdout.interface;
+    defer out.flush() catch {};
+    return run(init, out) catch |err| {
+        // the reader of the output closed it, as `head` does
+        if (err == error.WriteFailed) if (stdout.err) |e| if (e == error.BrokenPipe) return 1;
+        return err;
+    };
+}
+
+fn run(init: std.process.Init, out: *std.Io.Writer) !u8 {
     const io = init.io;
     const arena = init.arena.allocator();
     const argv = try init.minimal.args.toSlice(arena);
     const args = argv[1..];
-
-    var buf: [4096]u8 = undefined;
-    var stdout = std.Io.File.stdout().writerStreaming(io, &buf);
-    const out = &stdout.interface;
-    defer out.flush() catch {};
 
     const window_args = if (args.len != 0 and std.mem.eql(u8, args[0], "ui")) args[1..] else args;
     if (window_args.len == 0 or std.mem.eql(u8, window_args[0], "--user") or files.isFormFile(window_args[0]) or isFolder(io, window_args[0]) or window_args.len != args.len) {
