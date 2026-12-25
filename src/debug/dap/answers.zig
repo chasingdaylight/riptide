@@ -362,10 +362,15 @@ fn programEnded(s: *Session) Allocator.Error!void {
     s.values.reset();
 }
 
+/// The last byte of `STATUS_DLL_NOT_FOUND`, 0xc0000135: std gives no more of
+/// an exit code.
+const dll_not_found = 0x35;
+
 /// The adapter's process ended: the session with it; before the program
 /// did, it says so.
 pub fn adapterEnded(s: *Session, end: Process.End) Allocator.Error!void {
     const early = !s.finished and s.state != .ending;
+    const silent = !s.adapter.heard;
     try programEnded(s);
     s.state = .ended;
     if (!early) return;
@@ -375,8 +380,14 @@ pub fn adapterEnded(s: *Session, end: Process.End) Allocator.Error!void {
         .killed, .stopped => "was ended",
         .failed => |err| std.mem.print(&buf, "could not be started ({t})", .{err}) catch "could not be started",
     };
-    var text_buf: [160]u8 = undefined;
-    const text = std.mem.print(&text_buf, "The debug adapter {s} before the program ended", .{how}) catch "The debug adapter ended before the program did";
+    const words = s.adapter.lastWords(300);
+    var text_buf: [480]u8 = undefined;
+    const text = (if (words.len != 0)
+        std.mem.print(&text_buf, "The debug adapter {s} before the program ended: {s}", .{ how, words })
+    else if (silent and end == .exited and end.exited == dll_not_found)
+        std.mem.print(&text_buf, "The debug adapter {s} as it started, as Windows ends a program without a DLL it needs; lldb-dap needs a python3.dll on the PATH", .{how})
+    else
+        std.mem.print(&text_buf, "The debug adapter {s} before the program ended", .{how})) catch "The debug adapter ended before the program did";
     // after the end, so that the status bar says it last
     try s.say(.{ .kind = .@"error", .msg_id = if (s.begun) 0 else 1, .string = text });
 }

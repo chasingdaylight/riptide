@@ -40,6 +40,22 @@ test "dap adapters: launch's arguments, with a target's extra ones" {
     _ = try adapters.launchArguments(a, adapters.default, .{ .program = "a", .cwd = "", .extra = " " }, null);
 }
 
+test "dap adapters: the environment lldb-dap is started with, RIPTIDE's own value kept" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env: std.process.Environ.Map = .init(a);
+    try env.put("PATH", "C:/w");
+    const got = try adapters.processEnvironment(a, adapters.namesOf("lldb-dap-23"), &env) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(@as(usize, 2), got.len);
+    try testing.expectEqualStrings("C:/w", got[0].value);
+    try testing.expectEqualStrings("LLDB_USE_LLDB_SERVER", got[1].name);
+    try testing.expectEqualStrings("0", got[1].value);
+    try testing.expect(try adapters.processEnvironment(a, adapters.namesOf("gdb"), &env) == null);
+    try env.put("LLDB_USE_LLDB_SERVER", "1");
+    try testing.expect(try adapters.processEnvironment(a, adapters.namesOf("lldb-dap"), &env) == null);
+}
+
 test "dap adapters: attach's arguments, the program given where its path is known" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();

@@ -339,8 +339,28 @@ test "dap session: an adapter that ends before the program is said, not waited o
     defer r.deinit();
     try r.until(ended);
     const err = r.last(.@"error") orelse return error.TestUnexpectedResult;
-    try testing.expectEqualStrings("The debug adapter exited with code 0 before the program ended", err.string);
+    try testing.expectEqualStrings("The debug adapter exited with code 0 before the program ended: It went wrong.", err.string);
     try testing.expectEqual(engine.EventCause.finished, (r.last(.stopped) orelse return error.TestUnexpectedResult).cause);
+}
+
+test "dap session: an adapter that lacks a DLL is said to" {
+    var r: Run = .{ .arena = .init(testing.allocator), .session = undefined, .dir = "" };
+    const a = r.arena.allocator();
+    const cwd = try std.process.currentPathAlloc(testing.io, a);
+    const exe = try Io.Dir.path.resolveAlloc(a, &.{ cwd, build_options.fake_dap_exe });
+    r.session = try Session.start(testing.allocator, testing.io, &.{ exe, "--no-dll" }, cwd, .{ .launch = .{ .program = "prog.exe", .cwd = cwd } }, .{});
+    defer r.deinit();
+    try r.until(ended);
+    const err = r.last(.@"error") orelse return error.TestUnexpectedResult;
+    try testing.expect(std.mem.startsWith(u8, err.string, "The debug adapter exited with code 53 as it started, as Windows ends a program without a DLL it needs"));
+}
+
+test "dap session: lldb-dap is started to debug in its own process" {
+    var r: Run = undefined;
+    try r.start("prog.exe", &.{"--env"}, true);
+    defer r.deinit();
+    try r.until(framesReady);
+    try testing.expectEqualStrings("0", (r.last(.output) orelse return error.TestUnexpectedResult).string);
 }
 
 test "dap session: an adapter that cannot be started is said" {

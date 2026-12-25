@@ -171,6 +171,9 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     const a = self.launch_arena.allocator();
     const names = adapters.namesOf(argv[0]);
     self.names = names;
+    // only for this call, whose values are copied
+    var inherited: std.process.Environ.Map = std.process.Environ.createMap(.{ .block = .global }, gpa) catch return error.OutOfMemory;
+    defer inherited.deinit();
     // copied: what is given to an adapter outlives the caller's
     switch (what) {
         .launch => |launch| {
@@ -183,13 +186,7 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
             copy.args = args;
             self.program = copy.program;
             self.entry_waits = launch.stop_on_entry;
-            // only for this call, whose values are copied
-            var inherited: ?std.process.Environ.Map = null;
-            defer if (inherited) |*m| m.deinit();
-            if (names.whole_env and launch.env.len != 0) {
-                inherited = std.process.Environ.createMap(.{ .block = .global }, gpa) catch return error.OutOfMemory;
-            }
-            self.arguments = try adapters.launchArguments(a, names, copy, if (inherited) |*m| m else null);
+            self.arguments = try adapters.launchArguments(a, names, copy, if (names.whole_env) &inherited else null);
         },
         .attach => |x| {
             self.attached = true;
@@ -198,7 +195,9 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
             self.arguments = try adapters.attachArguments(a, .{ .process = x.process, .program = self.program });
         },
     }
-    self.adapter = try Adapter.start(gpa, io, argv, cwd, options);
+    var with = options;
+    if (with.env == null) with.env = try adapters.processEnvironment(a, names, &inherited);
+    self.adapter = try Adapter.start(gpa, io, argv, cwd, with);
     errdefer self.adapter.finish();
     try self.ask(.initialize, try self.adapter.client.initialize(gpa, .{ .client_id = "riptide", .client_name = "RIPTIDE", .adapter_id = Io.Dir.path.stem(argv[0]) }));
     return self;

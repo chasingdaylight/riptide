@@ -399,7 +399,7 @@ test "ide debugger: a debug adapter that ends before the program is said, and le
     try f.frame.queue.push("run", .{});
     try stepUntil(&f, begun);
     try stepUntil(&f, ended);
-    try testing.expectEqualStrings("The debug adapter exited with code 0 before the program ended", f.frame.status);
+    try testing.expectEqualStrings("The debug adapter exited with code 0 before the program ended: It went wrong.", f.frame.status);
     try testing.expect(f.frame.debugger.stopped == null);
 }
 

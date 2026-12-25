@@ -26,6 +26,8 @@ reader: dap.base.Reader = .{},
 output: std.ArrayList(u8) = .empty,
 /// What the adapter wrote to standard error, and its messages passed over.
 log: std.ArrayList(u8) = .empty,
+/// It wrote something to standard output.
+heard: bool = false,
 /// How the process ended, once it has.
 end: ?Process.End = null,
 /// Why its output could not be read, which ended it.
@@ -63,12 +65,25 @@ pub fn send(self: *Adapter, body: []u8) Allocator.Error!void {
     try self.process.write(framed);
 }
 
+/// The last line it wrote to standard error that is not empty, no more
+/// than its first `limit` bytes; empty where there is none.
+pub fn lastWords(self: *const Adapter, limit: usize) []const u8 {
+    const text = std.mem.trimEnd(u8, self.log.items, " \t\r\n");
+    const from = if (std.mem.findScalarLast(u8, text, '\n')) |i| i + 1 else 0;
+    const line = std.mem.trim(u8, text[from..], " \t\r");
+    var n = @min(line.len, limit);
+    // not in the middle of a character
+    while (n < line.len and n > 0 and line[n] & 0xc0 == 0x80) n -= 1;
+    return line[0..n];
+}
+
 /// What the adapter sent since the last call, its strings in `arena`;
 /// the replies it asks for are written back.
 pub fn poll(self: *Adapter, arena: Allocator) Allocator.Error![]const dap.Client.Event {
     try self.process.takeErrors(self.gpa, &self.log);
     self.output.clearRetainingCapacity();
     const end = try self.process.take(self.gpa, &self.output);
+    if (self.output.items.len != 0) self.heard = true;
     var out: std.ArrayList(dap.Client.Event) = .empty;
     if (self.broken == null) {
         try self.reader.feed(self.gpa, self.output.items);
@@ -87,7 +102,11 @@ pub fn poll(self: *Adapter, arena: Allocator) Allocator.Error![]const dap.Client
             }
         }
     }
-    if (end) |e| self.end = e;
+    if (end) |e| {
+        self.end = e;
+        // what it wrote last, as it says why it ended
+        try self.process.takeErrors(self.gpa, &self.log);
+    }
     if (self.log.items.len > max_log) {
         const keep = self.log.items[self.log.items.len - max_log / 2 ..];
         @memmove(self.log.items[0..keep.len], keep);

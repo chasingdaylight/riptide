@@ -11,7 +11,8 @@
 //! line on, and a jump to a line up to 20. Its memory is one page, at
 //! 0x140001000, whose code is a few instructions at 0x140001010. A program named
 //! `missing.exe` cannot be launched, and with the argument `--crash` the
-//! adapter ends as it is launched; with `--stuck` it does not answer
+//! adapter ends as it is launched, saying so to standard error; with `--env`
+//! it writes the variable lldb-dap is started with; with `--stuck` it does not answer
 //! `terminate` and `disconnect`; with `--runs` the program runs until it is
 //! paused, at line 10, whatever its breakpoints. With `--lldb` or `--gdb` it
 //! says a pause as those do on Windows: the first as an exception of a third
@@ -20,6 +21,8 @@
 //! refused, it runs until it is paused; let go, it writes that, and ended,
 //! that too; a launched program let go is said as well. It writes `launch`'s
 //! `greeting`, says an event no client knows when it starts, and a module.
+//! Started with the argument `--no-dll`, it ends at once as Windows ends a
+//! program that lacks a DLL.
 
 const std = @import("std");
 const dap = @import("rstd").dap;
@@ -34,6 +37,8 @@ const Fake = struct {
     io: Io,
     out: Io.File,
     seq: i64 = 1,
+    /// `LLDB_USE_LLDB_SERVER` in its environment.
+    variable: []const u8 = "not set",
     program: []u8 = &.{},
     file: []u8 = &.{},
     line: u64 = 10,
@@ -148,7 +153,13 @@ const Fake = struct {
                 try self.fail(r.seq, cmd, "There is no such program.");
                 return true;
             }
-            for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--crash")) return false;
+            for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--crash")) {
+                try Io.File.stderr().writeStreamingAll(self.io, "Loading.\nIt went wrong.\r\n\n");
+                return false;
+            };
+            for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--env")) {
+                try self.event("output", .{ .category = "stdout", .output = self.variable });
+            };
             for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--stuck")) {
                 self.stuck = true;
             };
@@ -319,7 +330,11 @@ fn eq(a: []const u8, b: []const u8) bool {
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
     const io = init.io;
+    const argv = try init.minimal.args.toSlice(init.arena.allocator());
+    // the last byte of STATUS_DLL_NOT_FOUND
+    if (argv.len > 1 and eq(argv[1], "--no-dll")) return 0x35;
     var fake: Fake = .{ .gpa = gpa, .io = io, .out = Io.File.stdout() };
+    if (init.environ_map.get("LLDB_USE_LLDB_SERVER")) |v| fake.variable = v;
     defer {
         gpa.free(fake.program);
         gpa.free(fake.file);
