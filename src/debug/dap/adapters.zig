@@ -4,8 +4,8 @@
 //! extra arguments put over them as they are written. From the adapters'
 //! own documentation, read 2026-12-23: lldb-dap, `package.json` of its VS
 //! Code extension (llvm-project, `lldb/tools/lldb-dap/extension`, 0.6.1);
-//! gdb, its manual's "Debug Adapter Protocol". Both take the process to
-//! attach to as `pid`.
+//! gdb, its manual's "Debug Adapter Protocol"; RIPTIDE's own on Windows's
+//! Debugger Engine is rstd's. All take the process to attach to as `pid`.
 
 const std = @import("std");
 const Process = @import("../../project/Process.zig");
@@ -23,10 +23,16 @@ pub const Names = struct {
     /// `env` is the program's whole environment, not what is put over the
     /// adapter's.
     whole_env: bool = false,
+    /// `console: "new"` gives the program a console window of its own.
+    new_console: bool = false,
     /// A variable the adapter itself is started with, unless RIPTIDE's own
     /// environment has it.
     variable: ?Process.Variable = null,
 };
+
+/// RIPTIDE's own adapter (`riptide dap dbgeng`), by which a project names
+/// it.
+pub const dbgeng = "dbgeng";
 
 const Known = struct { program: []const u8, names: Names };
 
@@ -41,7 +47,15 @@ const Known = struct { program: []const u8, names: Names };
 const known = [_]Known{
     .{ .program = "lldb-dap", .names = .{ .stop_at_entry = default.stop_at_entry, .variable = .{ .name = "LLDB_USE_LLDB_SERVER", .value = "0" } } },
     .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram", .hits_ignored = true, .whole_env = true } },
+    .{ .program = dbgeng, .names = .{ .stop_at_entry = default.stop_at_entry, .new_console = true } },
 };
+
+/// The adapter a command line starts: its program, or what `riptide dap`
+/// names.
+pub fn nameOf(argv: []const []const u8) []const u8 {
+    if (argv.len >= 3 and std.mem.eql(u8, argv[1], "dap") and std.mem.eql(u8, argv[2], dbgeng)) return dbgeng;
+    return std.Io.Dir.path.stem(argv[0]);
+}
 
 /// An adapter not known is taken to read lldb-dap's names.
 pub const default: Names = .{ .stop_at_entry = "stopOnEntry" };
@@ -77,6 +91,8 @@ pub const Launch = struct {
     args: []const []const u8 = &.{},
     cwd: []const u8,
     stop_on_entry: bool = false,
+    /// A console window of its own, where the adapter has them.
+    new_console: bool = false,
     /// The variables to set, `NAME=value` each.
     env: []const []const u8 = &.{},
     /// A JSON object whose members are given as they are, in place of those
@@ -90,6 +106,14 @@ pub const Attach = struct {
     /// The program's name, or its path where known; only a path is given.
     program: []const u8 = "",
 };
+
+/// `launch`'s arguments for RIPTIDE's own adapter to open the crash dump
+/// `path`, in `arena`.
+pub fn dumpArguments(arena: Allocator, path: []const u8) Allocator.Error!Value {
+    var o: std.json.ObjectMap = .empty;
+    try o.put(arena, "dumpPath", .{ .string = path });
+    return .{ .object = o };
+}
 
 /// `attach`'s arguments, in `arena`: whether the process then stops is
 /// left to the adapter.
@@ -110,6 +134,7 @@ pub fn launchArguments(arena: Allocator, names: Names, l: Launch, inherited: ?*c
     try o.put(arena, "args", .{ .array = args });
     try o.put(arena, "cwd", .{ .string = l.cwd });
     try o.put(arena, names.stop_at_entry, .{ .bool = l.stop_on_entry });
+    if (l.new_console and names.new_console) try o.put(arena, "console", .{ .string = "new" });
     if (l.env.len != 0) try o.put(arena, "env", try environment(arena, l.env, inherited));
     try putExtra(arena, &o, l.extra);
     return .{ .object = o };

@@ -42,6 +42,9 @@ pub const Link = struct {
     detached: std.ArrayList(u32) = .empty,
     /// The session, by number, a run to a line is of; 0 for all.
     run_to: u32 = 0,
+    /// How RIPTIDE's own adapter is started (`riptide dap dbgeng`): this
+    /// program, and where fetched PDBs are; empty where not known.
+    own: struct { exe: []const u8 = "", symbols_dir: []const u8 = "" } = .{},
     /// The processes, threads and modules listed, in `arena`.
     arena: std.heap.ArenaAllocator,
 

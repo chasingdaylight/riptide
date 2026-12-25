@@ -133,6 +133,8 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 
 `debug_adapter` in the project's settings names the command line of a debug adapter that debugs in place of RIPTIDE's engine, through the same commands and views. It does not do all that the engine does: Write Crash Dump, for one, and the Disassembly view's symbols and source lines, are the engine's alone. RIPTIDE knows the arguments of `lldb-dap` and `gdb`, and a target's `launch_arguments` adds others as JSON.
 
+RIPTIDE has an adapter of its own for programs of 32 bits, which its engine does not debug: `debug_adapter: "dbgeng"` debugs through Windows's Debugger Engine, the engine of WinDbg, which is part of Windows. Open Crash Dump then opens dumps of 32-bit programs too. It finds PDBs beside the program, in the folders of `symbol_path` and among those RIPTIDE has downloaded, but downloads none, and Disassembly still shows 32-bit code as if it were 64-bit.
+
 ## The terminal
 
 - **New Terminal** (View menu) opens a shell in the project's folder, from the profiles found on the machine: MSYS2 UCRT64, Command Prompt, Windows PowerShell, PowerShell 7, Git Bash and WSL. Installed packages can add some, and User Settings your own (`terminal_profile`). `terminal_default_profile` names the default.
@@ -206,4 +208,5 @@ trusted_projects: { "C:/work/app/default.riptide_project": { agents_run_commands
 | `riptide rdi --dump FILE` | Writes an RDI file as text |
 | `riptide package check\|fetch\|list\|install\|remove` | Works with [packages](#packages) |
 | `riptide mcp` | The relay that a coding agent in a terminal tab starts |
+| `riptide dap dbgeng` | The debug adapter that `debug_adapter: "dbgeng"` starts |
 | `riptide version`, `riptide help` | The version, and every command with its options |

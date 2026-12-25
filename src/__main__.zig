@@ -5,6 +5,7 @@ const sysinfo = @import("builtin");
 const rstd = @import("rstd");
 
 const check = @import("commands/check.zig");
+const dap_command = @import("commands/dap.zig");
 const files = @import("code/files.zig");
 const ide = @import("ide/__root__.zig");
 const init_command = @import("commands/init.zig");
@@ -37,6 +38,7 @@ const usage =
     \\       riptide package fetch [--index ADDRESS] [--local FOLDER]
     \\       riptide package list | install NAME | remove NAME [--local FOLDER]
     \\       riptide mcp
+    \\       riptide dap dbgeng [--symbols FOLDER]...
     \\       riptide version | help
     \\
     \\Without a command, riptide opens its window, on the project of FOLDER if one
@@ -59,6 +61,9 @@ const usage =
     \\"mcp" is the relay that a coding agent in a terminal tab of RIPTIDE starts
     \\to reach the window's MCP server, on standard input and output; outside
     \\such a tab it offers no tools.
+    \\"dap dbgeng" is a debug adapter on Windows's own Debugger Engine, which the
+    \\window starts for a project whose debug_adapter is "dbgeng", on standard
+    \\input and output; each FOLDER is laid out as a symbol store.
     \\
 ;
 
@@ -110,6 +115,7 @@ fn run(init: std.process.Init, out: *std.Io.Writer) !u8 {
     }
     const command = args[0];
     if (std.mem.eql(u8, command, "mcp")) return mcp_command.run(init.gpa, io, init.environ_map);
+    if (std.mem.eql(u8, command, "dap")) return dap_command.run(init.gpa, arena, io, args[1..]);
     if (std.mem.eql(u8, command, "check")) return check.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "init")) return init_command.run(arena, io, args[1..], out);
     if (std.mem.eql(u8, command, "resources")) return resources_command.run(arena, io, args[1..], out);

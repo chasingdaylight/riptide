@@ -73,7 +73,8 @@ current_configuration: []const u8 = "",
 /// whether the user was told that it is ignored (`ide/trust.zig`).
 agent_settings: enum { none, found, said } = .none,
 /// The command line of a debug adapter that debugs in place of RIPTIDE's
-/// own engine (#261); empty for the engine.
+/// own engine (#261), or `dbgeng` for RIPTIDE's own adapter on Windows's
+/// Debugger Engine (#705); empty for the engine.
 debug_adapter: []const u8 = "",
 /// The debugger's targets and breakpoints (#250).
 debugging: Debugging,

@@ -29,6 +29,33 @@ fn setting(fr: *const Frame) []const u8 {
     return std.mem.trim(u8, p.settings.debug_adapter, " \t");
 }
 
+/// Whether the project's adapter is RIPTIDE's own on Windows's Debugger
+/// Engine, which opens crash dumps too.
+pub fn isOwn(fr: *const Frame) bool {
+    return std.mem.eql(u8, setting(fr), debug.dap.adapters.dbgeng);
+}
+
+/// Opens the crash dump `path` with RIPTIDE's own adapter.
+pub fn openDump(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error!void {
+    fr.debugger.launch_error.clearRetainingCapacity();
+    try start(fr, arena, .{ .dump = path });
+}
+
+/// The command line of RIPTIDE's own adapter, given the folders that
+/// RIPTIDE's engine finds PDBs in, in `arena`; empty where this program's
+/// path is not known. It fetches nothing.
+fn ownCommand(fr: *const Frame, arena: Allocator) Allocator.Error![]const []const u8 {
+    const own = fr.debugger.dap.own;
+    if (own.exe.len == 0) return &.{};
+    var argv: std.ArrayList([]const u8) = .empty;
+    try argv.appendSlice(arena, &.{ own.exe, "dap", debug.dap.adapters.dbgeng });
+    for (fr.symbols.value.path) |p| {
+        if (p.len != 0 and !debug.info.symbols.isServer(p)) try argv.appendSlice(arena, &.{ "--symbols", p });
+    }
+    if (own.symbols_dir.len != 0) try argv.appendSlice(arena, &.{ "--symbols", own.symbols_dir });
+    return argv.items;
+}
+
 /// Whether the debugger goes through an adapter: a session of one goes on,
 /// or one is set and the engine debugs nothing.
 pub fn inUse(fr: *const Frame) bool {
@@ -211,6 +238,7 @@ fn launchTarget(fr: *Frame, arena: Allocator, root: []const u8, t: project.debug
         .args = args.items,
         .cwd = if (wd.len != 0) try project.debugging.absolute(arena, root, wd) else root,
         .stop_on_entry = into,
+        .new_console = t.console == .new,
         .extra = t.launch_arguments,
         .env = t.environment,
     } });
@@ -223,19 +251,26 @@ fn start(fr: *Frame, arena: Allocator, what: Session.What) Allocator.Error!void 
     const io = fr.io orelse return;
     const p = if (fr.projects.current) |*p| p else return;
     const root = try fr.projects.absolute(arena, io, p.root);
-    var argv: std.ArrayList([]const u8) = .empty;
-    try Debugger.splitArgs(arena, &argv, setting(fr));
-    if (argv.items.len == 0) return;
-    for (argv.items) |*x| x.* = unquoted(x.*);
-    // a path of the project's, else a program on `PATH`
-    if (std.mem.findAny(u8, argv.items[0], "/\\") != null) argv.items[0] = try project.debugging.absolute(arena, root, argv.items[0]);
+    const argv = if (isOwn(fr)) try ownCommand(fr, arena) else try command(arena, setting(fr), root);
+    if (argv.len == 0) return fr.setStatus("The debug adapter was not started: its program is not known");
     try d.dap.reserve();
-    const s = Session.start(d.gpa, io, argv.items, root, what, fr.projects.process_options) catch |err| switch (err) {
+    const s = Session.start(d.gpa, io, argv, root, what, fr.projects.process_options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadExtraArguments => return fr.setStatus("Not started: the target's launch_arguments are not a JSON object"),
         else => return fr.setStatus("The debug adapter was not started: no thread could be started for it"),
     };
     d.dap.add(s);
+}
+
+/// The command line `text` of an adapter in the project `root`, in `arena`.
+fn command(arena: Allocator, text: []const u8, root: []const u8) Allocator.Error![]const []const u8 {
+    var argv: std.ArrayList([]const u8) = .empty;
+    try Debugger.splitArgs(arena, &argv, text);
+    if (argv.items.len == 0) return &.{};
+    for (argv.items) |*x| x.* = unquoted(x.*);
+    // a path of the project's, else a program on `PATH`
+    if (std.mem.findAny(u8, argv.items[0], "/\\") != null) argv.items[0] = try project.debugging.absolute(arena, root, argv.items[0]);
+    return argv.items;
 }
 
 /// `text` without the quotes around it.

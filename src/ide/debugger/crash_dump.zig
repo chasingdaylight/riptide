@@ -1,6 +1,7 @@
 //! The command `open_crash_dump`, which asks for a crash dump's file and
 //! shows the program as it was when the dump was written, by RIPTIDE's own
-//! engine whatever the project's debug adapter (#704). The command is the
+//! engine whatever the project's debug adapter (#704), but for its own one
+//! on Windows's Debugger Engine, which opens it itself (#705). The command is the
 //! RAD Debugger's (`src/dbg_engine/dbg_engine.mdesk`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. And
 //! `write_crash_dump`, RIPTIDE's own, which writes one of the program that
@@ -10,6 +11,7 @@ const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const attach = @import("attach.zig");
+const dap_link = @import("dap_link.zig");
 const samePath = @import("../../project/__root__.zig").CompileCommands.samePath;
 const watch_views = @import("watch/views.zig");
 const Debugger = @import("Debugger.zig");
@@ -65,6 +67,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
             const full = try fr.projects.absolute(arena, io, path);
             if (try isOpen(fr, arena, full)) return fr.setStatus(try arena.print("The crash dump {s} is open already", .{std.Io.Dir.path.basename(full)}));
             if (!d.active()) try d.lines.renew(fr);
+            if (!d.active() and dap_link.isOwn(fr)) return dap_link.openDump(fr, arena, full);
             try d.openCrashDump(full);
         },
         .write_crash_dump => {
