@@ -103,7 +103,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 - **Targets**, in the view of that name, each have a program, its arguments, working directory and variables, where its console goes (`console`: `output`, `new` or `none`), the file it reads as its input, and whether the programs it starts are debugged too.
 - **Halt** is Pause, **Kill All** Shift+F5 and **Restart** Ctrl+Shift+F5.
 - **Attach** (Shift+F6) debugs a program that already runs, and Detach lets one go on by itself. Closing the window while a program is debugged asks first.
-- **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
+- **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. A module of the dump that is not on the machine is downloaded from the symbol servers when its code is needed. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
 
 ### Breakpoints and stepping
 

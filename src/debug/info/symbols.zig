@@ -79,6 +79,16 @@ pub fn storeEntry(arena: Allocator, name: []const u8, guid: [16]u8, age: u64) Al
     });
 }
 
+/// `NAME/ID/NAME`, an image's place in a symbol store: its time stamp in
+/// upper-case hexadecimal and its size in memory in lower case.
+pub fn imageEntry(arena: Allocator, name: []const u8, time_date_stamp: u32, size: u64) Allocator.Error![]const u8 {
+    return arena.print("{s}/{X:0>8}{x}/{s}", .{ name, time_date_stamp, size, name });
+}
+
+/// Where a store's file may be: the symbol path's folders, and the cache's
+/// entry, which a fetch may fill.
+pub const Places = struct { folders: []const []const u8 = &.{}, cache: []const u8 = "", download: bool = false };
+
 /// The symbol settings in force and the fetches that found nothing; shared
 /// by the engine's thread and the debug-info cache's workers.
 pub const Symbols = struct {
@@ -140,9 +150,21 @@ pub const Symbols = struct {
     /// and the cache's entry, which a fetch fills where downloads are on or
     /// a folder has the file compressed
     /// (`smsv_local_debug_info_path_from_key`).
-    pub fn places(s: *Symbols, arena: Allocator, name: []const u8, guid: [16]u8, age: u64) Allocator.Error!struct { folders: []const []const u8, cache: []const u8, download: bool } {
-        if (name.len == 0) return .{ .folders = &.{}, .cache = "", .download = false };
-        const entry = try storeEntry(arena, name, guid, age);
+    pub fn places(s: *Symbols, arena: Allocator, name: []const u8, guid: [16]u8, age: u64) Allocator.Error!Places {
+        return if (isName(name)) s.entryPlaces(arena, try storeEntry(arena, name, guid, age)) else .{};
+    }
+
+    /// `places` for a module's image.
+    pub fn imagePlaces(s: *Symbols, arena: Allocator, name: []const u8, time_date_stamp: u32, size: u64) Allocator.Error!Places {
+        return if (isName(name)) s.entryPlaces(arena, try imageEntry(arena, name, time_date_stamp, size)) else .{};
+    }
+
+    /// Whether `name` names a file: a dump or an image may say anything.
+    fn isName(name: []const u8) bool {
+        return name.len != 0 and !std.mem.eql(u8, name, ".") and !std.mem.eql(u8, name, "..") and std.mem.findAny(u8, name, "/\\:") == null;
+    }
+
+    fn entryPlaces(s: *Symbols, arena: Allocator, entry: []const u8) Allocator.Error!Places {
         var files: []const []const u8 = &.{};
         var cache: []const u8 = "";
         const download = blk: {

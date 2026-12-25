@@ -6,6 +6,7 @@ const rstd = @import("rstd");
 const build_options = @import("build_options");
 const engine = @import("../__root__.zig");
 const harness = @import("harness.zig");
+const fake = @import("../../info/_test/fake_symbol_server.zig");
 
 const testing = std.testing;
 const artifact = rstd.artifact;
@@ -30,6 +31,16 @@ fn write(h: *Harness, stop: Event, name: []const u8, options: Demon.DumpOptions)
 
 fn open(h: *Harness, path: []const u8) !Event {
     return h.waitStopped(try h.push(.{ .kind = .open_crash_dump, .path = path }));
+}
+
+/// Runs a copy of the C program, `copy` in the test's folder, its PDB beside.
+fn launchCopy(h: *Harness, copy: []const u8) !void {
+    const cwd = std.Io.Dir.cwd();
+    const exe = harness.c_program.exe;
+    try cwd.copyFile(exe, cwd, copy, testing.io, .{});
+    const pdb = try h.arena().print("{s}.pdb", .{exe[0 .. exe.len - ".exe".len]});
+    try cwd.copyFile(pdb, h.tmp.dir, std.Io.Dir.path.basename(pdb), testing.io, .{});
+    try h.launch(.{ .exe = try h.absolute(copy), .src = harness.c_program.src });
 }
 
 fn killAll(h: *Harness) !void {
@@ -159,11 +170,7 @@ test "engine: a crash dump whose program is gone has its lines, and not its code
     defer h.deinit();
     const cwd = std.Io.Dir.cwd();
     const copy = try h.arena().print(".zig-cache/tmp/{s}/gone.exe", .{h.tmp.sub_path});
-    try cwd.copyFile(harness.c_program.exe, cwd, copy, testing.io, .{});
-    const stem = harness.c_program.exe[0 .. harness.c_program.exe.len - ".exe".len];
-    const pdb = try h.arena().print("{s}.pdb", .{stem});
-    try cwd.copyFile(pdb, h.tmp.dir, std.Io.Dir.path.basename(pdb), testing.io, .{});
-    try h.launch(.{ .exe = try h.absolute(copy), .src = harness.c_program.src });
+    try launchCopy(&h, copy);
     const src = harness.c_program.src;
     const live = try h.run(&.{.{ .file_path = try h.absolute(src), .line = try harness.markedLine(src, "inner_body") }});
     const path = try write(&h, live, "gone.dmp", .{ .thread = live.entity, .exception = .{ .code = 0x80000003, .address = live.rip_vaddr } });
@@ -239,4 +246,52 @@ test "engine: a file that is no crash dump is an error" {
         try testing.expect(std.mem.find(u8, e.string, "could not be opened") != null);
     };
     try testing.expectEqual(2, n);
+}
+
+test "engine: a crash dump's module that is gone is fetched from a symbol server when it is read" {
+    const io = testing.io;
+    var server: fake.Server = undefined;
+    var body_arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer body_arena.deinit();
+    const cwd = std.Io.Dir.cwd();
+    try server.start("/s/gone.exe/*/gone.exe", try cwd.readFileAlloc(io, harness.c_program.exe, body_arena.allocator(), .limited(64 << 20)));
+    defer server.deinit();
+    var h: Harness = undefined;
+    try h.initWith(.{ .path = &.{try server.url(body_arena.allocator(), "s")} });
+    defer h.deinit();
+    const copy = try h.arena().print(".zig-cache/tmp/{s}/gone.exe", .{h.tmp.sub_path});
+    const src = harness.c_program.src;
+    try launchCopy(&h, copy);
+    const live = try h.run(&.{.{ .file_path = try h.absolute(src), .line = try harness.markedLine(src, "inner_body") }});
+    const live_stack = try stackOf(&h, live.entity);
+    const at = try h.procedureVaddr(live.parent, live.rip_vaddr, "deb_outer");
+    var want: [16]u8 = undefined;
+    try testing.expectEqual(want.len, h.ctrl.read(live.parent, at, &want));
+    const path = try write(&h, live, "gone.dmp", .{ .thread = live.entity, .exception = .{ .code = 0x80000003, .address = live.rip_vaddr } });
+    try killAll(&h);
+    try cwd.deleteFile(io, copy);
+
+    // opened twice: fetched as it is read, then found in the cache
+    for (0..2) |round| {
+        const stop = try open(&h, path);
+        try testing.expectEqual(live.rip_vaddr, stop.rip_vaddr);
+        var code: [16]u8 = undefined;
+        const end = deadline(&h);
+        if (round == 0) try testing.expect(h.ctrl.read(stop.parent, at, &code) < code.len);
+        while (h.ctrl.read(stop.parent, at, &code) < code.len) {
+            try testing.expect(round == 0 and h.ctrl.cache.nowUs() < end);
+            try io.sleep(.fromMilliseconds(5), .awake);
+        }
+        try testing.expectEqualSlices(u8, &want, &code);
+        try testing.expect(h.ctrl.waitIdle(harness.deadline_ms * std.time.ns_per_ms));
+        try testing.expectEqualSlices(u64, live_stack, try stackOf(&h, stop.entity));
+        _ = try h.waitStopped(try h.push(.{ .kind = .detach, .entity = stop.parent }));
+    }
+    server.mutex.lockUncancelable(io);
+    defer server.mutex.unlock(io);
+    var asked: usize = 0;
+    for (server.asked.items) |p| if (std.mem.startsWith(u8, p, "/s/gone.exe/")) {
+        asked += 1;
+    };
+    try testing.expectEqual(1, asked);
 }

@@ -46,6 +46,25 @@ test "symbols: the folders' entries, then the cache's" {
     try testing.expectEqual(@as(usize, 0), (try s.places(a, "", guid, 0x1a)).folders.len);
 }
 
+test "symbols: an image's entry in a store, by its time stamp and size" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var s: symbols.Symbols = try .init(testing.allocator, testing.io, "C:/cache");
+    defer s.deinit();
+    try s.set(.{ .path = &.{ "https://example.invalid/s", "D:/store" } });
+    const p = try s.imagePlaces(a, "y.dll", 0x5ab38b, 0x1f6000);
+    try testing.expectEqualStrings("D:/store/y.dll/005AB38B1f6000/y.dll", p.folders[0]);
+    try testing.expectEqualStrings("C:/cache/y.dll/005AB38B1f6000/y.dll", p.cache);
+    try testing.expect(p.download);
+    // a dump may name anything
+    for ([_][]const u8{ "", ".", "..", "../y.dll", "c:y.dll" }) |name| {
+        const none = try s.imagePlaces(a, name, 1, 1);
+        try testing.expectEqual(@as(usize, 0), none.folders.len + none.cache.len);
+        try testing.expect(!none.download);
+    }
+}
+
 test "symbols: a fetch tries the servers in order, writes the file whole, and is not asked again" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
