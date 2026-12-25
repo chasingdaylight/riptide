@@ -1,7 +1,8 @@
 //! The standard Zig file at run time, on forms that are made and never
 //! shown: the window procedure gets the messages Windows would send, and
-//! the test reads back what the form did. No form is shown or activated,
-//! nothing calls SetFocus, and each test checks none has the foreground.
+//! the test reads back what the form did. The standard file's SetFocus activates
+//! a form that is not shown too, so they are made on a desktop of the test's
+//! own, and each test checks none has the foreground.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -105,6 +106,7 @@ const Made = struct {
 
     /// Makes it in place, since the window keeps a pointer to the instance
     fn make(self: *Made, form_desc: *const riptide_form.Form) !void {
+        try foreground.leave();
         self.* = .{ .form = .{ .desc = form_desc, .controls = undefined } };
         self.form.controls = &self.controls;
         self.form.user = &self.log;

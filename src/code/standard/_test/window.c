@@ -1,8 +1,9 @@
 // The standard C files at run time, on forms that are made and never shown:
 // the window procedure gets the messages Windows would send, and the test
-// reads back what the form did. No form is shown or activated, nothing calls
-// SetFocus, and each test checks none has the foreground. The program
-// returns the number of checks that failed.
+// reads back what the form did. The standard file's SetFocus activates a form
+// that is not shown too, so they are made on a desktop of the test's own, and
+// each test checks none has the foreground. The program returns the number of
+// checks that failed.
 #include "../riptide_form.h"
 #include "foreground.h"
 
@@ -887,6 +888,10 @@ static void closing(void) {
 }
 
 int main(void) {
+    if (!leave_foreground()) {
+        fprintf(stderr, "no desktop of the test's own: %lu\n", GetLastError());
+        return 1;
+    }
     made_hidden();
     events();
     dpi_change();
