@@ -16,6 +16,10 @@ test "dap adapters: the names each reads" {
         .{ "another", "stopOnEntry" },
     };
     for (cases) |c| try testing.expectEqualStrings(c[1], adapters.namesOf(c[0]).stop_at_entry);
+    // RIPTIDE's own is known by its subcommand, whatever the program's name
+    try testing.expectEqualStrings("dbgeng", adapters.nameOf(&.{ "C:/x/riptide-2.exe", "dap", "dbgeng", "--symbols", "s" }));
+    try testing.expectEqualStrings("zfls", adapters.nameOf(&.{ "C:/x/zfls.exe", "dap" }));
+    try testing.expect(adapters.namesOf("dbgeng").new_console and !adapters.namesOf("gdb").new_console);
 }
 
 test "dap adapters: launch's arguments, with a target's extra ones" {
