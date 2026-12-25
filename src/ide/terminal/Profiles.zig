@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
+const Pty = @import("Pty.zig");
 const settings_text = @import("../settings_text.zig");
 
 const Allocator = std.mem.Allocator;
@@ -25,13 +26,15 @@ const Profiles = @This();
 /// need to find the window.
 pub const Agent = enum { claude, opencode };
 
-pub const Host = @import("Pty.zig").Host;
+pub const Host = Pty.Host;
 
 pub const Profile = struct {
     name: []const u8,
     command: []const u8,
     /// The agent it runs; null for a shell.
     agent: ?Agent = null,
+    /// The variables added to its environment (#815); none for the user's own.
+    env: []const Pty.Var = &.{},
 };
 
 /// The lines kept where the user's file sets none.
@@ -125,6 +128,13 @@ pub fn commandOf(self: *const Profiles, expr: []const u8) []const u8 {
     if (expr.len == 0) return self.default().command;
     if (self.find(expr)) |p| return p.command;
     return expr;
+}
+
+/// The variables a Terminal tab's expression adds to the environment: its profile's.
+pub fn envOf(self: *const Profiles, expr: []const u8) []const Pty.Var {
+    if (expr.len == 0) return self.default().env;
+    const p = self.find(expr) orelse return &.{};
+    return p.env;
 }
 
 /// The agent a Terminal tab's expression runs: its profile's.
