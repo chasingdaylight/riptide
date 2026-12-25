@@ -18,18 +18,38 @@ const settings = [_][]const u8{
 pub fn git(io: Io, root: []const u8, args: []const []const u8) !void {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
-    const a = arena.allocator();
-    const argv = try std.mem.concat(a, []const u8, &.{ &.{"git"}, &settings, args });
-    const r = std.process.run(a, io, .{ .argv = argv, .cwd = .{ .path = root } }) catch |err| switch (err) {
+    _ = try output(io, arena.allocator(), root, args);
+}
+
+/// As `git`; what it writes to standard output, in `arena`.
+pub fn output(io: Io, arena: std.mem.Allocator, root: []const u8, args: []const []const u8) ![]const u8 {
+    const r = try result(io, arena, root, args);
+    if (succeeded(r)) return r.stdout;
+    std.debug.print("git {s} failed: {s}\n", .{ args[0], r.stderr });
+    return error.TestUnexpectedResult;
+}
+
+/// Runs `git` with `args` in `root`, which is to fail: a merge that stops
+/// at a conflict.
+pub fn fails(io: Io, root: []const u8, args: []const []const u8) !void {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    try testing.expect(!succeeded(try result(io, arena.allocator(), root, args)));
+}
+
+fn result(io: Io, arena: std.mem.Allocator, root: []const u8, args: []const []const u8) !std.process.RunResult {
+    const argv = try std.mem.concat(arena, []const u8, &.{ &.{"git"}, &settings, args });
+    return std.process.run(arena, io, .{ .argv = argv, .cwd = .{ .path = root } }) catch |err| switch (err) {
         error.FileNotFound => return error.SkipZigTest,
         else => return err,
     };
-    switch (r.term) {
-        .exited => |code| if (code == 0) return,
-        else => {},
-    }
-    std.debug.print("git {s} failed: {s}\n", .{ args[0], r.stderr });
-    return error.TestUnexpectedResult;
+}
+
+fn succeeded(r: std.process.RunResult) bool {
+    return switch (r.term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
 }
 
 /// Makes a repository in `root`, with `files` committed.

@@ -1,6 +1,6 @@
 //! The Git view's rows and buttons that change the repository (#384): the
-//! row of buttons (Commit, Switch Branch, Push, Pull, Stash, Pop Stash),
-//! the commit's message and the new branch's name, as line edits that
+//! row of buttons (Commit, Switch Branch, Delete Branch, Fetch, Push, Pull,
+//! Stash, Pop Stash), Abort Merge on the branch's row, the commit's message and the new branch's name, as line edits that
 //! Return runs; and the buttons on a group's heading, on a file's row and
 //! on a hunk's heading in a Git Diff tab.
 
@@ -28,17 +28,18 @@ pub fn build(fr: *Frame, s: *core.State, st: *git_view.TabState, r: anytype, tab
     _ = try s.spacer(s.em(0.5, 1));
     switch (r) {
         .buttons => {
-            const names = [_][]const u8{ "git_commit", "git_switch_branch", "git_push", "git_pull", "git_stash", "git_stash_pop" };
+            const names = [_][]const u8{ "git_commit", "git_switch_branch", "git_delete_branch", "git_fetch", "git_push", "git_pull", "git_stash", "git_stash_pop" };
             return .{ .pressed = try buttons(fr, s, &names, tab, "", fr.git_writes.busy()) };
         },
-        .message => return field(fr, s, st, tab, "Message", &st.message_buf, &st.message_len, "git_commit"),
-        .new_branch => return field(fr, s, st, tab, "New Branch", &st.branch_buf, &st.branch_len, "git_create_branch"),
+        .message => return field(fr, s, st, tab, "Message", &st.message_buf, &st.message_len, fr.git.merging orelse "", "git_commit"),
+        .new_branch => return field(fr, s, st, tab, "New Branch", &st.branch_buf, &st.branch_len, "", "git_create_branch"),
         else => return .{},
     }
 }
 
-/// A line edit after its name, kept in `buf`, which Return runs `command` with.
-fn field(fr: *Frame, s: *core.State, st: *git_view.TabState, tab: u64, label: []const u8, buf: []u8, len: *usize, command: []const u8) core.Error!Outcome {
+/// A line edit after its name, kept in `buf`, which Return runs `command`
+/// with; `offered` is shown, and edited, while nothing is written.
+fn field(fr: *Frame, s: *core.State, st: *git_view.TabState, tab: u64, label: []const u8, buf: []u8, len: *usize, offered: []const u8, command: []const u8) core.Error!Outcome {
     const arena = s.buildArena();
     _ = try s.setNext(.pref_width, s.em(8, 1));
     _ = try s.setNextTag("weak");
@@ -54,7 +55,7 @@ fn field(fr: *Frame, s: *core.State, st: *git_view.TabState, tab: u64, label: []
     _ = try s.push(.parent, nav);
     defer _ = s.pop(.parent);
     _ = try s.setNext(.pref_width, .pct(1, 0));
-    const sig = try widgets.lineEdit(s, &st.edit, buf[0..len.*], try arena.print("###git_{s}", .{command}));
+    const sig = try widgets.lineEdit(s, &st.edit, if (len.* != 0) buf[0..len.*] else offered, try arena.print("###git_{s}", .{command}));
     if (sig.pressed() and !mine) {
         // what was edited before in the shared buffer was the other field's
         s.setAutoFocusActiveKey(.zero);
@@ -69,6 +70,12 @@ fn field(fr: *Frame, s: *core.State, st: *git_view.TabState, tab: u64, label: []
     }
     if (sig.committed()) try fr.queue.push(command, .{ .tab = tab, .string = buf[0..len.*] });
     return .{ .editing = editing, .pressed = sig.pressed() };
+}
+
+/// Abort Merge on the branch's row, while a merge is under way.
+pub fn mergeButtons(fr: *Frame, s: *core.State, tab: u64) core.Error!void {
+    _ = try s.spacer(.pct(1, 0));
+    _ = try buttons(fr, s, &.{"git_abort_merge"}, tab, "", fr.git_writes.busy());
 }
 
 /// Stage All or Unstage All on a group's heading.
