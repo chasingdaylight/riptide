@@ -154,7 +154,7 @@ test "ide packages: a shell package's profile once installed, kept while a termi
     defer f.deinit();
     f.frame.io = io;
     f.frame.terminals.starter = .{ .ctx = &pty, .start = Fake.start };
-    f.frame.terminals.profiles.setHost("packaged");
+    f.frame.terminals.profiles.setHost("system");
     f.frame.packages.local = try Io.Dir.path.join(a, &.{ local, "local" });
     f.frame.packages.fetcher = files.fetcher();
     try f.step();

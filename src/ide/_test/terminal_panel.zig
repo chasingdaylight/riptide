@@ -29,7 +29,7 @@ fn open(f: *Fixture, fake: *Fake, layout: ?[]const u8) !void {
     errdefer f.deinit();
     f.h.size = .{ .x = 1000, .y = 700 };
     f.frame.terminals.starter = .{ .ctx = fake, .start = Fake.start };
-    f.frame.terminals.profiles.setHost("packaged");
+    f.frame.terminals.profiles.setHost("system");
     f.frame.terminals.profiles.found = &found;
     if (layout) |text| f.frame.panel_frame.resetTree(try panels.config.read(testing.allocator, text));
     try f.step();

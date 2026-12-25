@@ -82,7 +82,7 @@ test "ide agents acp: an agent's commands asked about, run in tabs of their own,
     f.h.size = .{ .x = 900, .y = 700 };
     f.frame.io = io;
     f.frame.terminals.starter = .{ .ctx = &pty, .start = Fake.start };
-    f.frame.terminals.profiles.setHost("packaged");
+    f.frame.terminals.profiles.setHost("system");
     const gpa = testing.allocator;
     try f.frame.acp.profiles.own.append(gpa, .{ .name = try gpa.dupe(u8, "Fake"), .command = try gpa.dupe(u8, exe) });
     try f.frame.queue.push("open_project", .{ .string = root });
