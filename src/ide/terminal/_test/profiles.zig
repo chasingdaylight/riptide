@@ -231,21 +231,20 @@ test "ide terminal profiles: the agents found on PATH, and an agent's profile wr
 test "terminal profiles: the console host, rstd's own unless the user says another" {
     var p: Profiles = .init(testing.allocator);
     defer p.deinit();
-    try testing.expectEqual(.server, p.hostWanted());
+    try testing.expectEqual(.server, p.host);
     try p.read("terminal_host: conhost\n");
-    try testing.expectEqual(.server, p.hostWanted());
+    try testing.expectEqual(.server, p.host);
     try p.read("terminal_host: system\n");
-    try testing.expectEqual(.system, p.hostWanted());
-    // Windows' own takes its place where its files are missing
-    try p.read("terminal_host: packaged\n");
-    try testing.expectEqual(null, p.hostWanted());
+    try testing.expectEqual(.system, p.host);
     const text = try p.write(testing.allocator);
     defer testing.allocator.free(text);
     var q: Profiles = .init(testing.allocator);
     defer q.deinit();
     try q.read(text);
-    try testing.expectEqual(.packaged, q.host);
-    q.setHost("server");
+    try testing.expectEqual(.system, q.host);
+    // a file from when Microsoft's host was one
+    try q.read("terminal_host: packaged\n");
+    try testing.expectEqual(.server, q.host);
     const none = try q.write(testing.allocator);
     defer testing.allocator.free(none);
     try testing.expectEqualStrings("", none);
