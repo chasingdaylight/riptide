@@ -935,6 +935,141 @@ In this order, every question answered (#453 to #456) and #443 (text tabs follow
 10. #466 opencode's API: its permission questions and edits in RIPTIDE.
 11. #467 The ACP client and the Agent view.
 
+## Hot reload of its own code
+
+**A proposal** (#760): emanspeaks wants RIPTIDE to move toward hot reload of its own code, so that RIPTIDE can be developed in RIPTIDE (2026-12-25). The release stays one executable, or as close to one as can be; a debug build may be made of components that are compiled incrementally and reloaded while the program runs. Nothing of this is in the code. It was tried that day with Zig 0.17.1 on Windows 11 (a processor of 8 cores and 16 threads, `-j4`), on small console programs and on RIPTIDE's own sources with a build script changed for the trial and thrown away; other builds ran on the machine at the time, so the times are what a working day gives, not a bench. Hot reload for the programs a user builds with RIPTIDE is another feature.
+
+**The recommendation: restart first, reload later.** Zig's own back end and linker rebuild the whole of RIPTIDE after a change in 0.3 to 0.8 s where LLVM takes 40 to 60 s, so a program that starts again into the session it had is within about a second and its start of a saved edit, with no line drawn through the code. Components loaded in place keep more, but with Zig 0.17.1 they are either as slow as the whole build (LLVM) or unsafe (Zig's linker), so they wait for the linker. The way is #771, what a restart brings back #772, when it happens #773, one copy of RIPTIDE or two #774, and the components' lines #775.
+
+### What Zig 0.17.1 has
+
+- **What is announced.** Incremental compilation is `zig build -fincremental --watch`, and the [release notes](https://ziglang.org/download/0.17.0/release-notes.html) promise it for most projects on `x86_64-linux` only. For Windows they list a COFF linker that now takes objects, archives, import libraries and thread-local storage, and leave the back end's Windows support and the linkers' incremental support on the roadmap. Upstream's issue for it, [support incremental linking on Windows](https://codeberg.org/ziglang/zig/issues/37871), is open.
+- **What is chosen without asking.** For COFF a debug build uses LLVM and LLD (`selfHostedBackendIsAsRobustAsLlvm` in the compiler's [`src/target.zig`](https://codeberg.org/ziglang/zig/src/tag/0.17.1/src/target.zig)). Zig's own back end and linker are `use_llvm = false` and `use_lld = false` on the compile step. LLD has no incremental linking, and with LLVM the option saves only the time of Zig's own part ([devlog, 2026-04-08](https://ziglang.org/devlog/2026/)).
+- **No change of a running program.** The compiler has a message for a hot code swap, but on Windows it is not made: the older linkers answer `HotSwapUnavailableOnHostOperatingSystem` and the COFF linker does nothing for a running child ([`src/link.zig`](https://codeberg.org/ziglang/zig/src/tag/0.17.1/src/link.zig), `makeWritable`), and the build system never sends it (nothing in `lib/compiler/Maker`). The linker writes its output in place, so a program or DLL that runs from there would be in its way: what runs is always a copy.
+
+**It works all the same.** On a console program of 40 lines (threads, thread-locals, JSON), from the saved file to the finished build, each result run and right:
+
+| | First build | After a change |
+| --- | --- | --- |
+| LLVM and LLD | 13 s, with the build system's own start | 4.1 to 11.9 s |
+| LLVM and LLD, incremental | 6.6 s | 2.6 to 5.1 s |
+| Zig's own | 1.5 s | 1.0 to 1.2 s |
+| Zig's own, incremental | 1.0 s | 0.21 to 0.23 s |
+
+What Zig's COFF linker does not do yet, each seen in the trial:
+
+- **No debug information**: no PDB (`TODO: Convert .debug$* sections into PDB`, [`src/link/Coff.zig`](https://codeberg.org/ziglang/zig/src/tag/0.17.1/src/link/Coff.zig)) and no unwind table. A panic says `(empty stack trace)`, and RIPTIDE's debugger would have neither lines nor a sound call stack for such a program.
+- **No relocations, and one address**: every DLL is made for `0x180000000`, whatever `--image-base` says, so two of them cannot be in one process (`LoadLibraryW` fails with error 487).
+- **Large files**: 530 MB for RIPTIDE, 93 % of its pages empty.
+- **Gaps with C libraries**, below.
+
+### RIPTIDE's own build
+
+A fresh build with an empty local cache took 5 min 25 s, and one after a change 51 to 56 s, all but a few of them LLVM's for the one executable (38 MB). With Zig's own back end the whole program compiles in 7 to 12 s. The executable made so ran `riptide version`, `help` and `check` on the examples' forms rightly; its window was not opened.
+
+| After a change in `Frame.zig` | Compiling | To the finished copy |
+| --- | --- | --- |
+| The program, LLVM, incremental | 41 to 55 s | 42 to 56 s |
+| The program, Zig's own, incremental | 0.7 to 0.8 s | 1.0 to 1.1 s |
+| The same, a field added to `Frame` | 0.7 to 0.8 s | 1.0 to 1.2 s |
+| The same, a change in `src/ui/paint` | 0.3 s | 0.6 s |
+
+- **The C libraries stood in the way**, not the Zig code. Zig's linker refused libghostty-vt's static library (its own copy of compiler-rt defined twice, and a linker directive of simdutf's too long), tree-sitter's grammars (`-export` directives, which `TREE_SITTER_HIDE_SYMBOLS` takes away), and C code that calls `assert` or `iswctype` (`TODO handle name_type NAME_EXPORTAS`). The trial went round each: libghostty-vt as the DLL its build also makes, the C code built without its assertions, and a stand-in for `iswctype`. The clean way is one DLL of all three libraries, linked by LLD, which this build of RIPTIDE imports; they change with a version, not with an edit.
+- **Incremental for one step, not for the build.** `-fincremental` on the command line applies to every tool the build compiles and passes over the cache: the first build then took 198 s and left over twenty-five compilers waiting. The field `incremental` of the one compile step with `--watch` starts in 10 to 24 s.
+- **Not with the install step.** Installing the files of 530 to 741 MB took 5 to 12 s, where Windows' `CopyFileW` takes 0.3 s for the smaller one, so the build copies its result with a step of its own.
+- **A failed or half-done build is not seen**: the copy is made only after the compile step succeeds. One save sometimes starts two builds, the second with nothing to do but the copy.
+
+### Components as DLLs
+
+The trial was a console host that loads a Zig DLL, keeps the state (an allocator, a list, a string, a writer), and looks every 5 ms for a new DLL while `zig build --watch` runs.
+
+| From the saved file to the new code running | |
+| --- | --- |
+| LLVM | 4.0 to 8.1 s |
+| LLVM, incremental | 2.8 to 3.2 s |
+| Zig's own, incremental | 0.35 to 0.43 s |
+
+The reload itself, copying included, was 26 to 91 ms of it. What it takes on Windows:
+
+- **The file lock.** A loaded DLL cannot be written over, so the host copies it to a new name (or better a new folder, `live/N/`) and loads the copy; it tries again while the build still has the file. The host's own executable has the same lock: a build that installed the host as well failed with `AccessDenied` as long as the host ran. `std.DynLib` does not compile for Windows, so loading is `LoadLibraryW` through `rstd.win32`.
+- **What each DLL has of its own**: `std`'s globals, the module's globals and thread-locals, and all shared code. A global starts again with each reload; a thread-local started right on the host's threads and on new ones. The host's allocator, `Io` and writer work across the line, since they are pointers to data and functions of the host.
+- **One back end on both sides.** Zig's calling convention for its own functions is not the same in the two back ends: a host by one and a DLL by the other crashed at the first call of the host's allocator or writer, in both directions. Only `callconv(.c)` functions may cross between them, as those of the C libraries do.
+- **Errors do not cross.** An error's number is given for each compilation: the DLL's `ComponentFailed` was `BufferTooSmall` in the host. The functions of the line return plain values. In RIPTIDE four fields keep an error between frames (`Load.result`, the language servers' and the debug adapter's `broken`, the window's `failure`).
+- **Layouts must be compared.** Zig promises no layout for a plain struct, though the same source gave the same one in both. A hash over the fields' names, places and sizes, made at compile time on both sides, refused a DLL whose state had a new field. Types' names cannot be in it: those of nested unnamed types are numbered in each compilation.
+- **Stale pointers.** After `FreeLibrary` a function pointer kept from the old DLL crashes; with the old DLL left loaded, it and the old strings go on working. Leaving them loaded is the simple rule, and costs the DLL's size for each reload (31 MB for RIPTIDE's interface). Zig's linker does not allow it, as every DLL has the one address: the new code then lies where the old was, and a pointer that was missed goes to some other place in it, silently.
+- **Debug information.** An LLVM DLL names its PDB by the file name alone, so a folder for each load keeps each with its own, and nothing writes to a PDB that a debugger has open. A panic in the renamed DLL showed the lines of both the DLL and the host. RIPTIDE's converter needs 2.1 to 3.4 s for the PDB of the interface or of the program, before a breakpoint in reloaded code resolves.
+
+RIPTIDE's interface as such a DLL (`Frame.beginFrame`, `Frame.build` and `drawUi` as its roots) shows what that would save:
+
+| Component | LLVM, whole | LLVM, after a change | Zig's own, whole | Zig's own, after a change |
+| --- | --- | --- | --- | --- |
+| The interface | 44 s, 31 MB | 40 to 52 s | 8 s | 0.7 to 1 s, and 0.5 to 0.8 s to copy |
+| The Git view alone | 20 s, 9.3 MB | | 4 s | |
+| The drawing (`src/ui/paint`) alone | 10 s, 3.9 MB | | 2 s | 0.2 to 0.3 s |
+
+With LLVM a component saves next to nothing, since nearly all of the program is the interface, and small components each compile the code they share again.
+
+### Where the lines would run in RIPTIDE
+
+The code is cut well for it already: `src/ide`, `src/ui` and `src/designer` make no Windows call, the interface is built anew each frame, and nearly all state hangs from one `ide.Frame` and one `core.State`, which the window makes and hands over. The whole of `src` has seven variables at file scope outside the standard files: three of the window's and four nil objects of the evaluator.
+
+- **The host**: `src/gui` (the window, its message loop, the design surfaces, the preview, the agents' pipe and socket), the allocator and `Io`, the font cache and the Vulkan device, the C libraries, and the code of every thread that lasts. It owns `Frame` and `State`.
+- **The interface**: `src/ui`, `src/ide`, `src/designer`, with what they use of `src/code`, `src/form`, `src/syntax` and `src/project`. The window calls about eight functions of it: init, the events, the build of a frame, its drawing, what the surfaces ask, the user's text, the questions before closing, and deinit.
+- **Perhaps the drawing or the evaluator (`src/debug/eval`) apart** (#775).
+
+**Threads**, at a reload between two frames:
+
+| Threads | Where | At a reload |
+| --- | --- | --- |
+| A file's read, a parse, a process's output, a package or test job | `Load.zig`, `syntax/Job.zig`, `project/Process.zig`, `TestRun.zig`, `packages/Job.zig` | short: let them end and join them; a process's reader lasts as long as the process, so its code goes to the host, or its DLL stays loaded |
+| The debugger's control thread, the converters' workers | `debug/engine/Ctrl.zig`, `rstd.artifact` | the host's. Windows lets only the thread that began the debugging [wait for its events](https://learn.microsoft.com/en-us/windows/win32/api/debugapi/nf-debugapi-waitfordebugevent), so it cannot be ended and begun again |
+| Terminals and the console server | `ide/terminal/shell_pty.zig`, `rstd.pty`, the console server in rstd | the host's; shells would end with them |
+| Language servers, debug adapters, agents | `project/Process.zig`, `gui/agent_pipe.zig`, `gui/agent_socket.zig` | the processes and pipes are the host's; the protocols' logic is polled each frame and may be reloaded |
+
+**What cannot be reloaded**: the window's and the surfaces' procedures, which Windows holds by address; the Vulkan device and its swap chain; the C libraries, whose trees and terminals point into their tables; the control thread; and the layout of anything the host keeps. A change to one of these is a restart.
+
+**What the rule forces on the code:**
+
+- **Function pointers kept across frames** are set again by one function after each reload: the views' rules, the commands' table and their availability (`panels.Frame`), the highlighters and folds of open files, the wakes, and the starters and tables of `Pty`, `Endpoint`, `Process.Group` and `file_actions.Shell` (these last are the host's and stay good).
+- **Strings kept across frames** are copied, or are the host's. `Frame.status = "Ready"` points into the program; there are many like it, and nothing finds them all. This is the largest risk of loading in place without leaving the old DLL loaded.
+- **Allocators** are kept as the host's `gpa`. An arena's `allocator()` is made where it is used, and is not kept.
+- **Globals** of a component are constants or caches that may start again. The evaluator's nil objects are compared by address, so what it keeps across frames is dropped at its reload.
+- **Tables made at compile time** (views, commands, bindings) are in the component and reached through one pointer that the reload replaces.
+- **A tab's state** is told apart only by its size (`panels.View.States`), so the states are dropped when a layout changed.
+
+Plain data in one place and functions over it is what all of this asks for, and what a rewrite in Cesium wants too; the one piece of compile-time machinery is the layout's hash.
+
+### One source, both builds
+
+- **The release** is as today: one module, LLVM, one executable. No line shows in it.
+- **The fast build** (for #771's first way) is the same module with another back end, and imports the C libraries from their DLL. It is an option of the build script; no source file knows of it.
+- **Components**, if they come: the interface has one file with a table of its functions, plain `callconv(.c)` ones. The release's window takes that table by `@import`; the debug build's from the loaded DLL. The trial's host was built both ways from the same files, with one `if` on a build option at the place where the table is had.
+- **For rstd** (general, nothing about RIPTIDE): finding a new build, copying it to a folder of its own and loading it; the layout's hash; and the build function that makes the C libraries' DLL and the copying step. For RIPTIDE: the table, what is set again after a reload, and the session.
+
+### RIPTIDE in RIPTIDE
+
+- **Each build that runs has a folder of its own** (`live/N/`), as the file a build writes must stay free. The two newest are kept, so there is one to go back to.
+- **The build** is one `zig build --watch` that lasts as long as the project is open. RIPTIDE's build runner starts a build for each command today and would have to read the end of each round from one that does not end.
+- **The debugger** needs a build by LLVM: Run would start the fast build, and Debug the one with debug information, 40 to 60 s after a change. A program cannot debug itself, since the thread that would answer the stop is stopped with it, so that takes a second copy. While the debuggee is stopped it does not go over to a new build. The engine takes DLLs that are loaded and unloaded as events (`src/debug/engine/next_event.zig`); a reload under the debugger was not tried.
+- **A restart** writes the session (#772), starts the new program with it, and ends once that has its window; if it does not come up, the old one stays. Today's user file has the layout, bindings and settings; the texts not saved, cursors and undo trees are what is missing.
+
+### The order of work and the risks
+
+Each step lands alone. The first four are the first way of #771, the others the second.
+
+1. The fast build: the C libraries' DLL, the option, the copying step.
+2. The session: written and read, tested without a window.
+3. The restart into a new build, with its command.
+4. The build that watches, run by RIPTIDE.
+5. The interface behind its table, still linked in: no change of behavior, and useful by itself as the list of what the window needs.
+6. Threads and processes that last moved to the host's side, and strings that are kept copied.
+7. The loader and the layout's hash in rstd, and the reload.
+
+- **Zig's back end and linker for Windows are not finished.** A program that behaves otherwise than LLVM's would send one after the wrong bug; the tests run on LLVM's build as before, and a finding is looked at there too. Upstream's incremental tests fail now and then on Windows ([#37531](https://codeberg.org/ziglang/zig/issues/37531)). A clean build is always one command away.
+- **Defender**: a stream of new unsigned executables is what it looks at. Nothing was found during the trial (its log was read before and after).
+- **Disk**: 0.5 GB for each copy kept, and more in the cache, which the build system does not clean.
+- **Not tried**: the window from the fast build, its frame times (Zig's back end does not optimize), Vulkan and the console server in it, a reload of RIPTIDE itself, a debugger attached during one, an edit while a build runs, and Zig 0.18, where the linker may do more.
+
 ## Dependencies and licenses
 
 RIPTIDE is MIT-licensed. It depends on Zig's standard library and on rstd (MIT; the submodule `vendor/rstd`, with rstd's own zigwin32 submodule, and the two packages rstd's build fetches for its Vulkan back end, which RIPTIDE's build asks for: vulkan-zig, MIT, and Vulkan-Headers, whose registry is Apache-2.0 or MIT, taken as MIT; pinned by rstd's hashes, approved by emanspeaks on 2026-12-23; their licenses are in `licenses/vulkan-zig.txt` and `licenses/vulkan-headers.txt`). Beside `riptide.exe` go two programs of Microsoft's, unchanged, `conpty.dll` and `OpenConsole.exe` (MIT; the package `Microsoft.Windows.Console.ConPTY`, fetched by rstd's build, approved by emanspeaks on 2026-12-23 in #522; their license and notices are in the same folder, `conpty`). tree-sitter and its C and Zig grammars (MIT; `tree-sitter/tree-sitter`, `tree-sitter/tree-sitter-c`, `tree-sitter-grammars/tree-sitter-zig`) come in through `build.zig.zon`, approved by emanspeaks on 2026-12-21, first for reading forms and then for the editor; its two Markdown grammars (MIT; `tree-sitter-grammars/tree-sitter-markdown`) the same way, approved by him on 2026-12-24 (#524), for the agents' messages. The debugger disassembles with Zydis and its support library Zycore (MIT; `zyantific/zydis` v4.1.1, `zyantific/zycore-c` v1.5.2, the commit Zydis pins), compiled by `zig cc` without its encoder, approved by emanspeaks in #230; the rest of what the RAD Debugger takes from third-party code, Zig's standard library has. The interface's icons are glyphs of icon fonts of `chasingdaylight/fonts` (a repository of fonts as their upstreams publish them, each with its license and provenance), taken through `build.zig.zon` at a pinned commit, approved by emanspeaks in #395 and #401, and read at build time only: the program carries one font generated from the glyphs it uses (#433), not the fonts. Its glyphs are the reference's, each from its own set: Font Awesome 4.7, Elusive Icons 2.0 and Modern Pictograms 1 (SIL OFL 1.1), Entypo 2.0 (CC BY-SA 3.0 for the pictograms, SIL OFL 1.1 for the font), Iconic (CC BY-SA 3.0 United States) and Typicons 2.1.2 (CC BY-SA 4.0 for the artwork, SIL OFL 1.1 for the font), and for the six the reference drew itself and for RIPTIDE's own icons, Fluent System Icons (MIT) and Codicons (CC BY 4.0). The list of icons (`src/ui/icons/icons.zon`) maps each kind of the reference's icon table to a set and glyph. The reference's own `icons.ttf` is not carried. The EDG front end (Apache-2.0 WITH LLVM-exception) is a reference, and the RAD Debugger (MIT) a reference and the source of the interface layer's first code; code taken from either is recorded with its origin and license.
