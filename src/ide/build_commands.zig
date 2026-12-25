@@ -15,9 +15,8 @@ const problems = @import("problems.zig");
 const ui = @import("../ui/__root__.zig");
 const unsaved = @import("unsaved.zig");
 const tests_view = @import("tests_view.zig");
-const view_tabs = @import("view_tabs.zig");
 const output_mod = @import("output.zig");
-const output_view = @import("output_view.zig");
+const beside_terminal = @import("beside_terminal.zig");
 const palette_items = @import("palette_items.zig");
 const project_mod = @import("../project/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -110,28 +109,16 @@ fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator, only: ?[]co
         .run => fr.setStatus("Running"),
         .@"test", .list_tests => {
             fr.setStatus(if (kind == .list_tests) "Listing the tests" else if (picks == null) "Running the tests" else "Running the tests again");
-            _ = try view_tabs.show(fr, tests_view.name);
-            return;
+            return beside_terminal.showTests(fr);
         },
     }
-    showOutput(fr);
+    try beside_terminal.showOutput(fr);
 }
 
 fn dupePicks(arena: Allocator, picks: []const project_mod.TestRun.Pick) Allocator.Error![]const project_mod.TestRun.Pick {
     const out = try arena.alloc(project_mod.TestRun.Pick, picks.len);
     for (picks, out) |p, *d| d.* = .{ .binary = try arena.dupe(u8, p.binary), .name = try arena.dupe(u8, p.name) };
     return out;
-}
-
-/// Selects an Output tab in its panel, as Visual Studio shows its output
-/// when a build starts; the focus stays where it is.
-pub fn showOutput(fr: *Frame) void {
-    var it: ?*ui.panels.Panel = fr.tree.root;
-    while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
-        if (!std.mem.eql(u8, t.view, output_view.name)) continue;
-        fr.tree.focusTab(p, t);
-        return;
-    };
 }
 
 /// Takes what the build wrote since the last frame into the output, and

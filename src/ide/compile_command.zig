@@ -5,7 +5,7 @@
 //! file.
 
 const std = @import("std");
-const build_commands = @import("build_commands.zig");
+const beside_terminal = @import("beside_terminal.zig");
 const project_mod = @import("../project/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -24,6 +24,6 @@ pub fn show(fr: *Frame, tab: Id, arena: Allocator) Allocator.Error!void {
     const e = try db.find(arena, try fr.projects.absolute(arena, io, t.expr)) orelse
         return fr.setStatus(try arena.print("{s} has no entry for {s}", .{ CompileCommands.file_name, name }));
     try fr.output.note(try arena.print("The compile command of {s}, in {s}:\n{s}\n", .{ e.file, e.directory, try CompileCommands.join(arena, e.args) }));
-    build_commands.showOutput(fr);
+    try beside_terminal.showOutput(fr);
     fr.setStatus(try arena.print("The compile command of {s} is in the Output view", .{name}));
 }

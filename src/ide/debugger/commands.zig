@@ -13,7 +13,7 @@ const path_maps = @import("../../project/path_maps.zig");
 const debug = @import("../../debug/__root__.zig");
 const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
-const build_commands = @import("../build_commands.zig");
+const beside_terminal = @import("../beside_terminal.zig");
 const unsaved = @import("../unsaved.zig");
 const disasm_view = @import("disasm/view.zig");
 const download = @import("download.zig");
@@ -387,7 +387,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     };
     if (!adapter) try path_map_commands.poll(fr, arena);
     // the view its output goes to, as a build's (#650)
-    for (d.msgs.items) |m| if (m.kind == .launch and m.capture_output) build_commands.showOutput(fr);
+    for (d.msgs.items) |m| if (m.kind == .launch and m.capture_output) try beside_terminal.showOutput(fr);
     if (!d.launch_after_build) d.launch_only = null;
     if (d.user_error) |text| {
         fr.setStatus(text);
