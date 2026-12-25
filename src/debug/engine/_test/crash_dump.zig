@@ -95,7 +95,7 @@ test "engine: a crash dump opened stops at its exception, as the program did" {
         const regs = try h.ctrl.regBlock(stop.entity);
         try testing.expectEqual(live_regs.rsp, regs.rsp);
         try testing.expectEqual(live_regs.rax, regs.rax);
-        try testing.expectEqualSlices(u8, live_regs.zmm[0].u8[0..16], regs.zmm[0].u8[0..16]);
+        for (&live_regs.zmm, &regs.zmm) |*want, *got| try testing.expectEqualSlices(u8, &want.u8, &got.u8);
 
         // the code, whether the dump has it or the image's file does
         const code = try engine.memory.slice(h.ctrl, h.arena(), stop.parent, stop.rip_vaddr, stop.rip_vaddr + 64, true, deadline(&h));

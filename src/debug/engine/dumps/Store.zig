@@ -95,9 +95,8 @@ pub const Open = struct {
     /// stopped, those the exception found.
     pub fn regs(o: *const Open, i: usize) ?RegBlock {
         const t = &o.dump.threads[i];
-        var block: RegBlock = .{};
-        if (o.dump.exception) |e| if (e.thread_id == t.id and rstd.arch.x64.wincontext.read(&block, e.context)) return block;
-        return if (rstd.arch.x64.wincontext.read(&block, t.context)) block else null;
+        if (o.dump.exception) |e| if (e.thread_id == t.id) if (o.dump.registers(e.context)) |r| return r;
+        return o.dump.registers(t.context);
     }
 
     fn deinit(o: *Open, gpa: Allocator, io: Io) void {
