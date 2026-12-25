@@ -65,7 +65,7 @@ pub fn poll(fr: *Frame, agents: *Agents, c: *Connection, agent_tab: u64, arena: 
     const tab = fr.tree.tabFromId(agent_tab) orelse return .none;
     fr.tree.focusTab(tab.panel, tab);
     fr.tree.focusPanel(tab.panel);
-    try agents.start(fr, agent_tab, tab.expr, c.again);
+    try agents.start(fr, agent_tab, tab.expr, .{ .id = c.again, .title = c.again_title });
     return .started_again;
 }
 

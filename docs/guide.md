@@ -181,6 +181,7 @@ New Agent Session (View menu) starts an agent of the [Agent Client Protocol](htt
 - **Set Agent Option** lists what the agent lets you choose, such as its mode and its model.
 - **What it does on your machine:** RIPTIDE asks before it runs a command, writes over changes you have not saved, or reads or writes outside the project's folder. The agent can also use RIPTIDE's tools, as in a terminal tab.
 - **Its last session** can be taken up again after RIPTIDE was closed, where the agent supports it.
+- **An older session:** Continue Agent Session (Ctrl+Shift+P) lists the sessions an agent has had in the project's folder, where the agent can list them, and opens the one chosen in an Agent tab.
 
 ### What agents changed
 
