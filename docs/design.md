@@ -304,7 +304,7 @@ The port, in the order it is built. The sizes are the reference's lines of C, he
 | DWARF, and DWARF to RDI | `dwarf`, `rdi_from_dwarf`; run by `riptide rdi` | 12,600 | rstd (`rstd.dwarf`, `rstd.rdi.fromdwarf`); the command in `src/debug` | #262 |
 | Registers and unwinding | `x64`, `arch`, `pe/x64/unwind`, `unwind` | 3,800 | rstd (`rstd.arch`, `rstd.unwind`) | #241 |
 | Process control | `demon`, `win32/demon` | 4,500 | rstd, Windows only | #242 |
-| Crash dumps, their reader | `minidump` | 700 | rstd (`rstd.minidump`) | #704 |
+| Crash dumps, their reader | `minidump` | 300 | rstd (`rstd.minidump`) | #704 |
 | Artifact cache | `artifact_cache`, part of `content` | 1,700 | rstd | #243 |
 | Debug-info cache | `dbg_info` | 2,300 | `src/debug/info` | #244 |
 | Engine | `dbg_engine` (what was its `ctrl` layer is now `dbg_engine_ctrl.c`) | 15,500 | `src/debug/engine` | #245, #246, #253 |
