@@ -25,9 +25,20 @@ pub const Names = struct {
     whole_env: bool = false,
     /// `console: "new"` gives the program a console window of its own.
     new_console: bool = false,
+    /// How it is asked to open a crash dump.
+    dump: Dump = .core_file,
     /// A variable the adapter itself is started with, unless RIPTIDE's own
     /// environment has it.
     variable: ?Process.Variable = null,
+};
+
+pub const Dump = enum {
+    /// `attach` with its path as `coreFile`, lldb-dap's way.
+    core_file,
+    /// `launch` with its path as `dumpPath`, RIPTIDE's own.
+    dump_path,
+    /// It opens no Windows crash dump.
+    none,
 };
 
 /// RIPTIDE's own adapter (`riptide dap dbgeng`), by which a project names
@@ -46,8 +57,8 @@ const Known = struct { program: []const u8, names: Names };
 /// again with LLVM 24, which has llvm-project's #227353 and #231502).
 const known = [_]Known{
     .{ .program = "lldb-dap", .names = .{ .stop_at_entry = default.stop_at_entry, .variable = .{ .name = "LLDB_USE_LLDB_SERVER", .value = "0" } } },
-    .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram", .hits_ignored = true, .whole_env = true } },
-    .{ .program = dbgeng, .names = .{ .stop_at_entry = default.stop_at_entry, .new_console = true } },
+    .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram", .hits_ignored = true, .whole_env = true, .dump = .none } },
+    .{ .program = dbgeng, .names = .{ .stop_at_entry = default.stop_at_entry, .new_console = true, .dump = .dump_path } },
 };
 
 /// The adapter a command line starts: its program, or what `riptide dap`
@@ -107,11 +118,15 @@ pub const Attach = struct {
     program: []const u8 = "",
 };
 
-/// `launch`'s arguments for RIPTIDE's own adapter to open the crash dump
-/// `path`, in `arena`.
-pub fn dumpArguments(arena: Allocator, path: []const u8) Allocator.Error!Value {
+/// The arguments of `launch` or `attach`, as `how` says, to open the crash
+/// dump `path`, in `arena`.
+pub fn dumpArguments(arena: Allocator, how: Dump, path: []const u8) (Allocator.Error || error{NoCrashDumps})!Value {
     var o: std.json.ObjectMap = .empty;
-    try o.put(arena, "dumpPath", .{ .string = path });
+    try o.put(arena, switch (how) {
+        .core_file => "coreFile",
+        .dump_path => "dumpPath",
+        .none => return error.NoCrashDumps,
+    }, .{ .string = path });
     return .{ .object = o };
 }
 
