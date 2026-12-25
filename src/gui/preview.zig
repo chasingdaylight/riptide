@@ -37,8 +37,6 @@ const Open = struct {
     children: []?win32.HWND = &.{},
     /// Which children take the focus by Tab, as of the last Tab
     stops: []bool = &.{},
-    /// Which children begin a group of the arrow keys, as of the last arrow
-    groups: []bool = &.{},
     /// Where `WM_SIZE` puts the children (`Plan.layOut`)
     places: []?layout.Rect = &.{},
     font: ?win32.HFONT = null,
@@ -65,7 +63,6 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
     p.children = try a.alloc(?win32.HWND, p.plan.children.len);
     @memset(p.children, null);
     p.stops = try a.alloc(bool, p.plan.children.len);
-    p.groups = try a.alloc(bool, p.plan.children.len);
     p.places = try a.alloc(?layout.Rect, p.plan.children.len);
     const title = try Host.widen(a, p.plan.title);
     const classes = try a.alloc([:0]const u16, p.plan.children.len);
@@ -210,7 +207,7 @@ fn labelKey(p: *const Open, msg: *const win32.MSG) bool {
 }
 
 // on an arrow key in a control that does not take the arrows, moves the
-// focus within its group and checks an automatic radio button it comes to
+// focus within its group and clicks a radio button it comes to
 fn arrow(p: *const Open, msg: *const win32.MSG) bool {
     if (msg.message != win32.WM_KEYDOWN) return false;
     const back = switch (msg.wParam) {
@@ -222,22 +219,13 @@ fn arrow(p: *const Open, msg: *const win32.MSG) bool {
     const code: usize = @bitCast(win32.SendMessageW(msg.hwnd, win32.WM_GETDLGCODE, msg.wParam, asked));
     if (code & (win32.DLGC_WANTARROWS | win32.DLGC_WANTMESSAGE) != 0) return false;
     const from = survey(p, 0);
-    for (p.children, p.groups) |child, *group| {
-        const window = child orelse {
-            group.* = false;
-            continue;
-        };
-        group.* = @as(u32, @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE))) & bits(win32.WS_GROUP) != 0;
-    }
-    const next = plans.nextGroupItem(p.stops, p.groups, from, back) orelse return true;
+    const next = plans.nextGroupItem(p.plan.children, p.stops, from, back) orelse return true;
     const window = p.children[next] orelse return true;
     showFocus(p);
     setFocus(window);
     const next_code: usize = @bitCast(win32.SendMessageW(window, win32.WM_GETDLGCODE, msg.wParam, asked));
     if (next_code & win32.DLGC_RADIOBUTTON != 0) {
-        const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
-        const auto = s & @as(u32, @bitCast(win32.BS_TYPEMASK)) == @as(u32, @bitCast(win32.BS_AUTORADIOBUTTON));
-        if (auto and win32.SendMessageW(window, win32.BM_GETCHECK, 0, 0) != @backingInt(win32.BST_CHECKED)) _ = win32.SendMessageW(window, win32.BM_CLICK, 1, 0);
+        if (win32.SendMessageW(window, win32.BM_GETCHECK, 0, 0) != @backingInt(win32.BST_CHECKED)) _ = win32.SendMessageW(window, win32.BM_CLICK, 1, 0);
     } else if (next_code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(window, win32.EM_SETSEL, 0, -1);
     return true;
 }
@@ -354,6 +342,17 @@ fn showPages(p: *const Open, chosen: ?win32.HWND) void {
     }
 }
 
+// checks the radio button `window`, which was clicked, and unchecks the
+// others of its group, as the standard files do
+fn checkRadio(p: *const Open, window: win32.HWND) void {
+    const place = std.mem.findScalar(?win32.HWND, p.children, window) orelse return;
+    if (p.plan.children[place].kind != .radio) return;
+    for (p.plan.children, p.children, 0..) |child, w, i| {
+        if (child.kind != .radio or child.group != p.plan.children[place].group) continue;
+        _ = win32.SendMessageW(w, win32.BM_SETCHECK, @backingInt(if (i == place) win32.BST_CHECKED else win32.BST_UNCHECKED), 0);
+    }
+}
+
 // the tab control on whose page the child `window` is, when it is drawn on the page
 fn tabsBehind(p: *const Open, window: usize) ?win32.HWND {
     for (p.plan.children, p.children) |child, w| {
@@ -400,6 +399,11 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             const r: *const win32.RECT = @ptrFromInt(@as(usize, @bitCast(lparam)));
             _ = win32.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, .{ .NOZORDER = 1, .NOACTIVATE = 1 });
             return 0;
+        },
+        // a menu item's click comes from no window
+        win32.WM_COMMAND => if (wparam >> 16 == win32.BN_CLICKED) {
+            const from: ?win32.HWND = @ptrFromInt(@as(usize, @bitCast(lparam)));
+            if (from) |window| checkRadio(p, window);
         },
         win32.WM_NOTIFY => {
             const header: *const win32.NMHDR = @ptrFromInt(@as(usize, @bitCast(lparam)));

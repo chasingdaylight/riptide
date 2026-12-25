@@ -28,6 +28,7 @@ test {
     _ = @import("commands/_test/init.zig");
     _ = @import("commands/_test/package.zig");
     _ = @import("form/_test/form.zig");
+    _ = @import("form/_test/groups.zig");
     _ = @import("form/_test/keys.zig");
     _ = @import("form/_test/layout.zig");
     _ = @import("form/_test/pages.zig");

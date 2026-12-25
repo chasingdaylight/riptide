@@ -6,6 +6,7 @@ const std = @import("std");
 
 const Form = @import("../form/Form.zig");
 const geometry = @import("geometry.zig");
+const groups = @import("../form/groups.zig");
 const kinds = @import("../form/kinds.zig");
 const layout = @import("../form/layout.zig");
 
@@ -36,6 +37,9 @@ pub const Child = struct {
     /// page, counted from 1; the first page is shown
     tab: ?usize,
     page: u16,
+    /// The place of the first control of its group, of radio buttons and of
+    /// the arrow keys
+    group: usize,
     /// A progress bar's or slider's range and value
     range: [3]i32,
 };
@@ -83,6 +87,7 @@ pub fn plan(arena: Allocator, form: *const Form, dpi: u32) Allocator.Error!Plan 
             .pages = control.pages,
             .tab = if (control.page == 0) null else form.find(control.tab),
             .page = control.page,
+            .group = groups.of(form.controls, i),
             .range = .{ control.minimum, control.maximum, control.value },
         };
     }
@@ -164,22 +169,18 @@ pub fn nextTabStop(order: []const usize, stops: []const bool, from: ?usize, back
 }
 
 /// The child an arrow key takes the focus to from the child at `from`: the
-/// next, or the one before when `back`, that `usable` marks as visible and
-/// enabled, among the children of its group (from one that `groups` marks
-/// as beginning one to the next, the first beginning one), going round its
-/// ends; from none, in the first group. The standard files' `nextGroupItem`.
-pub fn nextGroupItem(usable: []const bool, groups: []const bool, from: ?usize, back: bool) ?usize {
-    const n = usable.len;
+/// next, or the one before when `back`, of a kind that takes the focus and
+/// that `usable` marks as visible and enabled, among the children of its
+/// group, going round its ends; from none, in the first child's group. The
+/// standard files' `nextGroupItem`.
+pub fn nextGroupItem(children: []const Child, usable: []const bool, from: ?usize, back: bool) ?usize {
+    const n = children.len;
     if (n == 0) return null;
-    var start = if (from) |f| @min(f, n - 1) else 0;
-    while (start > 0 and !groups[start]) start -= 1;
-    var end = start + 1;
-    while (end < n and !groups[end]) end += 1;
-    const len = end - start;
-    var k = if (from) |f| @min(f, n - 1) else if (back) start else end - 1;
-    for (0..len) |_| {
-        k = start + if (back) (k - start + len - 1) % len else (k - start + 1) % len;
-        if (usable[k]) return k;
+    const group = children[from orelse 0].group;
+    var k = from orelse if (back) 0 else n - 1;
+    for (0..n) |_| {
+        k = if (back) (k + n - 1) % n else (k + 1) % n;
+        if (usable[k] and children[k].group == group and children[k].kind.info().style & kinds.ws_tabstop != 0) return k;
     }
     return null;
 }
