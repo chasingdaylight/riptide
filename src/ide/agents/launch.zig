@@ -15,11 +15,13 @@ const Allocator = std.mem.Allocator;
 pub fn start(fr: *Frame, arena: Allocator, expr: []const u8) Allocator.Error!Terminals.Start {
     const command = fr.terminals.profiles.commandOf(expr);
     const cwd = if (fr.projects.current) |*pr| pr.root else "";
-    const agent = fr.terminals.profiles.agentOf(expr) orelse return .{ .command = command, .cwd = cwd };
+    const profile_env = fr.terminals.profiles.envOf(expr);
+    const agent = fr.terminals.profiles.agentOf(expr) orelse return .{ .command = command, .cwd = cwd, .env = profile_env };
     // the files as they are before the first agent's tab of this folder
     const ch = &fr.agent_changes;
     if (fr.io) |io| if (cwd.len != 0 and (!ch.started or !std.mem.eql(u8, ch.root, cwd))) try ch.begin(io, cwd);
     var env: std.ArrayList(Var) = .empty;
+    try env.appendSlice(arena, profile_env);
     var full = command;
     if (try fr.mcp.ensure(fr.io) and fr.mcp.exe.len != 0) {
         if (agent == .claude) full = try std.mem.concat(arena, u8, &.{ command, " --mcp-config ", try quoteArg(arena, try claudeConfig(arena, fr.mcp.exe)) });
