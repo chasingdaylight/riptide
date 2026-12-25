@@ -10,8 +10,9 @@
 //! The adapter ending early ends the session, and says why.
 
 const std = @import("std");
-const dap = @import("rstd").dap;
+const rstd = @import("rstd");
 const engine = @import("../engine/__root__.zig");
+const image_arch = @import("../info/image_arch.zig");
 const Process = @import("../../project/Process.zig");
 const Adapter = @import("Adapter.zig");
 const adapters = @import("adapters.zig");
@@ -20,7 +21,9 @@ const breakpoints = @import("breakpoints.zig");
 const Memory = @import("Memory.zig");
 const Values = @import("Values.zig");
 
+const dap = rstd.dap;
 const Allocator = std.mem.Allocator;
+const Arch = rstd.arch.Arch;
 const Io = std.Io;
 const Handle = engine.Handle;
 const Event = engine.Event;
@@ -100,6 +103,9 @@ attached: bool = false,
 dump: bool = false,
 /// The debuggee's process ID, once the adapter or Attach says it; else 0.
 process_id: u32 = 0,
+/// What its code is for, as the adapter says, else as its program's file
+/// does.
+arch: Arch = .x64,
 killed: bool = false,
 /// The debuggee was let go: it goes on when the session ends.
 let_go: bool = false,
@@ -208,6 +214,9 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
             self.arguments = try adapters.dumpArguments(a, names.dump, self.program);
         },
     }
+    if (!self.dump) if (try image_arch.ofFile(gpa, io, self.program)) |x| {
+        self.arch = x;
+    };
     var with = options;
     if (with.env == null) with.env = try adapters.processEnvironment(a, names, &inherited);
     self.adapter = try Adapter.start(gpa, io, argv, cwd, with);

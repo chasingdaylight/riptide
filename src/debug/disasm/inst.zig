@@ -59,20 +59,22 @@ pub fn maxInstructionSize(arch: Arch) u64 {
 }
 
 /// `dasm_inst_from_code`: the instruction at the start of `code`, at
-/// `vaddr`; size 0 where none decodes, or for another arch than x64.
+/// `vaddr`; size 0 where none decodes, or for another arch than x64 and,
+/// which the reference has none for, x86.
 pub fn fromCode(a: Allocator, arch: Arch, vaddr: u64, code: []const u8, syntax: Syntax) Allocator.Error!Inst {
     return switch (arch) {
-        .x64 => x64FromCode(a, vaddr, code, syntax),
+        .x64 => x64FromCode(a, c.ZYDIS_MACHINE_MODE_LONG_64, vaddr, code, syntax),
+        .x86 => x64FromCode(a, c.ZYDIS_MACHINE_MODE_LEGACY_32, vaddr, code, syntax),
         else => .{},
     };
 }
 
-/// `x64_dasm_inst_from_code`.
-fn x64FromCode(a: Allocator, vaddr: u64, code: []const u8, syntax: Syntax) Allocator.Error!Inst {
+/// `x64_dasm_inst_from_code`, in 32-bit mode too.
+fn x64FromCode(a: Allocator, mode: c.ZydisMachineMode, vaddr: u64, code: []const u8, syntax: Syntax) Allocator.Error!Inst {
     var z: c.ZydisDisassembledInstruction = std.mem.zeroes(c.ZydisDisassembledInstruction);
     const status = switch (syntax) {
-        .intel => c.ZydisDisassembleIntel(c.ZYDIS_MACHINE_MODE_LONG_64, vaddr, code.ptr, code.len, &z),
-        .att => c.ZydisDisassembleATT(c.ZYDIS_MACHINE_MODE_LONG_64, vaddr, code.ptr, code.len, &z),
+        .intel => c.ZydisDisassembleIntel(mode, vaddr, code.ptr, code.len, &z),
+        .att => c.ZydisDisassembleATT(mode, vaddr, code.ptr, code.len, &z),
     };
     // a failure may leave a partial length behind: size 0, no text
     if (status & 0x80000000 != 0) return .{};

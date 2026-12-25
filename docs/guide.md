@@ -103,7 +103,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 - **Targets**, in the view of that name, each have a program, its arguments, working directory and variables, where its console goes (`console`: `output`, `new` or `none`), the file it reads as its input, and whether the programs it starts are debugged too.
 - **Halt** is Pause, **Kill All** Shift+F5 and **Restart** Ctrl+Shift+F5.
 - **Attach** (Shift+F6) debugs a program that already runs, and Detach lets one go on by itself. Closing the window while a program is debugged asks first.
-- **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
+- **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. A module of the dump that is not on the machine is downloaded from the symbol servers when its code is needed. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
 
 ### Breakpoints and stepping
 
@@ -133,7 +133,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 
 `debug_adapter` in the project's settings names the command line of a debug adapter that debugs in place of RIPTIDE's engine, through the same commands and views. It does not do all that the engine does: Write Crash Dump, for one, and the Disassembly view's symbols and source lines, are the engine's alone. RIPTIDE knows the arguments of `lldb-dap` and `gdb`, and a target's `launch_arguments` adds others as JSON.
 
-RIPTIDE has an adapter of its own for programs of 32 bits, which its engine does not debug: `debug_adapter: "dbgeng"` debugs through Windows's Debugger Engine, the engine of WinDbg, which is part of Windows. Open Crash Dump then opens dumps of 32-bit programs too, which RIPTIDE's engine does not. It finds PDBs beside the program, in the folders of `symbol_path` and among those RIPTIDE has downloaded, but downloads none, and Disassembly still shows 32-bit code as if it were 64-bit.
+RIPTIDE has an adapter of its own for programs of 32 bits, which its engine does not debug: `debug_adapter: "dbgeng"` debugs through Windows's Debugger Engine, the engine of WinDbg, which is part of Windows. Open Crash Dump then opens dumps of 32-bit programs too, which RIPTIDE's engine does not. It finds PDBs beside the program, in the folders of `symbol_path` and among those RIPTIDE has downloaded, but downloads none.
 
 ## The terminal
 

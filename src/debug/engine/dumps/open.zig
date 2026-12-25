@@ -11,6 +11,7 @@ const rstd = @import("rstd");
 const types = @import("../types.zig");
 const next_event = @import("../next_event.zig");
 const info_mod = @import("../../info/__root__.zig");
+const export_names = @import("../export_names.zig");
 const paths = @import("../paths.zig");
 const Ctrl = @import("../Ctrl.zig");
 const Mapped = @import("Mapped.zig");
@@ -48,7 +49,7 @@ pub fn open(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
     const path = try paths.normalized(arena, m.path);
     var file = Mapped.open(c.io, path) orelse return "it cannot be read";
-    const o = c.dumps.add(file, paths.folder(path)) catch |err| {
+    const o = c.dumps.add(file, paths.folder(path), if (c.di.symbols) |*s| s else null) catch |err| {
         file.close(c.io);
         return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
@@ -83,6 +84,7 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
     out.clearRetainingCapacity();
     for (0..o.dump.modules.len) |i| try addModule(c, arena, m, o, i, paths.folder(path), &out);
     try c.pushEvents(out.items);
+    if (c.di.symbols != null) if (c.images.start()) |_| c.dumps.fetchImages(o) else |_| {};
     try c.pushEvents(&.{stopOf(o, m.msg_id)});
     return null;
 }
@@ -137,15 +139,13 @@ fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize
     };
     if (if (file.image) |*x| &x.info else if (from_memory) |*x| x else null) |info| {
         mi.entry_point_voff = info.entry_point;
-        const pdata = info.data_dir_vranges[@backingInt(pe.DataDirectoryIndex.exceptions)];
-        if (pdata.len() != 0) mi.pe_intel_pdatas_vaddr_range = .{ .min = base + pdata.min, .max = base + pdata.max };
+        if (pdataOf(info, base)) |r| mi.pe_intel_pdatas_vaddr_range = r;
         // DWARF is in the image itself
         if (file.image != null and module.codeview.magic == 0) mi.debug_info_path = file.path;
-        const tls = info.data_dir_vranges[@backingInt(pe.DataDirectoryIndex.tls)];
-        if (tls.len() != 0) if (value(pe.format.TlsHeader64, c, o, base + tls.min)) |h| if (value(u32, c, o, h.index_address)) |index| {
+        if (tlsIndexOf(c, o, info, base)) |index| {
             mi.tls_index = index;
             file.tls_index = index;
-        };
+        }
     }
     try next_event.loadModule(c, arena, m, .{
         .kind = .load_module,
@@ -157,6 +157,39 @@ fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize
         .string = file.path,
         .module_info = &mi,
     }, .{ .folder = folder, .has_image = file.image != null }, out);
+}
+
+/// `set_dump_image`: what is read of a module's image as it loads, now that
+/// there is one.
+pub fn setImage(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    const o = c.dumps.of(m.entity) orelse return;
+    const i = o.moduleIndex(m.entity) orelse return;
+    if (!try c.dumps.setImage(o, i, m.path)) return;
+    const file = &o.modules[i];
+    const info = &(file.image orelse return).info;
+    const base = o.dump.modules[i].range.min;
+    if (tlsIndexOf(c, o, info, base)) |index| c.dumps.setTlsIndex(file, index);
+    var known = try c.modules.get(arena, m.entity);
+    known.entry_point_voff = info.entry_point;
+    if (pdataOf(info, base)) |r| {
+        const pdatas = try arena.alloc(u8, @intCast(r.max - r.min));
+        known.pdatas = pdatas[0..@intCast(c.read(o.process(), r.min, pdatas))];
+    }
+    if (paths.props(c.io, known.local_debug_info_path).modified == 0) known.exports = try export_names.read(c, arena, o.process(), base);
+    try c.modules.store(m.entity, known);
+}
+
+/// Where a module's x64 unwind data is; null for none.
+fn pdataOf(info: *const pe.BinInfo, base: u64) ?demon.Range {
+    const r = info.data_dir_vranges[@backingInt(pe.DataDirectoryIndex.exceptions)];
+    return if (r.len() != 0) .{ .min = base + r.min, .max = base + r.max } else null;
+}
+
+fn tlsIndexOf(c: *Ctrl, o: *const Store.Open, info: *const pe.BinInfo, base: u64) ?u32 {
+    const tls = info.data_dir_vranges[@backingInt(pe.DataDirectoryIndex.tls)];
+    if (tls.len() == 0) return null;
+    const h = value(pe.format.TlsHeader64, c, o, base + tls.min) orelse return null;
+    return value(u32, c, o, h.index_address);
 }
 
 fn value(comptime T: type, c: *Ctrl, o: *const Store.Open, vaddr: u64) ?T {
