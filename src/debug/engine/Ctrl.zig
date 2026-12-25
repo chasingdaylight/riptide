@@ -21,6 +21,8 @@ const memory = @import("memory.zig");
 const hits = @import("hits.zig");
 const output_pipe = @import("output_pipe.zig");
 const LaunchJobs = @import("LaunchJobs.zig");
+const Dumps = @import("dumps/Store.zig");
+const open_dump = @import("dumps/open.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -50,6 +52,8 @@ io: Io,
 di: *DebugInfo,
 opts: Options,
 dmn: demon.Demon,
+/// The crash dumps open.
+dumps: Dumps,
 thread: std.Thread = undefined,
 modules: module_info.Cache,
 reg_cache: regs.Cache,
@@ -120,6 +124,7 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
         .di = di,
         .opts = opts,
         .dmn = try .init(gpa),
+        .dumps = .init(gpa, io),
         .modules = .init(gpa, io),
         .reg_cache = .init(gpa, io),
         .cache = undefined,
@@ -167,6 +172,7 @@ pub fn deinit(c: *Ctrl) void {
 
 fn freeState(c: *Ctrl) void {
     c.dmn.deinit();
+    c.dumps.deinit();
     c.modules.deinit();
     c.reg_cache.deinit();
     c.pages.deinit();
@@ -296,7 +302,29 @@ fn evictRegs(c: *Ctrl, e: Event) void {
 /// `d_cached_reg_block_from_thread`: the thread's registers as last read
 /// while it was stopped.
 pub fn regBlock(c: *Ctrl, thread: Handle) Allocator.Error!RegBlock {
+    if (types.isDump(thread)) {
+        var block: RegBlock = .{};
+        _ = c.dumps.readRegs(thread, &block);
+        return block;
+    }
     return c.reg_cache.get(&c.dmn, thread, c.regGen());
+}
+
+/// `d_process_read`: the bytes from `vaddr` on, of a debuggee or a crash
+/// dump, stopping at the first that does not read; the count read.
+pub fn read(c: *Ctrl, process: Handle, vaddr: u64, dst: []u8) u64 {
+    return if (types.isDump(process)) c.dumps.read(process, vaddr, dst) else c.dmn.read(process, vaddr, dst);
+}
+
+/// `d_thread_read_reg_block`: false where they cannot be read now.
+pub fn readRegs(c: *Ctrl, thread: Handle, dst: *RegBlock) Allocator.Error!bool {
+    return if (types.isDump(thread)) c.dumps.readRegs(thread, dst) else c.dmn.readRegs(thread, dst);
+}
+
+/// Where a module's thread-local storage is for a thread; null where that
+/// cannot be read now.
+pub fn moduleTlsVaddr(c: *Ctrl, thread: Handle, module: Handle) ?u64 {
+    return if (types.isDump(thread)) c.dumps.moduleTlsVaddr(thread, module) else c.dmn.moduleTlsVaddr(thread, module);
 }
 
 /// Whether the control thread has handled every message pushed so far.
@@ -383,6 +411,7 @@ fn handleMsg(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         .null => {},
         .launch => try ops.launch(c, arena, m),
         .attach => try ops.attach(c, arena, m),
+        .open_crash_dump => try open_dump.open(c, arena, m),
         .kill => try ops.kill(c, arena, m),
         .kill_all => try ops.killAll(c, arena, m),
         .detach => try ops.detach(c, arena, m),
@@ -413,29 +442,30 @@ pub fn dbgiKeyFromModule(c: *Ctrl, module: *const entities.Entity) Allocator.Err
 /// `d_ip_from_thread`.
 pub fn ipFromThread(c: *Ctrl, thread: Handle) u64 {
     var block: rstd.arch.x64.RegBlock = .{};
-    const got = c.dmn.readRegs(thread, &block) catch return 0;
+    const got = c.readRegs(thread, &block) catch return 0;
     return if (got) block.rip else 0;
 }
 
 /// `d_sp_from_thread`.
 pub fn spFromThread(c: *Ctrl, thread: Handle) u64 {
     var block: rstd.arch.x64.RegBlock = .{};
-    const got = c.dmn.readRegs(thread, &block) catch return 0;
+    const got = c.readRegs(thread, &block) catch return 0;
     return if (got) block.rsp else 0;
 }
 
 /// `d_process_write`: `src` written at `vaddr`, from any thread; the
-/// memory's generation moves on where it was.
+/// memory's generation moves on where it was. Nothing is written to a crash
+/// dump.
 pub fn processWrite(c: *Ctrl, process: Handle, vaddr: u64, src: []const u8) bool {
-    const ok = c.dmn.write(process, vaddr, src);
+    const ok = !types.isDump(process) and c.dmn.write(process, vaddr, src);
     if (ok) _ = c.mem_gen.fetchAdd(1, .acq_rel);
     return ok;
 }
 
 /// `d_thread_write_reg_block`: the registers' generation moves on where
-/// they were written.
+/// they were written; never those of a crash dump.
 pub fn threadWriteRegs(c: *Ctrl, thread: Handle, block: *const RegBlock) Allocator.Error!bool {
-    const ok = try c.dmn.writeRegs(thread, block);
+    const ok = !types.isDump(thread) and try c.dmn.writeRegs(thread, block);
     if (ok) _ = c.reg_gen.fetchAdd(1, .acq_rel);
     return ok;
 }

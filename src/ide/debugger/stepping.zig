@@ -42,6 +42,7 @@ pub fn lineOrInst(cmd: Cmd, prefer_disasm: bool) Cmd {
 /// What the step command `cmd` does now, its traps in `arena`.
 pub fn plan(d: *Debugger, arena: Allocator, cmd: Cmd) Allocator.Error!Plan {
     const s = d.stopped orelse return if (d.running) stepWhileRunning(d) else .{ .fail = "Must have a selected thread to step." };
+    if (dbg_engine.isDump(s.thread)) return .{ .fail = "Cannot step a thread from a dump file." };
     if (d.running) return stepWhileRunning(d);
     const e = d.engine orelse return .{ .fail = "Must have a selected thread to step." };
     const frozen = blk: {
@@ -77,6 +78,7 @@ fn stepWhileRunning(d: *const Debugger) Plan {
 /// where it cannot be.
 pub fn setNextStatement(d: *Debugger, arena: Allocator, file: []const u8, line: u32) Allocator.Error!?[]const u8 {
     const s = &(d.stopped orelse return "Must have a selected thread to set its next statement.");
+    if (dbg_engine.isDump(s.thread)) return "Cannot write register values to dump file threads.";
     if (d.running) return "Must halt before setting the next statement.";
     const e = d.engine orelse return "Must have a selected thread to set its next statement.";
     const vaddr = for (try path_maps.sources(arena, e.maps.list, file)) |f| {

@@ -56,7 +56,7 @@ pub const Scope = struct {
         var cfa: u64 = 0;
         if (!thread.isZero()) {
             var block: RegBlock = .{};
-            if (try c.dmn.readRegs(thread, &block)) s.regs = block;
+            if (try c.readRegs(thread, &block)) s.regs = block;
         }
         const ip = if (s.regs) |r| r.rip else 0;
         var modules: std.ArrayList(eval.scope.Module) = .empty;
@@ -73,7 +73,7 @@ pub const Scope = struct {
             };
             if (try resolve.rdiForModule(c, &s.access, m, bps)) |r| mod.rdi = r;
             try modules.append(arena, mod);
-            if (s.regs != null and m.vaddr_range.min <= ip and ip < m.vaddr_range.max) tls_base = c.dmn.moduleTlsVaddr(thread, m.handle) orelse 0;
+            if (s.regs != null and m.vaddr_range.min <= ip and ip < m.vaddr_range.max) tls_base = c.moduleTlsVaddr(thread, m.handle) orelse 0;
         }
         if (s.regs != null) cfa = try unwind.cfaFromThread(c, arena, thread);
         _ = try eval.scope.begin(&s.ctx, arena, .{
@@ -146,7 +146,7 @@ pub const Scope = struct {
         const s: *Scope = @ptrCast(@alignCast(user orelse return false));
         if (range.min > range.max or out.len < range.len()) return false;
         const dst = out[0..@intCast(range.len())];
-        if (space.eql(memory_space)) return s.c.dmn.read(s.process, range.min, dst) == dst.len;
+        if (space.eql(memory_space)) return s.c.read(s.process, range.min, dst) == dst.len;
         if (!space.eql(register_space)) return false;
         const regs = &(s.regs orelse return false);
         const bytes = std.mem.asBytes(regs);

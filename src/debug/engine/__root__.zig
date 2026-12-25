@@ -24,6 +24,7 @@ pub const eval_scope = @import("eval_scope.zig");
 pub const exception_codes = @import("exception_codes.zig");
 
 pub const Handle = types.Handle;
+pub const isDump = types.isDump;
 pub const MsgId = types.MsgId;
 pub const EntityId = types.EntityId;
 pub const EntityKind = types.EntityKind;
@@ -59,4 +60,5 @@ test {
     _ = @import("_test/export_names.zig");
     _ = @import("_test/data_breakpoints.zig");
     _ = @import("_test/output_order.zig");
+    _ = @import("_test/crash_dump.zig");
 }

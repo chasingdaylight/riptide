@@ -6,6 +6,7 @@
 const std = @import("std");
 const designer_view = @import("designer_view.zig");
 const form_files = @import("../code/files.zig");
+const crash_dump = @import("debugger/crash_dump.zig");
 const designs = @import("designs.zig");
 const form_resources = @import("form_resources.zig");
 const query_bar = @import("query_bar.zig");
@@ -37,9 +38,10 @@ pub fn openQuery(fr: *Frame, id: panels.Panel.Id, kind: query_bar.Kind) Allocato
 /// text tab: the tab that shows it if one does, in either view, the
 /// focused tab of its view if that shows no file, or a new one in the
 /// panel that last showed a file, or the largest. A form's file that gave
-/// no form is read again.
+/// no form is read again. A crash dump is opened in the debugger.
 pub fn openFile(fr: *Frame, path: []const u8) Allocator.Error!void {
     if (path.len == 0) return;
+    if (crash_dump.isDumpFile(path)) return fr.queue.push("open_crash_dump", .{ .string = path });
     const is_form = form_files.isFormFile(path);
     if (is_form) if (fr.designs.find(path)) |e| fr.designs.retry(e);
     var it: ?*panels.Panel = fr.tree.root;

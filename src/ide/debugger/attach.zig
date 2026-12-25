@@ -13,6 +13,7 @@ const ui = @import("../../ui/__root__.zig");
 const dap_link = @import("dap_link.zig");
 const snapshot = @import("snapshot.zig");
 const Frame = @import("../Frame.zig");
+const engine = debug.engine;
 
 const Allocator = std.mem.Allocator;
 const Item = ui.commands.Item;
@@ -44,12 +45,13 @@ pub fn status(fr: *const Frame, kind: Kind) Status {
         .detach => dap_link.canDetach(fr),
     } };
     return .{ .enabled = switch (kind) {
-        .attach => d.engine != null and !d.attaching,
-        .detach => d.engine != null and d.processes != 0 and !d.attaching and !d.detaching,
+        .attach => d.engine != null and !d.waiting(),
+        .detach => d.engine != null and d.processes != 0 and !d.waiting() and !d.detaching,
     } };
 }
 
-/// Runs `kind` on the process whose ID `regs.string` is. With none given,
+/// Runs `kind` on the process whose ID `regs.string` is, or Detach on the
+/// crash dump whose file it is, which closes it. With none given,
 /// Attach asks for one; Detach takes the selected thread's or the only
 /// one, and asks where there are several and none is selected.
 pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
@@ -62,7 +64,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
     switch (kind) {
         .detach => {
             if (adapter) return dap_link.detach(fr, dap_link.toDetach(fr, pid) orelse return ask(fr, debuggees_tag, regs));
-            const process = try debuggee(fr, arena, pid) orelse return ask(fr, debuggees_tag, regs);
+            const process = try debuggee(fr, arena, pid, regs.string) orelse return ask(fr, debuggees_tag, regs);
             try fr.debugger.detach(process);
         },
         .attach => {
@@ -94,13 +96,14 @@ fn debugged(fr: *Frame, arena: Allocator) Allocator.Error![]const snapshot.Entit
     return out.items;
 }
 
-/// The process Detach is of: that of ID `pid`, else the selected thread's,
-/// else the only one.
-fn debuggee(fr: *Frame, arena: Allocator, pid: ?u32) Allocator.Error!?debug.engine.Handle {
+/// The process Detach is of: that of ID `pid` or the crash dump of the file
+/// `file`, else the selected thread's, else the only one.
+fn debuggee(fr: *Frame, arena: Allocator, pid: ?u32, file: []const u8) Allocator.Error!?engine.Handle {
     const list = try debugged(fr, arena);
     for (list) |x| {
+        if (engine.isDump(x.handle) and std.mem.eql(u8, x.name, file)) return x.handle;
         if (pid) |id| {
-            if (x.os_id == id) return x.handle;
+            if (x.os_id == id and !engine.isDump(x.handle)) return x.handle;
         } else if (fr.debugger.stopped) |s| {
             if (x.handle.eql(s.process)) return x.handle;
         }
@@ -133,6 +136,10 @@ pub fn debuggeeItems(fr: *Frame, arena: Allocator) Allocator.Error![]const Item 
         return out.items;
     }
     for (try debugged(fr, arena)) |x| {
+        if (engine.isDump(x.handle)) {
+            try out.append(arena, .{ .name = std.Io.Dir.path.basename(x.name), .detail = "crash dump", .command = "detach", .string = x.name });
+            continue;
+        }
         const id = try arena.print("{d}", .{x.os_id});
         try out.append(arena, .{ .name = std.Io.Dir.path.basename(x.name), .detail = id, .command = "detach", .string = id });
     }

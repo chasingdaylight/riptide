@@ -18,6 +18,7 @@ const unsaved = @import("../unsaved.zig");
 const disasm_view = @import("disasm/view.zig");
 const download = @import("download.zig");
 const break_on_change = @import("break_on_change.zig");
+const crash_dump = @import("crash_dump.zig");
 const go_to_memory = @import("memory/go_to.zig");
 const memory_view = @import("memory/view.zig");
 const Debugger = @import("Debugger.zig");
@@ -92,8 +93,8 @@ comptime {
 /// The Debug menu's commands, and their letters: the reference's Control
 /// menu, with the breakpoint's, run to line and set next statement after
 /// them.
-pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "attach", "detach", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
-pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'a', 'd', 0, 'b', 'l', 'n' };
+pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "attach", "detach", "open_crash_dump", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
+pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'a', 'd', 'c', 0, 'b', 'l', 'n' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -109,7 +110,7 @@ pub fn status(fr: *Frame, kind: Kind) Status {
     // what a debug adapter is not asked for
     const adapter = dap_link.inUse(fr);
     return .{ .enabled = switch (kind) {
-        .run, .restart => !d.attaching,
+        .run, .restart => !d.waiting(),
         .kill_all => d.active(),
         .halt => d.running,
         .step_into, .step_over => !d.running,
@@ -119,7 +120,8 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .toggle_watch_expr_at_mouse => true,
         .goto_address => (!adapter or dap_link.can(fr, "read_memory")) and addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
         .go_to_memory => (!adapter or dap_link.can(fr, "read_memory")) and d.stopped != null and !d.running,
-        .break_when_value_changes, .download_debug_info => !adapter and d.stopped != null and !d.running,
+        .break_when_value_changes => !adapter and d.stopped != null and !d.running and !d.onDump(),
+        .download_debug_info => !adapter and d.stopped != null and !d.running,
     } };
 }
 
@@ -213,7 +215,7 @@ fn buildFirst(fr: *Frame, arena: Allocator) Allocator.Error!bool {
 pub fn launchOnly(fr: *Frame, i: usize, into: bool, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
     d.launch_only = i;
-    if (!d.active()) {
+    if (d.live() == 0 and !d.running and !d.waiting() and d.dap.session == null) {
         resetHits(fr);
         if (try buildFirst(fr, arena)) {
             d.launch_into = into;
@@ -260,6 +262,7 @@ fn toggle(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!
 fn runTo(fr: *Frame, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     const at = try locationOf(fr, regs, arena) orelse return;
     const d = &fr.debugger;
+    if (d.onDump()) return fr.setStatus("Cannot run a thread from a dump file.");
     if (!d.active()) {
         resetHits(fr);
         if (!try buildFirst(fr, arena)) {
@@ -463,11 +466,13 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
             null
         else if (ev.msg_id != 0 and ev.msg_id == d.attach_id)
             (if (ev.os_id != 0) try arena.print("Attached to process {d}", .{ev.os_id}) else null)
+        else if (ev.msg_id != 0 and ev.msg_id == d.dump_id)
+            try crash_dump.opened(d, arena, try stopWhy(arena, ev), ev)
         else if (d.processes == 0 and (ev.cause == .finished or ev.cause == .@"error"))
             (if (d.launch_error.items.len != 0) d.launch_error.items else null)
         else
             try stopWhy(arena, ev),
-        .end_proc => if (d.dap.wasDetached(ev.entity) or (ev.msg_id != 0 and ev.msg_id == d.detach_id)) "Detached" else try arena.print("The program exited with code {d}", .{ev.u64_code}),
+        .end_proc => if (engine.isDump(ev.entity)) "Closed the crash dump" else if (d.dap.wasDetached(ev.entity) or (ev.msg_id != 0 and ev.msg_id == d.detach_id)) "Detached" else try arena.print("The program exited with code {d}", .{ev.u64_code}),
         .@"error" => if (ev.msg_id != 0) ev.string else try arena.print("The debugger: {s}", .{ev.string}),
         else => null,
     };

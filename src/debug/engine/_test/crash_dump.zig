@@ -1,0 +1,196 @@
+//! Crash dumps opened (#704): dumps written here of the tests' own stopped
+//! programs say of them what the engine did while they were there.
+
+const std = @import("std");
+const rstd = @import("rstd");
+const build_options = @import("build_options");
+const engine = @import("../__root__.zig");
+const harness = @import("harness.zig");
+
+const testing = std.testing;
+const artifact = rstd.artifact;
+const Harness = harness.Harness;
+const Event = engine.Event;
+const Demon = rstd.demon.Demon;
+const RegBlock = rstd.arch.x64.RegBlock;
+
+const null_read: harness.Program = .{ .exe = build_options.debuggee_exceptions_exe, .src = build_options.debuggee_exceptions_src };
+
+fn deadline(h: *Harness) u64 {
+    return h.ctrl.cache.nowUs() + harness.deadline_ms * 1000;
+}
+
+/// A dump of the process of `stop`, in the test's folder.
+fn write(h: *Harness, stop: Event, name: []const u8, options: Demon.DumpOptions) ![]const u8 {
+    const file = try h.tmp.dir.createFile(testing.io, name, .{});
+    defer file.close(testing.io);
+    try h.ctrl.dmn.writeDump(stop.parent, file.handle, options);
+    return h.absolute(try h.arena().print(".zig-cache/tmp/{s}/{s}", .{ h.tmp.sub_path, name }));
+}
+
+fn open(h: *Harness, path: []const u8) !Event {
+    return h.waitStopped(try h.push(.{ .kind = .open_crash_dump, .path = path }));
+}
+
+fn killAll(h: *Harness) !void {
+    _ = try h.waitStopped(try h.push(.{ .kind = .kill_all, .exit_code = 1 }));
+}
+
+fn processCount(h: *Harness) u64 {
+    const store = h.ctrl.lockEntities();
+    defer h.ctrl.unlockEntities();
+    return store.count(.process);
+}
+
+/// The addresses of a thread's concrete frames.
+fn stackOf(h: *Harness, thread: engine.Handle) ![]const u64 {
+    var access: artifact.Access = .init(testing.allocator);
+    defer access.close(testing.io);
+    const cs = try engine.call_stack.fromThread(h.ctrl, &access, thread, true, true, deadline(h));
+    const out = try h.arena().alloc(u64, cs.concrete.len);
+    for (out, cs.concrete) |*d, i| d.* = cs.frames[i].regs.rip;
+    return out;
+}
+
+/// `text` with each `{expression}` its value in the thread of `stop`.
+fn values(h: *Harness, stop: Event, text: []const u8) ![]const u8 {
+    var s: engine.eval_scope.Scope = undefined;
+    try s.begin(h.arena(), h.ctrl, stop.parent, stop.entity, &.{.{}});
+    defer s.end();
+    return s.message(h.arena(), text);
+}
+
+test "engine: a crash dump opened stops at its exception, as the program did" {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    try h.launch(null_read);
+    const live = try h.run(&.{});
+    try testing.expectEqual(engine.EventCause.interrupted_by_exception, live.cause);
+    const live_stack = try stackOf(&h, live.entity);
+    const live_regs = try h.ctrl.regBlock(live.entity);
+    var live_code: [64]u8 = undefined;
+    try testing.expectEqual(64, h.ctrl.read(live.parent, live.rip_vaddr, &live_code));
+    const exception: Demon.DumpException = .{ .code = live.exception_code, .address = live.rip_vaddr, .parameters = &.{ 0, live.vaddr_rng.min } };
+    const dumps = [_][]const u8{
+        try write(&h, live, "small.dmp", .{ .thread = live.entity, .exception = exception }),
+        try write(&h, live, "full.dmp", .{ .thread = live.entity, .exception = exception, .full_memory = true }),
+    };
+    try killAll(&h);
+    try testing.expectEqual(0, processCount(&h));
+
+    for (dumps) |path| {
+        const stop = try open(&h, path);
+        try testing.expect(engine.isDump(stop.entity) and engine.isDump(stop.parent));
+        try testing.expectEqual(engine.EventCause.interrupted_by_exception, stop.cause);
+        try testing.expectEqual(live.exception_code, stop.exception_code);
+        try testing.expectEqual(engine.ExceptionKind.memory_read, stop.exception_kind);
+        try testing.expectEqual(live.rip_vaddr, stop.rip_vaddr);
+        try testing.expectEqual(live.vaddr_rng.min, stop.vaddr_rng.min);
+
+        const at = try h.lineOf(stop.parent, stop.rip_vaddr);
+        try harness.expectFileIs(at.file, null_read.src);
+        try testing.expectEqual(try harness.markedLine(null_read.src, "null_read"), at.line);
+        try testing.expectEqualSlices(u64, live_stack, try stackOf(&h, stop.entity));
+        const regs = try h.ctrl.regBlock(stop.entity);
+        try testing.expectEqual(live_regs.rsp, regs.rsp);
+        try testing.expectEqual(live_regs.rax, regs.rax);
+        try testing.expectEqualSlices(u8, live_regs.zmm[0].u8[0..16], regs.zmm[0].u8[0..16]);
+
+        // the code, whether the dump has it or the image's file does
+        const code = try engine.memory.slice(h.ctrl, h.arena(), stop.parent, stop.rip_vaddr, stop.rip_vaddr + 64, true, deadline(&h));
+        try testing.expect(!code.any_byte_bad);
+        try testing.expectEqualSlices(u8, &live_code, code.data);
+        const none = try engine.memory.slice(h.ctrl, h.arena(), stop.parent, 16, 48, true, deadline(&h));
+        try testing.expectEqual(0xffff_ffff, none.byte_bad_flags[0]);
+
+        // it neither changes nor runs
+        try testing.expect(!h.ctrl.processWrite(stop.parent, regs.rsp, "\x00"));
+        try testing.expect(!try h.ctrl.threadWriteRegs(stop.entity, &regs));
+        _ = try h.waitStopped(try h.push(.{ .kind = .single_step, .entity = stop.entity, .parent = stop.parent }));
+        try testing.expectEqual(live_regs.rip, (try h.ctrl.regBlock(stop.entity)).rip);
+
+        _ = try h.waitStopped(try h.push(.{ .kind = .detach, .entity = stop.parent }));
+        try testing.expectEqual(0, processCount(&h));
+        try testing.expectEqual(0, h.ctrl.read(stop.parent, regs.rsp, &live_code));
+    }
+}
+
+test "engine: a crash dump's variables are the program's, thread-local ones too" {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    try h.launch(harness.c_program);
+    const src = harness.c_program.src;
+    const live = try h.run(&.{.{ .file_path = try h.absolute(src), .line = try harness.markedLine(src, "count_return") }});
+    const text = "{n} {r} {deb_counter} {deb_tls}";
+    const want = try values(&h, live, text);
+    try testing.expectEqualStrings("1 0 13 5\n", want);
+    const path = try write(&h, live, "values.dmp", .{});
+
+    // beside the program that goes on, which its handles are not of
+    const dump = try open(&h, path);
+    try testing.expectEqual(engine.EventCause.finished, dump.cause);
+    try testing.expectEqual(2, processCount(&h));
+    var there = dump;
+    {
+        const store = h.ctrl.lockEntities();
+        defer h.ctrl.unlockEntities();
+        for (try store.ofKind(h.arena(), .thread)) |t| if (engine.isDump(t.handle)) if (t.parent) |p| {
+            const regs = try h.ctrl.regBlock(t.handle);
+            if (regs.rip != live.rip_vaddr) continue;
+            there.entity = t.handle;
+            there.parent = p.handle;
+            try testing.expectEqualStrings("main_thread", t.string);
+        };
+    }
+    try testing.expect(!there.entity.isZero());
+    const next = try h.run(&.{.{ .file_path = try h.absolute(src), .line = try harness.markedLine(src, "main_return") }});
+    try testing.expectEqual(live.parent, next.parent);
+    try testing.expectEqualStrings(want, try values(&h, there, text));
+    try testing.expectEqualStrings(try h.arena().print("{d}\n", .{try h.globalInt(next, "deb_counter")}), try values(&h, next, "{deb_counter}"));
+    try killAll(&h);
+    try testing.expectEqual(0, processCount(&h));
+}
+
+test "engine: a crash dump whose program is gone has its lines, and not its code" {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    const cwd = std.Io.Dir.cwd();
+    const copy = try h.arena().print(".zig-cache/tmp/{s}/gone.exe", .{h.tmp.sub_path});
+    try cwd.copyFile(harness.c_program.exe, cwd, copy, testing.io, .{});
+    const stem = harness.c_program.exe[0 .. harness.c_program.exe.len - ".exe".len];
+    const pdb = try h.arena().print("{s}.pdb", .{stem});
+    try cwd.copyFile(pdb, h.tmp.dir, std.Io.Dir.path.basename(pdb), testing.io, .{});
+    try h.launch(.{ .exe = try h.absolute(copy), .src = harness.c_program.src });
+    const src = harness.c_program.src;
+    const live = try h.run(&.{.{ .file_path = try h.absolute(src), .line = try harness.markedLine(src, "inner_body") }});
+    const path = try write(&h, live, "gone.dmp", .{ .thread = live.entity, .exception = .{ .code = 0x80000003, .address = live.rip_vaddr } });
+    try killAll(&h);
+    // another program where it was
+    try cwd.copyFile(null_read.exe, cwd, copy, testing.io, .{});
+
+    const stop = try open(&h, path);
+    try testing.expectEqual(engine.EventCause.interrupted_by_trap, stop.cause);
+    try testing.expectEqual(try harness.markedLine(src, "inner_body"), (try h.lineOf(stop.parent, stop.rip_vaddr)).line);
+    const at = try h.procedureVaddr(stop.parent, stop.rip_vaddr, "deb_outer");
+    var code: [16]u8 = undefined;
+    try testing.expect(h.ctrl.read(stop.parent, at, &code) < code.len);
+}
+
+test "engine: a file that is no crash dump is an error" {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    const stop = try open(&h, try h.absolute(null_read.src));
+    try testing.expectEqual(engine.EventCause.finished, stop.cause);
+    try testing.expectEqual(0, processCount(&h));
+    _ = try open(&h, "there/is/none.dmp");
+    var n: usize = 0;
+    for (h.seen.items) |e| if (e.kind == .@"error") {
+        n += 1;
+        try testing.expect(std.mem.find(u8, e.string, "could not be opened") != null);
+    };
+    try testing.expectEqual(2, n);
+}

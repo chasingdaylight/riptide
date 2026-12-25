@@ -2,6 +2,7 @@
 //! its commands and what its events say, and the stopped thread's place.
 
 pub const commands = @import("commands.zig");
+pub const crash_dump = @import("crash_dump.zig");
 pub const frames = @import("frames.zig");
 pub const place = @import("place.zig");
 pub const call_stack_sets = @import("call_stack_sets.zig");
@@ -51,5 +52,6 @@ test {
     _ = @import("_test/dap.zig");
     _ = @import("_test/dap_group.zig");
     _ = @import("_test/attach.zig");
+    _ = @import("_test/crash_dump.zig");
     _ = @import("_test/conditions.zig");
 }

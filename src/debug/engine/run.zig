@@ -37,7 +37,8 @@ fn sayBound(c: *Ctrl, m: *const Msg, traps: []const demon.Trap) Allocator.Error!
 
 /// `d_ctrl_thread__run`.
 pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
-    const target_thread = m.entity;
+    // a crash dump stays as it is while the others run
+    const target_thread: Handle = if (types.isDump(m.entity)) .zero else m.entity;
     var stop_event: ?demon.Event = null;
     var stop_cause: EventCause = .null;
     var hit: hits.Hit = .{};
@@ -48,6 +49,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         var access: artifact.Access = .init(c.gpa);
         defer access.close(c.io);
         for (try c.store.ofKind(arena, .process)) |p| {
+            if (types.isDump(p.handle)) continue;
             // an address's expression is read in the thread the run is for
             const thread: Handle = if (p.handle.eql(m.parent)) target_thread else .zero;
             var it = p.first;
@@ -72,7 +74,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     var stuck: std.ArrayList(Handle) = .empty;
     var target_start_ip: ?u64 = null;
     for (try c.store.ofKind(arena, .thread)) |t| {
-        if (t.is_frozen) continue;
+        if (t.is_frozen or types.isDump(t.handle)) continue;
         const p = t.parent orelse continue;
         const rip = c.ipFromThread(t.handle);
         const on_user_bp = for (traps.items) |trap| {
@@ -97,7 +99,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     // frozen threads stay where they are
     var frozen: std.ArrayList(Handle) = .empty;
     for (try c.store.ofKind(arena, .thread)) |t| {
-        if (t.is_frozen) try frozen.append(arena, t.handle);
+        if (t.is_frozen and !types.isDump(t.handle)) try frozen.append(arena, t.handle);
     }
 
     // the trap net, in the target thread's process

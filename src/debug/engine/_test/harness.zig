@@ -233,7 +233,7 @@ pub const Harness = struct {
     /// evaluator finds it at `stop`.
     pub fn globalInt(h: *Harness, stop: Event, name: []const u8) !i32 {
         var bytes: [4]u8 = undefined;
-        if (h.ctrl.dmn.read(stop.parent, try h.globalVaddr(stop, name), &bytes) != 4) return error.CannotRead;
+        if (h.ctrl.read(stop.parent, try h.globalVaddr(stop, name), &bytes) != 4) return error.CannotRead;
         return std.mem.readInt(i32, &bytes, .little);
     }
 

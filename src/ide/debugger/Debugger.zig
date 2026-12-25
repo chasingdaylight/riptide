@@ -89,8 +89,11 @@ running: bool = false,
 /// `ctrl_thread_run_state`: the control thread said it started a run.
 run_state: bool = false,
 soft_halt_issued: bool = false,
-/// The processes the events have started and not ended.
+/// The processes the events have started and not ended, the crash dumps
+/// open among them.
 processes: u32 = 0,
+/// How many of them are crash dumps.
+dumps: u32 = 0,
 /// The last stop, its string in `stop_arena`.
 last_stop: ?Event = null,
 /// The thread of the last stop that was not a finish, and its place.
@@ -102,6 +105,11 @@ attach_id: dbg_engine.MsgId = 0,
 attaching: bool = false,
 detach_id: dbg_engine.MsgId = 0,
 detaching: bool = false,
+/// The message of the last crash dump opened, whether that goes on, and
+/// its file.
+dump_id: dbg_engine.MsgId = 0,
+opening_dump: bool = false,
+dump_path: std.ArrayList(u8) = .empty,
 /// The breakpoints' and the program's lines on the texts edited (#674).
 lines: Lines,
 /// Set while `stopped`'s place waits for its debug info.
@@ -175,6 +183,7 @@ pub fn deinit(self: *Debugger) void {
     self.stop_arena.deinit();
     self.stack.deinit();
     self.launch_error.deinit(self.gpa);
+    self.dump_path.deinit(self.gpa);
     self.run_to_file.deinit(self.gpa);
     self.last_run_traps.deinit(self.gpa);
     self.deferred.deinit(self.gpa);
@@ -190,7 +199,22 @@ pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
 /// Whether a debuggee is there, started and not yet ended, or a debug
 /// adapter.
 pub fn active(self: *const Debugger) bool {
-    return self.processes != 0 or self.running or self.attaching or self.dap.session != null;
+    return self.processes != 0 or self.running or self.waiting() or self.dap.session != null;
+}
+
+/// How many processes there are that are no crash dumps.
+pub fn live(self: *const Debugger) u32 {
+    return self.processes -| self.dumps;
+}
+
+/// Whether a process is being attached to or a crash dump opened.
+pub fn waiting(self: *const Debugger) bool {
+    return self.attaching or self.opening_dump;
+}
+
+/// Whether the thread selected is a crash dump's.
+pub fn onDump(self: *const Debugger) bool {
+    return if (self.stopped) |s| dbg_engine.isDump(s.thread) else false;
 }
 
 /// The targets `launch_and_run` starts: those enabled, or with none enabled
@@ -224,8 +248,8 @@ pub const TickError = Allocator.Error || error{NoTarget};
 /// changed is refreshed. Returns `error.NoTarget` where a launch has no
 /// target, after the other commands.
 pub fn tick(self: *Debugger, in: Inputs) TickError!void {
-    // the commands wait for the process attached to
-    if (self.attaching) return;
+    // the commands wait for the process attached to, or the dump
+    if (self.waiting()) return;
     var no_target = false;
     if (self.running and hashBreakpoints(in.breakpoints) != self.run_hash) try self.push(.soft_halt_refresh);
     // the steps put off at the last tick, after this tick's commands
@@ -254,7 +278,13 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 run.flags.stop_on_entry_point = cmd == .launch_and_step_into;
             },
             .kill_all => try self.msgs.append(self.gpa, .{ .kind = .kill_all, .exit_code = 1, .msg_id = self.newId() }),
-            .@"continue" => need_run = self.processes != 0,
+            .@"continue" => {
+                need_run = self.live() != 0;
+                if (!need_run and self.dumps != 0) {
+                    self.user_error = "Cannot run with only dump file threads.";
+                    self.endRunTo();
+                }
+            },
             .halt => if (self.running) self.halt(),
             .soft_halt_refresh => if (self.running) {
                 need_run = true;
@@ -456,6 +486,17 @@ pub fn detach(self: *Debugger, process: dbg_engine.Handle) Allocator.Error!void 
     self.detaching = true;
 }
 
+/// `D_CmdKind_OpenCrashDump`: opens the dump at `path`, its thread that
+/// crashed selected; the debuggees are stopped after it.
+pub fn openCrashDump(self: *Debugger, path: []const u8) Allocator.Error!void {
+    self.launch_error.clearRetainingCapacity();
+    self.dump_path.clearRetainingCapacity();
+    try self.dump_path.appendSlice(self.gpa, path);
+    self.dump_id = self.newId();
+    try self.msgs.append(self.gpa, .{ .kind = .open_crash_dump, .path = try self.msg_arena.allocator().dupe(u8, path), .msg_id = self.dump_id });
+    self.opening_dump = true;
+}
+
 /// `D_MsgKind_SetModuleDebugInfoPath`: `module`'s debug info is the file
 /// at `path` from now on.
 pub fn setModuleDebugInfoPath(self: *Debugger, module: dbg_engine.Handle, path: []const u8) Allocator.Error!void {
@@ -516,6 +557,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             const prev = self.stopped;
             if (ev.msg_id == self.attach_id) self.attaching = false;
             if (ev.msg_id == self.detach_id) self.detaching = false;
+            if (ev.msg_id == self.dump_id) self.opening_dump = false;
             self.running = false;
             self.run_state = false;
             self.soft_halt_issued = false;
@@ -540,13 +582,16 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             }
         },
         .new_proc => {
-            if (self.processes == 0) self.output.clearRetainingCapacity();
+            const dump = dbg_engine.isDump(ev.entity);
+            if (!dump and self.live() == 0) self.output.clearRetainingCapacity();
             self.processes += 1;
+            self.dumps += @intFromBool(dump);
             // something started: its end, not the failure, closes the run
             self.launch_error.clearRetainingCapacity();
         },
         .end_proc => {
             self.processes -|= 1;
+            if (dbg_engine.isDump(ev.entity)) self.dumps -|= 1;
             const gone = if (self.stopped) |s| s.process.eql(ev.entity) else false;
             if (self.processes == 0) self.endRunTo();
             if (self.processes == 0 or gone) {

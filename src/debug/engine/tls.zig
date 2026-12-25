@@ -18,7 +18,7 @@ const Key = extern struct { thread: Handle, module: Handle };
 /// `d_thread_get_module_tls_vaddr`: null where it cannot be read now.
 pub fn moduleTlsVaddr(c: *Ctrl, thread: Handle, module: Handle) ?u64 {
     if (thread.isZero() or module.isZero()) return null;
-    return c.dmn.moduleTlsVaddr(thread, module);
+    return c.moduleTlsVaddr(thread, module);
 }
 
 /// `d_tls_vaddr_artifact_create`.

@@ -41,6 +41,7 @@ pub const Kind = enum {
     add_target,
     add_breakpoint,
     goto_address,
+    open_crash_dump,
 
     pub fn displayName(self: Kind) []const u8 {
         return switch (self) {
@@ -64,6 +65,7 @@ pub const Kind = enum {
             .add_target => "Add Target",
             .add_breakpoint => "Add Breakpoint",
             .goto_address => "Go To Address",
+            .open_crash_dump => "Open Crash Dump",
         };
     }
 
@@ -73,7 +75,7 @@ pub const Kind = enum {
 
     pub fn isPath(self: Kind) bool {
         return switch (self) {
-            .open, .open_project, .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target => true,
+            .open, .open_project, .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .open_crash_dump => true,
             .search, .search_backwards, .goto_line, .replace, .rename, .find_in_files, .replace_in_files, .add_breakpoint, .goto_address => false,
         };
     }
