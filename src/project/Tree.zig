@@ -89,6 +89,50 @@ pub fn rows(self: *Tree, arena: Allocator, io: ?Io, options: Options) Allocator.
     return out.items;
 }
 
+/// A folder read: its name, and how many folders below the root it is in.
+pub const Folder = struct { name: []const u8 = "", depth: usize = 0, open: bool = false };
+
+/// The folders read below the root, each before those in it, in `arena`;
+/// the names are the tree's own.
+pub fn folders(self: *const Tree, arena: Allocator) Allocator.Error![]const Folder {
+    var out: std.ArrayList(Folder) = .empty;
+    try listFolders(arena, &self.root, 0, &out);
+    return out.items;
+}
+
+fn listFolders(arena: Allocator, n: *const Node, depth: usize, out: *std.ArrayList(Folder)) Allocator.Error!void {
+    for (n.children) |*c| {
+        if (!c.is_dir or !c.loaded) continue;
+        try out.append(arena, .{ .name = c.name, .depth = depth, .open = c.open });
+        try listFolders(arena, c, depth + 1, out);
+    }
+}
+
+/// Has the folders of `list` (`folders`) open as they were once the tree,
+/// which is unread, is read at the next `rows`; those that are gone are
+/// passed over.
+pub fn restore(self: *Tree, list: []const Folder) Allocator.Error!void {
+    if (list.len == 0) return;
+    var i: usize = 0;
+    self.root.children = try self.unread(list, &i, 0);
+    self.root.loaded = true;
+    self.stale = true;
+}
+
+/// The folders of `list` from `i` on that are in one at `depth`, as nodes
+/// for `reload` to look for.
+fn unread(self: *Tree, list: []const Folder, i: *usize, depth: usize) Allocator.Error![]Node {
+    const a = self.arena.allocator();
+    var out: std.ArrayList(Node) = .empty;
+    while (i.* < list.len and list[i.*].depth >= depth) {
+        const f = list[i.*];
+        i.* += 1;
+        const children = try self.unread(list, i, depth + 1);
+        try out.append(a, .{ .name = try a.dupe(u8, f.name), .is_dir = true, .open = f.open, .loaded = true, .children = children });
+    }
+    return out.items;
+}
+
 const Walk = struct {
     tree: *Tree,
     arena: Allocator,

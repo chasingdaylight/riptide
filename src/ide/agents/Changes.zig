@@ -24,7 +24,7 @@ pub const max_bytes = 64 << 20;
 /// Lines of context around a hunk.
 pub const context = 3;
 
-const Base = struct {
+pub const Base = struct {
     /// From the project's folder, as the file list gives it.
     path: []const u8,
     text: []const u8,

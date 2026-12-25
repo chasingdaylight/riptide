@@ -81,6 +81,8 @@ test {
     _ = @import("_test/event_handlers.zig");
     _ = @import("saved/_test/texts.zig");
     _ = @import("saved/_test/tabs.zig");
+    _ = @import("saved/_test/frame.zig");
+    _ = @import("saved/_test/places.zig");
     _ = @import("_test/server_log.zig");
     _ = @import("_test/line_commands.zig");
     _ = @import("_test/cursor_commands.zig");
