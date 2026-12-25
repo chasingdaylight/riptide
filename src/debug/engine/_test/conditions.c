@@ -9,6 +9,8 @@ struct point {
 
 volatile int con_total = 0;
 struct point con_last = {0, 0};
+int con_shade = 0; // a constant too, in conditions_other.c
+int con_other(int x);
 
 __attribute__((noinline)) int con_add(const struct point *p, unsigned char low) {
   int sum = p->x + p->y + low; // mark: add_body
@@ -21,6 +23,7 @@ int main(void) {
     at.x = i; // mark: loop_body
     con_total = con_add(&at, (unsigned char)i); // mark: loop_call
     con_last = at; // mark: loop_last
+    con_shade = i;
   }
-  return con_total == 58 ? 13 : 1; // mark: main_return
+  return con_other(con_total) == 65 ? 13 : 1; // mark: main_return
 }

@@ -332,6 +332,12 @@ fn debugInfoMatch(g: *gen.Gen, expr: *Expr, m: *Mapped) Error!void {
         const qualified = c.matchName(name, idx32, voff_unit, match_.Flag.all_symbols, c.base.primary_dbg_info);
         if (qualified.idx != 0) match = qualified;
     }
+    // not the reference's: a variable before a constant of another unit,
+    // such as those of the Zig runtime every program of `zig cc` has
+    if (match.section_kind == .constants and !unitHasConstant(match_rdi, c.base.thread_ip_voff, match.idx)) {
+        const variable = c.matchName(m.string, idx32, unit_idx, match_.Flag.global_vars | match_.Flag.thread_vars, target);
+        if (variable.idx != 0) match = variable;
+    }
     const rdi = if (c.rdiFromNum(match.dbg_info_num)) |r| r else &core.rdi_nil;
 
     var dbg_info: *const core.DbgInfo = &Ctx.dbg_info_nil;
@@ -388,4 +394,10 @@ fn symbolFromSection(rdi: *const rstd.rdi.Parsed, kind: rstd.rdi.SectionKind, id
         .constants => rdi.element(.constants, idx),
         else => rdi.element(.procedures, idx),
     };
+}
+
+/// Whether the unit at `voff` has the constant of index `idx`.
+fn unitHasConstant(rdi: *const rstd.rdi.Parsed, voff: u64, idx: u32) bool {
+    const unit = rdi.element(.units, @as(u32, @truncate(rdi.unitIdxFromVoff(voff))));
+    return unit.constants_first_idx <= idx and idx - unit.constants_first_idx < unit.constants_count;
 }

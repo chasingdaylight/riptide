@@ -51,6 +51,19 @@ test "engine: a log message is written at each hit, and the program goes on" {
     try testing.expectEqual(10, (try said(&h, 2)).hits);
 }
 
+test "engine: a variable's value where a constant of another file has its name" {
+    for ([_]harness.Program{ program, harness.conditions_dwarf_program }) |p| {
+        errdefer std.debug.print("constant test: {s}\n", .{p.exe});
+        var h: Harness = undefined;
+        try h.init();
+        defer h.deinit();
+        try h.launch(p);
+        _ = try h.run(&.{try at(&h, "loop_last", .{ .id = 1, .log_message = "{con_shade}", .condition = "con_shade > 6" })});
+        try testing.expectEqual(@as(?u64, 13), h.exitCode());
+        try testing.expectEqualStrings("7\n8\n", (try said(&h, 1)).text);
+    }
+}
+
 test "engine: a breakpoint stops after the hits it ignores, those its condition lets" {
     const cases = [_]struct { condition: []const u8, i: []const u8, total: i32 }{
         .{ .condition = "", .i = "3", .total = 44 },

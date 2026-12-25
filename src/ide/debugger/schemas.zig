@@ -62,6 +62,7 @@ const target = [_]Member{
     .{ .name = "stdin_path", .kind = .path },
     .{ .name = "launch_arguments", .kind = .string },
     .{ .name = "environment", .kind = .string },
+    .{ .name = "debug_subprocesses", .kind = .bool },
     .{ .name = "enabled", .kind = .bool, .no_expand = true },
 };
 
