@@ -575,11 +575,22 @@ static void rows_order(void) {
     HWND *c = made.controls;
     // the group box and the label are no tab stops, the second radio button disabled
     CHECK(riptide_next_tab_stop(f, NULL, FALSE) == c[1]);
-    CHECK(riptide_next_tab_stop(f, c[1], FALSE) == c[3]);
+    // Tab stops at the first of a group's radio buttons while none is checked
+    CHECK(riptide_next_tab_stop(f, c[1], FALSE) == c[5]);
     CHECK(riptide_next_tab_stop(f, c[3], FALSE) == c[5]);
     CHECK(riptide_next_tab_stop(f, c[5], FALSE) == c[1]);
-    CHECK(riptide_next_tab_stop(f, c[5], TRUE) == c[3]);
+    CHECK(riptide_next_tab_stop(f, c[5], TRUE) == c[1]);
     CHECK(riptide_next_tab_stop(f, NULL, TRUE) == c[5]);
+    // at the checked one, both ways
+    SendMessageW(c[3], BM_CLICK, 0, 0);
+    CHECK(riptide_next_tab_stop(f, NULL, FALSE) == c[3]);
+    CHECK(riptide_next_tab_stop(f, c[3], FALSE) == c[5]);
+    CHECK(riptide_next_tab_stop(f, c[5], TRUE) == c[3]);
+    // at the first when the one checked is disabled
+    SendMessageW(c[3], BM_SETCHECK, BST_UNCHECKED, 0);
+    SendMessageW(c[2], BM_SETCHECK, BST_CHECKED, 0);
+    CHECK(riptide_next_tab_stop(f, NULL, FALSE) == c[1]);
+    CHECK(riptide_next_tab_stop(f, c[1], FALSE) == c[5]);
     // the arrows go round the group box, past the disabled one, and round the
     // rest of the form, where the group box itself takes no focus
     CHECK(riptide_next_group_item(f, c[1], FALSE) == c[3]);
