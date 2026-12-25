@@ -65,17 +65,28 @@ test "preview: Tab goes by the tab order, past what takes no focus" {
 }
 
 test "preview: the arrows go round a group by the rows' order" {
-    const usable = [_]bool{ true, true, false, true, false, true };
-    const none = [_]bool{ false, false, false, false, false, false };
-    try testing.expectEqual(3, preview.nextGroupItem(&usable, &none, 1, false));
-    try testing.expectEqual(0, preview.nextGroupItem(&usable, &none, 5, false));
-    try testing.expectEqual(5, preview.nextGroupItem(&usable, &none, 0, true));
-    try testing.expectEqual(0, preview.nextGroupItem(&usable, &none, null, false));
-    // the fourth begins a group
-    const groups = [_]bool{ false, false, false, true, false, false };
-    try testing.expectEqual(0, preview.nextGroupItem(&usable, &groups, 1, false));
-    try testing.expectEqual(3, preview.nextGroupItem(&usable, &groups, 5, false));
-    try testing.expectEqual(5, preview.nextGroupItem(&usable, &groups, 3, true));
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const boxed: Form = .{ .width = 300, .height = 200, .controls = &.{
+        .{ .id = 1, .kind = .radio, .name = "free_1", .x = 10, .y = 150, .width = 80, .height = 20 },
+        .{ .id = 2, .kind = .groupbox, .name = "box", .x = 10, .y = 10, .width = 200, .height = 100 },
+        .{ .id = 3, .kind = .radio, .name = "boxed_1", .x = 20, .y = 30, .width = 80, .height = 20 },
+        .{ .id = 4, .kind = .label, .name = "note", .x = 100, .y = 150, .width = 80, .height = 20 },
+        .{ .id = 5, .kind = .radio, .name = "free_2", .x = 10, .y = 170, .width = 80, .height = 20 },
+        .{ .id = 6, .kind = .radio, .name = "boxed_2", .x = 20, .y = 50, .width = 80, .height = 20 },
+        .{ .id = 7, .kind = .radio, .name = "boxed_3", .x = 20, .y = 70, .width = 80, .height = 20 },
+    } };
+    const children = (try preview.plan(arena.allocator(), &boxed, 96)).children;
+    // one in the box disabled or hidden
+    const usable = [_]bool{ true, true, true, true, true, false, true };
+    try testing.expectEqual(4, preview.nextGroupItem(children, &usable, 0, false));
+    try testing.expectEqual(0, preview.nextGroupItem(children, &usable, 4, false));
+    try testing.expectEqual(6, preview.nextGroupItem(children, &usable, 2, false));
+    try testing.expectEqual(2, preview.nextGroupItem(children, &usable, 6, false));
+    try testing.expectEqual(6, preview.nextGroupItem(children, &usable, 2, true));
+    // from none, in the first one's group
+    try testing.expectEqual(0, preview.nextGroupItem(children, &usable, null, false));
+    try testing.expectEqual(4, preview.nextGroupItem(children, &usable, null, true));
     try testing.expectEqual(null, preview.nextGroupItem(&.{}, &.{}, null, false));
 }
 

@@ -338,8 +338,8 @@ pub const Instance = struct {
     }
 
     /// On an arrow key in a control that does not take the arrows, moves the
-    /// focus within its group by the rows' order, and checks an automatic
-    /// radio button it comes to, as a dialog does. Returns whether it took the message.
+    /// focus within its group by the rows' order, and clicks a radio button
+    /// it comes to, as a dialog does. Returns whether it took the message.
     fn arrow(self: *Instance, msg: *const win32.MSG) bool {
         if (msg.message != win32.WM_KEYDOWN) return false;
         const back = switch (msg.wParam) {
@@ -357,9 +357,7 @@ pub const Instance = struct {
         giveFocus(self, next);
         const next_code: usize = @bitCast(win32.SendMessageW(next, win32.WM_GETDLGCODE, msg.wParam, asked));
         if (next_code & win32.DLGC_RADIOBUTTON != 0) {
-            const style: u32 = @bitCast(win32.GetWindowLongW(next, win32.GWL_STYLE));
-            const auto = style & @as(u32, @bitCast(win32.BS_TYPEMASK)) == bits(win32.BS_AUTORADIOBUTTON);
-            if (auto and win32.SendMessageW(next, win32.BM_GETCHECK, 0, 0) != @backingInt(win32.BST_CHECKED)) _ = win32.SendMessageW(next, win32.BM_CLICK, 1, 0);
+            if (win32.SendMessageW(next, win32.BM_GETCHECK, 0, 0) != @backingInt(win32.BST_CHECKED)) _ = win32.SendMessageW(next, win32.BM_CLICK, 1, 0);
         } else if (next_code & win32.DLGC_HASSETSEL != 0) _ = win32.SendMessageW(next, win32.EM_SETSEL, 0, -1);
         return true;
     }
@@ -387,12 +385,13 @@ pub const Instance = struct {
     }
 
     /// The control an arrow key takes the focus to from the control `from`:
-    /// the next, or the one before when `back`, that is visible and enabled,
-    /// by the rows' order, among the rows of its group (from a row whose
-    /// control has WS_GROUP to the next, the first row starting one), going
-    /// round its ends; from none, in the first group
+    /// the next, or the one before when `back`, that takes the focus, is
+    /// visible and enabled, by the rows' order, among the controls of its
+    /// group (see `sameGroup`), going round its ends; from none, in the first
+    /// row's group
     pub fn nextGroupItem(self: *const Instance, from: ?win32.HWND, back: bool) ?win32.HWND {
         const n = self.desc.controls.len;
+        if (n == 0) return null;
         var at: ?usize = null;
         for (0..n) |k| {
             const window = self.controlAt(k) orelse continue;
@@ -400,26 +399,15 @@ pub const Instance = struct {
                 if (window == f or win32.IsChild(window, f) != 0) at = k;
             }
         }
-        var start = at orelse 0;
-        while (start > 0 and !self.startsGroup(start)) start -= 1;
-        var end = start + 1;
-        while (end < n and !self.startsGroup(end)) end += 1;
-        if (end > n) return null;
-        const len = end - start;
-        var k = at orelse (if (back) start else end - 1);
-        for (0..len) |_| {
-            k = start + if (back) (k - start + len - 1) % len else (k - start + 1) % len;
+        var k = at orelse if (back) 0 else n - 1;
+        for (0..n) |_| {
+            k = if (back) (k + n - 1) % n else (k + 1) % n;
+            // the kinds made as no tab stop take no focus
+            if (info(self.desc.controls[k].kind).style & bits(win32.WS_TABSTOP) == 0) continue;
             const window = self.controlAt(k) orelse continue;
-            if (usable(window, 0)) return window;
+            if (usable(window, 0) and sameGroup(self.desc, at orelse 0, k)) return window;
         }
         return null;
-    }
-
-    // whether the control at `place` begins a group of the arrow keys
-    fn startsGroup(self: *const Instance, place: usize) bool {
-        const window = self.controlAt(place) orelse return false;
-        const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
-        return style & bits(win32.WS_GROUP) != 0;
     }
 
     /// Hands a key pressed or a character typed in a control to the handler
@@ -493,7 +481,8 @@ fn info(kind: Kind) Info {
         .label => .{ .class = "STATIC", .style = bits(win32.SS_LEFT), .double_click = win32.STN_DBLCLK, .notify = bits(win32.SS_NOTIFY) },
         .button => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_PUSHBUTTON), .click = win32.BN_CLICKED, .got_focus = win32.BN_SETFOCUS, .lost_focus = win32.BN_KILLFOCUS, .notify = notify },
         .checkbox => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_AUTOCHECKBOX), .click = win32.BN_CLICKED, .got_focus = win32.BN_SETFOCUS, .lost_focus = win32.BN_KILLFOCUS, .notify = notify },
-        .radio => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_AUTORADIOBUTTON), .click = win32.BN_CLICKED, .got_focus = win32.BN_SETFOCUS, .lost_focus = win32.BN_KILLFOCUS, .notify = notify },
+        // checked by the form, by its own groups (see `checkRadio`)
+        .radio => .{ .class = "BUTTON", .style = tabstop | bits(win32.BS_RADIOBUTTON), .click = win32.BN_CLICKED, .got_focus = win32.BN_SETFOCUS, .lost_focus = win32.BN_KILLFOCUS, .notify = notify },
         .groupbox => .{ .class = "BUTTON", .style = bits(win32.BS_GROUPBOX) },
         .textbox => .{ .class = "EDIT", .style = tabstop | bits(win32.ES_AUTOHSCROLL), .ex_style = edge, .change = win32.EN_CHANGE, .got_focus = win32.EN_SETFOCUS, .lost_focus = win32.EN_KILLFOCUS },
         .listbox => .{ .class = "LISTBOX", .style = tabstop | bits(win32.WS_VSCROLL) | bits(win32.LBS_NOTIFY) | bits(win32.LBS_NOINTEGRALHEIGHT), .ex_style = edge, .select = win32.LBN_SELCHANGE, .double_click = win32.LBN_DBLCLK, .got_focus = win32.LBN_SETFOCUS, .lost_focus = win32.LBN_KILLFOCUS },
@@ -779,6 +768,44 @@ fn depthOf(desc: *const Form, i: usize) usize {
         at = row.tab;
     }
     return desc.controls.len;
+}
+
+/// The place in the table of the innermost group box the control at `i` lies
+/// in: the smallest on the same page, or on none as it, that its top left
+/// corner is in, the last of those of one size; null for none
+fn boxOf(desc: *const Form, i: usize) ?usize {
+    const row = &desc.controls[i];
+    var found: ?usize = null;
+    var smallest: i64 = std.math.maxInt(i64);
+    for (desc.controls, 0..) |*box, k| {
+        if (box.kind != .groupbox or k == i or !samePage(box, row)) continue;
+        if (row.x < box.x or row.y < box.y or row.x >= box.x + box.width or row.y >= box.y + box.height) continue;
+        const area = @as(i64, box.width) * box.height;
+        if (area > smallest) continue;
+        smallest = area;
+        found = k;
+    }
+    return found;
+}
+
+fn samePage(a: *const Control, b: *const Control) bool {
+    return a.page == b.page and (a.page == 0 or a.tab == b.tab);
+}
+
+/// Whether the controls at `a` and `b` are in one group, as in one container
+/// of Windows Forms: in the same group box, or in none and on the same page
+/// of a tab control, or on none. The rows' places decide, as designed.
+fn sameGroup(desc: *const Form, a: usize, b: usize) bool {
+    return samePage(&desc.controls[a], &desc.controls[b]) and boxOf(desc, a) == boxOf(desc, b);
+}
+
+/// Checks the radio button at `place`, which was clicked, and unchecks the
+/// others of its group, disabled and hidden ones too
+fn checkRadio(form: *const Instance, place: usize) void {
+    for (form.desc.controls, form.controls[0..form.desc.controls.len], 0..) |*row, window, i| {
+        if (row.kind != .radio or !sameGroup(form.desc, place, i)) continue;
+        _ = win32.SendMessageW(window, win32.BM_SETCHECK, @backingInt(if (i == place) win32.BST_CHECKED else win32.BST_UNCHECKED), 0);
+    }
 }
 
 /// Stacks the controls: the group boxes under all the others, whatever their
@@ -1252,7 +1279,9 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
                 return 0;
             }
             if (id >= first_id) {
-                if (handler(form, id - first_id, code)) |handle| {
+                const place = id - first_id;
+                if (code == win32.BN_CLICKED and place < form.desc.controls.len and form.desc.controls[place].kind == .radio) checkRadio(form, place);
+                if (handler(form, place, code)) |handle| {
                     handle(form);
                     return 0;
                 }

@@ -196,7 +196,7 @@ pub const Info = struct {
 };
 
 const ws_disabled = 0x08000000;
-const ws_tabstop = 0x00010000;
+pub const ws_tabstop = 0x00010000;
 const ws_vscroll = 0x00200000;
 const ws_clipsiblings = 0x04000000;
 const ws_ex_clientedge = 0x00000200;
@@ -247,8 +247,8 @@ const table = [_]Info{
     .{ .label = "Button", .class = "BUTTON", .style = ws_tabstop, .events = &.{ .click, .got_focus, .lost_focus }, .flags = &.{.default_button}, .shows_image = true, .width = 88, .height = 26 },
     // BS_AUTOCHECKBOX
     .{ .label = "Check box", .class = "BUTTON", .style = ws_tabstop | 0x0003, .events = &.{ .click, .got_focus, .lost_focus }, .width = 120, .height = 20 },
-    // BS_AUTORADIOBUTTON
-    .{ .label = "Radio button", .class = "BUTTON", .style = ws_tabstop | 0x0009, .events = &.{ .click, .got_focus, .lost_focus }, .width = 120, .height = 20 },
+    // BS_RADIOBUTTON: the form checks it, by its own groups (see `groups.zig`)
+    .{ .label = "Radio button", .class = "BUTTON", .style = ws_tabstop | 0x0004, .events = &.{ .click, .got_focus, .lost_focus }, .width = 120, .height = 20 },
     // BS_GROUPBOX
     .{ .label = "Group box", .class = "BUTTON", .style = 0x0007, .width = 200, .height = 120 },
     // ES_AUTOHSCROLL
