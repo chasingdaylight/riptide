@@ -1,5 +1,6 @@
-//! Text tabs follow their files (#443): when the window is activated, and
+//! Text tabs follow their files (#443): when the window is activated,
 //! after RIPTIDE writes files or runs git (each marks the project stale),
+//! and as the programs of the Terminal tabs write to their screens (#722),
 //! the open documents' files are looked at again; one that changed on disk
 //! is read again where it has no changes not saved, as the reference and
 //! common editors do, and where it has some, a question over the window
@@ -17,6 +18,46 @@ const core = ui.core;
 
 const detail = "Yes gives up the changes not saved here; No keeps them.";
 
+/// What the terminals' output asks for: a program in one, a coding agent
+/// above all, may write files while the window stays activated.
+pub const Watch = struct {
+    /// Output came that was not followed by a last look.
+    pending: bool = false,
+    /// Some of it was an agent's.
+    agent: bool = false,
+    wrote_us: u64 = 0,
+    looked_us: u64 = 0,
+};
+
+/// How often the files are looked at while output comes, and how long it
+/// rests before the last look.
+pub const watch_us = std.time.us_per_s;
+
+/// Has the open files looked at each second while a terminal's program
+/// writes to its screen and once after it rests; the project's files too
+/// then, where it was an agent.
+pub fn watch(fr: *Frame, now_us: u64) void {
+    const w = &fr.terminal_watch;
+    if (fr.terminals.wrote) |by| {
+        fr.terminals.wrote = null;
+        w.pending = true;
+        w.wrote_us = now_us;
+        w.agent = w.agent or by == .agent;
+    }
+    if (!w.pending) return;
+    if (now_us -| w.wrote_us >= watch_us) {
+        fr.documents.stale = true;
+        if (w.agent) fr.projects.markStale();
+        w.* = .{ .looked_us = now_us };
+        return;
+    }
+    if (now_us -| w.looked_us >= watch_us) {
+        fr.documents.stale = true;
+        w.looked_us = now_us;
+    }
+    fr.redrawIn(watch_us);
+}
+
 /// Looks at the open documents' files when something may have changed
 /// them since the last look: reads again those without changes not saved,
 /// and asks of the first with some.
@@ -30,7 +71,7 @@ pub fn check(fr: *Frame) Allocator.Error!void {
     fr.documents.stale = false;
     for (fr.documents.list.items) |d| {
         if (!fr.documents.changedOnDisk(io, d)) continue;
-        if (d.buf.isModified()) {
+        if (d.buf.isModified() and !fr.documents.sameOnDisk(io, d)) {
             fr.disk_asked = d;
             return;
         }
