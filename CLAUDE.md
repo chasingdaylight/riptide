@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-What a coding agent working on RIPTIDE needs to know besides the code, the [readme](readme.md), the [design](docs/design.md) and the [issues](https://github.com/chasingdaylight/riptide/issues). Notes about one machine (paths, hosts, caches) go in `CLAUDE.local.md`, which is not committed. Mistakes made more than once are written down here so they are not made again.
+What a coding agent working on RIPTIDE needs to know besides the code, the [readme](readme.md), the [design](docs/design.md) and the [issues](https://github.com/riptide-editor/riptide/issues). Notes about one machine (paths, hosts, caches) go in `CLAUDE.local.md`, which is not committed. Mistakes made more than once are written down here so they are not made again.
 
 The repository's setup follows Skein (chasingdaylight/skein), zfls (cesiumlang/zfls) and rstd (randyos-org/rstd): when something here is missing, do it as they do.
 
@@ -23,7 +23,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 
 ## The backlog: GitHub issues
 
-- Open work is the [issues](https://github.com/chasingdaylight/riptide/issues), in milestones that are release versions (`v0.1.0`); within a milestone, the lower number comes first unless a `**Needs:**` line says otherwise. Each issue is one task, landed in one pull request.
+- Open work is the [issues](https://github.com/riptide-editor/riptide/issues), in milestones that are release versions (`v0.1.0`); within a milestone, the lower number comes first unless a `**Needs:**` line says otherwise. Each issue is one task, landed in one pull request.
 - Whose action is next: emanspeaks is the assignee only where he must answer or do something an agent cannot; everything else is the agent's, with no assignee and the label `agent`.
 - Labels: `question` for a decision emanspeaks makes, `blocked` with a `**Blocked:**` line naming the cause, and the release-note labels of `.github/release.yml` on pull requests (`fix`, `feature`, `performance`, `tests`, `refactor`, `ci`, `skip-changelog`), whose titles are the release notes.
 - GitHub is the record of the work, not the chat: a bug, follow-up or decision for emanspeaks gets an issue when it is found.
@@ -32,7 +32,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 
 - `main` and `dev`. Work goes on a branch from `dev` and reaches `dev` through a pull request; `main` only takes releases, through the `dev` to `main` pull request, which emanspeaks merges. Until v0.1.0 is released, `main` may also take drafts, that is, a `dev` that passed CI, merged through the same pull request, without a tag; from v0.1.0 on, a merge into `main` is a release. Either is his to merge or to order, never an agent's own decision (emanspeaks, 2026-12-25).
 - CI makes the releases (`ci.yml`, as zfls's does); never tag or publish by hand. `build.zig.zon` is the one place that states the version, the one the next release will have; a second place would need a `version.sh` as Skein's. A push to `main` whose version has no tag, and that changes something a release ships (`changes.sh`, `not-shipped.txt`), is released once the checks pass: the archive with `riptide.exe` signed, the tag, the GitHub release with notes from the pull requests' titles, then `main` merged back into `dev` and the next patch version begun there. A signing that fails stops it before the tag. For a minor or major version, set `build.zig.zon` on `dev` by hand. **While there is no `v*` tag a push to `main` is a draft and releases nothing**; the first release is started by hand on `main`, only on emanspeaks's word for that release: `gh workflow run CI --ref main -f release=true` (#822). `-f sign=true` and a release each spend a signature, of which there are few a month.
-- On GitHub, agents act as the GitHub App Chasing Daylight Agent, never as emanspeaks: `GH_TOKEN="$(bash /c/scratch/github-apps/app-token.sh chasingdaylight)"` for `gh`, and `bash /c/scratch/github-apps/app-git.sh chasingdaylight <git arguments>` for commits, fetches and pushes, with the harness's AI attribution trailer. Never print, copy or commit anything in `/c/scratch/github-apps/chasingdaylight/`.
+- On GitHub, agents act as the GitHub App RIPTIDE Editor Agent, never as emanspeaks: `GH_TOKEN="$(bash /c/scratch/github-apps/app-token.sh riptide-editor)"` for `gh`, and `bash /c/scratch/github-apps/app-git.sh riptide-editor <git arguments>` for commits, fetches and pushes, with the harness's AI attribution trailer. Never print, copy or commit anything in `/c/scratch/github-apps/riptide-editor/`.
 - **Commits here are the agent's own:** agents stage, commit, push and merge into `dev` as in Skein. Small commits, one per unit of work, as the work goes.
 - Commit messages are one short line (about 50 characters), with no body; rationale and test results go in the pull request or the issue.
 - Before a commit, check `git diff --cached` and `git status` so that a commit takes only your own changes. emanspeaks's uncommitted edits to `CLAUDE.md`, the LTeX files and the readme go into the next commit.

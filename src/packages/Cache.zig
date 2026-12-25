@@ -11,7 +11,7 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
 /// The index repository, where the user's `package_index` names none.
-pub const default_address = "https://github.com/chasingdaylight/riptide-pkgs";
+pub const default_address = "https://github.com/riptide-editor/riptide-pkgs";
 /// The folder of the clone, and of an unpacked archive, in RIPTIDE's.
 pub const folder = "index";
 const partial = "index.partial";

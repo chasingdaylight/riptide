@@ -300,7 +300,7 @@ jobs:
 
       # Skipped while the repository variable is not true (#823). Before
       # the tag, so that a failure here leaves nothing to undo.
-      # Verify with: gh attestation verify FILE --repo chasingdaylight/riptide
+      # Verify with: gh attestation verify FILE --repo riptide-editor/riptide
       - name: Attest the release files
         if: vars.RELEASE_ATTESTATIONS == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
