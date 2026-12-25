@@ -140,7 +140,7 @@ pub fn disassemble(fr: *Frame, arena: Allocator, last: bool, address: ?[]const u
     var files: sources.Files = .{ .io = fr.io, .arena = arena };
     var params: disasm_text.Params = .{
         .vaddr = lo,
-        .arch = if (d.dap.session) |ds| ds.arch else .x64,
+        .arch = if (d.dap.session) |ds| ds.arch else if (engine) |e| e.ctrl.archOf(s.process) else .x64,
         .style_flags = .{ .source_files_names = true, .source_lines = true, .symbol_names = true },
         .base_vaddr = if (mod) |md| md.base else 0,
         .rdi = rdi,
