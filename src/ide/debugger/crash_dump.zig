@@ -4,6 +4,7 @@
 //! RAD Debugger's (`src/dbg_engine/dbg_engine.mdesk`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
+// cspell:ignore mdmp
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
