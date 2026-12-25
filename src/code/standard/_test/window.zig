@@ -604,7 +604,7 @@ test "a click checks a radio button and unchecks the others in its group box or 
         }
     }
     try testing.expectEqual(1, made.log.click);
-    // the arrows go by the same groups, a tab control in the one it lies in
+    // the arrows go by the same groups, and never to a tab control
     const Arrow = struct { from: RadioControl, back: bool, to: RadioControl };
     for ([_]Arrow{
         .{ .from = .free_1, .back = false, .to = .free_2 },
@@ -614,8 +614,33 @@ test "a click checks a radio button and unchecks the others in its group box or 
         .{ .from = .inner_1, .back = false, .to = .inner_1 },
         .{ .from = .page_1, .back = false, .to = .page_2 },
         .{ .from = .paged_1, .back = true, .to = .paged_1 },
-        .{ .from = .tabs, .back = false, .to = .tabs },
     }) |a| try testing.expectEqual(f.control(a.to), f.nextGroupItem(f.control(a.from), a.back));
+    try testing.expectEqual(null, f.nextGroupItem(f.control(RadioControl.tabs), false));
+    _ = try made.done();
+}
+
+const past_tabs_desc: riptide_form.Form = .{
+    .title = "past tabs",
+    .width = 400,
+    .height = 200,
+    .controls = &.{
+        .{ .kind = .radio, .x = 8, .y = 8, .width = 80, .height = 20 },
+        .{ .kind = .tabs, .x = 100, .y = 8, .width = 120, .height = 80, .pages = &.{"One"} },
+        .{ .kind = .textbox, .x = 240, .y = 8, .width = 80, .height = 23 },
+        .{ .kind = .button, .x = 240, .y = 40, .width = 80, .height = 26 },
+    },
+};
+
+test "the arrows pass by a tab control, which would keep the focus, and go to the other controls" {
+    var made: Made = undefined;
+    try made.make(&past_tabs_desc);
+    const f = &made.form;
+    const c = made.controls;
+    try testing.expectEqual(c[2], f.nextGroupItem(c[0], false));
+    try testing.expectEqual(c[0], f.nextGroupItem(c[2], true));
+    try testing.expectEqual(c[3], f.nextGroupItem(c[0], true));
+    // Tab goes there still
+    try testing.expectEqual(c[1], f.nextTabStop(c[0], false));
     _ = try made.done();
 }
 

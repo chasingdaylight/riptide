@@ -830,7 +830,8 @@ HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back) {
     for (int i = 0; i < n; i++) {
         k = back ? (k + n - 1) % n : (k + 1) % n;
         // the kinds made as no tab stop take no focus
-        if ((riptide_infos[form->desc->controls[k].kind].style & WS_TABSTOP) == 0) continue;
+        int kind = form->desc->controls[k].kind;
+        if (kind == RIPTIDE_TABS || (riptide_infos[kind].style & WS_TABSTOP) == 0) continue;
         HWND window = riptide_window(form, k);
         if (window != NULL && riptide_usable(window, 0) && riptide_same_group(form->desc, at >= 0 ? at : 0, k)) return window;
     }
