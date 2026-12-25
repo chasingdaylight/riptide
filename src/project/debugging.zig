@@ -74,6 +74,12 @@ pub const Breakpoint = struct {
     /// RIPTIDE's (#701): what a hit writes to the Output view instead of
     /// stopping, each `{expression}` its value.
     log_message: []const u8 = "",
+    /// With one of the three after it, a breakpoint on so many bytes at its
+    /// address (0 for one), which the processor watches (#695).
+    address_range_size: u32 = 0,
+    break_on_write: bool = false,
+    break_on_read: bool = false,
+    break_on_execute: bool = false,
     /// Its hits since the launch; not kept in the file.
     hit_count: u64 = 0,
 };
@@ -127,6 +133,10 @@ pub const Debugging = struct {
                     .condition = try field(a, n, "condition"),
                     .ignore_hits = parse(try field(a, n, "ignore_hits")),
                     .log_message = try field(a, n, "log_message"),
+                    .address_range_size = rangeSize(try field(a, n, "address_range_size")) orelse 0,
+                    .break_on_write = settings_text.flag(try field(a, n, "break_on_write")) orelse false,
+                    .break_on_read = settings_text.flag(try field(a, n, "break_on_read")) orelse false,
+                    .break_on_execute = settings_text.flag(try field(a, n, "break_on_execute")) orelse false,
                     .enabled = settings_text.flag(try field(a, n, "enabled")) orelse true,
                 });
             } else if (std.mem.eql(u8, n.string, "watch_expression")) {
@@ -166,6 +176,10 @@ pub const Debugging = struct {
             try put(arena, n, "condition", b.condition);
             if (b.ignore_hits != 0) try put(arena, n, "ignore_hits", try arena.print("{d}", .{b.ignore_hits}));
             try put(arena, n, "log_message", b.log_message);
+            if (b.address_range_size != 0) try put(arena, n, "address_range_size", try arena.print("{d}", .{b.address_range_size}));
+            if (b.break_on_write) try put(arena, n, "break_on_write", "1");
+            if (b.break_on_read) try put(arena, n, "break_on_read", "1");
+            if (b.break_on_execute) try put(arena, n, "break_on_execute", "1");
             if (!b.enabled) try put(arena, n, "enabled", "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -219,6 +233,14 @@ pub const Debugging = struct {
         const a = self.arena.allocator();
         try self.breakpoints.append(a, .{ .address = try a.dupe(u8, expr) });
         return true;
+    }
+
+    /// `break_when_value_changes`: a breakpoint on the writes of `size` bytes
+    /// at `address`.
+    pub fn addWriteBreakpoint(self: *Debugging, address: []const u8, size: u32, label: []const u8) Allocator.Error!void {
+        const a = self.arena.allocator();
+        const b: Breakpoint = .{ .label = try a.dupe(u8, label), .address = try a.dupe(u8, address), .address_range_size = size, .break_on_write = true };
+        try self.breakpoints.append(a, b);
     }
 
     /// A watch's expression edited: watch `i` given `text`, or a new one
@@ -321,6 +343,14 @@ pub const Debugging = struct {
                     b.ignore_hits = if (t.len == 0) 0 else std.fmt.parseInt(u32, t, 10) catch return false;
                     return true;
                 }
+                if (eql(u8, name, "address_range_size")) {
+                    b.address_range_size = rangeSize(text) orelse return false;
+                    return true;
+                }
+                inline for (.{ "break_on_write", "break_on_read", "break_on_execute" }) |f| if (eql(u8, name, f)) {
+                    @field(b, f) = settings_text.flag(text) orelse return false;
+                    return true;
+                };
                 const slot = if (eql(u8, name, "label"))
                     &b.label
                 else if (eql(u8, name, "address_location"))
@@ -368,6 +398,17 @@ fn number(s: []const u8) ?[]const u8 {
     if (digits.len == 0) return null;
     for (digits) |c| if (!std.ascii.isDigit(c)) return null;
     return digits;
+}
+
+/// An `address_range_size`: what the processor watches, or none.
+fn rangeSize(s: []const u8) ?u32 {
+    const t = std.mem.trim(u8, s, " \t");
+    if (t.len == 0) return 0;
+    const n = std.fmt.parseInt(u32, t, 10) catch return null;
+    return switch (n) {
+        0, 1, 2, 4, 8 => n,
+        else => null,
+    };
 }
 
 fn parse(s: []const u8) u32 {

@@ -15,6 +15,7 @@ const build_commands = @import("../build_commands.zig");
 const unsaved = @import("../unsaved.zig");
 const disasm_view = @import("disasm/view.zig");
 const download = @import("download.zig");
+const break_on_change = @import("break_on_change.zig");
 const go_to_memory = @import("memory/go_to.zig");
 const memory_view = @import("memory/view.zig");
 const Debugger = @import("Debugger.zig");
@@ -53,6 +54,7 @@ pub const Kind = enum {
     toggle_watch_expr_at_mouse,
     goto_address,
     go_to_memory,
+    break_when_value_changes,
     download_debug_info,
 };
 
@@ -76,6 +78,7 @@ pub const specs = [_]Spec{
     .{ .name = "toggle_watch_expr_at_mouse", .display_name = "Toggle Watch Expression At Mouse", .icon = .binoculars, .description = "Adds or removes the expression that the mouse is currently over to the watches.", .search_tags = "watch" },
     .{ .name = "goto_address", .display_name = "Go To Address", .description = "Jumps to an address in the current memory or disassembly view." },
     .{ .name = "go_to_memory", .display_name = "Go To Memory", .icon = .grid, .description = "Finds the specified expression in the memory view. Opens the memory view if necessary.", .filter_tags = "{memory_eval_commands}" },
+    .{ .name = "break_when_value_changes", .display_name = "Break When Value Changes", .icon = .circle_filled, .description = "Adds a new write data breakpoint for this variable's range.", .search_tags = "data,watch,hardware", .filter_tags = "{memory_eval_commands}" },
     .{ .name = "download_debug_info", .display_name = "Download Debug Info", .description = "Downloads the debug info of the selected frame's module from the symbol servers, though downloads are off.", .search_tags = "symbols,pdb" },
 };
 
@@ -113,7 +116,7 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .toggle_watch_expr_at_mouse => true,
         .goto_address => (!adapter or dap_link.can(fr, "read_memory")) and addressTab(fr, ui.panels.commands.regsFromTree(fr.tree).tab) != null,
         .go_to_memory => (!adapter or dap_link.can(fr, "read_memory")) and d.stopped != null and !d.running,
-        .download_debug_info => !adapter and d.stopped != null and !d.running,
+        .break_when_value_changes, .download_debug_info => !adapter and d.stopped != null and !d.running,
     } };
 }
 
@@ -161,6 +164,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         .toggle_watch_expr_at_mouse => try watch_toggle.atMouse(fr, arena),
         .goto_address => try gotoAddress(fr, regs),
         .go_to_memory => try go_to_memory.run(fr, regs),
+        .break_when_value_changes => try break_on_change.run(fr, regs, arena),
         .download_debug_info => try download.run(fr, arena),
     }
 }
@@ -294,6 +298,8 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
             .condition = b.condition,
             .ignore_hits = b.ignore_hits,
             .log_message = b.log_message,
+            .flags = .{ .break_on_write = b.break_on_write, .break_on_read = b.break_on_read, .break_on_execute = b.break_on_execute },
+            .size = b.address_range_size,
         });
     }
     return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters };
@@ -454,7 +460,10 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
 pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
     const e = ev orelse return "Stopped";
     return switch (e.cause) {
-        .user_breakpoint => if (e.string.len == 0) "Stopped at a breakpoint" else arena.print("Stopped at a breakpoint whose condition could not be evaluated ({s})", .{e.string}),
+        .user_breakpoint => {
+            const at = if (e.bp_flags.trapFlags() == 0) "a breakpoint" else try arena.print("data breakpoint {d}, {s}", .{ e.u64_code, accessed(e.bp_flags) });
+            return if (e.string.len == 0) arena.print("Stopped at {s}", .{at}) else arena.print("Stopped at {s} whose condition could not be evaluated ({s})", .{ at, e.string });
+        },
         .entry_point => "Stopped at the entry point",
         .interrupted_by_exception => switch (e.exception_kind) {
             .memory_read => arena.print("Stopped by an exception: Access violation reading from address 0x{x}", .{e.vaddr_rng.min}),
@@ -474,6 +483,12 @@ pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
         .@"error" => "Stopped by an error",
         .null, .finished => "Stopped",
     };
+}
+
+/// What a data breakpoint stops after; the processor does not say which.
+fn accessed(f: engine.BreakpointFlags) []const u8 {
+    if (f.break_on_read) return "after a read or a write";
+    return if (f.break_on_write) "after a write" else "before it runs";
 }
 
 /// Whether frames must go on: the stopped thread's place is looked up. A

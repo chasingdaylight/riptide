@@ -182,6 +182,8 @@ pub fn cfgPlain(a: Allocator, c: *const Cfg) Allocator.Error![]const u8 {
             if (loc.file.len != 0) try parts.append(a, try a.print("{s}:{d}:{d}", .{ basename(loc.file), loc.line, loc.column }));
             const addr = c.value("address_location");
             if (addr.len != 0) try parts.append(a, addr);
+            const on = [_][2][]const u8{ .{ "break_on_write", "on write" }, .{ "break_on_read", "on read" }, .{ "break_on_execute", "on execute" } };
+            for (on) |f| if (c.value(f[0]).len != 0) try parts.append(a, f[1]);
             const cond = c.value("condition");
             if (cond.len != 0) try parts.append(a, try a.print("if {s}", .{cond}));
             const ignored = c.value("ignore_hits");

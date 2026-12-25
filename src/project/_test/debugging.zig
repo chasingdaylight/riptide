@@ -71,6 +71,24 @@ test "project debugging: written and read back the same" {
     }
 }
 
+test "project debugging: a data breakpoint's fields, read, edited and written back" {
+    var s: Settings = try .read(testing.allocator, "breakpoint: { address_location: \"total\", address_range_size: 4, break_on_write: 1 }\nbreakpoint: { address_location: \"x\", address_range_size: 3 }\n");
+    defer s.deinit();
+    const d = &s.debugging;
+    try testing.expectEqual(4, d.breakpoints.items[0].address_range_size);
+    try testing.expectEqual(0, d.breakpoints.items[1].address_range_size);
+    try testing.expect(!try d.setField(.breakpoint, 1, "address_range_size", "16"));
+    try testing.expect(try d.setField(.breakpoint, 1, "address_range_size", " 8 "));
+    try testing.expect(try d.setField(.breakpoint, 1, "break_on_read", "1"));
+    const out = try s.write(testing.allocator);
+    defer testing.allocator.free(out);
+    var again: Settings = try .read(testing.allocator, out);
+    defer again.deinit();
+    const b = again.debugging.breakpoints.items;
+    try testing.expect(b[0].break_on_write and !b[0].break_on_read and b[0].address_range_size == 4);
+    try testing.expect(!b[1].break_on_write and b[1].break_on_read and b[1].address_range_size == 8);
+}
+
 test "project debugging: a line's breakpoint toggled, whatever the path's case and slashes" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();

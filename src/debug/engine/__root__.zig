@@ -8,6 +8,7 @@
 const types = @import("types.zig");
 
 pub const Ctrl = @import("Ctrl.zig");
+pub const data_traps = @import("data_traps.zig");
 pub const export_names = @import("export_names.zig");
 pub const entities = @import("entities.zig");
 pub const module_info = @import("module_info.zig");
@@ -56,4 +57,5 @@ test {
     _ = @import("_test/environment.zig");
     _ = @import("_test/children.zig");
     _ = @import("_test/export_names.zig");
+    _ = @import("_test/data_breakpoints.zig");
 }

@@ -259,7 +259,8 @@ fn breakpointsOf(fr: *Frame, arena: Allocator) Allocator.Error![]const Session.B
         run_to = .{ .function = try arena.print("0x{x}", .{d.run_to_vaddr}), .number = 0 };
     }
     for (p.settings.debugging.breakpoints.items, 0..) |b, i| {
-        if (!b.enabled) continue;
+        // data breakpoints are the engine's alone (#695)
+        if (!b.enabled or b.break_on_write or b.break_on_read or b.break_on_execute) continue;
         const file = if (b.file.len != 0) try project.debugging.absolute(arena, p.root, b.file) else "";
         try out.append(arena, .{
             .file = if (file.len != 0) try spelled(arena, out.items, file) else "",

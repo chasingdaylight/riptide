@@ -155,6 +155,13 @@ pub fn toggleAddressBreakpoint(self: *Project, io: Io, expr: []const u8) SaveErr
     return put;
 }
 
+/// Puts a breakpoint on the writes of `size` bytes at `address` and writes
+/// the settings.
+pub fn addWriteBreakpoint(self: *Project, io: Io, address: []const u8, size: u32, label: []const u8) SaveError!void {
+    try self.settings.debugging.addWriteBreakpoint(address, size, label);
+    try self.saveSettings(io);
+}
+
 /// Takes every breakpoint out and writes the settings.
 pub fn clearBreakpoints(self: *Project, io: Io) SaveError!void {
     self.settings.debugging.breakpoints.clearRetainingCapacity();

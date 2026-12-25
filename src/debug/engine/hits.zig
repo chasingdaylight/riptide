@@ -46,6 +46,8 @@ pub const Hit = struct {
     on_trap: bool = false,
     /// The user breakpoint that stops, by its `id`; 0 for none.
     id: u64 = 0,
+    /// Of a data breakpoint, what it stops at.
+    flags: types.BreakpointFlags = .{},
     /// Why its condition could not be evaluated, if it could not.
     why: []const u8 = "",
 };
@@ -62,7 +64,8 @@ pub fn of(c: *Ctrl, arena: Allocator, m: *const types.Msg, ev: demon.Event, trap
         const in_code = t.flags == 0 and t.vaddr == ev.instruction_pointer and !at_start;
         const on_data = t.flags != 0 and ev.address != 0 and t.id == ev.user_data;
         if (!in_code and !on_data) continue;
-        if (in_code) hit.on_trap = true;
+        // the processor stops before what it is told to stop at runs
+        if (in_code or (on_data and t.flags == demon.TrapFlags.break_on_execute)) hit.on_trap = true;
         const bp = resolve.userBpFromTrapId(m.user_bps, t.id) orelse {
             hit.stops = true;
             continue;
@@ -103,6 +106,7 @@ pub fn of(c: *Ctrl, arena: Allocator, m: *const types.Msg, ev: demon.Event, trap
         // the first that stops is the stop's; the others may have messages
         if (hit.id != 0) continue;
         hit.id = bp.id;
+        if (on_data) hit.flags = bp.flags;
         hit.why = why;
     }
     // a data breakpoint hit that is none of the user's is the program's

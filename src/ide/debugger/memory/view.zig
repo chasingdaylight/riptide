@@ -85,6 +85,14 @@ pub fn goToExpr(fr: *Frame, id: ui.panels.Panel.Id, expr: []const u8) Allocator.
     (try fr.panel_frame.states.get(TabState, id)).go_expr = true;
 }
 
+/// The bytes selected in Memory tab `id`; null for another tab.
+pub fn selectionOf(fr: *Frame, id: ui.panels.Panel.Id) ?Range {
+    const t = fr.tree.tabFromId(id) orelse return null;
+    if (!std.mem.eql(u8, t.view, name)) return null;
+    const st = fr.panel_frame.states.find(TabState, id) orelse return null;
+    return keys.selection(st.cur, settings.of(t).cursor_size);
+}
+
 /// The bytes the tab's expression names in `space` (`rd_space_range_from_eval`),
 /// or the whole process without one.
 pub fn viewRange(c: *eval.Ctx, expr: []const u8, size: u64) eval.core.Error!Range {

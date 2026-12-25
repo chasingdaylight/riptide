@@ -77,3 +77,34 @@ test "ide export names: the frame Windows starts a thread in" {
 fn framesRead(f: *Fixture) bool {
     return f.frame.debugger.stack.rows.len > 1;
 }
+
+test "ide conditions: Break When Value Changes, on a variable, a local and what cannot be watched" {
+    var s: Session = undefined;
+    try s.initWith(engine_harness.conditions_program, "loop_call", "i == 7");
+    defer s.deinit();
+    const f = &s.f.frame;
+    const bps = &(f.projects.current orelse return error.TestUnexpectedResult).settings.debugging.breakpoints;
+    // the frame's memory read, so that they evaluate
+    _ = try s.rows(0, "query:locals", &.{}, &.{.{ "i", "7" }});
+    for ([_][]const u8{ "con_total", "at.y", "&at", "rip" }) |e| {
+        try f.queue.push("break_when_value_changes", .{ .string = e });
+        try s.f.step();
+    }
+    try testing.expectEqualStrings("rip has no address to watch", f.status);
+    try testing.expectEqual(3, bps.items.len);
+    try testing.expectEqualStrings("con_total", bps.items[1].address);
+    try testing.expectEqualStrings("", bps.items[1].label);
+    // a local's address, since its name is another's in another frame
+    try testing.expect(std.mem.startsWith(u8, bps.items[2].address, "0x"));
+    try testing.expectEqualStrings("at.y", bps.items[2].label);
+    for (bps.items[1..]) |b| try testing.expect(b.break_on_write and b.address_range_size == 4);
+
+    try f.queue.push("run", .{});
+    try s.stepUntil(atData);
+    try testing.expect(std.mem.startsWith(u8, f.status, "Stopped at data breakpoint 2, after a write at conditions.c:"));
+    try s.kill();
+}
+
+fn atData(f: *Fixture) bool {
+    return std.mem.startsWith(u8, f.frame.status, "Stopped at data breakpoint");
+}

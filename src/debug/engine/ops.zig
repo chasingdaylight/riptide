@@ -110,6 +110,7 @@ fn startCounts(c: *Ctrl) void {
     var it = c.store.root.first;
     while (it) |e| : (it = e.next) if (e.kind == .process) return;
     c.hit_counts.map.clearRetainingCapacity();
+    c.refused.clearRetainingCapacity();
 }
 
 /// `d_ctrl_thread__attach`: attaches and runs to the handshake, then stops
