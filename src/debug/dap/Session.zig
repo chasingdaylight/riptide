@@ -30,8 +30,9 @@ const Session = @This();
 /// What is launched, and how.
 pub const Launch = adapters.Launch;
 
-/// What is debugged: a program launched, or a process that runs.
-pub const What = union(enum) { launch: Launch, attach: adapters.Attach };
+/// What is debugged: a program launched, a process that runs, or a crash
+/// dump by its path (RIPTIDE's own adapter alone).
+pub const What = union(enum) { launch: Launch, attach: adapters.Attach, dump: []const u8 };
 
 pub const Breakpoint = breakpoints.Breakpoint;
 
@@ -169,7 +170,8 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     };
     errdefer self.freeAll();
     const a = self.launch_arena.allocator();
-    const names = adapters.namesOf(argv[0]);
+    const name = adapters.nameOf(argv);
+    const names = adapters.namesOf(name);
     self.names = names;
     // only for this call, whose values are copied
     var inherited: std.process.Environ.Map = std.process.Environ.createMap(.{ .block = .global }, gpa) catch return error.OutOfMemory;
@@ -194,12 +196,16 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
             self.program = try a.dupe(u8, x.program);
             self.arguments = try adapters.attachArguments(a, .{ .process = x.process, .program = self.program });
         },
+        .dump => |path| {
+            self.program = try a.dupe(u8, path);
+            self.arguments = try adapters.dumpArguments(a, self.program);
+        },
     }
     var with = options;
     if (with.env == null) with.env = try adapters.processEnvironment(a, names, &inherited);
     self.adapter = try Adapter.start(gpa, io, argv, cwd, with);
     errdefer self.adapter.finish();
-    try self.ask(.initialize, try self.adapter.client.initialize(gpa, .{ .client_id = "riptide", .client_name = "RIPTIDE", .adapter_id = Io.Dir.path.stem(argv[0]) }));
+    try self.ask(.initialize, try self.adapter.client.initialize(gpa, .{ .client_id = "riptide", .client_name = "RIPTIDE", .adapter_id = name }));
     return self;
 }
 

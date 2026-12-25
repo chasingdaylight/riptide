@@ -74,6 +74,13 @@ pub fn build(b: *std.Build) !void {
     converter_mod.addImport("rdi_command", rdi_command_mod);
     const converter = b.addExecutable(.{ .name = "test-converter", .root_module = converter_mod });
     test_options.addOptionPath("converter_exe", converter.getEmittedBin());
+    // `riptide dap` alone, the adapter on Windows's Debugger Engine
+    const dap_command_mod = b.createModule(.{ .root_source_file = b.path("src/commands/dap.zig"), .target = target, .optimize = optimize });
+    rstd_mod.addImportToModule(dap_command_mod);
+    const own_dap_mod = b.createModule(.{ .root_source_file = b.path("src/debug/dap/_test/own_adapter.zig"), .target = target, .optimize = optimize });
+    own_dap_mod.addImport("dap_command", dap_command_mod);
+    const own_dap = b.addExecutable(.{ .name = "own-dap", .root_module = own_dap_mod });
+    test_options.addOptionPath("own_dap_exe", own_dap.getEmittedBin());
     debuggees.add(b, test_options, commands);
 
     const test_mod = module(b, target, optimize, imports, test_options);

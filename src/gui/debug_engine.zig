@@ -24,6 +24,7 @@ pub fn start(gpa: Allocator, arena: Allocator, io: std.Io, fr: *ide.Frame, job: 
     const converter = try arena.dupe([]const u8, &.{ exe, "rdi" });
     // beside the RDIs, in RIPTIDE's local folder
     const symbols_dir = try std.Io.Dir.path.join(arena, &.{ std.Io.Dir.path.dirname(dir) orelse dir, "symbols" });
+    fr.debugger.dap.own = .{ .exe = exe, .symbols_dir = symbols_dir };
     fr.debugger.engine = ide.debugger.Engine.start(gpa, io, .{
         .converter = converter,
         .rdis_dir = dir,
