@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const frame_test = @import("frame.zig");
-const output_beside = @import("../output_beside.zig");
+const beside_terminal = @import("../beside_terminal.zig");
 const output_view = @import("../output_view.zig");
 const terminal_panel = @import("../terminal_panel.zig");
 const terminal_view = @import("../terminal_view.zig");
@@ -154,7 +154,7 @@ test "ide terminal panel: a build leaves it whole while Output is above, and spl
     const t = try newTerminal(&f);
     const output = try find(tree, output_view.name);
     const column = output.panel;
-    try output_beside.show(&f.frame);
+    try beside_terminal.showOutput(&f.frame);
     try f.step();
     try expectBottom(tree, t.panel);
     try testing.expectEqual(column, output.panel);
@@ -164,7 +164,7 @@ test "ide terminal panel: a build leaves it whole while Output is above, and spl
     // the user drags Output in, and goes back to the terminal
     try tree.moveTab(output, t.panel, t);
     tree.focusTab(t.panel, t);
-    try output_beside.show(&f.frame);
+    try beside_terminal.showOutput(&f.frame);
     try f.step();
     try testing.expectEqual(t.panel.next, output.panel);
     try testing.expectEqual(t.panel, tree.focused);
