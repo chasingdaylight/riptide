@@ -185,7 +185,7 @@ fn make(h: *Host, control: *const Form.Control) error{OutOfMemory}!Child {
     const window = win32.CreateWindowExW(@bitCast(info.ex_style), class, text, @bitCast(style), h.scale(control.x), h.scale(control.y), h.scale(control.width), h.scale(control.height), h.client, null, h.instance, null);
     if (window) |w| {
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(h.font), 1);
-        _ = win32.SetWindowSubclass(w, passThrough, 1, @intFromBool(control.kind == .groupbox));
+        _ = win32.SetWindowSubclass(w, h.procedures.controls.get(.designed), 1, @intFromBool(control.kind == .groupbox));
     }
     var child: Child = .{ .id = control.id, .kind = control.kind, .style = styleOf(control), .window = window, .text = copy };
     try showImage(h, &child, control);
@@ -247,13 +247,12 @@ fn destroy(h: *Host, list: []const Child) void {
     }
 }
 
-// a control on the form lets the mouse through to the form, which edits it;
-// `group_box` is 1 for a group box, which draws its frame alone and leaves
-// its inside to the form, whose painting the controls are cut out of
-fn passThrough(hwnd: ?win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM, id: usize, group_box: usize) callconv(.winapi) win32.LRESULT {
-    _ = id;
+/// A message of a control on the form, which lets the mouse through to the
+/// form, which edits it; a `group_box` draws its frame alone and leaves its
+/// inside to the form, whose painting the controls are cut out of
+pub fn passThrough(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM, group_box: bool) win32.LRESULT {
     if (message == win32.WM_NCHITTEST) return win32.HTTRANSPARENT;
-    if (message == win32.WM_ERASEBKGND and group_box == 1) {
+    if (message == win32.WM_ERASEBKGND and group_box) {
         page_color.fill(hwnd, wparam);
         return 1;
     }

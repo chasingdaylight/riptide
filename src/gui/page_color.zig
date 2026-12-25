@@ -48,9 +48,8 @@ pub fn fill(window: ?win32.HWND, dc: win32.WPARAM) void {
     _ = win32.FillRect(@ptrFromInt(dc), &area, @ptrFromInt(@as(usize, @bitCast(behind))));
 }
 
-/// A subclass procedure for a group box on a page, which fills it
-pub fn filled(window: ?win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM, id: usize, data: usize) callconv(.winapi) win32.LRESULT {
-    _ = .{ id, data };
+/// A message of a group box on a page, which fills it
+pub fn filled(window: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
     if (message != win32.WM_ERASEBKGND) return win32.DefSubclassProc(window, message, wparam, lparam);
     fill(window, wparam);
     return 1;

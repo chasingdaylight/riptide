@@ -242,7 +242,8 @@ void riptide_close(RiptideForm *form, int result);
 
 // The control Tab, or Shift+Tab when `back`, takes the focus to from the
 // control `from`, or from NULL to the first: by the form's tab order, or the
-// rows' order without one, the next that is a tab stop, visible and enabled
+// rows' order without one, the next that is a tab stop, visible and enabled;
+// of a group's radio buttons, the checked one, or else the first
 HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back);
 
 // The control an arrow key takes the focus to from the control `from`: the

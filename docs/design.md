@@ -45,9 +45,9 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 | Analysis | `src/project/analysis.zig`, `src/ide/analysis.zig` | `zig ast-check`, a check build, clang-tidy and Clang's static analyzer, run in the background, their problems with the build's and the servers' (see "Code completion and analysis") |
 | Project model | `src/project` | a folder opened as the project: its tree, its files and forms, its build's steps, its compilation database, RIPTIDE's settings for it |
 | Build runner | `src/project` (`Build.zig`, `problems.zig`), `src/ide` | the project's build run without a console and without holding up the interface, its output in the Output view as it comes, its errors and warnings in the Problems view and on their lines, gone to by F8 and Shift+F8 |
-| Debugger | rstd (the formats, process control), `src/debug`, `src/ide` | planned: the RAD Debugger's engine ported (see "The debugger") |
+| Debugger | rstd (the formats, process control), `src/debug`, `src/ide` (`debugger`) | the RAD Debugger's engine ported: targets, breakpoints, stepping, the watch tables, memory, disassembly, attaching, crash dumps, for programs with a PDB or DWARF; or another debugger through a debug adapter (see "The debugger") |
 | Packages | `src/packages`, `src/ide`; the index `chasingdaylight/riptide-pkgs` | the manifests read (`riptide package check`), the index fetched and packages installed and removed (`riptide package fetch`, `install`, `remove`, `list`), and the Packages view (`src/ide/packages.zig`; see "Packages") |
-| Coding agents | | planned: Claude Code and opencode hosted, with RIPTIDE's tools for them (see "Coding agents") |
+| Coding agents | `src/ide/agents`; rstd (`mcp`, `acp`, `websocket`) | Claude Code and opencode hosted in terminal tabs and agents of the Agent Client Protocol in the Agent view, with RIPTIDE's tools for them and their edits shown as diffs (see "Coding agents") |
 
 Each part that can be tested without a window is: the form model, the reader and writer of forms and the designer core have unit tests, the examples' forms are compiled as C and as Zig by `zig build examples`, and `riptide check` reads them as the designer does. The standard files' window procedures are tested by `zig build test`, in each language, on forms the tests make and never show (`src/code/standard/_test`): the events (the keys and the closing handler among them), the DPI change, the minimum size, the drawing order, the tab order and the arrow keys' groups, and closing, with the foreground window checked unchanged.
 
@@ -1031,8 +1031,8 @@ The code is cut well for it already: `src/ide`, `src/ui` and `src/designer` make
 
 - **The host**: the window, its message loop and the window procedures, the allocator, the font cache and the Vulkan device, the C libraries, and the code of every thread that lasts. It owns the memory of the state, but does not look into it: what `Frame` and `State` are is the interface's to know, as their layout may change under the host.
 - **The interface**: `src/ui`, `src/ide`, `src/designer`, with what they use of `src/code`, `src/form`, `src/syntax`, `src/project` and `src/debug/eval`.
-- **Between them one table of plain `callconv(.c)` functions** with plain data (#781): making the interface and ending it, an event, a frame built and drawn, a wake, the questions before closing, the user's text, and for a reload the state written and read. What the host gives in return, the starters of what lasts (terminals, endpoints, processes, the debugger's engine), is of the same kind. What of Windows keeps nothing between two calls (the clipboard, the shell, a package's download) is compiled into the interface's side, so that it does not cross at all.
-- **The design surfaces** work on the designer's types message by message. Their window procedures stay the host's and only pass the messages on; what they do with a design is on the interface's side (#782).
+- **Between them one table of plain `callconv(.c)` functions** with plain data (#781, `src/gui/table.zig`; the interface's side of it is `src/gui/Interface.zig`): making the interface and ending it, a message of the window's, a frame built and drawn, a wake, the questions before closing, the user's text, and for a reload the state written and read. What the host gives in return, the starters of what lasts (terminals, endpoints, processes, the debugger's engine), is of the same kind. What of Windows keeps nothing between two calls (the clipboard, the shell, a package's download) is compiled into the interface's side, so that it does not cross at all.
+- **The design surfaces** work on the designer's types message by message. Their window procedures, like those of the controls on them, stay the host's (`src/gui/procedures.zig`) and only pass the messages on through the table; what they do with a design is on the interface's side (#782).
 
 **Threads**, at a reload between two frames:
 
@@ -1079,7 +1079,7 @@ A reload waits for the end of a frame in which no tab, divider or form is dragge
 
 - **The release** is as today: one module, LLVM, one executable. The window takes the interface's table by `@import`.
 - **The split build** (#785) is an option of the build script: the host with the C libraries in a DLL of their own, which is loaded once and used by both sides, and the interface's DLL, which exports one function that returns the table. The trial's host was built both ways from the same files, with one `if` on a build option at the place where the table is had.
-- **For rstd** (#784; general, nothing about RIPTIDE): copying a library to a folder of its own and loading it, finding that a new one is there, and the layouts' hash.
+- **In rstd** (#784; general, nothing about RIPTIDE): `rstd.reload` finds that a library's file is another and no longer written to, copies it with its PDB to a folder of its own, refuses one that is cut off or whose PDB is of another build, and deletes the older folders (rstd N457); `rstd.layout` is a type's layout as data, and its hash (N456). An error set's errors are in the hash with their numbers, so a type that holds one is taken for changed where the numbers are others.
 
 ### RIPTIDE in RIPTIDE
 
@@ -1093,10 +1093,10 @@ Each lands alone and leaves RIPTIDE working; the default build stays as it is th
 
 1. The pointers into the program that the interface keeps, set in one place and found by a test (#779): done.
 2. No errors across the line, and the interface's `Io` set by `Frame.bind` (#780): done.
-3. The interface behind its table, still linked in (#781).
-4. The design surfaces' logic on the interface's side of it (#782).
+3. The interface behind its table, still linked in (#781): done.
+4. The design surfaces' logic on the interface's side of it (#782): done.
 5. The threads that last on the host's side, by a handle (#783).
-6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784).
+6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784): done.
 7. The split build, and the reload with the same layout; other changes are refused, and said (#785).
 8. The written form of the texts, the forms and their undo trees (#786).
 9. The written form of the rest, and the reload that changes a layout (#787).
