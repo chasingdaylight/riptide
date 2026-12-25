@@ -38,6 +38,15 @@ pub fn deinit(self: *Tables) void {
     self.agent.deinit();
 }
 
+/// Forgets what the evaluators hold, which points at the evaluator's
+/// functions and nil objects; the next `scope` makes it again.
+pub fn forget(self: *Tables) void {
+    for ([_]*Evaluator{ &self.evaluator, &self.agent }) |e| {
+        e.deinit();
+        e.* = .init(self.gpa);
+    }
+}
+
 /// The expansions of tab `id`, made empty the first time.
 pub fn view(self: *Tables, id: u64) Allocator.Error!*View {
     const got = try self.views.getOrPut(self.gpa, id);
