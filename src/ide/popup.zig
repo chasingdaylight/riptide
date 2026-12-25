@@ -1,7 +1,7 @@
 //! A question asked over the whole window, answered Yes or No, inside the
 //! window rather than in a message box: the designer's question of a tab
 //! control put over controls (emanspeaks, 2026-12-22; #392), the Git
-//! view's before it discards or deletes (#384), and a text tab's of a
+//! view's before it discards, deletes or aborts a merge (#384, #719), and a text tab's of a
 //! linked step (#146), a text tab's of its file changed on disk (#443), and
 //! an agent's before it controls the debugger (#463) or saves a file with
 //! changes not saved (#464), an ACP agent's before it reads or writes a
@@ -34,7 +34,6 @@ const widgets = ui.widgets;
 pub const Answer = enum { yes, no, more };
 
 const detail = "On a page, a control is drawn over the tab control and moves with it.";
-const git_detail = "What is given up cannot be got back from git.";
 
 /// The form whose question is asked, if one is: the first with one.
 pub fn asking(fr: *const Frame) ?*Design {
@@ -75,7 +74,7 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
             const answer = try ask(fr, s, q.title, q.detail, window) orelse return;
             return mcp.answerAsked(answer == .yes);
         }
-        const answer = try ask(fr, s, fr.git_writes.question, git_detail, window) orelse return;
+        const answer = try ask(fr, s, fr.git_writes.question, fr.git_writes.detail, window) orelse return;
         return git_actions.answer(fr, answer == .yes);
     };
     const title = try d.pagesQuestion(s.buildArena()) orelse return d.answerPages(false);

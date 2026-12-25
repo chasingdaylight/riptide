@@ -86,7 +86,7 @@ test "ide git writes: stage, unstage, commit, discard and delete after the quest
     // a commit with the message given
     try run(&f, "git_commit", "Change a");
     try testing.expectEqual(@as(usize, 0), countIn(&f, .staged));
-    try testing.expectEqual(@as(u64, 1), f.frame.git_writes.commits);
+    try testing.expectEqual(@as(u64, 1), f.frame.git_writes.messages_done);
 
     // discarding asks first; No keeps the change, Yes gives it up
     try f.frame.queue.push("git_discard", .{ .string = "b.zig" });
@@ -154,11 +154,11 @@ test "ide git writes: branches, the stash, and a push and a pull" {
     try testing.expectEqual(@as(u64, 1), f.frame.git_writes.branches_made);
     try run(&f, "git_switch_branch", "main");
     try testing.expectEqualStrings("main", f.frame.git.status.branch);
-    // the list of branches for Switch Branch
+    // the list of branches for Switch Branch: the two, and origin/main
     try f.frame.queue.push("git_switch_branch", .{});
     for (0..2000) |_| {
         try f.step();
-        if (f.frame.git_writes.branches.len == 2) break;
+        if (f.frame.git_writes.branches.len == 3) break;
         try testing.io.sleep(.fromMilliseconds(10), .awake);
     } else return error.TestTimedOut;
     try testing.expect(f.frame.lister.open);

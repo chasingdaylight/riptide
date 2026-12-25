@@ -5,8 +5,9 @@
 //! selected one, opens its diff (`git_diff_view.zig`). Rows as the
 //! Problems view's. It changes the repository too (#384;
 //! `git_commands.zig`): buttons on each file and group stage, unstage and
-//! discard, a row of buttons commits, switches branches, pushes, pulls
-//! and stashes, and line edits hold the commit's message and a new
+//! discard, a row of buttons commits, switches and deletes branches,
+//! fetches, pushes, pulls and stashes, a merge under way is said and can be
+//! aborted, and line edits hold the commit's message and a new
 //! branch's name.
 
 const std = @import("std");
@@ -48,7 +49,7 @@ pub const TabState = struct {
     branch_buf: [128]u8 = undefined,
     branch_len: usize = 0,
     /// The commits and branches seen made, so that their fields empty.
-    commits: u64 = 0,
+    messages_done: u64 = 0,
     branches_made: u64 = 0,
 };
 
@@ -105,8 +106,8 @@ pub fn build(ctx: Context) core.Error!void {
     }
     const st = try ctx.state(TabState);
     st.edit.buffer = &st.edit_buf;
-    if (st.commits != fr.git_writes.commits) {
-        st.commits = fr.git_writes.commits;
+    if (st.messages_done != fr.git_writes.messages_done) {
+        st.messages_done = fr.git_writes.messages_done;
         st.message_len = 0;
     }
     if (st.branches_made != fr.git_writes.branches_made) {
@@ -199,10 +200,15 @@ fn row(fr: *Frame, s: *core.State, g: *const git_status.Git, r: Row, selected: b
     switch (r) {
         .branch => {
             _ = try ui.widgets.label(s, try branchLine(arena, g.status));
+            if (g.merging != null) {
+                _ = try s.setNextTag("neutral");
+                _ = try ui.widgets.label(s, "merging");
+            }
             if (g.status.files.len == 0) {
                 _ = try s.setNextTag("weak");
                 _ = try ui.widgets.label(s, "nothing changed");
             }
+            if (g.merging != null) try git_rows.mergeButtons(fr, s, tab_id);
         },
         .buttons, .message, .new_branch => {},
         .group => |grp| {

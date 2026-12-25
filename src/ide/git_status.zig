@@ -1,6 +1,6 @@
 //! The project's git status for the Git view (#342): the repository's top
-//! folder asked of git once per project (`rev-parse --show-toplevel`), then
-//! the status, read again while a Git tab is shown and the folder was
+//! folder and git's own asked of git once per project (`rev-parse`), then
+//! the status and whether a merge is under way, read again while a Git tab is shown and the folder was
 //! marked stale since (a file written, the window activated) or Refresh
 //! asked for it. One query runs at a time; nothing is done without git.
 
@@ -10,6 +10,7 @@ const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
 const Query = project_mod.git.Query;
+const merge = project_mod.git.merge;
 const status = project_mod.git.status;
 
 pub const State = enum {
@@ -31,11 +32,15 @@ pub const Git = struct {
     root: std.ArrayList(u8) = .empty,
     /// The repository's top folder, with the platform's separators.
     top: std.ArrayList(u8) = .empty,
+    /// Git's folder of the working tree, where a merge under way leaves its files.
+    git_dir: std.ArrayList(u8) = .empty,
     query: ?Query = null,
-    /// Whether `query` asks for the top folder.
+    /// Whether `query` asks for the folders.
     asking_top: bool = false,
     arena: std.heap.ArenaAllocator,
     status: status.Status = .{},
+    /// While a merge is under way, the first line of git's message for it.
+    merging: ?[]const u8 = null,
     /// Why it failed: git's message.
     message: []const u8 = "",
     /// The project's `stales` when last read.
@@ -54,6 +59,7 @@ pub const Git = struct {
         if (self.query) |*q| q.deinit();
         self.root.deinit(self.gpa);
         self.top.deinit(self.gpa);
+        self.git_dir.deinit(self.gpa);
         self.arena.deinit();
     }
 
@@ -62,7 +68,9 @@ pub const Git = struct {
         self.query = null;
         self.state = .unknown;
         self.top.clearRetainingCapacity();
+        self.git_dir.clearRetainingCapacity();
         self.status = .{};
+        self.merging = null;
         self.message = "";
         _ = self.arena.reset(.retain_capacity);
     }
@@ -87,7 +95,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     }
     if (g.query) |*q| {
         const outcome = (try q.poll()) orelse return;
-        return take(g, q, outcome);
+        return take(g, io, q, outcome);
     }
     const wanted = g.wanted;
     g.wanted = false;
@@ -97,7 +105,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     g.refresh = false;
     g.stales = p.stales;
     const asking_top = g.top.items.len == 0;
-    const args: []const []const u8 = if (asking_top) &.{ "rev-parse", "--show-toplevel" } else &status.args;
+    const args: []const []const u8 = if (asking_top) &.{ "rev-parse", "--show-toplevel", "--absolute-git-dir" } else &status.args;
     const folder = if (asking_top) g.root.items else g.top.items;
     g.query = Query.start(g.gpa, io, folder, args, fr.projects.process_options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -111,7 +119,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     if (g.state != .read) g.state = .reading;
 }
 
-fn take(g: *Git, q: *Query, outcome: Query.Outcome) Allocator.Error!void {
+fn take(g: *Git, io: std.Io, q: *Query, outcome: Query.Outcome) Allocator.Error!void {
     defer {
         q.deinit();
         g.query = null;
@@ -124,6 +132,7 @@ fn take(g: *Git, q: *Query, outcome: Query.Outcome) Allocator.Error!void {
         .failed => |e| {
             _ = g.arena.reset(.retain_capacity);
             g.status = .{};
+            g.merging = null;
             g.message = try g.arena.allocator().dupe(u8, std.mem.trim(u8, e, " \r\n"));
             // git says so when the folder is in no repository
             g.state = if (g.asking_top and std.mem.find(u8, e, "not a git repository") != null) .no_repository else .failed;
@@ -131,7 +140,10 @@ fn take(g: *Git, q: *Query, outcome: Query.Outcome) Allocator.Error!void {
         },
         .done => |out| {
             if (g.asking_top) {
-                const top = std.mem.trim(u8, out, " \r\n");
+                var lines = std.mem.tokenizeAny(u8, out, "\r\n");
+                const top = lines.next() orelse "";
+                g.git_dir.clearRetainingCapacity();
+                try g.git_dir.appendSlice(g.gpa, lines.next() orelse "");
                 g.top.clearRetainingCapacity();
                 for (top) |c| try g.top.append(g.gpa, if (c == '/') std.Io.Dir.path.sep else c);
                 // the status at once, as the top was asked for it
@@ -140,6 +152,7 @@ fn take(g: *Git, q: *Query, outcome: Query.Outcome) Allocator.Error!void {
             }
             _ = g.arena.reset(.retain_capacity);
             g.message = "";
+            g.merging = try merge.message(g.arena.allocator(), io, g.git_dir.items);
             g.status = status.parse(g.arena.allocator(), out) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Malformed => {
