@@ -30,7 +30,7 @@ const samePath = project_mod.CompileCommands.samePath;
 /// How long a Zig file's text stays unchanged before it is checked.
 pub const ast_delay_us = 300_000;
 
-const Kind = enum { ast, build, tidy };
+pub const Kind = enum { ast, build, tidy };
 
 const Job = struct {
     process: *Process,
