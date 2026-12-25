@@ -36,6 +36,8 @@ pub const entry_dwarf_program: Program = .{ .exe = build_options.entry_dwarf_exe
 /// A loop of ten, for conditions and data breakpoints.
 pub const conditions_program: Program = .{ .exe = build_options.conditions_exe, .src = build_options.conditions_src };
 pub const conditions_dwarf_program: Program = .{ .exe = build_options.conditions_dwarf_exe, .src = build_options.conditions_dwarf_src };
+/// Prints the variables its arguments name.
+pub const environment_program: Program = .{ .exe = build_options.environment_exe, .src = build_options.environment_src };
 
 pub const Harness = struct {
     arena_state: std.heap.ArenaAllocator,

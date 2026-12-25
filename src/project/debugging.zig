@@ -8,10 +8,11 @@
 //! them; those put in the project's folder are made relative to it. The
 //! exception filters are the reference's `win32_*` settings, at the top
 //! level; a target's `console` (#329) and `launch_arguments` (#551) are
-//! RIPTIDE's.
+//! RIPTIDE's, and its `environment` is one text to edit (`environment.zig`).
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
+const environment = @import("environment.zig");
 const settings_text = @import("../ide/settings_text.zig");
 const exception_codes = @import("../debug/engine/exception_codes.zig");
 
@@ -35,6 +36,9 @@ pub const Target = struct {
     /// RIPTIDE's (#551): a JSON object of arguments a debug adapter's
     /// `launch` takes besides RIPTIDE's own, or in place of them.
     launch_arguments: []const u8 = "",
+    /// The variables put over RIPTIDE's own, `NAME=value` each (#699); an
+    /// `environment` of the target for each, as the reference's.
+    environment: []const []const u8 = &.{},
     /// Launched by `run` with the other enabled ones; with none enabled, the
     /// only target is.
     enabled: bool = false,
@@ -104,6 +108,7 @@ pub const Debugging = struct {
                     .console = std.meta.stringToEnum(Console, try field(a, n, "console")) orelse .output,
                     .stdin_path = try field(a, n, "stdin_path"),
                     .launch_arguments = try field(a, n, "launch_arguments"),
+                    .environment = try environment.read(a, n),
                     .enabled = settings_text.flag(try field(a, n, "enabled")) orelse false,
                 });
             } else if (std.mem.eql(u8, n.string, "breakpoint")) {
@@ -142,6 +147,7 @@ pub const Debugging = struct {
             if (t.console != .output) try put(arena, n, "console", @tagName(t.console));
             try put(arena, n, "stdin_path", t.stdin_path);
             try put(arena, n, "launch_arguments", t.launch_arguments);
+            for (t.environment) |v| try put(arena, n, "environment", v);
             try put(arena, n, "enabled", if (t.enabled) "1" else "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -283,6 +289,9 @@ pub const Debugging = struct {
                     &t.launch_arguments
                 else if (eql(u8, name, "console")) {
                     t.console = std.meta.stringToEnum(Console, std.mem.trim(u8, text, " \t")) orelse return false;
+                    return true;
+                } else if (eql(u8, name, "environment")) {
+                    t.environment = try environment.parse(a, text) orelse return false;
                     return true;
                 } else return false;
                 slot.* = try a.dupe(u8, text);
