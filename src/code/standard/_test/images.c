@@ -156,7 +156,7 @@ static COLORREF painted(HWND window, int x, int y) {
 }
 
 // The color the form of the tab control `tabs` paints beside its tabs
-static COLORREF beside(HWND tabs) {
+static COLORREF beside_tabs(HWND tabs) {
     HDC dc = GetDC(tabs);
     SendMessageW(GetParent(tabs), WM_ERASEBKGND, (WPARAM)dc, 0);
     COLORREF color = GetDCBrushColor(dc);
@@ -183,7 +183,7 @@ static void on_page(void) {
     COLORREF page = painted(controls[0], 140, 90);
     // each where it draws nothing of its own
     for (int i = 1; i < 6; i++) CHECK(painted(controls[i], 75, 16) == page);
-    CHECK(beside(controls[7]) == page);
+    CHECK(beside_tabs(controls[7]) == page);
     // on no page, the form's color
     CHECK(painted(controls[6], 75, 16) == GetSysColor(COLOR_BTNFACE));
     done(&form);

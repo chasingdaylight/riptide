@@ -28,7 +28,7 @@ fn icon(hwnd: win32.HWND, which: u32) usize {
 
 /// Makes a form of `desc`, hidden, and gives its window to `check`
 fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerror!void) !void {
-    var controls: [7]?win32.HWND = @splat(null);
+    var controls: [8]?win32.HWND = @splat(null);
     var form: Instance = .{ .desc = desc, .controls = &controls };
     try form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
     const hwnd = form.hwnd orelse return error.NoWindow;
@@ -153,7 +153,7 @@ fn painted(window: ?win32.HWND, x: i32, y: i32) win32.COLORREF {
 }
 
 /// The color the form `hwnd` paints beside the tabs of its tab control `tabs`
-fn beside(hwnd: win32.HWND, tabs: ?win32.HWND) win32.COLORREF {
+fn besideTabs(hwnd: win32.HWND, tabs: ?win32.HWND) win32.COLORREF {
     const dc = win32.GetDC(tabs);
     defer _ = win32.ReleaseDC(tabs, dc);
     _ = win32.SendMessageW(hwnd, win32.WM_ERASEBKGND, @intFromPtr(dc), 0);
@@ -165,7 +165,7 @@ fn onPage(hwnd: win32.HWND) !void {
     // a label, a check box, a radio button, a slider and a group box, each
     // where it draws nothing of its own
     for (1002..1007) |id| try testing.expectEqual(page, painted(win32.GetDlgItem(hwnd, @intCast(id)), 75, 16));
-    try testing.expectEqual(page, beside(hwnd, win32.GetDlgItem(hwnd, 1008)));
+    try testing.expectEqual(page, besideTabs(hwnd, win32.GetDlgItem(hwnd, 1008)));
     // on no page, the form's color
     const face: win32.COLORREF = .fromInt(win32.GetSysColor(win32.COLOR_BTNFACE));
     try testing.expectEqual(face, painted(win32.GetDlgItem(hwnd, 1007), 75, 16));
