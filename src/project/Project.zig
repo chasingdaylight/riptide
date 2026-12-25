@@ -187,7 +187,7 @@ pub fn setEntryEnabled(self: *Project, io: Io, entry: debugging.Entry, i: usize,
     try self.saveSettings(io);
 }
 
-/// Breakpoint or target `i`'s field `name` given `text`, and the settings
+/// Entry `i`'s field `name` given `text`, and the settings
 /// written where it has that field.
 pub fn setEntryField(self: *Project, io: Io, entry: debugging.Entry, i: usize, name: []const u8, text: []const u8) SaveError!void {
     if (try self.settings.debugging.setField(entry, i, name, text)) try self.saveSettings(io);
@@ -207,7 +207,7 @@ pub fn addTarget(self: *Project, io: Io, exe: []const u8) SaveError!void {
     try self.saveSettings(io);
 }
 
-/// Takes breakpoint or target `i` out and writes the settings.
+/// Takes entry `i` out and writes the settings.
 pub fn removeEntry(self: *Project, io: Io, entry: debugging.Entry, i: usize) SaveError!void {
     self.settings.debugging.remove(entry, i);
     try self.saveSettings(io);

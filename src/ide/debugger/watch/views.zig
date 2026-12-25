@@ -4,7 +4,8 @@
 //! going to its line; Registers, the selected frame's; Threads, Processes
 //! and Modules, the engine's, a thread's row selecting it; Breakpoints and
 //! Targets, the project's, each with its switch and its text fields
-//! edited in place; Globals, Thread Locals, Types and Procedures, the
+//! edited in place, and File Path Maps, the user's and the project's
+//! (#731); Globals, Thread Locals, Types and Procedures, the
 //! debug info's (#258). Each has a query row that filters its rows
 //! (`filter.zig`). After the views of those
 //! names of the RAD Debugger (`RD_WatchTabFastPathTable` of
@@ -26,6 +27,7 @@ const collections = @import("../collections.zig");
 const commit_value = @import("../commit_value.zig");
 const filter = @import("filter.zig");
 const go_to = @import("../memory/go_to.zig");
+const path_map_commands = @import("../path_map_commands.zig");
 const schemas = @import("../schemas.zig");
 const snapshot = @import("../snapshot.zig");
 const table = @import("table.zig");
@@ -42,13 +44,14 @@ pub const processes_name = "processes";
 pub const modules_name = "modules";
 pub const breakpoints_name = "breakpoints";
 pub const targets_name = "targets";
+pub const file_path_maps_name = "file_path_maps";
 pub const globals_name = "globals";
 pub const thread_locals_name = "thread_locals";
 pub const types_name = "types";
 pub const procedures_name = "procedures";
 
 /// The views that are watch tables, whose query row filters them.
-const table_names = [_][]const u8{ watch_name, locals_name, call_stack_name, registers_name, threads_name, processes_name, modules_name, breakpoints_name, targets_name, globals_name, thread_locals_name, types_name, procedures_name };
+const table_names = [_][]const u8{ watch_name, locals_name, call_stack_name, registers_name, threads_name, processes_name, modules_name, breakpoints_name, targets_name, file_path_maps_name, globals_name, thread_locals_name, types_name, procedures_name };
 
 pub fn frameOf(ctx: Context) ?*Frame {
     const p = ctx.user orelse return null;
@@ -63,9 +66,9 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (fr.projects.current) |*p| {
         const d = &p.settings.debugging;
         in.watches = d.watches.items;
-        in.breakpoints = d.breakpoints.items;
-        in.targets = d.targets.items;
+        in.entries = .{ .breakpoints = d.breakpoints.items, .targets = d.targets.items, .project_path_maps = d.path_maps.items };
     }
+    in.entries.user_path_maps = fr.user_path_maps.list.items;
     if (dbg.last_stop) |ls| if (ls.cause == .user_breakpoint) {
         in.stop_breakpoint = ls.u64_code;
     };
@@ -146,7 +149,7 @@ pub fn askWanted(fr: *Frame, s: *core.State) void {
 /// What a table's rows did, done: to the debugger's own entries, and a
 /// value cell's edit written to the debuggee.
 pub fn take(fr: *Frame, c: *eval.Ctx, a: std.mem.Allocator, out: table.Outcome) core.Error!void {
-    try apply(fr, out);
+    try apply(fr, a, out);
     if (out.chosen_frame) |i| if (out.chosen_frame_thread) |h| try selectOf(fr, a, h, @intCast(i));
     try commitValue(fr, c, a, out);
 }
@@ -166,7 +169,7 @@ fn selectOf(fr: *Frame, a: std.mem.Allocator, h: debug.engine.Handle, i: usize) 
 /// What any table's rows did to the debugger's own entries: a thread
 /// selected, a switch flipped, a breakpoint or target deleted; and the
 /// commands on a value right-clicked listed.
-fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
+fn apply(fr: *Frame, a: std.mem.Allocator, out: table.Outcome) core.Error!void {
     const d = &fr.debugger;
     if (out.command) |k| try fr.queue.push(@tagName(k), .{});
     if (out.launch) |l| {
@@ -174,6 +177,7 @@ fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
         const n = std.mem.print(&buf, "{d}", .{l.target + 1}) catch unreachable;
         try fr.queue.push(if (l.into) "launch_and_step_into" else "launch_and_run", .{ .string = n });
     }
+    if (out.map_source_of) |i| try fr.queue.push("map_source_folder", .{ .string = try a.print("{d}", .{i + 1}) });
     if (out.eval_menu) |k| fr.lister.openWith(go_to.commands_tag, false, k);
     const ev = &d.tables.evaluator;
     if (out.chosen_thread) |h| if (snapshot.entityOf(ev.entities, h)) |e| try d.selectThread(h, e.process);
@@ -187,16 +191,16 @@ fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
             }
         } else if (snapshot.cfgOfSpace(t.space)) |ref| {
             const n = t.space.u64s[1];
-            if (n == schemas.num(ref.schema, "enabled")) try changeEntry(fr, ref, t.on) else try setField(fr, ref, n, if (t.on) "1" else "0");
+            if (n == schemas.num(ref.schema, "enabled")) try changeEntry(fr, a, ref, t.on) else try setField(fr, a, ref, n, if (t.on) "1" else "0");
         }
         ev.invalidate();
     }
     if (out.deleted_cfg) |ref| {
-        try changeEntry(fr, ref, null);
+        try changeEntry(fr, a, ref, null);
         ev.invalidate();
     }
     if (out.committed) |e| if (e.watch == null and e.value.space.kind == Evaluator.space_kind.meta_cfg) {
-        if (snapshot.cfgOfSpace(e.value.space)) |ref| try setField(fr, ref, e.value.space.u64s[1], e.text);
+        if (snapshot.cfgOfSpace(e.value.space)) |ref| try setField(fr, a, ref, e.value.space.u64s[1], e.text);
         ev.invalidate();
     };
 }
@@ -217,11 +221,12 @@ fn commitValue(fr: *Frame, c: *eval.Ctx, a: std.mem.Allocator, out: table.Outcom
     fr.debugger.tables.evaluator.invalidate();
 }
 
-/// Member `member` of breakpoint or target `ref` given `text`, as
+/// Member `member` of the entry `ref` given `text`, as
 /// `rd_commit_eval_value_string` writes a settings entry's value.
-fn setField(fr: *Frame, ref: snapshot.CfgRef, member: u64, text: []const u8) core.Error!void {
+fn setField(fr: *Frame, a: std.mem.Allocator, ref: snapshot.CfgRef, member: u64, text: []const u8) core.Error!void {
     const io = fr.io orelse return;
     const m = schemas.member(ref.schema, member) orelse return;
+    if (ref.schema == .file_path_map) return path_map_commands.setField(fr, ref.index, m.name, text, a);
     const entry = entryOf(ref) orelse return;
     const p = try fr.projects.get(io);
     p.setEntryField(io, entry, ref.index, m.name, text) catch |err| switch (err) {
@@ -238,9 +243,10 @@ fn entryOf(ref: snapshot.CfgRef) ?project.debugging.Entry {
     };
 }
 
-/// Breakpoint or target `ref` enabled or disabled, or taken out where
-/// `on` is null, in the project's settings.
-fn changeEntry(fr: *Frame, ref: snapshot.CfgRef, on: ?bool) core.Error!void {
+/// Breakpoint or target `ref` enabled or disabled, or an entry taken out
+/// where `on` is null, in the settings it is in.
+fn changeEntry(fr: *Frame, a: std.mem.Allocator, ref: snapshot.CfgRef, on: ?bool) core.Error!void {
+    if (ref.schema == .file_path_map) return if (on == null) path_map_commands.remove(fr, ref.index, a);
     const io = fr.io orelse return;
     const p = try fr.projects.get(io);
     const entry = entryOf(ref) orelse return;
@@ -356,6 +362,10 @@ pub fn buildBreakpoints(ctx: Context) core.Error!void {
 
 pub fn buildTargets(ctx: Context) core.Error!void {
     try buildList(ctx, "query:targets");
+}
+
+pub fn buildFilePathMaps(ctx: Context) core.Error!void {
+    try buildList(ctx, "query:file_path_maps");
 }
 
 /// The debug info's tables, of the stopped process's modules.

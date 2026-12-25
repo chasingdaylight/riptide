@@ -8,6 +8,7 @@
 //! Tools. `run` saves and builds first, as `run_program` does.
 
 const std = @import("std");
+const path_map_commands = @import("path_map_commands.zig");
 const path_maps = @import("../../project/path_maps.zig");
 const debug = @import("../../debug/__root__.zig");
 const project_mod = @import("../../project/__root__.zig");
@@ -288,11 +289,12 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
     const p = if (fr.projects.current) |*p| p else return .{};
     const dbg = &p.settings.debugging;
     var bps: std.ArrayList(engine.Breakpoint) = .empty;
+    const maps = try path_map_commands.all(fr, arena);
     for (dbg.breakpoints.items, 0..) |b, i| {
         if (!b.enabled) continue;
         const file = if (b.file.len != 0) try debugging.absolute(arena, p.root, b.file) else "";
         // one for each path its debug info may have
-        for (try path_maps.sources(arena, dbg.path_maps.items, file)) |f| try bps.append(arena, .{
+        for (try path_maps.sources(arena, maps, file)) |f| try bps.append(arena, .{
             .id = i + 1,
             .file_path = f,
             .line = try fr.debugger.lines.toBuilt(fr, file, b.line),
@@ -304,7 +306,7 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
             .size = b.address_range_size,
         });
     }
-    return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters, .path_maps = dbg.path_maps.items };
+    return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters, .path_maps = maps };
 }
 
 /// The targets a launch is of: `list`, or the one asked for alone.
@@ -321,7 +323,7 @@ pub fn targetsOf(fr: *const Frame, arena: Allocator, list: []const debugging.Tar
 pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
     try d.lines.follow(fr, arena);
-    if (d.engine) |*e| try e.maps.set(if (fr.projects.current) |*p| p.settings.debugging.path_maps.items else &.{});
+    if (d.engine) |*e| try e.maps.set(try path_map_commands.all(fr, arena));
     if (d.launch_after_build) if (fr.projects.current) |*p| if (!p.build.running()) {
         d.launch_after_build = false;
         const ok = if (p.build.end) |e| e == .exited and e.exited == 0 else false;
@@ -377,6 +379,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     if (!adapter) for (d.msgs.items) |m| if (m.kind == .run) for (m.user_bps) |x| if (breakpointOf(fr, x.id)) |b| {
         if (b.bound == .unknown) b.bound = .no;
     };
+    if (!adapter) try path_map_commands.poll(fr, arena);
     // the view its output goes to, as a build's (#650)
     for (d.msgs.items) |m| if (m.kind == .launch and m.capture_output) build_commands.showOutput(fr);
     if (!d.launch_after_build) d.launch_only = null;

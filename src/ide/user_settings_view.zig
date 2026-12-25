@@ -513,7 +513,7 @@ fn agentsRow(fr: *Frame, s: *core.State, which: trust.Switch) core.Error!Outcome
         const arena = s.buildArena();
         if (!try trust.set(fr, which, !on, arena))
             fr.setStatus(if (fr.projects.current == null) "Open a project and trust it first" else "Trust this project first, with the shield at the end of this bar")
-        else if (!fr.trust.unsaved)
+        else if (!fr.user_unsaved)
             fr.setStatus(if (trust.words(if (fr.trust.every) fr.trust.shared else trust.allowed(fr))) |what|
                 try arena.print("Agents {s} without asking in {s}", .{ what, if (fr.trust.every) "every trusted project" else "this project" })
             else

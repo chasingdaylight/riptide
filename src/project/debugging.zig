@@ -85,7 +85,14 @@ pub const Breakpoint = struct {
     hit_count: u64 = 0,
     /// Whether the last run found code for it; not kept in the file.
     bound: Bound = .unknown,
+    /// Where it found none, what its file may be; not kept in the file.
+    elsewhere: Elsewhere = .{},
 };
+
+/// The files of the last run's debug info that have the name of a
+/// breakpoint's file, in other folders (#731), and the state of the debug
+/// info they were looked for in (`DebugInfo.loadGen`).
+pub const Elsewhere = struct { files: []const []const u8 = &.{}, gen: ?u64 = null };
 
 /// Whether a breakpoint has code to stop at in the programs debugged (#698).
 pub const Bound = enum { unknown, no, yes };
@@ -147,8 +154,8 @@ pub const Debugging = struct {
                     .break_on_execute = settings_text.flag(try field(a, n, "break_on_execute")) orelse false,
                     .enabled = settings_text.flag(try field(a, n, "enabled")) orelse true,
                 });
-            } else if (std.mem.eql(u8, n.string, "file_path_map")) {
-                try self.path_maps.append(a, .{ .source = try field(a, n, "source"), .dest = try field(a, n, "dest") });
+            } else if (std.mem.eql(u8, n.string, path_maps.setting)) {
+                try self.path_maps.append(a, try path_maps.read(a, n));
             } else if (std.mem.eql(u8, n.string, "watch_expression")) {
                 try self.watches.append(a, try field(a, n, "expression"));
             } else if (exception_codes.indexOfSetting(n.string)) |i| {
@@ -193,12 +200,7 @@ pub const Debugging = struct {
             if (!b.enabled) try put(arena, n, "enabled", "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
-        for (self.path_maps.items) |m| {
-            const n = try Node.new(arena, null, "file_path_map");
-            try put(arena, n, "source", m.source);
-            try put(arena, n, "dest", m.dest);
-            try parts.append(arena, try metadesk.text(arena, n));
-        }
+        for (self.path_maps.items) |m| try parts.append(arena, try path_maps.write(arena, m));
         for (self.watches.items) |w| {
             const n = try Node.new(arena, null, "watch_expression");
             try put(arena, n, "expression", w);
@@ -283,10 +285,11 @@ pub const Debugging = struct {
             .target => if (i < self.targets.items.len) {
                 self.targets.items[i].enabled = on;
             },
+            .path_map => {},
         }
     }
 
-    /// `remove_cfg` on breakpoint or target `i`.
+    /// `remove_cfg` on entry `i`.
     pub fn remove(self: *Debugging, entry: Entry, i: usize) void {
         switch (entry) {
             .breakpoint => if (i < self.breakpoints.items.len) {
@@ -294,6 +297,9 @@ pub const Debugging = struct {
             },
             .target => if (i < self.targets.items.len) {
                 _ = self.targets.orderedRemove(i);
+            },
+            .path_map => if (i < self.path_maps.items.len) {
+                _ = self.path_maps.orderedRemove(i);
             },
         }
     }
@@ -307,12 +313,13 @@ pub const Debugging = struct {
         try self.targets.append(a, t);
     }
 
-    /// Breakpoint or target `i`'s field `name` given `text`, as the
+    /// Entry `i`'s field `name` given `text`, as the
     /// reference commits a settings value; whether it has that field.
     pub fn setField(self: *Debugging, entry: Entry, i: usize, name: []const u8, text: []const u8) Allocator.Error!bool {
         const a = self.arena.allocator();
         const eql = std.mem.eql;
         switch (entry) {
+            .path_map => return i < self.path_maps.items.len and try path_maps.setField(a, &self.path_maps.items[i], name, text),
             .target => {
                 if (i >= self.targets.items.len) return false;
                 const t = &self.targets.items[i];
@@ -353,6 +360,7 @@ pub const Debugging = struct {
                     b.file_line = 0;
                     b.anchor = 0;
                     b.bound = .unknown;
+                    b.elsewhere = .{};
                     return true;
                 }
                 if (eql(u8, name, "ignore_hits")) {
@@ -389,12 +397,13 @@ pub const Debugging = struct {
         for (self.breakpoints.items) |*b| {
             b.hit_count = 0;
             b.bound = .unknown;
+            b.elsewhere = .{};
         }
     }
 };
 
 /// The kinds of entries the debugger's views change.
-pub const Entry = enum { breakpoint, target };
+pub const Entry = enum { breakpoint, target, path_map };
 
 /// A `source_location`: `PATH:LINE:COLUMN`, or `PATH:LINE`; no line where
 /// it ends in neither.

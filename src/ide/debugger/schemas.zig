@@ -1,7 +1,7 @@
 //! The schemas of the debugger's entities and settings: each kind's
 //! members, what each member is, and whether a row's expansion shows it.
-//! From the `thread`, `process`, `module`, `breakpoint` and `target`
-//! schemas of `src/raddbg/raddbg.mdesk`, commit d33d0a49 of
+//! From the `thread`, `process`, `module`, `breakpoint`, `target` and
+//! `file_path_map` schemas of `src/raddbg/raddbg.mdesk`, commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools, with the
 //! members RIPTIDE keeps. A member's number is its index here, from 1.
 
@@ -18,7 +18,7 @@ pub const Member = struct {
 };
 
 /// The kinds with a schema.
-pub const Schema = enum { thread, process, module, breakpoint, target };
+pub const Schema = enum { thread, process, module, breakpoint, target, file_path_map };
 
 const thread = [_]Member{
     .{ .name = "label", .kind = .code_string },
@@ -70,6 +70,11 @@ const target = [_]Member{
     .{ .name = "enabled", .kind = .bool, .no_expand = true },
 };
 
+const file_path_map = [_]Member{
+    .{ .name = "source", .kind = .path },
+    .{ .name = "dest", .kind = .path },
+};
+
 pub fn members(s: Schema) []const Member {
     return switch (s) {
         .thread => &thread,
@@ -77,6 +82,7 @@ pub fn members(s: Schema) []const Member {
         .module => &module,
         .breakpoint => &breakpoint,
         .target => &target,
+        .file_path_map => &file_path_map,
     };
 }
 
