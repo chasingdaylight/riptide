@@ -50,7 +50,7 @@ pub const list = [_]Tool{
         .name = "getDiagnostics",
         .description = "Get language diagnostics from RIPTIDE: the build's errors and warnings, the language servers' diagnostics and the analysis's findings, for one file or all.",
         .input_schema =
-        \\{"type":"object","properties":{"uri":{"type":"string","description":"The file URI to get diagnostics for; all files when left out."}},"additionalProperties":false}
+        \\{"type":"object","properties":{"uri":{"type":"string","description":"The file's URI or path to get diagnostics for; all files when left out."}},"additionalProperties":false}
         ,
     },
     .{ .name = "checkDocumentDirty", .description = "Whether a file open in RIPTIDE has changes not saved.", .input_schema = file_path_schema },
@@ -83,7 +83,7 @@ pub fn answer(fr: *Frame, arena: Allocator, req: tools.Request) Allocator.Error!
     if (std.mem.eql(u8, name, "getDiagnostics")) {
         const uri = args.string("uri");
         if (try args.failure(arena)) |f| return f;
-        const want: ?[]const u8 = if (uri) |u| try rstd.lsp.types.pathFromUri(arena, u) orelse return tools.fail("uri is a file: URI") else null;
+        const want: ?[]const u8 = if (uri) |u| try pathOf(fr, arena, u) orelse return tools.fail("uri is not a file: URI or a file's path") else null;
         return diagnostics(fr, arena, want);
     }
     if (try ide_files.answer(fr, arena, req)) |r| return r;
@@ -135,8 +135,26 @@ const Diagnostic = struct {
 
 const FileDiagnostics = struct { uri: []const u8, diagnostics: std.ArrayList(Diagnostic) };
 
+const file_scheme = "file://";
+
+/// The path `uri` names. Claude Code itself writes `file://` and the path as
+/// it is, `file://C:\src\a.zig` (#721), and its model a true URI, or a path,
+/// also from the project's folder. Null for another scheme.
+fn pathOf(fr: *Frame, arena: Allocator, uri: []const u8) Allocator.Error!?[]const u8 {
+    const has_scheme = std.ascii.startsWithIgnoreCase(uri, file_scheme);
+    const rest = if (has_scheme) uri[file_scheme.len..] else uri;
+    if (rest.len > 1 and std.ascii.isAlphabetic(rest[0]) and rest[1] == ':') return rest;
+    if (has_scheme) return rstd.lsp.types.pathFromUri(arena, uri);
+    if (uri.len == 0 or std.mem.find(u8, uri, "://") != null) return null;
+    if (path.isAbsolute(uri)) return uri;
+    const p = if (fr.projects.current) |*p| p else return uri;
+    return try path.join(arena, &.{ p.root, uri });
+}
+
 /// The Problems view's entries by file, for one file or all; lines and
-/// characters 0-based (bytes, as the problems count them).
+/// characters 0-based (bytes, as the problems count them). Each file's URI
+/// is in Claude Code's own form: it takes `file://` off and compares the
+/// rest with the file's path.
 fn diagnostics(fr: *Frame, arena: Allocator, want: ?[]const u8) Allocator.Error!Reply {
     var files: std.ArrayList(FileDiagnostics) = .empty;
     var paths: std.ArrayList([]const u8) = .empty;
@@ -146,7 +164,7 @@ fn diagnostics(fr: *Frame, arena: Allocator, want: ?[]const u8) Allocator.Error!
             if (project_mod.CompileCommands.samePath(p, pr.path)) break i;
         } else blk: {
             try paths.append(arena, pr.path);
-            try files.append(arena, .{ .uri = try fileUri(arena, pr.path), .diagnostics = .empty });
+            try files.append(arena, .{ .uri = try std.mem.concat(arena, u8, &.{ file_scheme, pr.path }), .diagnostics = .empty });
             break :blk files.items.len - 1;
         };
         const line = pr.line -| 1;

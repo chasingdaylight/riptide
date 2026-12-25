@@ -285,6 +285,19 @@ pub const Documents = struct {
         return now.size != was.size or now.mtime != was.mtime;
     }
 
+    /// Whether `d`'s file holds the text `d` does; false where it cannot be
+    /// read.
+    pub fn sameOnDisk(self: *const Documents, io: Io, d: *const Document) bool {
+        var fresh = Load.read(self.gpa, io, d.path) catch return false;
+        defer fresh.deinit();
+        if (fresh.len() != d.buf.len()) return false;
+        const now = fresh.slice(self.gpa, .{ .max = fresh.len() }) catch return false;
+        defer self.gpa.free(now);
+        const here = d.buf.slice(self.gpa, .{ .max = d.buf.len() }) catch return false;
+        defer self.gpa.free(here);
+        return std.mem.eql(u8, now, here);
+    }
+
     /// Keeps `d`'s text over its file's as it is now, until the file changes
     /// again.
     pub fn keep(self: *const Documents, io: Io, d: *Document) void {

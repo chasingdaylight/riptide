@@ -1,9 +1,10 @@
 //! Tests: Claude Code's `openDiff` through the server, as the CLI calls
 //! it: a proposed edit in a tab of its own, its hunks accepted and
-//! rejected one by one, the file written with those accepted and answered
-//! `FILE_SAVED`; a call of the same name replacing one; `close_tab`,
-//! `closeAllDiffTabs`; the whole accepted into an open file's buffer and
-//! saved; a diff closed with its connection.
+//! rejected one by one, those accepted answered `FILE_SAVED` and the file
+//! left to Claude Code; a call of the same name replacing one; `close_tab`,
+//! `closeAllDiffTabs`; the whole accepted into the buffer of an open file
+//! with changes not saved; the tab before in front again; a diff closed
+//! with its connection.
 
 const std = @import("std");
 const frame_test = @import("../../_test/frame.zig");
@@ -81,7 +82,7 @@ test "ide agents claude diffs: hunks one by one, replaced, closed, the whole int
     try f.step();
     const props = &f.frame.claude_ide.proposals;
 
-    // two hunks: the first accepted, the second rejected, then written
+    // two hunks: the first accepted, the second rejected; the disk is left alone
     try fake.callTool(1, 10, "openDiff", try diffArgs(a, file_a, new_text, "t1"));
     try f.step();
     const p1 = props.byName("t1") orelse return error.TestUnexpectedResult;
@@ -94,7 +95,7 @@ test "ide agents claude diffs: hunks one by one, replaced, closed, the whole int
     try f.step();
     const saved = "a\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
     try testing.expectEqualStrings("FILE_SAVED|" ++ saved, try answerOf(&fake, a, 10));
-    try testing.expectEqualStrings(saved, try tmp.dir.readFileAlloc(io, "a.txt", a, .limited(1 << 10)));
+    try testing.expectEqualStrings(old_text, try tmp.dir.readFileAlloc(io, "a.txt", a, .limited(1 << 10)));
     try testing.expectEqual(@as(usize, 0), tabs(&f));
     try testing.expectEqual(@as(usize, 0), props.list.items.len);
 
@@ -127,7 +128,8 @@ test "ide agents claude diffs: hunks one by one, replaced, closed, the whole int
     try testing.expectEqual(@as(usize, 0), tabs(&f));
 
     // the whole accepted into an open file with changes not saved: its
-    // buffer is what is proposed against, and it is saved
+    // buffer is what is proposed against and takes it, and is saved once
+    // Claude Code wrote the file
     const doc = try f.frame.documents.open(io, file_b);
     try f.frame.openFile(file_b);
     var edit = [_]@import("rstd").text.Replacement{.{ .range = .{ .min = 0, .max = 1 }, .text = "z" }};
@@ -139,8 +141,27 @@ test "ide agents claude diffs: hunks one by one, replaced, closed, the whole int
     try ide_diffs.choose(&f.frame, p5, null, .accepted);
     try f.step();
     try testing.expectEqualStrings("FILE_SAVED|" ++ new_text, try answerOf(&fake, a, 17));
+    try testing.expect(doc.buf.isModified());
+    try testing.expectEqualStrings(new_text, try doc.buf.slice(a, .{ .max = doc.buf.len() }));
+    try testing.expectEqualStrings(old_text, try tmp.dir.readFileAlloc(io, "b.txt", a, .limited(1 << 10)));
+    try tmp.dir.writeFile(io, .{ .sub_path = "b.txt", .data = new_text });
+    f.frame.documents.stale = true;
+    try f.step();
     try testing.expect(!doc.buf.isModified());
-    try testing.expectEqualStrings(new_text, try tmp.dir.readFileAlloc(io, "b.txt", a, .limited(1 << 10)));
+    try testing.expect(f.frame.disk_asked == null);
+
+    // of two files' tabs, the one the diff covered is in front again
+    try f.frame.openFile(file_a);
+    try f.frame.openFile(file_b);
+    const panel = f.frame.tree.focused;
+    const covered = panel.tabs.items[0];
+    f.frame.tree.focusTab(panel, covered);
+    try fake.callTool(1, 20, "openDiff", try diffArgs(a, file_b, old_text, "t8"));
+    try f.step();
+    try testing.expect(panel.selected_tab != covered);
+    try ide_diffs.choose(&f.frame, props.byName("t8") orelse return error.TestUnexpectedResult, null, .rejected);
+    try f.step();
+    try testing.expectEqual(covered, panel.selected_tab);
 
     // a tab the user closes rejects; a connection gone closes its diff
     try fake.callTool(1, 18, "openDiff", try diffArgs(a, file_a, new_text, "t6"));
@@ -157,5 +178,5 @@ test "ide agents claude diffs: hunks one by one, replaced, closed, the whole int
     try f.step();
     try testing.expectEqual(@as(usize, 0), tabs(&f));
     try testing.expectEqual(@as(usize, 0), props.list.items.len);
-    try testing.expectEqualStrings(saved, try tmp.dir.readFileAlloc(io, "a.txt", a, .limited(1 << 10)));
+    try testing.expectEqualStrings(old_text, try tmp.dir.readFileAlloc(io, "a.txt", a, .limited(1 << 10)));
 }

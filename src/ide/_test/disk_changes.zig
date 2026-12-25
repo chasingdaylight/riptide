@@ -1,9 +1,12 @@
 //! Tests: a text tab reads its file again when another program wrote it
 //! (#443): at once where it has no changes not saved, and after a question
-//! where it has some, which keeps them on No.
+//! where it has some, which keeps them on No; and as a terminal's program
+//! writes to its screen (#722).
 
 const std = @import("std");
 const frame_test = @import("frame.zig");
+
+const disk_changes = @import("../disk_changes.zig");
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
@@ -69,4 +72,34 @@ test "ide disk changes: a tab without changes reads its file again; one with som
     f.frame.documents.stale = true;
     for (0..2) |_| try f.step();
     try testing.expect(f.frame.disk_asked == null);
+}
+
+test "ide disk changes: files are looked at each second while a terminal writes, and once it rests" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    const second = disk_changes.watch_us;
+    const docs = &f.frame.documents;
+    docs.stale = false;
+    // nothing written: nothing looked at, no frame asked for
+    f.frame.redraw_in_us = null;
+    disk_changes.watch(&f.frame, 5 * second);
+    try testing.expect(!docs.stale and f.frame.redraw_in_us == null);
+
+    // at once, not again within the second, then again
+    for ([_]struct { u64, bool }{ .{ 0, true }, .{ second / 2, false }, .{ second, true } }) |step| {
+        f.frame.terminals.wrote = .agent;
+        disk_changes.watch(&f.frame, 10 * second + step[0]);
+        try testing.expectEqual(step[1], docs.stale);
+        try testing.expect(f.frame.redraw_in_us != null);
+        docs.stale = false;
+    }
+    // it rests: a last look, and none after it
+    disk_changes.watch(&f.frame, 11 * second + second / 2);
+    try testing.expect(!docs.stale);
+    disk_changes.watch(&f.frame, 12 * second);
+    try testing.expect(docs.stale);
+    docs.stale = false;
+    disk_changes.watch(&f.frame, 20 * second);
+    try testing.expect(!docs.stale);
 }

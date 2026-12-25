@@ -10,6 +10,7 @@ const harness = @import("../../ui/core/_test/harness.zig");
 const rstd = @import("rstd");
 const terminal_view = @import("../terminal_view.zig");
 const availability = @import("../availability.zig");
+const disk_changes = @import("../disk_changes.zig");
 const Availability = @import("../../ui/__root__.zig").commands.Availability;
 const view_tabs = @import("../view_tabs.zig");
 const Process = @import("../../project/Process.zig");
@@ -200,6 +201,9 @@ test "ide terminal view: a blinking cursor asks for the frame where it changes" 
     try f.init();
     defer f.deinit();
     try fake.open(&f, "> ");
+    // the open files' last look, once the output rests
+    f.h.now_us += disk_changes.watch_us;
+    try f.step();
     try testing.expectEqual(@as(?u64, null), f.frame.redraw_in_us);
     try fake.fake.output.appendSlice(testing.allocator, "\x1b[5 q");
     try f.step();
