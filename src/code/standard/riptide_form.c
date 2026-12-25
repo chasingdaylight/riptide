@@ -267,7 +267,7 @@ static COLORREF riptide_page_color(HDC dc, HWND tabs) {
 }
 
 // The brush for what is behind the control `window`, which draws in `dc`,
-// when it is on a page and shows it; NULL otherwise
+// when it is on a page and shows it, a tab control beside its tabs; NULL otherwise
 static HBRUSH riptide_page_brush(const RiptideForm *form, HDC dc, HWND window) {
     int i = GetDlgCtrlID(window) - RIPTIDE_FIRST_ID;
     if (!form->made || i < 0 || i >= form->desc->count || form->controls[i] != window) return NULL;
@@ -281,6 +281,7 @@ static HBRUSH riptide_page_brush(const RiptideForm *form, HDC dc, HWND window) {
     case RIPTIDE_GROUPBOX:
     case RIPTIDE_SLIDER:
     case RIPTIDE_PICTURE:
+    case RIPTIDE_TABS:
         break;
     // the others have a background of their own
     default:
@@ -1010,6 +1011,18 @@ static LRESULT CALLBACK riptide_proc(HWND hwnd, UINT message, WPARAM wparam, LPA
         LRESULT own = DefWindowProcW(hwnd, message, wparam, lparam);
         HBRUSH page = riptide_page_brush(form, (HDC)wparam, (HWND)lparam);
         return page != NULL ? (LRESULT)page : own;
+    }
+    // a tab control has the form paint what is behind its tabs, in its own `dc`
+    case WM_ERASEBKGND:
+    case WM_PRINTCLIENT: {
+        HDC dc = (HDC)wparam;
+        HWND from = WindowFromDC(dc);
+        HBRUSH page = from != NULL && from != hwnd ? riptide_page_brush(form, dc, from) : NULL;
+        if (page == NULL) break;
+        RECT r;
+        GetClipBox(dc, &r);
+        FillRect(dc, &r, page);
+        return 1;
     }
     case WM_SIZE:
         riptide_lay_out(form);
