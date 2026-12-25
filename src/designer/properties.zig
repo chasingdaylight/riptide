@@ -227,8 +227,14 @@ fn setNumber(session: *Session, field: Field, n: i32) Allocator.Error!?[]const u
     var range = [3]i32{ control.minimum, control.maximum, control.value };
     var r = Session.rect(control);
     switch (field) {
-        .x => r.x = n,
-        .y => r.y = n,
+        .x => {
+            try session.moveTo(index, n, r.y);
+            return null;
+        },
+        .y => {
+            try session.moveTo(index, r.x, n);
+            return null;
+        },
         .width => r.width = n,
         .height => r.height = n,
         .minimum, .maximum, .value => {

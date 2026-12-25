@@ -71,7 +71,7 @@ test "pages: a tab control takes the controls on its pages along" {
     try testing.expectEqual(null, session.current().problem());
     // removed, with them
     try session.selection.only(testing.allocator, tabs);
-    try session.removeSelected();
+    try session.removeSelected(.stay);
     try testing.expectEqual(0, session.controls.items.len);
     try testing.expect(try session.undo());
     try testing.expectEqual(3, session.controls.items.len);
@@ -127,7 +127,7 @@ test "pages: a tab control put on a page of another shows with that page, and go
     try testing.expectEqual(0, session.controls.items[outer].page);
     try testing.expectEqual(null, session.current().problem());
     // removed with it
-    try session.removeSelected();
+    try session.removeSelected(.stay);
     try testing.expectEqual(0, session.controls.items.len);
 }
 
