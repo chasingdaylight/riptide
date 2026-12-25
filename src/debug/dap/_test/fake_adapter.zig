@@ -21,6 +21,7 @@
 //! refused, it runs until it is paused; let go, it writes that, and ended,
 //! that too; a launched program let go is said as well. It writes `launch`'s
 //! `greeting`, says an event no client knows when it starts, and a module.
+//! A crash dump, `attach`'s `coreFile`, is stopped in `main` and does not run.
 //! Started with the argument `--no-dll`, it ends at once as Windows ends a
 //! program that lacks a DLL.
 
@@ -182,6 +183,11 @@ const Fake = struct {
             if (types.optInt(args, "pid") == 13) {
                 try self.fail(r.seq, cmd, "Access is denied.");
                 return true;
+            }
+            if (types.optString(args, "coreFile")) |path| {
+                self.program = try self.gpa.dupe(u8, path);
+                self.file = try std.Io.Dir.path.join(self.gpa, &.{ std.Io.Dir.path.dirname(path) orelse ".", "main.c" });
+                self.stop_on_entry = true;
             }
             self.attached = true;
             try self.respond(r.seq, cmd, null);
