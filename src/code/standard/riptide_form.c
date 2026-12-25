@@ -781,6 +781,27 @@ static void riptide_focus_tab_stop(const RiptideForm *form, HWND window) {
     if ((SendMessageW(window, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL) != 0) SendMessageW(window, EM_SETSEL, 0, -1);
 }
 
+// Whether Tab stops at the control `at` in `order`, `n` places in the table,
+// or in the rows' order when it is NULL. Of a group's radio buttons it stops
+// at the checked one, or else the first; Windows keeps WS_TABSTOP only on
+// those checked, and at first every one has it.
+static BOOL riptide_is_tab_stop(const RiptideForm *form, const int *order, int n, int at) {
+    int place = order != NULL ? order[at] : at;
+    HWND window = riptide_window(form, place);
+    if (window == NULL) return FALSE;
+    if (form->desc->controls[place].kind != RIPTIDE_RADIO) return riptide_usable(window, WS_TABSTOP);
+    if (!riptide_usable(window, 0)) return FALSE;
+    if (SendMessageW(window, BM_GETCHECK, 0, 0) == BST_CHECKED) return TRUE;
+    for (int k = 0; k < n; k++) {
+        int other = order != NULL ? order[k] : k;
+        HWND beside = riptide_window(form, other);
+        if (k == at || beside == NULL || form->desc->controls[other].kind != RIPTIDE_RADIO) continue;
+        if (!riptide_usable(beside, 0) || !riptide_same_group(form->desc, place, other)) continue;
+        if (k < at || SendMessageW(beside, BM_GETCHECK, 0, 0) == BST_CHECKED) return FALSE;
+    }
+    return TRUE;
+}
+
 HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
     const int *order = form->desc->tab_count > 0 ? form->desc->tab_order : NULL;
     int n = order != NULL ? form->desc->tab_count : form->desc->count;
@@ -792,8 +813,7 @@ HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back) {
     }
     for (int i = 0; i < n; i++) {
         at = back ? (at + n - 1) % n : (at + 1) % n;
-        HWND window = riptide_window(form, order != NULL ? order[at] : at);
-        if (window != NULL && riptide_usable(window, WS_TABSTOP)) return window;
+        if (riptide_is_tab_stop(form, order, n, at)) return riptide_window(form, order != NULL ? order[at] : at);
     }
     return NULL;
 }
