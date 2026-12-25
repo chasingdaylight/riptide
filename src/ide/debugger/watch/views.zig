@@ -76,6 +76,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (dbg.dap.session) |s| {
         in.entity_engine = null;
         in.dap = &s.values;
+        in.dap_arch = s.arch;
         in.dap_memory = &s.memory;
     }
     const st = dbg.stopped orelse return in;

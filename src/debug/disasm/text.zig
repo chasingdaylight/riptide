@@ -190,7 +190,9 @@ pub fn fromCode(gpa: Allocator, params: Params, data: []const u8, sources: Sourc
         // the instruction's line
         var line_text: std.ArrayList(u8) = .empty;
         if (sf.addresses) {
-            try line_text.print(scratch, "{s}0x{x:0>16}  ", .{ if (params.rdi != null) "  " else "", params.vaddr +% off });
+            const at = params.vaddr +% off;
+            try line_text.appendSlice(scratch, if (params.rdi != null) "  " else "");
+            if (params.arch.byteSize() == 4) try line_text.print(scratch, "0x{x:0>8}  ", .{at}) else try line_text.print(scratch, "0x{x:0>16}  ", .{at});
         }
         if (sf.code_bytes) {
             try line_text.append(scratch, '{');

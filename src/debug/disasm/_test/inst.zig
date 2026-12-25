@@ -99,3 +99,20 @@ test "text: lines and their code offsets" {
     try testing.expectEqual(@as(u64, 0), info.codeOffFromIdx(9));
     try testing.expect(std.mem.endsWith(u8, info.text, "ret"));
 }
+
+test "instructions: 32-bit code" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // the REX prefix of 64-bit code is an instruction there
+    const push = try disasm.fromCode(a, .x86, 0x401000, &.{0x55}, .intel);
+    try testing.expectEqualStrings("push ebp", push.string);
+    const dec = try disasm.fromCode(a, .x86, 0x401001, &.{ 0x48, 0x89, 0xe5 }, .intel);
+    try testing.expectEqualStrings("dec eax", dec.string);
+    try testing.expectEqual(1, dec.size);
+    const call = try disasm.fromCode(a, .x86, 0x401000, &.{ 0xe8, 0xfb, 0xff, 0xff, 0xff }, .intel);
+    try testing.expectEqualStrings("call 0x00401000", call.string);
+    try testing.expectEqual(0x401000, call.dst_vaddr);
+    const none = try disasm.fromCode(a, .arm64, 0x401000, &.{0x55}, .intel);
+    try testing.expectEqual(0, none.size);
+}

@@ -143,6 +143,7 @@ pub fn build(ctx: Context) core.Error!void {
     var files: sources.Files = .{ .io = fr.io, .arena = a };
     const info = try d.disasm.cache.get(bytes, .{
         .vaddr = range.min,
+        .arch = if (dap) |ds| ds.arch else .x64,
         .style_flags = set.style(),
         .syntax = set.syntax,
         .base_vaddr = if (mod) |m| m.base else 0,
