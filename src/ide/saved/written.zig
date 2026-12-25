@@ -10,7 +10,7 @@ const Allocator = std.mem.Allocator;
 /// `value` as text, in `arena`; fields at their defaults are left out.
 pub fn write(arena: Allocator, value: anytype) Allocator.Error![:0]u8 {
     var out: std.Io.Writer.Allocating = .init(arena);
-    std.zon.stringify.serialize(value, .{ .whitespace = false, .emit_default_optional_fields = false }, &out.writer) catch return error.OutOfMemory;
+    std.zon.stringify.serializeArbitraryDepth(value, .{ .whitespace = false, .emit_default_optional_fields = false }, &out.writer) catch return error.OutOfMemory;
     return out.toOwnedSliceSentinel(0);
 }
 
