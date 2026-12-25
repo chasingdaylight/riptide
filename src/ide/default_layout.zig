@@ -2,9 +2,11 @@
 //! those of the RAD Debugger's default layout, holding RIPTIDE's
 //! views, as config text. A column of 70 percent on the left for the code,
 //! where files open; on the right, a quarter, a half and a quarter, for
-//! the files and the toolbox, the properties, watch, the call stack, the
-//! registers, output and problems, and the symbols: the toolbox and the
-//! properties where the reference keeps its lists and its watch tables.
+//! the files and the toolbox, the properties, watch, locals, the call stack
+//! and the registers, and the symbols: the toolbox and the properties where
+//! the reference keeps its lists and its watch tables. Below them, across
+//! the window, the views that report a result (`output_views.zig`), where
+//! terminals open too (`terminal_panel.zig`; emanspeaks, #777, #792).
 //!
 //! After the default layout of `ResetToDefaultPanels` in `rd_frame`
 //! (`src/raddbg/raddbg_core.c`), commit d33d0a49 of EpicGames/raddebugger;
@@ -16,27 +18,35 @@ const panels = @import("../ui/__root__.zig").panels;
 const Allocator = std.mem.Allocator;
 
 pub const text =
-    \\window: split_x panels:
+    \\window: panels:
     \\{
-    \\  0.70: selected
+    \\  0.70:
+    \\  {
+    \\    0.70: selected
+    \\    0.30:
+    \\    {
+    \\      0.25:
+    \\      {
+    \\        files: selected
+    \\        toolbox
+    \\      }
+    \\      0.50:
+    \\      {
+    \\        properties: selected
+    \\        watch
+    \\        locals
+    \\        call_stack
+    \\        registers
+    \\      }
+    \\      0.25: symbols: selected
+    \\    }
+    \\  }
     \\  0.30:
     \\  {
-    \\    0.25:
-    \\    {
-    \\      files: selected
-    \\      toolbox
-    \\    }
-    \\    0.50:
-    \\    {
-    \\      properties: selected
-    \\      watch
-    \\      locals
-    \\      call_stack
-    \\      registers
-    \\      output
-    \\      problems
-    \\    }
-    \\    0.25: symbols: selected
+    \\    output: selected
+    \\    problems
+    \\    tests
+    \\    find_results
     \\  }
     \\}
     \\

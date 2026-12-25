@@ -41,11 +41,15 @@ test "ide: the directional focus commands focus the panel that way in the defaul
     try go(&f, .page_up, "files");
     try go(&f, .page_down, "properties");
     try go(&f, .page_down, "symbols");
-    try run(&f, "focus_panel_down", "symbols");
+    try run(&f, "focus_panel_down", "output");
+    try run(&f, "focus_panel_down", "output");
+    // the bottom panel's middle is below the code
+    try go(&f, .page_up, "code");
+    try go(&f, .right, "properties");
     try go(&f, .left, "code");
     try go(&f, .left, "code");
     try go(&f, .page_up, "code");
-    try run(&f, "focus_panel_down", "code");
+    try run(&f, "focus_panel_down", "output");
 }
 
 test "ide: Ctrl+Alt+Up and Down leave the focus where it is" {

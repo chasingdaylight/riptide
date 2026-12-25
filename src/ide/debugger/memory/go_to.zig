@@ -5,7 +5,7 @@
 //! Ported from `RD_CmdKind_GoToMemory` of `rd_frame` and
 //! `rd_view_setting_addr_from_name` (`src/raddbg/raddbg_core.c`), commit
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools;
-//! the view opened beside the Output view rather than in the biggest panel.
+//! the view opened beside the Watch view rather than in the biggest panel.
 
 const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
@@ -14,6 +14,7 @@ const dap_sets = @import("../dap_sets.zig");
 const memory_view = @import("view.zig");
 const table = @import("../watch/table.zig");
 const view_tabs = @import("../../view_tabs.zig");
+const watch_views = @import("../watch/views.zig");
 const Frame = @import("../../Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -28,7 +29,7 @@ pub const commands_tag = "memory_eval_commands";
 pub fn run(fr: *Frame, regs: ui.commands.Regs) Allocator.Error!void {
     const expr = if (regs.string.len != 0) regs.string else if (fr.panel_frame.states.find(table.TabState, regs.tab)) |st| st.selected() else "";
     if (expr.len == 0) return fr.setStatus("Go To Memory needs an expression");
-    const t = try view_tabs.show(fr, memory_view.name);
+    const t = try view_tabs.showBeside(fr, memory_view.name, watch_views.watch_name);
     try fr.tree.setTabExpr(t, "");
     try memory_view.goToExpr(fr, t.id, expr);
 }

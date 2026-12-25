@@ -1,5 +1,5 @@
-//! Tests: a terminal opens in a panel along the bottom of the window, made
-//! the first time, and after that beside the terminals there are, wherever
+//! Tests: a terminal opens in the panel along the bottom of the window, the
+//! default layout's or one made the first time (#792), and after that beside the terminals there are, wherever
 //! the user put them (#777).
 
 const std = @import("std");
@@ -19,6 +19,9 @@ const Panel = panels.Panel;
 const Tree = panels.Tree;
 
 const found = [_]Profiles.Profile{ .{ .name = "First", .command = "first.exe" }, .{ .name = "Agent", .command = "agent.exe", .agent = .claude } };
+
+/// A layout with no panel along the bottom, as the default one was once.
+const no_bottom = "window: split_x panels: { 0.7: { selected } 0.3: { 0.25: { files: selected } 0.75: { properties: selected, output } } }";
 
 /// A frame with the layout `layout`, or the default one.
 fn open(f: *Fixture, fake: *Fake, layout: ?[]const u8) !void {
@@ -63,7 +66,7 @@ test "ide terminal panel: made along the bottom, used again, and found again in 
     var fake: Fake = .{};
     defer fake.deinit();
     var f: Fixture = undefined;
-    try open(&f, &fake, null);
+    try open(&f, &fake, no_bottom);
     defer f.deinit();
     const tree = f.frame.tree;
     const first = try newTerminal(&f);
@@ -144,11 +147,11 @@ test "ide terminal panel: one along the bottom already is used, but not the one 
     }
 }
 
-test "ide terminal panel: a build leaves it whole while Output is above, and splits it to the right once Output is there" {
+test "ide terminal panel: a build leaves it whole while a saved layout has Output above, and splits it to the right once Output is there" {
     var fake: Fake = .{};
     defer fake.deinit();
     var f: Fixture = undefined;
-    try open(&f, &fake, null);
+    try open(&f, &fake, no_bottom);
     defer f.deinit();
     const tree = f.frame.tree;
     const t = try newTerminal(&f);
@@ -175,6 +178,48 @@ test "ide terminal panel: a build leaves it whole while Output is above, and spl
     const half = t.panel;
     tree.closeTab(t);
     try testing.expectEqual(half, (try newTerminal(&f)).panel);
+}
+
+test "ide terminal panel: in the default layout with Output, which a build splits off, and there again once closed" {
+    var fake: Fake = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try open(&f, &fake, null);
+    defer f.deinit();
+    const tree = f.frame.tree;
+    const output = try find(tree, output_view.name);
+    const bottom = output.panel;
+    const rows = tree.root.child_count;
+    const t = try newTerminal(&f);
+    try testing.expectEqual(bottom, t.panel);
+    try expectBottom(tree, bottom);
+
+    try beside_terminal.showOutput(&f.frame);
+    try f.step();
+    try testing.expectEqual(bottom.next, output.panel);
+    try testing.expectEqual(t, bottom.selected_tab);
+    try testing.expectEqual(bottom, tree.focused);
+    const r = Panel.targetRect(.{ .max = .{ .x = 1000, .y = 1000 } }, tree.root, bottom);
+    try testing.expectApproxEqAbs(500, r.max.x, 1);
+    try testing.expectEqual(rows, tree.root.child_count);
+
+    // the other views stay in its half, which is still the one for a terminal
+    tree.closeTab(t);
+    try testing.expect(bottom.tabs.items.len > 0);
+    tree.focusPanel(tree.root.firstLeaf());
+    try testing.expectEqual(bottom, (try newTerminal(&f)).panel);
+    try testing.expectEqual(rows, tree.root.child_count);
+}
+
+test "ide terminal panel: with the default layout's code panel split, the bottom is still the terminals'" {
+    var fake: Fake = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try open(&f, &fake, null);
+    defer f.deinit();
+    const tree = f.frame.tree;
+    _ = try tree.split(tree.focused, .right);
+    try testing.expectEqual((try find(tree, output_view.name)).panel, (try newTerminal(&f)).panel);
 }
 
 test "ide terminal panel: an agent's command opens there without the focus, over no terminal that has it" {
