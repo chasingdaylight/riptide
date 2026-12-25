@@ -23,6 +23,10 @@ test "git status: the branch and the files by group" {
     try testing.expectEqualStrings("dev", s.branch);
     try testing.expectEqualStrings("1234abcd", s.commit);
     try testing.expectEqualStrings("origin/dev", s.upstream);
+    try testing.expect(s.upstream_exists);
+    // an upstream deleted on the remote has no counts
+    const gone = try status.parse(arena.allocator(), "# branch.oid 1234abcd\x00# branch.head dev\x00# branch.upstream origin/dev\x00");
+    try testing.expect(!gone.upstream_exists);
     try testing.expectEqual(@as(u32, 2), s.ahead);
     try testing.expectEqual(@as(u32, 1), s.behind);
     try testing.expectEqual(@as(usize, 7), s.files.len);

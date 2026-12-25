@@ -43,9 +43,11 @@ fn field(fr: *Frame, s: *core.State, st: *git_view.TabState, tab: u64, label: []
     _ = try s.setNext(.pref_width, s.em(8, 1));
     _ = try s.setNextTag("weak");
     _ = try widgets.label(s, label);
-    // the line edit's navigating parent, as the settings view's
-    _ = try s.setNext(.focus_hot, .on);
-    _ = try s.setNext(.focus_active, .on);
+    // the line edit's navigating parent, as the settings view's; each field
+    // has its own, so only the one last pressed has the focus
+    const mine = std.mem.eql(u8, st.field, command);
+    _ = try s.setNext(.focus_hot, if (mine) .on else .off);
+    _ = try s.setNext(.focus_active, if (mine) .on else .off);
     _ = try s.setNext(.pref_width, .pct(1, 0));
     _ = try s.setNext(.child_layout_axis, .y);
     const nav = try s.buildBoxFromPrint(flag.default_focus_nav_y, "###git_nav_{s}", .{command});
@@ -53,6 +55,11 @@ fn field(fr: *Frame, s: *core.State, st: *git_view.TabState, tab: u64, label: []
     defer _ = s.pop(.parent);
     _ = try s.setNext(.pref_width, .pct(1, 0));
     const sig = try widgets.lineEdit(s, &st.edit, buf[0..len.*], try arena.print("###git_{s}", .{command}));
+    if (sig.pressed() and !mine) {
+        // what was edited before in the shared buffer was the other field's
+        s.setAutoFocusActiveKey(.zero);
+        st.field = command;
+    }
     const editing = sig.box.has(flag.clip);
     // kept as it is typed, for the buttons
     if (editing or sig.committed()) {

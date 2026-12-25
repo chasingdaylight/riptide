@@ -89,7 +89,7 @@ pub fn run(fr: *Frame, kind: Kind, tab: u64, string: []const u8, opener: core.Ke
         .git_commit => {
             const message = std.mem.trim(u8, if (string.len != 0) string else sel.message, " \r\n\t");
             if (message.len == 0) return fr.setStatus("Write the commit's message in the Git view first");
-            if (fr.git.status.count(.staged) == 0) return fr.setStatus("Nothing is staged to commit");
+            // with nothing staged git still concludes a merge, and refuses anything else
             try git_actions.request(fr, .commit, message);
         },
         .git_switch_branch => {
