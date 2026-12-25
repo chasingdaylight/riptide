@@ -1044,13 +1044,15 @@ The code is cut well for it already: `src/ide`, `src/ui` and `src/designer` make
 | Terminals and the console server | `ide/terminal/shell_pty.zig`, `rstd.pty`, the console server in rstd | the host's; shells would end with them |
 | Language servers, debug adapters, agents | `project/Process.zig`, `gui/agent_pipe.zig`, `gui/agent_socket.zig` | the processes and pipes are the host's; the protocols' logic is polled each frame and is reloaded |
 
+**What lasts is started by the host** (#783, `src/gui/Lasting.zig`), so its threads run the host's code with the host's `Io`: `Starters` in the table has a process, a terminal, the agents' pipe and socket, and the debugger's engine. The interface then has the object itself, and calls its functions in its own copy of the code: they act on the object alone, under its lock, and the layout of these types must be the same on both sides. What such an object calls on its own threads for the interface (the makers of the debugger's cached call stacks, memory and TLS addresses, and the loader of debug information) it keeps from the start, so that those are the host's too.
+
 **What cannot be reloaded**: the window's procedures and message loop; the Vulkan device and its swap chain; the C libraries, whose trees and terminals point into their tables; the threads that last, and the layout of what they share with the interface; and the table itself.
 
 **What a reload asks of the code:**
 
 - **Pointers into the program that are kept across frames** are set by one function, `Frame.bind`, when the frame is made and after each reload (#779): the views' rules, the commands' table and their availability, the tools of the agents' servers; what the evaluators hold is dropped, and made again at the next frame. A test (`src/ide/_test/bind.zig`) looks through the memory the interface keeps, with every kind of view open but a terminal, for addresses of the program's functions and tables, writes over them, and fails for one that this function does not set. The boxes of `core.State` are given their functions anew at each build. A terminal's screen holds functions of the C library and of rstd's wrapper of it, and is the host's (#783).
 - **Strings kept across frames** may point into the old DLL (`Frame.status = "Ready"`), since it stays loaded. The written form copies them.
-- **Errors do not cross** (#780), in either direction: the functions of both tables answer with plain values, as those of a terminal (`Pty`) and of an agents' endpoint (`Endpoint`) do, whose callers make errors of them again on their own side. This holds for `std.Io` too: its functions return errors, so the interface has an `Io` of its own, made again by each DLL and given to `Frame.bind`, and does not keep the host's.
+- **Errors do not cross** (#780), in either direction: the functions of both tables answer with plain values, as those of a terminal (`Pty`) and of an agents' endpoint (`Endpoint`) do, whose callers make errors of them again on their own side. A test (`src/gui/_test/interface.zig`) goes through every type that the interface keeps or the table has, and fails for a field that holds an error. This holds for `std.Io` too: its functions return errors, so the interface has an `Io` of its own, made again by each DLL and given to `Frame.bind`, and does not keep the host's.
 - **Allocators** are the host's `gpa`, whose functions return no errors. An arena's `allocator()` is made where it is used, and is not kept.
 - **Globals** of the interface are constants or caches that may start again. The evaluator's nil objects are compared by address, so what it keeps across frames is dropped at a reload.
 
@@ -1079,7 +1081,7 @@ A reload waits for the end of a frame in which no tab, divider or form is dragge
 
 - **The release** is as today: one module, LLVM, one executable. The window takes the interface's table by `@import`.
 - **The split build** (#785) is an option of the build script: the host with the C libraries in a DLL of their own, which is loaded once and used by both sides, and the interface's DLL, which exports one function that returns the table. The trial's host was built both ways from the same files, with one `if` on a build option at the place where the table is had.
-- **In rstd** (#784; general, nothing about RIPTIDE): `rstd.reload` finds that a library's file is another and no longer written to, copies it with its PDB to a folder of its own, refuses one that is cut off or whose PDB is of another build, and deletes the older folders (rstd N457); `rstd.layout` is a type's layout as data, and its hash (N456). An error set's errors are in the hash with their numbers, so a type that holds one is taken for changed where the numbers are others.
+- **In rstd** (#784; general, nothing about RIPTIDE): `rstd.reload` finds that a library's file is another and no longer written to, copies it with its PDB to a folder of its own, refuses one that is cut off or whose PDB is of another build, and deletes the older folders (rstd N457); `rstd.layout` is a type's layout as data, with every type it reaches, and its hash (N456, N458). An error set's errors are in the hash with their numbers, so a type that holds one is taken for changed where the numbers are others.
 
 ### RIPTIDE in RIPTIDE
 
@@ -1095,7 +1097,7 @@ Each lands alone and leaves RIPTIDE working; the default build stays as it is th
 2. No errors across the line, and the interface's `Io` set by `Frame.bind` (#780): done.
 3. The interface behind its table, still linked in (#781): done.
 4. The design surfaces' logic on the interface's side of it (#782): done.
-5. The threads that last on the host's side, by a handle (#783).
+5. The threads that last, started by the host (#783): done.
 6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784): done.
 7. The split build, and the reload with the same layout; other changes are refused, and said (#785).
 8. The written form of the texts, the forms and their undo trees (#786).

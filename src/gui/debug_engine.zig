@@ -5,35 +5,38 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
-const ide = @import("../ide/__root__.zig");
+const Engine = @import("../ide/debugger/Engine.zig");
+const line = @import("table.zig");
+const SymbolSettings = @import("../debug/info/symbols.zig").Settings;
 
 const Allocator = std.mem.Allocator;
 const Job = rstd.windows.job.Job;
 
-/// Starts the engine of `fr` with its RDIs in `rdis_dir`, the converter's
-/// path in `arena`, which outlives it; the status bar says why it is not
-/// there if it cannot be. The job `job` must stay open until the frame has
-/// let the engine go.
-pub fn start(gpa: Allocator, arena: Allocator, io: std.Io, fr: *ide.Frame, job: ?Job, rdis_dir: ?[]const u8, wake: *const fn (?*anyopaque) void) Allocator.Error!void {
-    const j = job orelse return fr.setStatus("The debugger is not there: no job could be made for its converters");
-    const dir = rdis_dir orelse return fr.setStatus("The debugger is not there: LOCALAPPDATA is not set");
-    const exe = std.process.executablePathAlloc(io, arena) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return fr.setStatus("The debugger is not there: the program's path is not known"),
+/// Starts the engine into `made` with its RDIs in `rdis_dir`, the paths in
+/// `arena`, which outlives it; the result says why it is not there if it
+/// cannot be. The job `job` must stay open until the engine is stopped.
+pub fn start(gpa: Allocator, arena: Allocator, io: std.Io, job: ?Job, rdis_dir: ?[]const u8, symbols: SymbolSettings, wake: *const fn (?*anyopaque) void, made: *line.Debugger) line.EngineResult {
+    const j = job orelse return .no_job;
+    const dir = rdis_dir orelse return .no_folder;
+    const exe = std.process.executablePathAlloc(io, arena) catch |err| return switch (err) {
+        error.OutOfMemory => .out_of_memory,
+        else => .no_path,
     };
-    const converter = try arena.dupe([]const u8, &.{ exe, "rdi" });
+    const converter = arena.dupe([]const u8, &.{ exe, "rdi" }) catch return .out_of_memory;
     // beside the RDIs, in RIPTIDE's local folder
-    const symbols_dir = try std.Io.Dir.path.join(arena, &.{ std.Io.Dir.path.dirname(dir) orelse dir, "symbols" });
-    fr.debugger.dap.own = .{ .exe = exe, .symbols_dir = symbols_dir };
-    fr.debugger.engine = ide.debugger.Engine.start(gpa, io, .{
+    const symbols_dir = std.Io.Dir.path.join(arena, &.{ std.Io.Dir.path.dirname(dir) orelse dir, "symbols" }) catch return .out_of_memory;
+    made.exe = exe;
+    made.symbols_dir = symbols_dir;
+    made.engine = Engine.start(gpa, io, .{
         .converter = converter,
         .rdis_dir = dir,
         .symbols_dir = symbols_dir,
-        .symbols = fr.symbols.value,
+        .symbols = symbols,
         .job = j.handle,
         .wake = wake,
-    }) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return fr.setStatus("The debugger is not there: its threads could not be started"),
+    }) catch |err| return switch (err) {
+        error.OutOfMemory => .out_of_memory,
+        else => .no_threads,
     };
+    return .ok;
 }
