@@ -404,6 +404,42 @@ test "ide debugger: a debug adapter that ends before the program is said, and le
     try testing.expect(f.frame.debugger.stopped == null);
 }
 
+test "ide debugger: a crash dump is opened through the project's debug adapter, where it opens them" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    const root = try project(&f, &tmp, a, "");
+    const fr = &f.frame;
+    const path = try a.print("{s}/a.dmp", .{root});
+    // asked for in Locals, which has no table yet
+    try fr.queue.push(watch_views.locals_name, .{ .panel = fr.tree.focused.id });
+    try f.step();
+    try fr.queue.push("open_crash_dump", .{});
+    try f.step();
+    try f.step();
+    try f.typeText("a.dmp");
+    try f.key(.@"return", 0);
+    try atLine(&f, 10);
+    try testing.expectEqualStrings("a.dmp", fr.debugger.entities[0].name);
+    try testing.expectEqualStrings("main", fr.debugger.stack.rows[0].place.procedure);
+    try fr.queue.push("kill_all", .{});
+    try stepUntil(&f, ended);
+
+    const p = if (fr.projects.current) |*p| p else return error.TestUnexpectedResult;
+    p.settings.gpa.free(p.settings.debug_adapter);
+    p.settings.debug_adapter = "";
+    p.settings.debug_adapter = try p.settings.gpa.dupe(u8, "gdb");
+    try fr.queue.push("open_crash_dump", .{ .string = path });
+    try f.step();
+    try testing.expectEqualStrings("The project's debug adapter opens no crash dumps: Open Crash Dump with RIPTIDE's Engine does", fr.status);
+    try testing.expect(ended(&f));
+}
+
 fn running(f: *Fixture) bool {
     return f.frame.debugger.running and f.frame.debugger.processes != 0;
 }

@@ -1,7 +1,8 @@
 //! Tests: `debug_adapter: "dbgeng"`, RIPTIDE's own adapter on Windows's
 //! Debugger Engine (#705), as `riptide dap dbgeng` with real console
 //! programs: one of 64 and one of 32 bits stopped at a breakpoint, their
-//! locals, a step and the end, and a crash dump opened.
+//! locals, a step and the end, and a crash dump opened, then by RIPTIDE's
+//! own engine.
 
 const std = @import("std");
 const build_options = @import("build_options");
@@ -103,6 +104,12 @@ test "ide debugger: on Windows's Debugger Engine, a crash dump" {
     try fr.queue.push("run", .{});
     try f.step();
     try dap_test.atLine(f, s.line);
+    try fr.queue.push("kill_all", .{});
+    try dap_test.stepUntil(f, dap_test.ended);
+    // the second choice
+    try fr.queue.push("open_crash_dump_in_engine", .{ .string = path });
+    try dap_test.atLine(f, s.line);
+    try testing.expect(fr.debugger.dap.session == null and fr.debugger.onDump());
     try fr.queue.push("kill_all", .{});
     try dap_test.stepUntil(f, dap_test.ended);
 }

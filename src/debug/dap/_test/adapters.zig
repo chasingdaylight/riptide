@@ -70,6 +70,21 @@ test "dap adapters: attach's arguments, the program given where its path is know
     try testing.expectEqualStrings("{\"pid\":7}", try a.print("{f}", .{std.json.fmt(y, .{})}));
 }
 
+test "dap adapters: a crash dump's arguments, and none for an adapter that opens none" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][2][]const u8{
+        .{ "lldb-dap", "{\"coreFile\":\"C:/w/a.dmp\"}" },
+        .{ "another", "{\"coreFile\":\"C:/w/a.dmp\"}" },
+        .{ "dbgeng", "{\"dumpPath\":\"C:/w/a.dmp\"}" },
+    }) |c| {
+        const got = try adapters.dumpArguments(a, adapters.namesOf(c[0]).dump, "C:/w/a.dmp");
+        try testing.expectEqualStrings(c[1], try a.print("{f}", .{std.json.fmt(got, .{})}));
+    }
+    try testing.expectError(error.NoCrashDumps, adapters.dumpArguments(a, adapters.namesOf("gdb").dump, "C:/w/a.dmp"));
+}
+
 test "dap adapters: hits ignored as each counts them, and a log message where it has them" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();

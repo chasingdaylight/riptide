@@ -74,7 +74,7 @@ fn failed(s: *Session, arena: Allocator, p: Session.Purpose, message: []const u8
     switch (p) {
         // a launch that fails says why, as the engine's does
         .initialize, .launch => {
-            try s.say(.{ .kind = .@"error", .msg_id = 1, .string = try arena.print("There was an error {s} {s}: {s}", .{ if (s.attached) "attaching to" else "starting", std.Io.Dir.path.basename(s.program), message }) });
+            try s.say(.{ .kind = .@"error", .msg_id = 1, .string = try arena.print("There was an error {s} {s}: {s}", .{ if (s.dump) "opening" else if (s.attached) "attaching to" else "starting", std.Io.Dir.path.basename(s.program), message }) });
             try s.say(.{ .kind = .stopped, .cause = .@"error" });
             try s.disconnect();
         },
