@@ -76,7 +76,7 @@ test "the selected controls move together, and a drag is one step" {
     // a drag: one move per move of the mouse
     try session.begin();
     var step: i32 = 0;
-    while (step < 5) : (step += 1) try session.moveSelected(4, 0);
+    while (step < 5) : (step += 1) try session.dragSelected(4 * (step + 1), 0, .with);
     try session.end();
     try expectPlace(session, 0, 28, 8);
     try expectPlace(session, 2, 80, 100);
@@ -90,7 +90,7 @@ test "removing takes every selected control, and undo brings them back selected"
     const session = &tied.session;
     _ = try session.click(2, false);
     _ = try session.click(0, true);
-    try session.removeSelected();
+    try session.removeSelected(.stay);
     try std.testing.expectEqual(1, session.controls.items.len);
     try std.testing.expectEqualStrings("b", session.controls.items[0].name);
     try expectSelection(session, &.{});

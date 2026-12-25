@@ -155,14 +155,14 @@ test "a tab order of its own, set as one step, follows controls added and remove
     _ = try session.add(.button, 0, 90);
     try expectTabOrder(session, &.{ 2, 0, 1, 3 });
     _ = try session.click(0, false);
-    try session.removeSelected();
+    try session.removeSelected(.stay);
     try expectTabOrder(session, &.{ 2, 1, 3 });
     try session.duplicateSelected();
     try session.selectAll();
     try session.paste(&.{session.controls.items[0]});
     try expectTabOrder(session, &.{ 2, 1, 3, 4 });
     try session.selectAll();
-    try session.removeSelected();
+    try session.removeSelected(.stay);
     try testing.expectEqual(null, session.form.tab_order);
     try testing.expect(session.current().problem() == null);
     // each was a step

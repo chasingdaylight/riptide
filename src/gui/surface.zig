@@ -187,15 +187,15 @@ fn press(h: *Host, x: i32, y: i32, toggled: bool) error{OutOfMemory}!void {
 }
 
 // moves what is held as the mouse moves: the selected controls together
-// by the body of one of them, or one control by a handle
-fn follow(h: *Host, d: Drag, x: i32, y: i32) void {
+// by the body of one of them, a group box without what lies in it while
+// `alone` (Shift held), or one control by a handle
+fn follow(h: *Host, d: Drag, x: i32, y: i32, alone: bool) void {
     const session = &h.design.session;
     const r = geometry.drag(d.start, d.part, x - d.x, y - d.y);
-    // within a step nothing is recorded, so nothing is allocated
+    // a move that fails for want of memory is made by the mouse's next one
     if (d.part == .body) {
-        const now = Session.rect(&session.controls.items[d.index]);
-        session.moveSelected(r.x - now.x, r.y - now.y) catch {};
-        // a tab control takes the controls on its pages along
+        session.dragSelected(r.x - d.start.x, r.y - d.start.y, if (alone) .stay else .with) catch {};
+        // more than the selected ones may have moved
         for (0..h.children.items.len) |index| controls.move(h, index);
     } else {
         session.place(d.index, r) catch {};
@@ -434,7 +434,7 @@ fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win3
             const keys: win32.MODIFIERKEYS_FLAGS = @bitCast(@as(u32, @truncate(wparam)));
             if (busy(h) and keys.LBUTTON == 0) return 0;
             if (h.drag) |held| {
-                follow(h, held, x, y);
+                follow(h, held, x, y, keys.SHIFT == 1);
                 marks.update(h);
                 _ = win32.SetCursor(win32.LoadCursorW(null, cursor(held.part)));
                 reveal(h, p);
