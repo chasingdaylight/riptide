@@ -25,6 +25,7 @@ const dap_link = @import("dap_link.zig");
 const Engine = @import("Engine.zig");
 const place_mod = @import("place.zig");
 const stepping = @import("stepping.zig");
+const stop_focus = @import("stop_focus.zig");
 const target_commands = @import("target_commands.zig");
 const watch_views = @import("watch/views.zig");
 const watch_toggle = @import("watch/toggle.zig");
@@ -394,7 +395,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         var pl = s.place orelse return;
         pl.line = try d.lines.toNow(fr, pl.file, pl.line);
         // a Disassembly tab with the focus keeps its panel (`prefer_disasm`)
-        if (!d.place_frame and (!d.prefer_disasm or !disasmFocused(fr))) try fr.queue.push("find_code_location", .{ .string = try arena.print("{s}:{d}:1", .{ pl.file, pl.line }) });
+        if (!d.place_frame and (!d.prefer_disasm or !disasmFocused(fr))) try stop_focus.goTo(fr, arena, try arena.print("{s}:{d}:1", .{ pl.file, pl.line }));
         if (!d.place_quiet) fr.setStatus(try arena.print("{s} at {s}:{d}", .{ try stopWhy(arena, d.last_stop), std.Io.Dir.path.basename(pl.file), pl.line }));
         d.place_quiet = false;
     }

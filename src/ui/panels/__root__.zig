@@ -2,6 +2,7 @@
 //! the RAD Debugger's panel tree and the part of its window frame that
 //! builds it (riptide#25).
 
+pub const Attention = @import("Attention.zig");
 pub const commands = @import("commands.zig");
 pub const config = @import("config.zig");
 pub const Drag = @import("Drag.zig");
@@ -14,6 +15,7 @@ pub const Tree = @import("Tree.zig");
 pub const View = @import("View.zig");
 
 test {
+    _ = @import("_test/attention.zig");
     _ = @import("_test/tree.zig");
     _ = @import("_test/zoom.zig");
     _ = @import("_test/frame.zig");
