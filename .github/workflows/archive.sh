@@ -10,7 +10,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-zig build -Doptimize=ReleaseSafe
+# RIPTIDE_BUILT: the program is built already (CI signs it before this runs)
+[ -n "${RIPTIDE_BUILT:-}" ] || zig build -Doptimize=ReleaseSafe
 exe=zig-out/bin/riptide.exe
 version="$("$exe" version | cut -d' ' -f2)"
 name="riptide-$version-x86_64-windows"
