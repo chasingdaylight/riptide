@@ -364,7 +364,14 @@ fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win3
     defer h.design.busy = busy(h);
     const d = h.design;
     switch (message) {
-        win32.WM_ERASEBKGND => return 1,
+        win32.WM_ERASEBKGND, win32.WM_PRINTCLIENT => {
+            const dc: ?win32.HDC = @ptrFromInt(wparam);
+            if (page_color.asking(hwnd, dc)) |from| if (tabsBehind(h, @intFromPtr(from))) |tabs| {
+                page_color.paint(dc, tabs);
+                return 1;
+            };
+            return if (message == win32.WM_ERASEBKGND) 1 else win32.DefWindowProcW(hwnd, message, wparam, lparam);
+        },
         win32.WM_PAINT => {
             // one fill where no control covers the form
             var ps: win32.PAINTSTRUCT = undefined;
