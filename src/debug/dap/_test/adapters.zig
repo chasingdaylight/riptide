@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const adapters = @import("../adapters.zig");
+const breakpoints = @import("../breakpoints.zig");
 
 const testing = std.testing;
 
@@ -47,4 +48,19 @@ test "dap adapters: attach's arguments, the program given where its path is know
     try testing.expectEqualStrings("{\"pid\":7,\"program\":\"C:/w/a.exe\"}", try a.print("{f}", .{std.json.fmt(x, .{})}));
     const y = try adapters.attachArguments(a, .{ .process = 7, .program = "a.exe" });
     try testing.expectEqualStrings("{\"pid\":7}", try a.print("{f}", .{std.json.fmt(y, .{})}));
+}
+
+test "dap adapters: hits ignored as each counts them, and a log message where it has them" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const b: breakpoints.Breakpoint = .{ .file = "a.c", .line = 3, .number = 1, .ignore_hits = 4, .log_message = "i is {i}" };
+    // gdb ignores so many; lldb-dap stops at the hit of that number
+    for ([_][2][]const u8{ .{ "gdb", "4" }, .{ "lldb-dap", "5" } }) |c| {
+        const got = try breakpoints.source(.{ .hit_conditional_breakpoints = true, .log_points = true }, adapters.namesOf(c[0]), a, b);
+        try testing.expectEqualStrings(c[1], got.hitCondition orelse "");
+        try testing.expectEqualStrings("i is {i}", got.logMessage orelse "");
+    }
+    const none = try breakpoints.source(.{}, adapters.default, a, b);
+    try testing.expect(none.hitCondition == null and none.logMessage == null and none.condition == null);
 }

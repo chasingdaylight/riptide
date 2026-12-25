@@ -85,6 +85,8 @@ adapter: *Adapter,
 number: u32 = 1,
 state: State = .starting,
 caps: dap.types.Capabilities = .{},
+/// How the adapter reads what the protocol leaves to it.
+names: adapters.Names = adapters.default,
 /// The program's path or name, and the arguments of `launch` or `attach`
 /// in the adapter's words, in `launch_arena`.
 program: []const u8,
@@ -168,6 +170,7 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
     errdefer self.freeAll();
     const a = self.launch_arena.allocator();
     const names = adapters.namesOf(argv[0]);
+    self.names = names;
     // copied: what is given to an adapter outlives the caller's
     switch (what) {
         .launch => |launch| {

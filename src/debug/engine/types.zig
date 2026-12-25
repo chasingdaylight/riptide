@@ -96,6 +96,11 @@ pub const Breakpoint = struct {
     line: u32 = 0,
     vaddr_expr: []const u8 = "",
     condition: []const u8 = "",
+    /// RIPTIDE's (#701): the hits it lets go by before it stops.
+    ignore_hits: u64 = 0,
+    /// RIPTIDE's (#701): what a hit says, as `output`, instead of stopping,
+    /// each `{expression}` its value; empty for a stop.
+    log_message: []const u8 = "",
     size: u64 = 0,
 };
 
@@ -201,6 +206,7 @@ pub const Msg = struct {
             d.file_path = try arena.dupe(u8, s.file_path);
             d.vaddr_expr = try arena.dupe(u8, s.vaddr_expr);
             d.condition = try arena.dupe(u8, s.condition);
+            d.log_message = try arena.dupe(u8, s.log_message);
         }
         r.user_bps = bps;
         r.traps = try arena.dupe(Trap, m.traps);
@@ -234,6 +240,9 @@ pub const EventKind = enum(u8) {
     /// RIPTIDE's: what a launched program wrote to its standard output or
     /// error (`capture_output`), in `string`.
     output,
+    /// RIPTIDE's (#701): a hit of the breakpoint `u64_code` whose condition
+    /// let it, the hit `hits` since the launch, stopping or not.
+    breakpoint_hit,
     thread_name,
     thread_color,
     set_breakpoint,
@@ -288,5 +297,6 @@ pub const Event = struct {
     exception_code: u32 = 0,
     rgba: u32 = 0,
     bp_flags: BreakpointFlags = .{},
+    hits: u64 = 0,
     string: []const u8 = "",
 };

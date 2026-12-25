@@ -184,6 +184,10 @@ pub fn cfgPlain(a: Allocator, c: *const Cfg) Allocator.Error![]const u8 {
             if (addr.len != 0) try parts.append(a, addr);
             const cond = c.value("condition");
             if (cond.len != 0) try parts.append(a, try a.print("if {s}", .{cond}));
+            const ignored = c.value("ignore_hits");
+            if (ignored.len != 0) try parts.append(a, try a.print("after {s}", .{ignored}));
+            const log = c.value("log_message");
+            if (log.len != 0) try parts.append(a, try a.print("says {s}", .{log}));
         },
         .target => {
             const exe = c.value("executable");
