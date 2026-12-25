@@ -388,7 +388,8 @@ pub const Instance = struct {
     /// the next, or the one before when `back`, that takes the focus, is
     /// visible and enabled, by the rows' order, among the controls of its
     /// group (see `sameGroup`), going round its ends; from none, in the first
-    /// row's group
+    /// row's group. A tab control is passed by: it takes the arrows for its
+    /// tabs, which would keep the focus there
     pub fn nextGroupItem(self: *const Instance, from: ?win32.HWND, back: bool) ?win32.HWND {
         const n = self.desc.controls.len;
         if (n == 0) return null;
@@ -403,7 +404,8 @@ pub const Instance = struct {
         for (0..n) |_| {
             k = if (back) (k + n - 1) % n else (k + 1) % n;
             // the kinds made as no tab stop take no focus
-            if (info(self.desc.controls[k].kind).style & bits(win32.WS_TABSTOP) == 0) continue;
+            const kind = self.desc.controls[k].kind;
+            if (kind == .tabs or info(kind).style & bits(win32.WS_TABSTOP) == 0) continue;
             const window = self.controlAt(k) orelse continue;
             if (usable(window, 0) and sameGroup(self.desc, at orelse 0, k)) return window;
         }
