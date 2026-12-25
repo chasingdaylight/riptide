@@ -5,10 +5,10 @@
 
 const std = @import("std");
 const text = @import("rstd").text;
-const design_commands_test = @import("design_commands.zig");
-const designs_mod = @import("../designs.zig");
-const documents = @import("../documents.zig");
-const saved_texts = @import("../saved_texts.zig");
+const design_commands_test = @import("../../_test/design_commands.zig");
+const designs_mod = @import("../../designs.zig");
+const documents = @import("../../documents.zig");
+const saved_texts = @import("../texts.zig");
 const written = @import("../written.zig");
 
 const testing = std.testing;

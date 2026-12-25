@@ -138,7 +138,7 @@ test "the index from the repository's archive" {
     // the cache that was there stays
     try testing.expectEqual(1, (try Cache.read(a, io, tmp.dir)).entries.len);
 
-    try testing.expectEqualStrings("https://github.com/chasingdaylight/riptide-pkgs/archive/refs/heads/main.zip", try Cache.archiveUrl(a, Cache.default_address) orelse return error.TestUnexpectedResult);
+    try testing.expectEqualStrings("https://github.com/riptide-editor/riptide-pkgs/archive/refs/heads/main.zip", try Cache.archiveUrl(a, Cache.default_address) orelse return error.TestUnexpectedResult);
     try testing.expectEqualStrings("https://github.com/a/b/archive/refs/heads/main.zip", try Cache.archiveUrl(a, "https://github.com/a/b.git/") orelse return error.TestUnexpectedResult);
     try testing.expect(try Cache.archiveUrl(a, "https://example.com/a/b") == null);
     try testing.expect(try Cache.archiveUrl(a, "https://github.com/a") == null);

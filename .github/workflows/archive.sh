@@ -5,7 +5,7 @@
 # (.github/servers, pinned by version and SHA-256), installed beside it in
 # packages/ by its own package job, which downloads each and checks its size
 # and hash; and the licenses of all of it in licenses/. For CI on Windows
-# (the job downloads through WinHTTP), started by hand: it downloads the
+# (the job downloads through WinHTTP), for a release or by hand: it downloads the
 # servers, so it is not run on a developer's machine.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
