@@ -87,7 +87,7 @@ pub fn build(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, catchall: 
     _ = try ui.spacer(ui.em(0.5, 1));
     _ = ui.signalFromBox(bar);
     // the room left of the focused panel's zoom button
-    if (!frame.drag.isActive()) scrollToSelected(panel, bar, tasks, r.tab_bar.size().x - r.tab_height, fs);
+    if (!frame.drag.isActive()) scrollToShown(frame.attention.tab, panel, bar, tasks, r.tab_bar.size().x - r.tab_height, fs);
     if (drop_active and frame.drag.drop()) {
         try frame.push(.move_view, .{ .view = frame.drag.tab, .dst_panel = panel.id, .panel = frame.drag.panel, .prev_tab = if (drop_prev) |p| p.id else 0 });
     }
@@ -174,6 +174,7 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
             }
             const close = try tabButton(ui, r, try ui.buildArena().print("{s}###close_view_{d}", .{ icons.text(.x), t.tab.id }), close_width, fs);
             if (close.clicked() or close.middleClicked()) try frame.push(.close_tab, .{ .tab = t.tab.id });
+            try frame.attention.draw(ui, t.tab.id, .{ .x = t.width, .y = r.tab_height });
         }
         const sig = ui.signalFromBox(box);
         if (sig.pressed()) {
@@ -192,11 +193,13 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
     _ = try ui.spacer(.px(@floor(fs * 0.4), 1));
 }
 
-/// Scrolls the bar so that a tab newly selected is in view while it grows,
-/// and leaves it where the user scrolled it otherwise (#518; the
+/// Scrolls the bar so that a tab newly selected, or newly pulsing (`calling`),
+/// is in view while it grows, and leaves it where the user scrolled it otherwise (#518; the
 /// reference's bar does not); `view` is the bar's width.
-fn scrollToSelected(panel: *Panel, bar: *core.Box, tasks: []const TabTask, view: f32, fs: f32) void {
-    const sel = panel.selected_tab orelse return;
+fn scrollToShown(calling: Panel.Id, panel: *Panel, bar: *core.Box, tasks: []const TabTask, view: f32, fs: f32) void {
+    const sel = for (panel.tabs.items) |t| {
+        if (t.id == calling) break t;
+    } else panel.selected_tab orelse return;
     if (panel.bar_tab != sel.id) {
         panel.bar_tab = sel.id;
         panel.bar_follow = true;

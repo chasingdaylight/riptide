@@ -7,6 +7,7 @@
 //! d33d0a49 of EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
+const Attention = @import("Attention.zig");
 const boundaries = @import("boundaries.zig");
 const cmds = @import("../commands/__root__.zig");
 const commands = @import("commands.zig");
@@ -46,6 +47,8 @@ layout_reset: bool = true,
 last_content: Bounds = .{},
 /// The tab being dragged, if one is.
 drag: Drag = .{},
+/// The tab that waits to be looked at, pulsing.
+attention: Attention = .{},
 /// A floating view, such as a lister, has the focus; no panel has it.
 query_open: bool = false,
 /// The floating view of a tab's settings.
@@ -123,6 +126,7 @@ pub fn resetTree(self: *Frame, tree: Tree) void {
     self.tree.deinit();
     self.tree.* = tree;
     self.drag = .{};
+    self.attention = .{};
     self.layout_reset = true;
 }
 
@@ -145,6 +149,7 @@ pub fn buildTabSettings(self: *Frame, ui: *State, content: Bounds, window: Bound
 pub fn build(self: *Frame, ui: *State, content: Bounds) core.Error!void {
     self.frames_alive += 1;
     self.drag.beginFrame(ui);
+    self.attention.beginFrame(self.tree);
     try self.drag.tooltip(self, ui);
     const changing = try boundaries.build(self, ui, content);
     try self.animate(ui, content, changing);

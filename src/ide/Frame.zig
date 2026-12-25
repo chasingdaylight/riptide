@@ -462,6 +462,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     // set again by a Terminal tab that has the keyboard
     self.terminals.keys_tab = 0;
     try self.panel_frame.build(s, content);
+    if (self.panel_frame.attention.drawn) self.redrawIn(panels.Attention.step_us);
     // the agents' tool calls, from the state the views were built from
     if (try self.mcp.answerCalls(self, s.buildArena())) s.is_animating = true;
     if (try self.claude_ide.endFrame(self, s.buildArena())) s.is_animating = true;
