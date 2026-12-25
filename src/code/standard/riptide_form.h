@@ -250,7 +250,8 @@ HWND riptide_next_tab_stop(const RiptideForm *form, HWND from, BOOL back);
 // next, or the one before when `back`, that takes the focus, is visible and
 // enabled, by the rows' order, among the controls of its group (those in the
 // same group box, or in none and on the same page of a tab control, or on
-// none), going round its ends; from NULL, in the first row's group
+// none), going round its ends; from NULL, in the first row's group. A tab control is
+// passed by: it takes the arrows for its tabs, which would keep the focus there
 HWND riptide_next_group_item(const RiptideForm *form, HWND from, BOOL back);
 
 // The control a label's & letter `letter` takes the focus to: the next tab

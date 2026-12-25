@@ -184,8 +184,8 @@ pub fn oneRadioStop(children: []const Child, order: []const usize, checked: []co
 /// The child an arrow key takes the focus to from the child at `from`: the
 /// next, or the one before when `back`, of a kind that takes the focus and
 /// that `usable` marks as visible and enabled, among the children of its
-/// group, going round its ends; from none, in the first child's group. The
-/// standard files' `nextGroupItem`.
+/// group, going round its ends; from none, in the first child's group. A tab
+/// control is passed by, as it would keep the focus. The standard files' `nextGroupItem`.
 pub fn nextGroupItem(children: []const Child, usable: []const bool, from: ?usize, back: bool) ?usize {
     const n = children.len;
     if (n == 0) return null;
@@ -193,7 +193,7 @@ pub fn nextGroupItem(children: []const Child, usable: []const bool, from: ?usize
     var k = from orelse if (back) 0 else n - 1;
     for (0..n) |_| {
         k = if (back) (k + n - 1) % n else (k + 1) % n;
-        if (usable[k] and children[k].group == group and children[k].kind.info().style & kinds.ws_tabstop != 0) return k;
+        if (usable[k] and children[k].group == group and children[k].kind != .tabs and children[k].kind.info().style & kinds.ws_tabstop != 0) return k;
     }
     return null;
 }
