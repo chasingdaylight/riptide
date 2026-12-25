@@ -185,7 +185,10 @@ fn apply(fr: *Frame, out: table.Outcome) core.Error!void {
                 if (e.schema != .thread) continue;
                 if (e.handle.eql(h) or e.process.eql(h)) try d.freeze(e.handle, !t.on);
             }
-        } else if (snapshot.cfgOfSpace(t.space)) |ref| try changeEntry(fr, ref, t.on);
+        } else if (snapshot.cfgOfSpace(t.space)) |ref| {
+            const n = t.space.u64s[1];
+            if (n == schemas.num(ref.schema, "enabled")) try changeEntry(fr, ref, t.on) else try setField(fr, ref, n, if (t.on) "1" else "0");
+        }
         ev.invalidate();
     }
     if (out.deleted_cfg) |ref| {

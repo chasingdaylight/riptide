@@ -176,7 +176,8 @@ pub fn read(list: []const Cfg, space: core.Space, out: []u8, range: core.Range) 
             break :blk &word;
         },
         .bool => blk: {
-            word[0] = @intFromBool(cfg.enabled);
+            const on = if (std.mem.eql(u8, m.name, "enabled")) cfg.enabled else cfg.values[@intCast(n - 1)].len != 0;
+            word[0] = @intFromBool(on);
             break :blk word[0..1];
         },
         .vaddr_range, .set => return false,

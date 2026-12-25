@@ -102,6 +102,7 @@ pub fn cfgsOf(a: Allocator, breakpoints: []const project.debugging.Breakpoint, t
             .{ "stdin_path", t.stdin_path },
             .{ "launch_arguments", t.launch_arguments },
             .{ "environment", try project.environment.text(a, t.environment) },
+            .{ "debug_subprocesses", if (t.debug_subprocesses) "1" else "" },
         }) });
     }
     return out.items;
