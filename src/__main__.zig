@@ -50,9 +50,10 @@ const usage =
     \\what keeps one from being read. "init" writes the standard files that forms
     \\use into DIR (or here); a file that exists is left as it is. "resources"
     \\writes the resource script resources.rc of the project in DIR (or here)
-    \\from the icons its forms name. "rdi" converts a PDB to the debugger's RDI
-    \\file, on N threads (by default one per processor), or writes an RDI
-    \\file's text dump. "package check" reads packages' manifests, a folder of
+    \\from the icons its forms name. "rdi" converts a PDB, or a program with
+    \\DWARF in it, to the debugger's RDI file, on N threads (by default one per
+    \\processor), or writes an RDI file's text dump.
+    \\"package check" reads packages' manifests, a folder of
     \\them laid out as the index's or files, and says what keeps any from being
     \\read. "package fetch" clones the package index (ADDRESS, by default
     \\RIPTIDE's) into FOLDER, by default %LOCALAPPDATA%\riptide, or fetches it
