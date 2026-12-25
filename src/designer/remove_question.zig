@@ -15,9 +15,9 @@ pub const Question = enum { delete, cut };
 /// How many controls lie in the selected group boxes and would not go by
 /// themselves, being selected too or on a page of a tab control that goes
 pub fn count(gpa: Allocator, session: *const Session) Allocator.Error!usize {
-    const all = try session.doomed(gpa, .with);
+    const all = try session.taken(gpa, .with);
     defer gpa.free(all);
-    const alone = try session.doomed(gpa, .stay);
+    const alone = try session.taken(gpa, .stay);
     defer gpa.free(alone);
     return all.len - alone.len;
 }
