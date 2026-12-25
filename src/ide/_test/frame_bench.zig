@@ -192,7 +192,7 @@ pub fn open(f: *Fixture, scene: Scene, dir: []const u8) !void {
 }
 
 /// Opens what `scene` shows; `dir` is a folder for a project.
-fn setUp(f: *Fixture, scene: Scene, dir: []const u8) !void {
+pub fn setUp(f: *Fixture, scene: Scene, dir: []const u8) !void {
     const gpa = testing.allocator;
     for (0..3) |_| try f.step();
     switch (scene) {
