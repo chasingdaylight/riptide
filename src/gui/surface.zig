@@ -9,6 +9,7 @@ const Session = @import("../designer/Session.zig");
 const controls = @import("controls.zig");
 const geometry = @import("../designer/geometry.zig");
 const marks = @import("marks.zig");
+const line = @import("table.zig");
 const page_color = @import("page_color.zig");
 const scroll = @import("scroll.zig");
 const sizing = @import("sizing.zig");
@@ -49,12 +50,12 @@ pub const Band = struct {
     }
 };
 
-pub fn register(instance: ?win32.HINSTANCE) void {
+pub fn register(instance: ?win32.HINSTANCE, procedures: *const line.Procedures) void {
     // for the surface's buffer
     _ = win32.BufferedPaintInit();
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
         .cbSize = @sizeOf(win32.WNDCLASSEXW),
-        .lpfnWndProc = surfaceProc,
+        .lpfnWndProc = procedures.windows.get(.surface),
         .hInstance = instance,
         .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
         .lpszClassName = surface_class,
@@ -63,13 +64,13 @@ pub fn register(instance: ?win32.HINSTANCE) void {
         .cbSize = @sizeOf(win32.WNDCLASSEXW),
         // a double click on a control opens its handler
         .style = .{ .DBLCLKS = 1 },
-        .lpfnWndProc = clientProc,
+        .lpfnWndProc = procedures.windows.get(.form),
         .hInstance = instance,
         // none: the form sets the cursor as the mouse moves
         .hCursor = null,
         .lpszClassName = client_class,
     }));
-    marks.register(instance);
+    marks.register(instance, procedures);
 }
 
 /// Lets go of what `register` took, once every surface is gone
@@ -155,7 +156,7 @@ fn endDrag(h: *Host) void {
     // the form before the drag is the history's still, as a step records nothing until it ends
     if (d.part == .body) h.design.askPages(h.design.session.recorded().controls) catch h.alert("Out of memory.");
     h.design.session.end() catch h.alert("Out of memory.");
-    h.on_change(h);
+    h.changed();
 }
 
 // a band selects what it touches when the button is let go; `apply` is
@@ -166,7 +167,7 @@ fn endBand(h: *Host, apply: bool) void {
     if (apply) h.design.session.selectTouching(b.rect(), b.keep) catch h.alert("Out of memory.");
     marks.hideBand(h);
     invalidate(h);
-    h.on_change(h);
+    h.changed();
 }
 
 // a press of the button on the form: a control taken hold of, or a band
@@ -206,7 +207,7 @@ fn follow(h: *Host, d: Drag, x: i32, y: i32, alone: bool) void {
 /// Shows the form after a change, and tells the host's owner
 pub fn changed(h: *Host) error{OutOfMemory}!void {
     try rebuild(h);
-    h.on_change(h);
+    h.changed();
 }
 
 // the mouse pressed on the surface: its view takes the keyboard, which stays
@@ -263,7 +264,8 @@ fn paintMenuBar(h: *Host, dc: ?win32.HDC, bar: win32.RECT) void {
     }
 }
 
-fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+/// What a message of the surface's window does
+pub fn surfaceMessage(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
     const h = Host.fromWindow(hwnd, message, lparam) orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     defer h.design.busy = busy(h);
     switch (message) {
@@ -291,7 +293,7 @@ fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win
             // beside the form: nothing is selected, and the properties are the form's
             h.design.session.selectNone();
             invalidate(h);
-            h.on_change(h);
+            h.changed();
             return 0;
         },
         win32.WM_MOUSEMOVE => {
@@ -308,12 +310,12 @@ fn surfaceProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win
         win32.WM_LBUTTONUP => {
             if (sizing.end(h)) {
                 _ = win32.ReleaseCapture();
-                h.on_change(h);
+                h.changed();
             }
             return 0;
         },
         win32.WM_CAPTURECHANGED => {
-            if (sizing.end(h)) h.on_change(h);
+            if (sizing.end(h)) h.changed();
             return 0;
         },
         win32.WM_SIZE => {
@@ -359,7 +361,8 @@ fn tabsBehind(h: *const Host, window: usize) ?win32.HWND {
     return null;
 }
 
-fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+/// What a message of the form's window on the surface does
+pub fn clientMessage(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
     const h = Host.fromWindow(hwnd, message, lparam) orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
     defer h.design.busy = busy(h);
     const d = h.design;
@@ -394,7 +397,7 @@ fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win3
             // the first press selected what the second goes to the handler of
             if (message == win32.WM_LBUTTONDBLCLK and !d.tab_order and d.tool == null) {
                 d.handler_asked = true;
-                h.on_change(h);
+                h.changed();
                 return 0;
             }
             if (d.tab_order) {
@@ -422,7 +425,7 @@ fn clientProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win3
             };
             press(h, x, y, toggled) catch h.alert("Out of memory.");
             invalidate(h);
-            h.on_change(h);
+            h.changed();
             return 0;
         },
         win32.WM_MOUSEMOVE => {

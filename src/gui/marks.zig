@@ -8,6 +8,7 @@ const std = @import("std");
 const Host = @import("Host.zig");
 const Session = @import("../designer/Session.zig");
 const geometry = @import("../designer/geometry.zig");
+const line = @import("table.zig");
 const order = @import("../designer/order.zig");
 const selection_marks = @import("../designer/marks.zig");
 const tab_order_mode = @import("../designer/tab_order_mode.zig");
@@ -46,7 +47,7 @@ pub fn update(h: *Host) void {
     }
     for (session.selection.items.items) |index| {
         const m = selection_marks.of(Session.rect(&session.controls.items[index]), h.dpi);
-        for (selection_marks.edges(m.frame)) |line| addBox(shape, line);
+        for (selection_marks.edges(m.frame)) |edge| addBox(shape, edge);
         for (m.handles) |box| addBox(shape, box);
     }
     var area = std.mem.zeroes(win32.RECT);
@@ -130,17 +131,17 @@ fn paintNumbers(h: *Host, dc: ?win32.HDC) void {
     }
 }
 
-pub fn register(instance: ?win32.HINSTANCE) void {
+pub fn register(instance: ?win32.HINSTANCE, procedures: *const line.Procedures) void {
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
         .cbSize = @sizeOf(win32.WNDCLASSEXW),
-        .lpfnWndProc = edgeProc,
+        .lpfnWndProc = procedures.windows.get(.edge),
         .hInstance = instance,
         .hbrBackground = win32.GetStockObject(win32.DKGRAY_BRUSH),
         .lpszClassName = edge_class,
     }));
     _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
         .cbSize = @sizeOf(win32.WNDCLASSEXW),
-        .lpfnWndProc = overlayProc,
+        .lpfnWndProc = procedures.windows.get(.marks),
         .hInstance = instance,
         .lpszClassName = overlay_class,
     }));
@@ -172,14 +173,15 @@ fn showEdge(h: *Host, i: usize, x: c_int, y: c_int, width: c_int, height: c_int)
     _ = win32.SetWindowPos(h.marks.edges[i], null, x, y, width, height, .{ .SHOWWINDOW = 1, .NOACTIVATE = 1 });
 }
 
-// the band lets the mouse through to the form
-fn edgeProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+/// A message of an edge: the band lets the mouse through to the form
+pub fn edgeMessage(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
     if (message == win32.WM_NCHITTEST) return win32.HTTRANSPARENT;
     return win32.DefWindowProcW(hwnd, message, wparam, lparam);
 }
 
-// the marks let the mouse through to the form and draw only within their shape
-fn overlayProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
+/// A message of the marks' window: the marks let the mouse through to the
+/// form and draw only within their shape
+pub fn overlayMessage(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
     const h = Host.fromWindow(hwnd, message, lparam);
     switch (message) {
         win32.WM_NCHITTEST => return win32.HTTRANSPARENT,

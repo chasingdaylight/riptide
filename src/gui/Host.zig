@@ -9,6 +9,7 @@ const std = @import("std");
 const Design = @import("../designer/Design.zig");
 const controls = @import("controls.zig");
 const geometry = @import("../designer/geometry.zig");
+const line = @import("table.zig");
 const scrolling = @import("../designer/scroll.zig");
 const MarkWindows = @import("marks.zig").Windows;
 const ScrollState = @import("scroll.zig").State;
@@ -41,8 +42,7 @@ drag: ?surface_file.Drag = null,
 band: ?surface_file.Band = null,
 /// The design's count of changes the surface last showed
 seen: u64 = 0,
-/// Called once the surface changed the form or its selection, or the tool
-on_change: *const fn (*Host) void,
+procedures: *const line.Procedures,
 /// Where the surface is placed in its parent
 placed: win32.RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
 /// What its region leaves out, in the parent's coordinates
@@ -51,15 +51,21 @@ cuts_len: usize = 0,
 
 /// A surface for `design` in `parent`, hidden until placed. The windows'
 /// classes must be registered (`surface.register`).
-pub fn create(gpa: Allocator, instance: ?win32.HINSTANCE, parent: win32.HWND, design: *Design, on_change: *const fn (*Host) void) Allocator.Error!*Host {
+pub fn create(gpa: Allocator, instance: ?win32.HINSTANCE, parent: win32.HWND, design: *Design, procedures: *const line.Procedures) Allocator.Error!*Host {
     const h = try gpa.create(Host);
-    h.* = .{ .gpa = gpa, .design = design, .instance = instance, .parent = parent, .on_change = on_change };
+    h.* = .{ .gpa = gpa, .design = design, .instance = instance, .parent = parent, .procedures = procedures };
     h.dpi = win32.GetDpiForWindow(parent);
     h.font = makeFont(h.dpi);
     surface_file.create(h);
     h.seen = design.changes;
     try surface_file.rebuild(h);
     return h;
+}
+
+/// The surface changed the form or its selection, or the tool: the
+/// interface's next frame shows it.
+pub fn changed(self: *const Host) void {
+    _ = win32.InvalidateRect(self.parent, null, 0);
 }
 
 /// Follows a change of the window's DPI: the controls take a font for it,
