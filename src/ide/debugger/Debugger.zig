@@ -350,11 +350,18 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
         .stdin_path = if (stdin.len == 0 or t.console == .new) "" else try project.debugging.absolute(a, run_in, stdin),
         .entry_points = entries,
         .env_inherit = true,
+        .env = try environment(a, t.environment),
         .no_window = t.console != .new,
         .new_console = t.console == .new,
         .capture_output = t.console == .output,
         .job = if (self.engine) |e| e.launch_job else null,
     };
+}
+
+fn environment(a: Allocator, list: []const []const u8) Allocator.Error![]const []const u8 {
+    const out = try a.alloc([]const u8, list.len);
+    for (out, list) |*d, s| d.* = try a.dupe(u8, s);
+    return out;
 }
 
 /// `args` split at spaces outside quotes, the quotes kept, each appended to

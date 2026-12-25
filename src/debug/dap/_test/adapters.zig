@@ -29,15 +29,15 @@ test "dap adapters: launch's arguments, with a target's extra ones" {
         .stop_on_entry = true,
         .extra = "{ \"runInTerminal\": false, \"cwd\": \"C:/other\", \"initCommands\": [\"settings list\"] }",
     };
-    const v = try adapters.launchArguments(a, adapters.namesOf("lldb-dap"), l);
+    const v = try adapters.launchArguments(a, adapters.namesOf("lldb-dap"), l, null);
     try testing.expectEqualStrings(
         \\{"program":"a.exe","args":["x","y"],"cwd":"C:/other","stopOnEntry":true,"runInTerminal":false,"initCommands":["settings list"]}
     , try std.json.Stringify.valueAlloc(a, v, .{}));
 
     for ([_][]const u8{ "[1]", "runInTerminal: false", "{" }) |bad| {
-        try testing.expectError(error.BadExtraArguments, adapters.launchArguments(a, adapters.default, .{ .program = "a", .cwd = "", .extra = bad }));
+        try testing.expectError(error.BadExtraArguments, adapters.launchArguments(a, adapters.default, .{ .program = "a", .cwd = "", .extra = bad }, null));
     }
-    _ = try adapters.launchArguments(a, adapters.default, .{ .program = "a", .cwd = "", .extra = " " });
+    _ = try adapters.launchArguments(a, adapters.default, .{ .program = "a", .cwd = "", .extra = " " }, null);
 }
 
 test "dap adapters: attach's arguments, the program given where its path is known" {
@@ -63,4 +63,24 @@ test "dap adapters: hits ignored as each counts them, and a log message where it
     }
     const none = try breakpoints.source(.{}, adapters.default, a, b);
     try testing.expect(none.hitCondition == null and none.logMessage == null and none.condition == null);
+}
+
+test "dap adapters: a target's variables, over the whole environment for gdb" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var inherited: std.process.Environ.Map = .init(a);
+    try inherited.put("HOME", "here");
+    try inherited.put("Mode", "slow");
+    const l: adapters.Launch = .{ .program = "a", .cwd = "", .env = &.{ "MODE=fast=er", "NEW=" } };
+    for ([_]struct { []const u8, ?*const std.process.Environ.Map, []const u8 }{
+        .{ "lldb-dap", null, "{\"MODE\":\"fast=er\",\"NEW\":\"\"}" },
+        .{ "gdb", &inherited, "{\"HOME\":\"here\",\"Mode\":\"fast=er\",\"NEW\":\"\"}" },
+    }) |c| {
+        const names = adapters.namesOf(c[0]);
+        try testing.expectEqual(c[1] != null, names.whole_env);
+        const v = try adapters.launchArguments(a, names, l, c[1]);
+        const env = v.object.get("env") orelse return error.TestUnexpectedResult;
+        try testing.expectEqualStrings(c[2], try a.print("{f}", .{std.json.fmt(env, .{})}));
+    }
 }

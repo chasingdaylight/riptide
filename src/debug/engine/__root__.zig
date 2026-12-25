@@ -52,4 +52,5 @@ test {
     _ = @import("_test/attach.zig");
     _ = @import("_test/conditions.zig");
     _ = @import("_test/ignored_hits.zig");
+    _ = @import("_test/environment.zig");
 }

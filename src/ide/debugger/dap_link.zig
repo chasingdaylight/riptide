@@ -212,6 +212,7 @@ fn launchTarget(fr: *Frame, arena: Allocator, root: []const u8, t: project.debug
         .cwd = if (wd.len != 0) try project.debugging.absolute(arena, root, wd) else root,
         .stop_on_entry = into,
         .extra = t.launch_arguments,
+        .env = t.environment,
     } });
     if (t.console == .output) build_commands.showOutput(fr);
 }

@@ -183,7 +183,13 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
             copy.args = args;
             self.program = copy.program;
             self.entry_waits = launch.stop_on_entry;
-            self.arguments = try adapters.launchArguments(a, names, copy);
+            // only for this call, whose values are copied
+            var inherited: ?std.process.Environ.Map = null;
+            defer if (inherited) |*m| m.deinit();
+            if (names.whole_env and launch.env.len != 0) {
+                inherited = std.process.Environ.createMap(.{ .block = .global }, gpa) catch return error.OutOfMemory;
+            }
+            self.arguments = try adapters.launchArguments(a, names, copy, if (inherited) |*m| m else null);
         },
         .attach => |x| {
             self.attached = true;
