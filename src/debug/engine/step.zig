@@ -47,7 +47,7 @@ pub fn past(c: *Ctrl, arena: Allocator, m: *const Msg, thread: Handle, stuck: bo
 /// instruction; a breakpoint there stops it as a user breakpoint.
 pub fn singleStep(c: *Ctrl, arena: Allocator, m: *const Msg) Allocator.Error!void {
     try c.pushEvents(&.{.{ .kind = .started, .msg_id = m.msg_id }});
-    const thread = m.entity;
+    const thread: Handle = if (types.isDump(m.entity)) .zero else m.entity;
     var stop: ?demon.Event = null;
     var cause: EventCause = .null;
     if (!thread.isZero()) {

@@ -28,6 +28,7 @@ const Request = tools.Request;
 const fail = tools.fail;
 
 const not_stopped = "Nothing is stopped.";
+const only_dump = "The thread is of a crash dump, which neither runs nor changes.";
 
 pub const list = [_]Tool{
     .{
@@ -236,6 +237,7 @@ fn run(fr: *Frame, arena: Allocator, req: Request, args: *tools.Args) Allocator.
     if (try args.failure(arena)) |r| return r;
     const d = &fr.debugger;
     if (d.running) return fail("The debugged programs are running.");
+    if (d.dumps != 0 and d.live() == 0) return fail(only_dump);
     var detail: []const u8 = if (d.processes != 0) "Run the debugged programs on." else "Launch the project's targets and run them.";
     if (target) |n| {
         if (d.processes != 0) return fail("A target is launched only when nothing is debugged.");
@@ -264,6 +266,7 @@ fn step(fr: *Frame, arena: Allocator, req: Request, args: *tools.Args) Allocator
     else
         return fail("kind is into, over or out");
     if (fr.debugger.stopped == null or fr.debugger.running) return fail(not_stopped);
+    if (fr.debugger.onDump()) return fail(only_dump);
     if (try gate(fr, req, "Let the agent step the debugger?", try arena.print("Step {s}.", .{kind}))) |r| return r;
     return queue(fr, arena, name, name);
 }
@@ -289,6 +292,7 @@ fn writeValue(fr: *Frame, arena: Allocator, req: Request, args: *tools.Args) All
     if (try args.failure(arena)) |r| return r;
     if (fr.debugger.dap.session) |ds| return writeByAdapter(fr, ds, arena, req, expr, value, frame);
     if (fr.debugger.engine == null or fr.debugger.stopped == null) return fail(not_stopped);
+    if (fr.debugger.onDump()) return fail(only_dump);
     const in = debug_tools.inputAt(fr, frame) orelse return fail(try arena.print("No frame {d} in the stopped thread's call stack.", .{frame orelse 0}));
     if (try gate(fr, req, "Let the agent write a value?", try arena.print("{s} = {s}", .{ expr, value }))) |r| return r;
     const ev = &fr.debugger.tables.agent;

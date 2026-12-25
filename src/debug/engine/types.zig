@@ -2,8 +2,8 @@
 //! entity kinds, user breakpoints, messages and events. Ported from the
 //! RAD Debugger's `dbg_engine/dbg_engine_core.h`, `dbg_engine_user.h` and
 //! the entity table of `dbg_engine.mdesk` at d33d0a49 (MIT; Epic Games
-//! Tools), without remote servers or crash dumps, so a handle is the
-//! demon's.
+//! Tools), without remote servers, so a handle is the demon's, or one of a
+//! crash dump.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -15,6 +15,25 @@ const Arch = rstd.arch.Arch;
 /// `D_Handle` of the local demon: its handle of a process, thread or
 /// module.
 pub const Handle = demon.Handle;
+
+/// Set in the index of a crash dump's handles, which the demon, that counts
+/// its own from 0, never gets to.
+const dump_bit: u32 = 1 << 31;
+
+/// Whether `h` is of a crash dump: its process, a thread or a module
+/// (`D_HandleKind_Dump`).
+pub fn isDump(h: Handle) bool {
+    return h.index & dump_bit != 0;
+}
+
+/// The handle `n` of the crash dumps', and the number of one.
+pub fn dumpHandle(n: u32) Handle {
+    return .{ .index = n | dump_bit, .gen = 1 };
+}
+
+pub fn dumpNumber(h: Handle) u32 {
+    return h.index & ~dump_bit;
+}
 
 /// `D_MsgID`.
 pub const MsgId = u64;
@@ -134,11 +153,12 @@ pub const TrapNet = struct {
     good_read: bool = false,
 };
 
-/// `D_MsgKind`, without remote servers and crash dumps.
+/// `D_MsgKind`, without remote servers.
 pub const MsgKind = enum(u8) {
     null,
     launch,
     attach,
+    open_crash_dump,
     kill,
     kill_all,
     detach,

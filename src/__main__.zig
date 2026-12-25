@@ -28,7 +28,7 @@ fn noFetch(_: ?*anyopaque, _: std.mem.Allocator, _: []const u8, _: *std.Io.Write
 }
 
 const usage =
-    \\Usage: riptide [--user FILE] [FOLDER] [NAME.form.zig | NAME.form.c]
+    \\Usage: riptide [--user FILE] [FOLDER] [NAME.form.zig | NAME.form.c | NAME.dmp]
     \\       riptide check FORM...
     \\       riptide init --lang c|zig [DIR]
     \\       riptide resources [DIR]
@@ -41,9 +41,10 @@ const usage =
     \\
     \\Without a command, riptide opens its window, on the project of FOLDER if one
     \\is named (else the working folder), with the form if one is named in a
-    \\designer tab. The window's layout and key bindings are kept in FILE, by
-    \\default %APPDATA%\riptide\default.riptide_user. "ui" before the options is
-    \\the same as no command. "check" reads forms as the designer does and says
+    \\designer tab, or the crash dump open in the debugger. The window's layout
+    \\and key bindings are kept in FILE, by default
+    \\%APPDATA%\riptide\default.riptide_user. "ui" before the options is the
+    \\same as no command. "check" reads forms as the designer does and says
     \\what keeps one from being read. "init" writes the standard files that forms
     \\use into DIR (or here); a file that exists is left as it is. "resources"
     \\writes the resource script resources.rc of the project in DIR (or here)
@@ -80,13 +81,13 @@ fn run(init: std.process.Init, out: *std.Io.Writer) !u8 {
     const args = argv[1..];
 
     const window_args = if (args.len != 0 and std.mem.eql(u8, args[0], "ui")) args[1..] else args;
-    if (window_args.len == 0 or std.mem.eql(u8, window_args[0], "--user") or files.isFormFile(window_args[0]) or isFolder(io, window_args[0]) or window_args.len != args.len) {
+    if (window_args.len == 0 or std.mem.eql(u8, window_args[0], "--user") or opens(window_args[0]) or isFolder(io, window_args[0]) or window_args.len != args.len) {
         if (sysinfo.target.os.tag != .windows) {
             try out.writeAll("riptide: the window is for Windows only so far; see \"riptide help\"\n");
             return 1;
         }
         var user_path: ?[]const u8 = null;
-        var form: ?[]const u8 = null;
+        var open: ?[]const u8 = null;
         var folder: ?[]const u8 = null;
         var i: usize = 0;
         while (i < window_args.len) : (i += 1) {
@@ -94,18 +95,18 @@ fn run(init: std.process.Init, out: *std.Io.Writer) !u8 {
             if (std.mem.eql(u8, a, "--user") and i + 1 < window_args.len) {
                 i += 1;
                 user_path = window_args[i];
-            } else if (form == null and files.isFormFile(a)) {
-                form = a;
+            } else if (open == null and opens(a)) {
+                open = a;
             } else if (folder == null and isFolder(io, a)) {
                 folder = a;
             } else {
-                try out.print("riptide: \"{s}\" is neither --user FILE, a folder nor a form's file\n\n{s}", .{ a, usage });
+                try out.print("riptide: \"{s}\" is neither --user FILE, a folder, a form's file nor a crash dump\n\n{s}", .{ a, usage });
                 return 2;
             }
         }
         const user = user_path orelse try ide.user_file.defaultPath(arena, init.environ_map);
         const profiles = try ide.terminal.detect.profiles(arena, init.environ_map, .onDisk(&io));
-        return ui_window.run(init.gpa, io, out, user, folder, form, try DebugInfo.defaultRdisDir(arena, init.environ_map), try packages.local.folder(arena, init.environ_map), profiles, init.environ_map, init.environ_map.get("_NT_SYMBOL_PATH"));
+        return ui_window.run(init.gpa, io, out, user, folder, open, try DebugInfo.defaultRdisDir(arena, init.environ_map), try packages.local.folder(arena, init.environ_map), profiles, init.environ_map, init.environ_map.get("_NT_SYMBOL_PATH"));
     }
     const command = args[0];
     if (std.mem.eql(u8, command, "mcp")) return mcp_command.run(init.gpa, io, init.environ_map);
@@ -129,6 +130,11 @@ fn run(init: std.process.Init, out: *std.Io.Writer) !u8 {
     }
     try out.print("riptide: no command \"{s}\"\n\n{s}", .{ command, usage });
     return 2;
+}
+
+/// Whether the window opens the file `path`: a form's, or a crash dump.
+fn opens(path: []const u8) bool {
+    return files.isFormFile(path) or ide.debugger.crash_dump.isDumpFile(path);
 }
 
 /// Whether `path` names a folder.

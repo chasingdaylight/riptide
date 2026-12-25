@@ -14,6 +14,7 @@ const agents = @import("agents/__root__.zig");
 const build_commands = @import("build_commands.zig");
 const debugger_commands = @import("debugger/commands.zig");
 const attach_commands = @import("debugger/attach.zig");
+const crash_dump = @import("debugger/crash_dump.zig");
 const breakpoint_commands = @import("debugger/breakpoint_commands.zig");
 const path_map_commands = @import("debugger/path_map_commands.zig");
 const target_commands = @import("debugger/target_commands.zig");
@@ -55,6 +56,7 @@ fn status(ctx: *anyopaque, name: []const u8) Status {
     if (std.meta.stringToEnum(breakpoint_commands.Kind, name)) |k| return breakpoint_commands.status(frame, k);
     if (std.meta.stringToEnum(path_map_commands.Kind, name)) |k| return path_map_commands.status(frame, k);
     if (std.meta.stringToEnum(attach_commands.Kind, name)) |k| return attach_commands.status(frame, k);
+    if (std.meta.stringToEnum(crash_dump.Kind, name)) |k| return crash_dump.status(frame, k);
     if (std.meta.stringToEnum(target_commands.Kind, name)) |t| return target_commands.status(frame, t);
     if (std.mem.eql(u8, name, "go_back")) return .{ .enabled = frame.history.canGoBack() };
     if (std.mem.eql(u8, name, "go_forward")) return .{ .enabled = frame.history.canGoForward() };

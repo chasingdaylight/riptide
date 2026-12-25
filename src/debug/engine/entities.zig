@@ -207,11 +207,12 @@ pub const Store = struct {
         return null;
     }
 
-    /// `d_thread_from_os_id`.
+    /// `d_thread_from_os_id`, of a debuggee: a crash dump's may have the
+    /// same ID.
     pub fn threadFromOsId(s: *const Store, os_id: u64) ?*Entity {
         var c = s.root.first;
         while (c) |p| : (c = p.next) {
-            if (p.kind != .process) continue;
+            if (p.kind != .process or types.isDump(p.handle)) continue;
             var t = p.first;
             while (t) |th| : (t = th.next) {
                 if (th.kind == .thread and th.os_id == os_id) return th;

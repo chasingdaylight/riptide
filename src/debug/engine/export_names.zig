@@ -29,7 +29,7 @@ pub fn read(c: *Ctrl, arena: Allocator, process: Handle, base: u64) Allocator.Er
     const dir = value(coff.ImageDataDirectory, c, process, at + @sizeOf(Header)) orelse return &.{};
     if (dir.size == 0 or dir.size > max_directory) return &.{};
     const raw = try arena.alloc(u8, dir.size);
-    if (c.dmn.read(process, base + dir.virtual_address, raw) != raw.len) return &.{};
+    if (c.read(process, base + dir.virtual_address, raw) != raw.len) return &.{};
     return fromDirectory(arena, raw, dir.virtual_address);
 }
 
@@ -103,5 +103,5 @@ fn lastBegin(pdatas: []const u8, voff: u64) u64 {
 fn value(comptime T: type, c: *Ctrl, process: Handle, vaddr: u64) ?T {
     var out: T = undefined;
     const bytes = std.mem.asBytes(&out);
-    return if (c.dmn.read(process, vaddr, bytes) == bytes.len) out else null;
+    return if (c.read(process, vaddr, bytes) == bytes.len) out else null;
 }

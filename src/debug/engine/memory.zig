@@ -119,7 +119,7 @@ pub const Store = struct {
 pub fn dataFromRange(c: *Ctrl, arena: Allocator, process: Handle, min: u64, max: u64) Allocator.Error![]u8 {
     if (max <= min) return &.{};
     const buf = try arena.alloc(u8, @intCast(max - min));
-    const got = c.dmn.read(process, min, buf);
+    const got = c.read(process, min, buf);
     return buf[0..@intCast(got)];
 }
 
@@ -148,7 +148,7 @@ fn create(ctx: ?*anyopaque, key_bytes: []const u8, cancel: *const std.atomic.Val
         var retry_max = max;
         const retry_limit: usize = if (size > page_size) 64 else 0;
         for (0..retry_limit + 1) |_| {
-            got = c.dmn.read(key.process, min, data[0..@intCast(retry_max - min)]);
+            got = c.read(key.process, min, data[0..@intCast(retry_max - min)]);
             if (got != 0 or retry_max <= min) break;
             const diff = (retry_max - min) / 2;
             retry_max = std.mem.alignBackward(u64, retry_max - diff, page_size);
@@ -233,6 +233,15 @@ pub fn slice(c: *Ctrl, arena: Allocator, process: Handle, min: u64, max: u64, wa
     @memset(bad, 0);
     @memset(changed, 0);
     var result: Slice = .{};
+    // a crash dump's bytes do not change, nor end at pages
+    if (types.isDump(process)) {
+        c.dumps.readSparse(process, min, out, bad);
+        for (bad) |w| result.any_byte_bad = result.any_byte_bad or w != 0;
+        result.data = out;
+        result.byte_bad_flags = bad;
+        result.byte_changed_flags = changed;
+        return result;
+    }
 
     var page = std.mem.alignBackward(u64, min, page_size);
     const page_max = std.mem.alignForward(u64, max, page_size);

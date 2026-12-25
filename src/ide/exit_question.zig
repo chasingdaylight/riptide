@@ -16,9 +16,10 @@ asked: ?u32 = null,
 /// Yes was the answer: the window's next closing goes on.
 confirmed: bool = false,
 
-/// The live processes debugged, each session of a debug adapter as one.
+/// The live processes debugged, each session of a debug adapter as one;
+/// crash dumps are none.
 fn live(fr: *const Frame) u32 {
-    return @max(fr.debugger.processes, @as(u32, @intCast(fr.debugger.dap.members.items.len)));
+    return @max(fr.debugger.live(), @as(u32, @intCast(fr.debugger.dap.members.items.len)));
 }
 
 /// Whether the window may go on closing; if not, the question is asked.

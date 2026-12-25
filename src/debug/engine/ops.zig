@@ -10,6 +10,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");
 const paths = @import("paths.zig");
+const dumps = @import("dumps/open.zig");
 const next_event = @import("next_event.zig");
 const Ctrl = @import("Ctrl.zig");
 const output_pipe = @import("output_pipe.zig");
@@ -108,7 +109,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 /// The breakpoints' hits are counted anew where nothing is debugged yet.
 fn startCounts(c: *Ctrl) void {
     var it = c.store.root.first;
-    while (it) |e| : (it = e.next) if (e.kind == .process) return;
+    while (it) |e| : (it = e.next) if (e.kind == .process and !types.isDump(e.handle)) return;
     c.hit_counts.map.clearRetainingCapacity();
     c.refused.clearRetainingCapacity();
 }
@@ -165,8 +166,15 @@ fn waitForExit(c: *Ctrl, arena: Allocator, m: *const Msg, p: Handle) !EventCause
     }
 }
 
+/// A crash dump closed, as Kill and Detach of its process do.
+fn closeDump(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    try dumps.close(c, arena, m, m.entity);
+    try c.pushEvents(&.{.{ .kind = .stopped, .cause = .finished, .msg_id = m.msg_id }});
+}
+
 /// `d_ctrl_thread__kill`.
 pub fn kill(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    if (types.isDump(m.entity)) return closeDump(c, arena, m);
     var cause: EventCause = .finished;
     const worked = c.dmn.kill(m.entity, m.exit_code);
     if (worked) cause = try waitForExit(c, arena, m, m.entity);
@@ -175,6 +183,7 @@ pub fn kill(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 
 /// `d_ctrl_thread__kill_all`.
 pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    try dumps.closeAll(c, arena, m);
     var tasks: std.ArrayList(Handle) = .empty;
     for (try c.store.ofKind(arena, .process)) |p| try tasks.append(arena, p.handle);
     var cause: EventCause = .finished;
@@ -208,6 +217,7 @@ pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 /// the reference runs it on until it ends. One that was launched, or started
 /// by one that was, outlives the engine from then on.
 pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    if (types.isDump(m.entity)) return closeDump(c, arena, m);
     const pid = if (c.store.fromHandle(m.entity)) |p| p.os_id else 0;
     // before it runs on, and may start another
     const free = if (c.jobs.letGo(c.gpa, pid)) true else |err| switch (err) {
