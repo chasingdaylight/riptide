@@ -16,6 +16,7 @@ const rstd = @import("rstd");
 const GpuFrame = @import("gpu_frame.zig");
 const interface = @import("Interface.zig").table;
 const line = @import("table.zig");
+const procedures = @import("procedures.zig");
 
 const Profile = @import("../ide/terminal/Profiles.zig").Profile;
 const font = rstd.rgl.font.cache;
@@ -84,6 +85,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         .cache = &cache,
         .environ = environ,
         .wake = .{ .func = wake },
+        .procedures = &procedures.all,
         .user_path = user_path,
         .project = project,
         .open = open,

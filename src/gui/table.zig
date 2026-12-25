@@ -24,6 +24,34 @@ pub const Result = enum(u8) {
     failed,
 };
 
+/// The kinds of windows the interface makes on the window: the design
+/// surfaces and a form's preview.
+pub const WindowKind = enum(u8) {
+    /// A design surface, and the form on it.
+    surface,
+    form,
+    /// An edge of the rubber band, and what is drawn over a form's controls.
+    edge,
+    marks,
+    preview,
+};
+
+/// The kinds of controls the interface looks at the messages of.
+pub const ControlKind = enum(u8) {
+    /// A control on a design surface.
+    designed,
+    /// A group box on a tab control's page in a preview.
+    page_box,
+};
+
+/// The window's procedures for the interface's windows, which Windows keeps
+/// the addresses of: each passes its messages on to the table's `window` or
+/// `control`.
+pub const Procedures = struct {
+    windows: std.EnumArray(WindowKind, win32.WNDPROC),
+    controls: std.EnumArray(ControlKind, win32.SUBCLASSPROC),
+};
+
 /// What the interface is made from; all of it outlives the interface.
 pub const Start = struct {
     gpa: std.mem.Allocator,
@@ -32,6 +60,7 @@ pub const Start = struct {
     environ: *const std.process.Environ.Map,
     /// Asks the window for a frame, from any thread.
     wake: Wake,
+    procedures: *const Procedures,
     /// The user's settings file.
     user_path: ?[]const u8,
     /// The folder opened as the project.
@@ -133,6 +162,11 @@ pub const Table = struct {
     /// Whether `msg` was for a dialog of the interface's, and is done with.
     dialogMessage: *const fn (ui: *Handle, msg: *win32.MSG) callconv(.c) bool,
     message: *const fn (ui: *Handle, hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.c) Outcome,
+    /// A message of a window of the interface's.
+    window: *const fn (kind: WindowKind, hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.c) win32.LRESULT,
+    /// A message of a control it looks at the messages of; `data` is what it
+    /// was given with (`SetWindowSubclass`).
+    control: *const fn (kind: ControlKind, hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM, data: usize) callconv(.c) win32.LRESULT,
     /// Builds a frame, which `draw` draws, and `next` ends.
     frame: *const fn (ui: *Handle, in: *const FrameIn, out: *FrameOut) callconv(.c) Result,
     /// Draws the frame built last into `bucket`, which stays until the next

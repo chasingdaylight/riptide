@@ -13,11 +13,15 @@ const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
 const agent_pipe = @import("agent_pipe.zig");
 const agent_socket = @import("agent_socket.zig");
+const controls = @import("controls.zig");
 const debug_engine = @import("debug_engine.zig");
 const line = @import("table.zig");
+const marks = @import("marks.zig");
 const package_fetch = @import("package_fetch.zig");
+const page_color = @import("page_color.zig");
 const preview = @import("preview.zig");
 const process_group = @import("process_group.zig");
+const surface = @import("surface.zig");
 const messages = @import("ui_messages.zig");
 
 const core = ui.core;
@@ -63,6 +67,9 @@ frame_arena: std.heap.ArenaAllocator,
 bucket: rgl.drawlist.Bucket = .empty,
 /// The forms' design surfaces, while there is a window.
 surfaces: ?Surfaces = null,
+procedures: *const line.Procedures,
+/// The preview of a form, while one is shown.
+shown: ?*preview.Open = null,
 /// The close of tabs that `Question.tabs` is to ask about, and the one it
 /// asked about, while its answer is waited for.
 closing: ?ide.unsaved.Closing = null,
@@ -87,6 +94,8 @@ pub const table: line.Table = .{
     .activated = activated,
     .dialogMessage = dialogMessage,
     .message = message,
+    .window = windowMessage,
+    .control = controlMessage,
     .frame = takeFrame,
     .draw = draw,
     .next = next,
@@ -137,6 +146,7 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
         .gpa = gpa,
         .io = io,
         .wake = start.wake,
+        .procedures = start.procedures,
         .arena = .init(gpa),
         .fonts = undefined,
         .debug_job = null,
@@ -238,7 +248,7 @@ fn end(handle: *Handle) callconv(.c) void {
 
 fn windowMade(handle: *Handle, hwnd: win32.HWND, rdis_dir: ?*const []const u8) callconv(.c) Result {
     const self = of(handle);
-    self.surfaces = .init(self.gpa, win32.GetModuleHandleW(null), hwnd);
+    self.surfaces = .init(self.gpa, win32.GetModuleHandleW(null), hwnd, self.procedures, &self.shown);
     debug_engine.start(self.gpa, self.arena.allocator(), self.io, &self.frame, self.debug_job, if (rdis_dir) |d| d.* else null, self.wake.func) catch |err| return self.failed(err);
     return .ok;
 }
@@ -270,8 +280,25 @@ fn activated(handle: *Handle) callconv(.c) void {
     self.frame.documents.stale = true;
 }
 
-fn dialogMessage(_: *Handle, msg: *win32.MSG) callconv(.c) bool {
-    return preview.dialogMessage(msg);
+fn dialogMessage(handle: *Handle, msg: *win32.MSG) callconv(.c) bool {
+    return preview.dialogMessage(of(handle).shown orelse return false, msg);
+}
+
+fn windowMessage(kind: line.WindowKind, hwnd: win32.HWND, msg: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.c) win32.LRESULT {
+    return switch (kind) {
+        .surface => surface.surfaceMessage(hwnd, msg, wparam, lparam),
+        .form => surface.clientMessage(hwnd, msg, wparam, lparam),
+        .edge => marks.edgeMessage(hwnd, msg, wparam, lparam),
+        .marks => marks.overlayMessage(hwnd, msg, wparam, lparam),
+        .preview => preview.message(hwnd, msg, wparam, lparam),
+    };
+}
+
+fn controlMessage(kind: line.ControlKind, hwnd: win32.HWND, msg: u32, wparam: win32.WPARAM, lparam: win32.LPARAM, data: usize) callconv(.c) win32.LRESULT {
+    return switch (kind) {
+        .designed => controls.passThrough(hwnd, msg, wparam, lparam, data == 1),
+        .page_box => page_color.filled(hwnd, msg, wparam, lparam),
+    };
 }
 
 fn message(handle: *Handle, hwnd: win32.HWND, msg: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.c) line.Outcome {

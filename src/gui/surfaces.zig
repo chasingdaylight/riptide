@@ -10,6 +10,7 @@ const std = @import("std");
 const Design = @import("../designer/Design.zig");
 const Host = @import("Host.zig");
 const ide = @import("../ide/__root__.zig");
+const line = @import("table.zig");
 const preview = @import("preview.zig");
 const surface = @import("surface.zig");
 const ui = @import("../ui/__root__.zig");
@@ -24,16 +25,20 @@ gpa: Allocator,
 instance: ?win32.HINSTANCE,
 /// The window the surfaces are children of
 parent: win32.HWND,
+procedures: *const line.Procedures,
+/// Where the preview shown is kept, which outlives the surfaces
+shown: *?*preview.Open,
 /// One per form shown at least once; kept, hidden, while its view is not
 /// shown, so that it keeps where it was scrolled to
 hosts: std.ArrayList(*Host) = .empty,
 
 /// The windows' classes are registered until `deinit`.
-pub fn init(gpa: Allocator, instance: ?win32.HINSTANCE, parent: win32.HWND) Surfaces {
+pub fn init(gpa: Allocator, instance: ?win32.HINSTANCE, parent: win32.HWND, procedures: *const line.Procedures, shown: *?*preview.Open) Surfaces {
     // the window classes of the common controls a form may show
     _ = win32.InitCommonControlsEx(&.{ .dwSize = @sizeOf(win32.INITCOMMONCONTROLSEX), .dwICC = .{ .PROGRESS_CLASS = 1, .BAR_CLASSES = 1, .DATE_CLASSES = 1, .LISTVIEW_CLASSES = 1, .TREEVIEW_CLASSES = 1 } });
-    surface.register(instance);
-    return .{ .gpa = gpa, .instance = instance, .parent = parent };
+    surface.register(instance, procedures);
+    preview.register(instance, procedures);
+    return .{ .gpa = gpa, .instance = instance, .parent = parent, .procedures = procedures, .shown = shown };
 }
 
 /// Destroys the surfaces; before the designs they show go.
@@ -68,7 +73,7 @@ pub fn place(self: *Surfaces, frame: *const ide.Frame, s: *const ui.core.State) 
         if (p.design.preview_asked) {
             p.design.preview_asked = false;
             const form = p.design.session.current();
-            try preview.show(self.gpa, self.instance, self.parent, &form, p.design.sourcePath());
+            try preview.show(self.shown, self.gpa, self.instance, self.parent, self.procedures, &form, p.design.sourcePath());
         }
     }
 }
@@ -82,7 +87,7 @@ fn placementOf(frame: *const ide.Frame, d: *const Design) ?ide.Frame.Placement {
 fn hostOf(self: *Surfaces, d: *Design) Allocator.Error!*Host {
     for (self.hosts.items) |h| if (h.design == d) return h;
     try self.hosts.ensureUnusedCapacity(self.gpa, 1);
-    const h = try Host.create(self.gpa, self.instance, self.parent, d, changed);
+    const h = try Host.create(self.gpa, self.instance, self.parent, d, self.procedures);
     self.hosts.appendAssumeCapacity(h);
     return h;
 }
@@ -99,11 +104,6 @@ pub fn forget(self: *Surfaces, d: *const Design) void {
         _ = self.hosts.orderedRemove(i);
         return;
     };
-}
-
-/// What the surface changed is shown by the interface's next frame.
-fn changed(h: *Host) void {
-    _ = win32.InvalidateRect(h.parent, null, 0);
 }
 
 fn hide(h: *Host) void {

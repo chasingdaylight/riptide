@@ -7,6 +7,7 @@ const std = @import("std");
 const sysinfo = @import("builtin");
 const rstd = @import("rstd");
 const line = @import("../table.zig");
+const procedures = @import("../procedures.zig");
 
 const testing = std.testing;
 const table = @import("../Interface.zig").table;
@@ -36,6 +37,7 @@ test "gui interface: a frame, a key, the questions and the user's file through t
         .cache = &cache,
         .environ = &environ,
         .wake = .{ .func = wake },
+        .procedures = &procedures.all,
         .user_path = user,
         .project = null,
         .open = file,

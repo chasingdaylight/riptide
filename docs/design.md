@@ -1032,7 +1032,7 @@ The code is cut well for it already: `src/ide`, `src/ui` and `src/designer` make
 - **The host**: the window, its message loop and the window procedures, the allocator, the font cache and the Vulkan device, the C libraries, and the code of every thread that lasts. It owns the memory of the state, but does not look into it: what `Frame` and `State` are is the interface's to know, as their layout may change under the host.
 - **The interface**: `src/ui`, `src/ide`, `src/designer`, with what they use of `src/code`, `src/form`, `src/syntax`, `src/project` and `src/debug/eval`.
 - **Between them one table of plain `callconv(.c)` functions** with plain data (#781, `src/gui/table.zig`; the interface's side of it is `src/gui/Interface.zig`): making the interface and ending it, a message of the window's, a frame built and drawn, a wake, the questions before closing, the user's text, and for a reload the state written and read. What the host gives in return, the starters of what lasts (terminals, endpoints, processes, the debugger's engine), is of the same kind. What of Windows keeps nothing between two calls (the clipboard, the shell, a package's download) is compiled into the interface's side, so that it does not cross at all.
-- **The design surfaces** work on the designer's types message by message. Their window procedures stay the host's and only pass the messages on; what they do with a design is on the interface's side (#782).
+- **The design surfaces** work on the designer's types message by message. Their window procedures, like those of the controls on them, stay the host's (`src/gui/procedures.zig`) and only pass the messages on through the table; what they do with a design is on the interface's side (#782).
 
 **Threads**, at a reload between two frames:
 
@@ -1079,7 +1079,7 @@ A reload waits for the end of a frame in which no tab, divider or form is dragge
 
 - **The release** is as today: one module, LLVM, one executable. The window takes the interface's table by `@import`.
 - **The split build** (#785) is an option of the build script: the host with the C libraries in a DLL of their own, which is loaded once and used by both sides, and the interface's DLL, which exports one function that returns the table. The trial's host was built both ways from the same files, with one `if` on a build option at the place where the table is had.
-- **For rstd** (#784; general, nothing about RIPTIDE): copying a library to a folder of its own and loading it, finding that a new one is there, and the layouts' hash.
+- **In rstd** (#784; general, nothing about RIPTIDE): `rstd.reload` finds that a library's file is another and no longer written to, copies it with its PDB to a folder of its own, refuses one that is cut off or whose PDB is of another build, and deletes the older folders (rstd N457); `rstd.layout` is a type's layout as data, and its hash (N456). An error set's errors are in the hash with their numbers, so a type that holds one is taken for changed where the numbers are others.
 
 ### RIPTIDE in RIPTIDE
 
@@ -1094,9 +1094,9 @@ Each lands alone and leaves RIPTIDE working; the default build stays as it is th
 1. The pointers into the program that the interface keeps, set in one place and found by a test (#779): done.
 2. No errors across the line, and the interface's `Io` set by `Frame.bind` (#780): done.
 3. The interface behind its table, still linked in (#781): done.
-4. The design surfaces' logic on the interface's side of it (#782).
+4. The design surfaces' logic on the interface's side of it (#782): done.
 5. The threads that last on the host's side, by a handle (#783).
-6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784).
+6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784): done.
 7. The split build, and the reload with the same layout; other changes are refused, and said (#785).
 8. The written form of the texts, the forms and their undo trees (#786).
 9. The written form of the rest, and the reload that changes a layout (#787).
