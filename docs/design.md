@@ -1031,7 +1031,7 @@ The code is cut well for it already: `src/ide`, `src/ui` and `src/designer` make
 
 - **The host**: the window, its message loop and the window procedures, the allocator, the font cache and the Vulkan device, the C libraries, and the code of every thread that lasts. It owns the memory of the state, but does not look into it: what `Frame` and `State` are is the interface's to know, as their layout may change under the host.
 - **The interface**: `src/ui`, `src/ide`, `src/designer`, with what they use of `src/code`, `src/form`, `src/syntax`, `src/project` and `src/debug/eval`.
-- **Between them one table of plain `callconv(.c)` functions** with plain data (#781): making the interface and ending it, an event, a frame built and drawn, a wake, the questions before closing, the user's text, and for a reload the state written and read. What the host gives in return, the starters of what lasts (terminals, endpoints, processes, the debugger's engine), is of the same kind. What of Windows keeps nothing between two calls (the clipboard, the shell, a package's download) is compiled into the interface's side, so that it does not cross at all.
+- **Between them one table of plain `callconv(.c)` functions** with plain data (#781, `src/gui/table.zig`; the interface's side of it is `src/gui/Interface.zig`): making the interface and ending it, a message of the window's, a frame built and drawn, a wake, the questions before closing, the user's text, and for a reload the state written and read. What the host gives in return, the starters of what lasts (terminals, endpoints, processes, the debugger's engine), is of the same kind. What of Windows keeps nothing between two calls (the clipboard, the shell, a package's download) is compiled into the interface's side, so that it does not cross at all.
 - **The design surfaces** work on the designer's types message by message. Their window procedures stay the host's and only pass the messages on; what they do with a design is on the interface's side (#782).
 
 **Threads**, at a reload between two frames:
@@ -1093,7 +1093,7 @@ Each lands alone and leaves RIPTIDE working; the default build stays as it is th
 
 1. The pointers into the program that the interface keeps, set in one place and found by a test (#779): done.
 2. No errors across the line, and the interface's `Io` set by `Frame.bind` (#780): done.
-3. The interface behind its table, still linked in (#781).
+3. The interface behind its table, still linked in (#781): done.
 4. The design surfaces' logic on the interface's side of it (#782).
 5. The threads that last on the host's side, by a handle (#783).
 6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784).

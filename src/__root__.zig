@@ -36,4 +36,5 @@ test {
     _ = @import("gui/process_group.zig");
     _ = @import("gui/agent_pipe.zig");
     _ = @import("gui/agent_socket.zig");
+    _ = @import("gui/Interface.zig");
 }
