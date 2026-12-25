@@ -1,7 +1,7 @@
 name: CI
 
-# Modeled on Skein's ci.yml. Every pull request into main and every push to
-# main builds RIPTIDE, runs its unit tests and compiles the examples
+# Modeled on Skein's and zfls's ci.yml. Every pull request into main and every
+# push to main builds RIPTIDE, runs its unit tests and compiles the examples
 # on Windows, and checks zig fmt and the Markdown. Pushes to
 # dev and pull requests into it are not run: dev is checked as a whole by the
 # pull request that releases it (to main), which each merge into dev restarts;
@@ -9,11 +9,27 @@ name: CI
 # (`gh workflow run CI --ref <branch>`). Started by hand with `-f archive=true`,
 # it also makes the release archive (`archive.sh`), with the language servers
 # it carries, as an artifact of the run; no release is made. With
-# `-f sign=true` the archive's riptide.exe is signed (Azure Artifact Signing;
-# #706), as a release's is to be: never for a pull request or a push, since
-# signings are limited per month.
+# `-f sign=true` the archive's riptide.exe is signed too (Azure Artifact
+# Signing; #706), as a release's is: never for a pull request or a draft,
+# since signings are limited per month.
 #
-# The Windows job does only what needs Windows, and the rest runs on Linux.
+# Releases, as zfls makes them: build.zig.zon holds the version the next
+# release will have. A push to main (dev merged into it) whose version has no
+# tag, and that changes something a release ships (changes.sh), is released
+# once every check has passed: the archive is made with riptide.exe signed,
+# the commit is tagged, the GitHub release gets the archive and notes made
+# from the pull requests' titles and labels (.github/release.yml), main is
+# merged back into dev, and the next patch version is begun there. For a
+# minor or major release, set the version in build.zig.zon on dev by hand. A
+# signing that fails, or is not configured, stops the release before the tag.
+#
+# Drafts: until the first release main also takes drafts, so while there is
+# no v* tag a push to main releases nothing, and the first release is started
+# by hand on main (`gh workflow run CI --ref main -f release=true`), on
+# emanspeaks's word. Its tag ends the drafts: from then on each merge
+# releases. release.sh decides all of this (#822).
+#
+# The Windows jobs do only what needs Windows, and the rest runs on Linux.
 
 on:
   push:
@@ -29,6 +45,10 @@ on:
         default: false
       sign:
         description: Make the release archive with riptide.exe signed
+        type: boolean
+        default: false
+      release:
+        description: Release main's version (from main only, on emanspeaks's word; the first release is made so)
         type: boolean
         default: false
 
@@ -47,6 +67,29 @@ env:
   ZIG_VERSION: 0.17.1
 
 jobs:
+  # The version, and whether this run releases it (release.sh)
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the tags, and what changed since the last one
+          fetch-depth: 0
+
+      - name: Read the version, and whether it is released
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          INPUT_RELEASE: ${{ inputs.release }}
+        run: bash .github/workflows/release.sh
+
   test:
     name: Test windows-2025
     runs-on: windows-2025
@@ -86,21 +129,23 @@ jobs:
 
   archive:
     name: Release archive
-    # by hand only (`gh workflow run CI --ref BRANCH -f archive=true`): it
-    # downloads the servers the archive carries; no release is made. With
-    # `-f sign=true` riptide.exe is signed before it goes into the archive,
-    # through the Entra identity whose federated credential trusts this
-    # repository's main (and a branch while a signing change is tested); the
-    # signing steps are skipped while SIGN_AZURE_CLIENT_ID is unset, and one
-    # that fails fails the run
-    if: github.event_name == 'workflow_dispatch' && (inputs.archive || inputs.sign)
+    # for a release, or by hand (`gh workflow run CI --ref BRANCH -f archive=true`),
+    # since it downloads the servers the archive carries; by hand no release is
+    # made. For a release, or with `-f sign=true`, riptide.exe is signed before
+    # it goes into the archive, through the Entra identity whose federated
+    # credential trusts this repository's main (and a branch while a signing
+    # change is tested). While SIGN_AZURE_CLIENT_ID is unset a run by hand skips
+    # the signing steps and a release fails; a signing step that fails fails the
+    # run. After the other jobs, so that a failed test spends no signature
+    needs: [version, test, lint]
+    if: needs.version.outputs.release == 'true' || inputs.archive || inputs.sign
     runs-on: windows-2025
     timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
     env:
-      SIGN: ${{ inputs.sign && vars.SIGN_AZURE_CLIENT_ID != '' }}
+      SIGN: ${{ (needs.version.outputs.release == 'true' || inputs.sign) && vars.SIGN_AZURE_CLIENT_ID != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,6 +156,12 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           # a canceled run saves a half-built cache, and the next run fails on its missing files
           use-cache: false
+
+      - name: A release is signed
+        if: needs.version.outputs.release == 'true' && env.SIGN != 'true'
+        run: |
+          echo "::error::signing is not configured (SIGN_AZURE_CLIENT_ID); nothing is released unsigned"
+          exit 1
 
       - name: Build
         run: zig build -Doptimize=ReleaseSafe
@@ -195,16 +246,133 @@ jobs:
 
   ci:
     name: CI
-    # the one check main's ruleset is to require: passes when every job passed
+    # the one check main's ruleset requires: passes when no job failed or was
+    # canceled (the archive is skipped but for a release or when asked for)
     if: always()
-    needs: [test, lint]
+    needs: [version, test, lint, archive]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check the jobs
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHECKS: ${{ needs.version.result }} ${{ needs.test.result }} ${{ needs.lint.result }}
+          ARCHIVE: ${{ needs.archive.result }}
         run: |
-          for r in $RESULTS; do
+          for r in $CHECKS; do
             case "$r" in success) ;; *) echo "::error::a job ended as $r"; exit 1 ;; esac
           done
+          case "$ARCHIVE" in success | skipped) ;; *) echo "::error::the archive ended as $ARCHIVE"; exit 1 ;; esac
+
+  release:
+    name: Release v${{ needs.version.outputs.version }}
+    # (all of them passed, or this is skipped)
+    needs: [version, test, lint, archive]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # the attestations of the release files
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: riptide-x86_64-windows
+          path: dist
+
+      - name: Check the archive
+        run: |
+          ls -l dist
+          if [ ! -f "dist/riptide-$VERSION-x86_64-windows.zip" ]; then
+            echo "::error::no archive at version $VERSION"
+            exit 1
+          fi
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+
+      # Skipped while the repository variable is not true (#823). Before
+      # the tag, so that a failure here leaves nothing to undo.
+      # Verify with: gh attestation verify FILE --repo chasingdaylight/riptide
+      - name: Attest the release files
+        if: vars.RELEASE_ATTESTATIONS == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      # (the tag is there already when the job is run again after the
+      # publishing failed)
+      - name: Tag the tested commit
+        run: |
+          if [ "$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}")" = "$SHA" ]; then
+            echo "v$VERSION is tagged already"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "RIPTIDE v$VERSION" "$SHA"
+          git push origin "v$VERSION"
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          name: RIPTIDE v${{ needs.version.outputs.version }}
+          files: dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+
+  # The next version is begun on dev: main keeps the version it released. A
+  # separate job, so that a push dev refuses does not undo the publishing.
+  begin-next-version:
+    name: Merge v${{ needs.version.outputs.version }} into dev and begin the next version
+    needs: [version, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+          fetch-depth: 0
+
+      # A fast-forward when dev has not moved, else a merge commit
+      - name: Merge into dev and begin the next version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          tagged() { git rev-parse -q --verify "refs/tags/v$1" > /dev/null; }
+          for attempt in 1 2 3; do
+            git fetch -q --tags origin dev
+            git checkout -q -B dev origin/dev
+            if ! git merge -q -m "Merge v$VERSION into dev [skip ci]" "$SHA"; then
+              git merge --abort
+              echo "::error::v$VERSION conflicts with dev; merge main into dev by hand and set the next version"
+              exit 1
+            fi
+            version=$(sed -nE 's/^    \.version = "([^"]+)",$/\1/p' build.zig.zon)
+            if tagged "$version"; then
+              next=$version
+              while tagged "$next"; do
+                IFS=. read -r major minor patch <<< "$next"
+                next="$major.$minor.$((patch + 1))"
+              done
+              sed -i -E "s/^(    \.version = \")[^\"]+(\",)$/\1$next\2/" build.zig.zon
+              git commit -qam "Begin v$next development [skip ci]"
+            fi
+            if git push -q origin dev; then exit 0; fi
+            echo "dev moved while merging (attempt $attempt); trying again"
+          done
+          echo "::error::could not push to dev"
+          exit 1
