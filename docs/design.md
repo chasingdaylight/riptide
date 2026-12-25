@@ -941,9 +941,17 @@ In this order, every question answered (#453 to #456) and #443 (text tabs follow
 
 ## Hot reload of its own code
 
-**A proposal** (#760): emanspeaks wants RIPTIDE to move toward hot reload of its own code, so that RIPTIDE can be developed in RIPTIDE (2026-12-25). The release stays one executable, or as close to one as can be; a debug build may be made of components that are compiled incrementally and reloaded while the program runs. Nothing of this is in the code. It was tried that day with Zig 0.17.1 on Windows 11 (a processor of 8 cores and 16 threads, `-j4`), on small console programs and on RIPTIDE's own sources with a build script changed for the trial and thrown away; other builds ran on the machine at the time, so the times are what a working day gives, not a bench. Hot reload for the programs a user builds with RIPTIDE is another feature.
+RIPTIDE is to be developed in RIPTIDE, and a change of its own code is to reach the running program without ending it (#760). **What stands** (emanspeaks, 2026-12-25):
 
-**The recommendation: restart first, reload later.** Zig's own back end and linker rebuild the whole of RIPTIDE after a change in 0.3 to 0.8 s where LLVM takes 40 to 60 s, so a program that starts again into the session it had is within about a second and its start of a saved edit, with no line drawn through the code. Components loaded in place keep more, but with Zig 0.17.1 they are either as slow as the whole build (LLVM) or unsafe (Zig's linker), so they wait for the linker. The way is #771, what a restart brings back #772, when it happens #773, one copy of RIPTIDE or two #774, and the components' lines #775.
+- **The interface is a DLL that is loaded in place of the old one** while the program runs, built by LLVM (#771). The 40 to 55 s of such a build are accepted; what matters is that the running instance goes on. Zig's own back end and linker, which build in about a second, are looked at again with RIPTIDE's next Zig (#778): 0.17.1's writes no relocations, no debug information and no unwind tables on Windows.
+- **A release is one executable** from the same source, with the interface linked in. Only a debug build, by a build option that is off by default, is made of a host and a DLL.
+- **One component** (#775): the interface, which is `src/ui`, `src/ide` and `src/designer` with what they use. The host keeps the window, the threads that last, the C libraries and the state.
+- **State whose layout changed is carried over** (#775): every type the host keeps from one frame to the next has a written form, written by the old code and read by the new, so that such a change also reloads in place. With the same layout the state is used as it is.
+- **The running copy goes over to a new build by itself**, as soon as one without errors is there (#773).
+- **One copy** (#774): RIPTIDE builds itself and reloads itself. Each build that is loaded gets a file of its own, since Windows does not let a loaded one be written over.
+- **What a reload cannot take** (a change of the host itself, or of the line between it and the interface) is said in the status bar, and the old code runs on. Restarting into the session it had is work of its own (#772), and once it is there it takes these changes.
+
+The measurements below are from 2026-12-25, with Zig 0.17.1 on Windows 11 (a processor of 8 cores and 16 threads, `-j4`), on small console programs and on RIPTIDE's own sources with a build script changed for the trial and thrown away; other builds ran on the machine at the time, so the times are what a working day gives, not a bench. Hot reload for the programs a user builds with RIPTIDE is another feature.
 
 ### What Zig 0.17.1 has
 
@@ -996,9 +1004,9 @@ The trial was a console host that loads a Zig DLL, keeps the state (an allocator
 The reload itself, copying included, was 26 to 91 ms of it. What it takes on Windows:
 
 - **The file lock.** A loaded DLL cannot be written over, so the host copies it to a new name (or better a new folder, `live/N/`) and loads the copy; it tries again while the build still has the file. The host's own executable has the same lock: a build that installed the host as well failed with `AccessDenied` as long as the host ran. `std.DynLib` does not compile for Windows, so loading is `LoadLibraryW` through `rstd.win32`.
-- **What each DLL has of its own**: `std`'s globals, the module's globals and thread-locals, and all shared code. A global starts again with each reload; a thread-local started right on the host's threads and on new ones. The host's allocator, `Io` and writer work across the line, since they are pointers to data and functions of the host.
+- **What each DLL has of its own**: `std`'s globals, the module's globals and thread-locals, and all shared code. A global starts again with each reload; a thread-local started right on the host's threads and on new ones. The host's allocator works across the line, since it is a pointer to data and functions of the host that return no errors.
 - **One back end on both sides.** Zig's calling convention for its own functions is not the same in the two back ends: a host by one and a DLL by the other crashed at the first call of the host's allocator or writer, in both directions. Only `callconv(.c)` functions may cross between them, as those of the C libraries do.
-- **Errors do not cross.** An error's number is given for each compilation: the DLL's `ComponentFailed` was `BufferTooSmall` in the host. The functions of the line return plain values. In RIPTIDE four fields keep an error between frames (`Load.result`, the language servers' and the debug adapter's `broken`, the window's `failure`).
+- **Errors do not cross.** An error's number is given for each compilation: the DLL's `ComponentFailed` was `BufferTooSmall` in the host. The same goes for what the host's functions return: a file that was not there gave the DLL error 40 from the host's `Io`, where its own `error.FileNotFound` was 42, so it took it for another error; an `Io` made in the DLL gave the right one. The functions of the line return plain values. In RIPTIDE four fields keep an error between frames (`Load.result`, the language servers' and the debug adapter's `broken`, the window's `failure`).
 - **Layouts must be compared.** Zig promises no layout for a plain struct, though the same source gave the same one in both. A hash over the fields' names, places and sizes, made at compile time on both sides, refused a DLL whose state had a new field. Types' names cannot be in it: those of nested unnamed types are numbered in each compilation.
 - **Stale pointers.** After `FreeLibrary` a function pointer kept from the old DLL crashes; with the old DLL left loaded, it and the old strings go on working. Leaving them loaded is the simple rule, and costs the DLL's size for each reload (31 MB for RIPTIDE's interface). Zig's linker does not allow it, as every DLL has the one address: the new code then lies where the old was, and a pointer that was missed goes to some other place in it, silently.
 - **Debug information.** An LLVM DLL names its PDB by the file name alone, so a folder for each load keeps each with its own, and nothing writes to a PDB that a debugger has open. A panic in the renamed DLL showed the lines of both the DLL and the host. RIPTIDE's converter needs 2.1 to 3.4 s for the PDB of the interface or of the program, before a breakpoint in reloaded code resolves.
@@ -1013,66 +1021,92 @@ RIPTIDE's interface as such a DLL (`Frame.beginFrame`, `Frame.build` and `drawUi
 
 With LLVM a component saves next to nothing, since nearly all of the program is the interface, and small components each compile the code they share again.
 
-### Where the lines would run in RIPTIDE
+### Where the lines run in RIPTIDE
 
 The code is cut well for it already: `src/ide`, `src/ui` and `src/designer` make no Windows call, the interface is built anew each frame, and nearly all state hangs from one `ide.Frame` and one `core.State`, which the window makes and hands over. The whole of `src` has seven variables at file scope outside the standard files: three of the window's and four nil objects of the evaluator.
 
-- **The host**: `src/gui` (the window, its message loop, the design surfaces, the preview, the agents' pipe and socket), the allocator and `Io`, the font cache and the Vulkan device, the C libraries, and the code of every thread that lasts. It owns `Frame` and `State`.
-- **The interface**: `src/ui`, `src/ide`, `src/designer`, with what they use of `src/code`, `src/form`, `src/syntax` and `src/project`. The window calls about eight functions of it: init, the events, the build of a frame, its drawing, what the surfaces ask, the user's text, the questions before closing, and deinit.
-- **Perhaps the drawing or the evaluator (`src/debug/eval`) apart** (#775).
+- **The host**: the window, its message loop and the window procedures, the allocator, the font cache and the Vulkan device, the C libraries, and the code of every thread that lasts. It owns the memory of the state, but does not look into it: what `Frame` and `State` are is the interface's to know, as their layout may change under the host.
+- **The interface**: `src/ui`, `src/ide`, `src/designer`, with what they use of `src/code`, `src/form`, `src/syntax`, `src/project` and `src/debug/eval`.
+- **Between them one table of plain `callconv(.c)` functions** with plain data (#781): making the interface and ending it, an event, a frame built and drawn, a wake, the questions before closing, the user's text, and for a reload the state written and read. What the host gives in return (starters of terminals and endpoints, the shell, the clipboard) is a table of the same kind.
+- **The design surfaces** work on the designer's types message by message. Their window procedures stay the host's and only pass the messages on; what they do with a design is on the interface's side (#782).
 
 **Threads**, at a reload between two frames:
 
 | Threads | Where | At a reload |
 | --- | --- | --- |
-| A file's read, a parse, a process's output, a package or test job | `Load.zig`, `syntax/Job.zig`, `project/Process.zig`, `TestRun.zig`, `packages/Job.zig` | short: let them end and join them; a process's reader lasts as long as the process, so its code goes to the host, or its DLL stays loaded |
+| A file's read, a parse, a package or test job | `Load.zig`, `syntax/Job.zig`, `TestRun.zig`, `packages/Job.zig` | short: with the same layout they end in the old code; else the reload waits for them |
+| A process's output | `project/Process.zig` | the host's, as it lasts as long as the process |
 | The debugger's control thread, the converters' workers | `debug/engine/Ctrl.zig`, `rstd.artifact` | the host's. Windows lets only the thread that began the debugging [wait for its events](https://learn.microsoft.com/en-us/windows/win32/api/debugapi/nf-debugapi-waitfordebugevent), so it cannot be ended and begun again |
 | Terminals and the console server | `ide/terminal/shell_pty.zig`, `rstd.pty`, the console server in rstd | the host's; shells would end with them |
-| Language servers, debug adapters, agents | `project/Process.zig`, `gui/agent_pipe.zig`, `gui/agent_socket.zig` | the processes and pipes are the host's; the protocols' logic is polled each frame and may be reloaded |
+| Language servers, debug adapters, agents | `project/Process.zig`, `gui/agent_pipe.zig`, `gui/agent_socket.zig` | the processes and pipes are the host's; the protocols' logic is polled each frame and is reloaded |
 
-**What cannot be reloaded**: the window's and the surfaces' procedures, which Windows holds by address; the Vulkan device and its swap chain; the C libraries, whose trees and terminals point into their tables; the control thread; and the layout of anything the host keeps. A change to one of these is a restart.
+**What cannot be reloaded**: the window's procedures and message loop; the Vulkan device and its swap chain; the C libraries, whose trees and terminals point into their tables; the threads that last, and the layout of what they share with the interface; and the table itself.
 
-**What the rule forces on the code:**
+**What a reload asks of the code:**
 
-- **Function pointers kept across frames** are set again by one function after each reload: the views' rules, the commands' table and their availability (`panels.Frame`), the highlighters and folds of open files, the wakes, and the starters and tables of `Pty`, `Endpoint`, `Process.Group` and `file_actions.Shell` (these last are the host's and stay good).
-- **Strings kept across frames** are copied, or are the host's. `Frame.status = "Ready"` points into the program; there are many like it, and nothing finds them all. This is the largest risk of loading in place without leaving the old DLL loaded.
-- **Allocators** are kept as the host's `gpa`. An arena's `allocator()` is made where it is used, and is not kept.
-- **Globals** of a component are constants or caches that may start again. The evaluator's nil objects are compared by address, so what it keeps across frames is dropped at its reload.
-- **Tables made at compile time** (views, commands, bindings) are in the component and reached through one pointer that the reload replaces.
-- **A tab's state** is told apart only by its size (`panels.View.States`), so the states are dropped when a layout changed.
+- **Pointers into the program that are kept across frames** are set by one function, when the frame is made and after each reload (#779): the views' rules, the commands' table and their availability, the highlighters and folds of open files, the wakes. A test looks through the memory the interface keeps for addresses of the program's code and of its tables, and fails for one that this function does not set.
+- **Strings kept across frames** may point into the old DLL (`Frame.status = "Ready"`), since it stays loaded. The written form copies them.
+- **Errors do not cross** (#780), in either direction: the functions of both tables answer with plain values. This holds for `std.Io` too: its functions return errors, so the interface has an `Io` of its own, made again by each DLL, and does not keep the host's.
+- **Allocators** are the host's `gpa`, whose functions return no errors. An arena's `allocator()` is made where it is used, and is not kept.
+- **Globals** of the interface are constants or caches that may start again. The evaluator's nil objects are compared by address, so what it keeps across frames is dropped at a reload.
 
-Plain data in one place and functions over it is what all of this asks for, and what a rewrite in Cesium wants too; the one piece of compile-time machinery is the layout's hash.
+Plain data in one place and functions over it is what all of this asks for, and what a rewrite in Cesium wants too; the one piece of compile-time machinery is the layouts' hash.
+
+### A reload
+
+1. The host sees that the DLL's file is new and whole, copies it with its PDB to a folder of its own (`live/N/`) and loads the copy. The old DLL stays loaded, so that nothing which still points into it goes wrong; that costs its size, about 31 MB, for each reload. The two newest folders are kept on the disk.
+2. It compares three hashes of layouts. **The line's** (both tables and their data) and **the shared types'** (what the threads that last and the C libraries' wrappers share with the interface) must be the same, or the DLL is refused. **The state's** says which way the state goes over.
+3. **The same**: the new code is given the state, sets the pointers, and draws the next frame.
+4. **Not the same**: the old code writes the state, the new makes its own and reads it. Only when that is done does the old code let go of its state, without ending what runs; if the reading fails for want of memory, the old code goes on as if nothing had been.
+5. The status bar says what was done, or why not.
+
+A reload waits for the end of a frame in which no tab, divider or form is dragged, no question is open, and, when the layout changed, no short thread runs.
+
+### The written form of the state
+
+- **Each part is a plain struct made for it** (`Saved`) beside the type it stands for, with one function that makes it from the state and one that makes the state from it. It has no pointers to what is elsewhere: a tab's document is its path, a design's step is its number.
+- **The text is ZON**, by the standard library's `std.zon.stringify` and `std.zon.parse`, so there is no serializer to write. Every field has a default: a field that the old code did not have starts at it, and one the new code does not have is passed over. A field whose type or meaning changes gets a new name.
+- **Each part is a text of its own.** One that the new code cannot read (an enum's tag that is gone, say) begins again, and the status bar names it; the others are not touched.
+- **What runs is handed over by its number.** A shell, a server's process, the debugged program are the host's (#783); the written form has the number the host knows it by.
+- **What can be made again is not written**: syntax trees, tokens, glyph runs, the boxes' cache, the evaluator's caches.
+- **The session of #772 is to be the same form.** What a reload hands to the next code, a close writes to a file; the texts and undo trees come first in both.
 
 ### One source, both builds
 
-- **The release** is as today: one module, LLVM, one executable. No line shows in it.
-- **The fast build** (for #771's first way) is the same module with another back end, and imports the C libraries from their DLL. It is an option of the build script; no source file knows of it.
-- **Components**, if they come: the interface has one file with a table of its functions, plain `callconv(.c)` ones. The release's window takes that table by `@import`; the debug build's from the loaded DLL. The trial's host was built both ways from the same files, with one `if` on a build option at the place where the table is had.
-- **For rstd** (general, nothing about RIPTIDE): finding a new build, copying it to a folder of its own and loading it; the layout's hash; and the build function that makes the C libraries' DLL and the copying step. For RIPTIDE: the table, what is set again after a reload, and the session.
+- **The release** is as today: one module, LLVM, one executable. The window takes the interface's table by `@import`.
+- **The split build** (#785) is an option of the build script: the host with the C libraries in a DLL of their own, which is loaded once and used by both sides, and the interface's DLL, which exports one function that returns the table. The trial's host was built both ways from the same files, with one `if` on a build option at the place where the table is had.
+- **For rstd** (#784; general, nothing about RIPTIDE): copying a library to a folder of its own and loading it, finding that a new one is there, and the layouts' hash.
 
 ### RIPTIDE in RIPTIDE
 
-- **Each build that runs has a folder of its own** (`live/N/`), as the file a build writes must stay free. The two newest are kept, so there is one to go back to.
-- **The build** is one `zig build --watch` that lasts as long as the project is open. RIPTIDE's build runner starts a build for each command today and would have to read the end of each round from one that does not end.
-- **The debugger** needs a build by LLVM: Run would start the fast build, and Debug the one with debug information, 40 to 60 s after a change. A program cannot debug itself, since the thread that would answer the stop is stopped with it, so that takes a second copy. While the debuggee is stopped it does not go over to a new build. The engine takes DLLs that are loaded and unloaded as events (`src/debug/engine/next_event.zig`); a reload under the debugger was not tried.
-- **A restart** writes the session (#772), starts the new program with it, and ends once that has its window; if it does not come up, the old one stays. Today's user file has the layout, bindings and settings; the texts not saved, cursors and undo trees are what is missing.
+- **The build** is the project's Build command, for the interface's DLL alone. The host looks at the DLL's file and does not care who built it, so a build from a terminal reloads as well. A build with errors writes no DLL, and nothing happens.
+- **The debugger** cannot debug the program it is part of, since the thread that would answer the stop is stopped with it: that takes a second copy started by hand, or another debugger. The engine takes DLLs that are loaded and unloaded as events (`src/debug/engine/next_event.zig`); a reload under the debugger was not tried.
+- **New code that crashes takes the program with it.** What was not saved is then gone, until #772 keeps it.
 
-### The order of work and the risks
+### The steps to it
 
-Each step lands alone. The first four are the first way of #771, the others the second.
+Each lands alone and leaves RIPTIDE working; the default build stays as it is throughout.
 
-1. The fast build: the C libraries' DLL, the option, the copying step.
-2. The session: written and read, tested without a window.
-3. The restart into a new build, with its command.
-4. The build that watches, run by RIPTIDE.
-5. The interface behind its table, still linked in: no change of behavior, and useful by itself as the list of what the window needs.
-6. Threads and processes that last moved to the host's side, and strings that are kept copied.
-7. The loader and the layout's hash in rstd, and the reload.
+1. The pointers into the program that the interface keeps, set in one place and found by a test (#779).
+2. No errors across the line, and the interface's own `Io` (#780).
+3. The interface behind its table, still linked in (#781).
+4. The design surfaces' logic on the interface's side of it (#782).
+5. The threads that last on the host's side, by a handle (#783).
+6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784).
+7. The split build, and the reload with the same layout; other changes are refused, and said (#785).
+8. The written form of the texts, the forms and their undo trees (#786).
+9. The written form of the rest, and the reload that changes a layout (#787).
+10. RIPTIDE's own project in the split build, in daily use (#788).
 
-- **Zig's back end and linker for Windows are not finished.** A program that behaves otherwise than LLVM's would send one after the wrong bug; the tests run on LLVM's build as before, and a finding is looked at there too. Upstream's incremental tests fail now and then on Windows ([#37531](https://codeberg.org/ziglang/zig/issues/37531)). A clean build is always one command away.
-- **Defender**: a stream of new unsigned executables is what it looks at. Nothing was found during the trial (its log was read before and after).
-- **Disk**: 0.5 GB for each copy kept, and more in the cache, which the build system does not clean.
-- **Not tried**: the window from the fast build, its frame times (Zig's back end does not optimize), Vulkan and the console server in it, a reload of RIPTIDE itself, a debugger attached during one, an edit while a build runs, and Zig 0.18, where the linker may do more.
+The restart into the session (#772) comes beside these; Zig's own back end comes with the next Zig (#778).
+
+### What may go wrong
+
+- **A pointer that the test does not see** calls old code, which is still there: wrong, but not a crash, as long as the layout is the same. After a change of layout the old state is gone, so nothing old is left to call.
+- **The written form is only as whole as its tests.** Each part's test writes a state, reads it and compares.
+- **Defender**: new unsigned files are what it looks at. Nothing was found during the trial (its log was read before and after).
+- **Disk**: about 31 MB and the PDB for each copy kept, and more in the build's cache, which the build system does not clean.
+- **Not tried yet**: a reload of RIPTIDE itself, a debugger attached during one, and an edit while a build runs.
 
 ## Dependencies and licenses
 
