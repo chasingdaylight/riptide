@@ -5,7 +5,9 @@ const std = @import("std");
 
 const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
+const arranging = @import("arranging.zig");
 const geometry = @import("../geometry.zig");
+const groups = @import("../../form/groups.zig");
 const kinds = @import("../../form/kinds.zig");
 const ordering = @import("ordering.zig");
 const pages = @import("pages.zig");
@@ -50,27 +52,22 @@ pub fn freeName(session: *Session, kind: kinds.Kind) error{OutOfMemory}!struct {
     }
 }
 
-/// The selected controls, in their order on the form, allocated with
-/// `gpa`; their strings are the session's
-pub fn selected(session: *const Session, gpa: std.mem.Allocator) error{OutOfMemory}![]Form.Control {
-    const picked = try gpa.dupe(usize, session.selection.items.items);
-    defer gpa.free(picked);
-    std.mem.sort(usize, picked, {}, std.sort.asc(usize));
-    return session.copiesOf(gpa, picked);
-}
-
-/// The controls at `indices`, in their order, allocated with `gpa`; their
-/// strings are the session's
-pub fn copiesOf(session: *const Session, gpa: std.mem.Allocator, indices: []const usize) error{OutOfMemory}![]Form.Control {
+/// The selected controls and what goes along with them (`arranging.taken`),
+/// in their order on the form, allocated with `gpa`; their strings are the session's
+pub fn selected(session: *const Session, gpa: std.mem.Allocator, contents: Session.Contents) error{OutOfMemory}![]Form.Control {
+    const indices = try session.taken(session.gpa, contents);
+    defer session.gpa.free(indices);
     const copies = try gpa.alloc(Form.Control, indices.len);
     for (indices, copies) |i, *copy| copy.* = session.controls.items[i];
     return copies;
 }
 
 /// Adds copies of `controls` after the others, as one step, and selects
-/// them. Each keeps its name when no control of the form has it and it begins
-/// with the form's prefix, and else gets a free one as a new control does; together they move down and right
-/// by two steps of the grid while one would lie where a control already is.
+/// those that lie in no other of them. Each keeps its name when no control of the form
+/// has it and it begins with the form's prefix, and else gets a free one as a new control
+/// does. Together they move down and right by two steps of the grid while one would lie where
+/// a control already is, or a group box copied with its controls would mix them with others
+/// (`mixed`), as far as the form goes for the latter.
 pub fn paste(session: *Session, controls: []const Form.Control) error{OutOfMemory}!void {
     if (controls.len == 0) return;
     try session.mark();
@@ -80,7 +77,7 @@ pub fn paste(session: *Session, controls: []const Form.Control) error{OutOfMemor
     var offset: i32 = 0;
     // each round moves past at least one control in the way
     for (0..had + 1) |_| {
-        if (!covers(session, controls, offset)) break;
+        if (!covers(session.controls.items, controls, offset)) break;
         offset += step;
     }
     try session.controls.ensureUnusedCapacity(arena, controls.len);
@@ -95,49 +92,105 @@ pub fn paste(session: *Session, controls: []const Form.Control) error{OutOfMemor
         else
             (try freeName(session, control.kind))[1];
         copy.text = try arena.dupe(u8, control.text);
+        copy.image = try arena.dupe(u8, control.image);
         copy.pages = try Session.dupeAll(arena, control.pages);
         for (&copy.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
-        copy.x = std.math.lossyCast(i16, @as(i32, control.x) + offset);
-        copy.y = std.math.lossyCast(i16, @as(i32, control.y) + offset);
         session.controls.appendAssumeCapacity(copy);
         session.next_id += 1;
         session.selection.items.appendAssumeCapacity(session.controls.items.len - 1);
     }
-    // a copy on a page of a tab control copied with it stays on that page
-    // of the copy; the others go on the page they are put on, once the
-    // first are where they stay
+    // a copy on a page of a tab control copied with it is on that page of the copy
     const copies = session.controls.items[had..];
-    const kept = try session.gpa.alloc(bool, copies.len);
-    defer session.gpa.free(kept);
-    for (copies, controls, kept) |*copy, control, *keep| {
-        keep.* = false;
-        for (controls, copies) |tab, tab_copy| {
-            if (copy.page != 0 and tab.kind == .tabs and std.mem.eql(u8, control.tab, tab.name)) {
-                copy.tab = tab_copy.name;
-                keep.* = true;
-                break;
-            }
-        }
+    for (copies, 0..) |*copy, i| {
+        if (Form.pages.tabOf(controls, i)) |tab| copy.tab = copies[tab].name;
     }
-    for (kept, had..) |keep, i| if (!keep) pages.follow(session, i);
+    // for each control, the copy that takes it along
+    const holders = try session.gpa.alloc(?usize, had + copies.len);
+    defer session.gpa.free(holders);
+    @memset(holders, null);
+    for (holders[had..], 0..) |*holder, i| {
+        if (groups.container(controls, i)) |at| holder.* = had + at;
+    }
+    const fresh = try session.gpa.dupe(Form.Control, copies);
+    defer session.gpa.free(fresh);
+    putCopies(session, fresh, holders, offset);
+    var at = offset;
+    while (mixed(session.controls.items, had, holders) or covers(session.controls.items[0..had], controls, at)) {
+        at += step;
+        const on_form = onForm(&session.form, controls, holders[had..], at);
+        putCopies(session, fresh, holders, if (on_form) at else offset);
+        if (!on_form) break;
+    }
+    // those that go along are not selected themselves: they would be aligned for themselves
+    session.selection.clear();
+    for (holders[had..], had..) |holder, i| {
+        if (holder == null) session.selection.items.appendAssumeCapacity(i);
+    }
     try ordering.keepTabOrder(session);
     try session.commit();
 }
 
-/// Whether one of `controls`, moved by `offset` both ways, has its corner
-/// where a control of the form has its own
-pub fn covers(session: *const Session, controls: []const Form.Control, offset: i32) bool {
+// whether one of `controls`, moved by `offset` both ways, has its corner
+// where one of `there` has its own
+fn covers(there: []const Form.Control, controls: []const Form.Control, offset: i32) bool {
     for (controls) |c| {
-        for (session.controls.items) |o| {
+        for (there) |o| {
             if (@as(i32, c.x) + offset == o.x and @as(i32, c.y) + offset == o.y) return true;
         }
     }
     return false;
 }
 
-/// Pastes copies of the selected controls beside them, as one step
+// whether a group box copied with its controls holds one of the first `had`
+// controls, those that were there, or one of its own lies in another box
+fn mixed(controls: []const Form.Control, had: usize, holders: []const ?usize) bool {
+    for (controls, holders, 0..) |_, holder, i| {
+        const in = groups.container(controls, i);
+        if (holder) |to| {
+            if (in != to) return true;
+        } else if (i < had) if (in) |box| if (box >= had and std.mem.findScalar(?usize, holders, box) != null) return true;
+    }
+    return false;
+}
+
+// whether each of `controls` that none takes along has its corner on the form, moved by `offset` both ways
+fn onForm(form: *const Form, controls: []const Form.Control, holders: []const ?usize, offset: i32) bool {
+    for (controls, holders) |*c, holder| {
+        if (holder == null and (c.x + offset >= form.width or c.y + offset >= form.height)) return false;
+    }
+    return true;
+}
+
+// puts the copies, the last controls, `offset` from where `fresh` has them.
+// Docking puts a copy at an edge of the room left, whatever the offset: those
+// that lie in it keep their places in it, where there was room for it.
+fn putCopies(session: *Session, fresh: []const Form.Control, holders: []const ?usize, offset: i32) void {
+    const controls = session.controls.items;
+    const had = controls.len - fresh.len;
+    for (controls[had..], fresh) |*copy, *from| {
+        copy.* = from.*;
+        copy.x = std.math.lossyCast(i16, from.x + offset);
+        copy.y = std.math.lossyCast(i16, from.y + offset);
+    }
+    arranging.keepPlaced(session);
+    for (controls[had..], had..) |*copy, i| {
+        if (copy.dock != .none) continue;
+        var at = holders[i];
+        while (at) |k| : (at = holders[k]) if (controls[k].dock != .none) break;
+        const k = at orelse continue;
+        const box = &controls[k];
+        if (box.width == 0 or box.height == 0) continue;
+        const was = &fresh[k - had];
+        copy.x = std.math.lossyCast(i16, copy.x + box.x - was.x - offset);
+        copy.y = std.math.lossyCast(i16, copy.y + box.y - was.y - offset);
+    }
+    arranging.settle(session, session.selection.items.items, holders);
+}
+
+/// Pastes copies of the selected controls beside them, with what lies in
+/// them, as one step
 pub fn duplicateSelected(session: *Session) error{OutOfMemory}!void {
-    const picked = try session.selected(session.gpa);
+    const picked = try session.selected(session.gpa, .with);
     defer session.gpa.free(picked);
     try session.paste(picked);
 }

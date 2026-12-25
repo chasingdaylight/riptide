@@ -1,6 +1,6 @@
 //! Moving, sizing, aligning, spacing and removing the session's selected
 //! controls. A group box and a tab control take what lies in them along when
-//! they move (`along`).
+//! they move, go or are copied (`along`).
 
 const std = @import("std");
 
@@ -47,10 +47,10 @@ pub fn keepPlaced(session: *Session) void {
 /// What becomes of the controls in a group box: they go where it goes, or stay
 pub const Contents = enum { with, stay };
 
-/// The indices of the controls that go when the selected ones are removed,
-/// in the rows' order: those on the pages of a tab control always go with
-/// it, those in a group box as `contents` says. Allocated with `gpa`.
-pub fn doomed(session: *const Session, gpa: std.mem.Allocator, contents: Contents) error{OutOfMemory}![]usize {
+/// The indices of the selected controls and of those they take along when
+/// they are removed or copied, in the rows' order: those on the pages of a tab control
+/// always go with it, those in a group box as `contents` says. Allocated with `gpa`.
+pub fn taken(session: *const Session, gpa: std.mem.Allocator, contents: Contents) error{OutOfMemory}![]usize {
     const holders = try along(session, session.selection.items.items, .{ .boxes = contents == .with, .docked = true });
     defer session.gpa.free(holders);
     var out: std.ArrayList(usize) = .empty;
@@ -61,11 +61,11 @@ pub fn doomed(session: *const Session, gpa: std.mem.Allocator, contents: Content
     return out.toOwnedSlice(gpa);
 }
 
-/// Removes the selected controls, and with them what `doomed` says
+/// Removes the selected controls, and with them what `taken` says
 pub fn removeSelected(session: *Session, contents: Contents) error{OutOfMemory}!void {
     if (session.selection.count() == 0) return;
     try session.mark();
-    const going = try doomed(session, session.gpa, contents);
+    const going = try taken(session, session.gpa, contents);
     defer session.gpa.free(going);
     // highest first, so that each index still names its control
     var k = going.len;
@@ -136,8 +136,14 @@ fn moveAll(session: *Session, holders: []const ?usize, dx: i32, dy: i32) void {
         if (holder == null and !session.selection.contains(i)) continue;
         moveBy(session, i, Session.rect(control), dx, dy);
     }
-    // each goes on the page it is put on, and what goes along stays with it
-    for (session.selection.items.items) |i| {
+    settle(session, session.selection.items.items, holders);
+}
+
+/// Puts each of `picked` that none takes along on the page it lies on, and
+/// with it what it takes along: `holders` says for each control which takes it, null for none
+pub fn settle(session: *Session, picked: []const usize, holders: []const ?usize) void {
+    const controls = session.controls.items;
+    for (picked) |i| {
         if (holders[i] != null) continue;
         const was = controls[i];
         pages.followBut(session, i, holders);

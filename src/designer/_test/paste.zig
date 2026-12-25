@@ -17,7 +17,7 @@ test "the selected controls are copied in their order on the form" {
     defer session.deinit();
     _ = try session.click(1, false);
     _ = try session.click(0, true);
-    const picked = try session.selected(gpa);
+    const picked = try session.selected(gpa, .with);
     defer gpa.free(picked);
     try testing.expectEqual(2, picked.len);
     try testing.expectEqualStrings("prompt", picked[0].name);
@@ -92,6 +92,16 @@ test "duplicating copies the selection beside it, with its handlers, as one step
     try testing.expect(try session.undo());
     try testing.expectEqual(2, session.controls.items.len);
     try testing.expectEqualSlices(usize, &.{1}, session.selection.items.items);
+}
+
+test "a form read and a control pasted keep their own copies of an image's path" {
+    var path = "old.bmp".*;
+    const picture: Form.Control = .{ .kind = .picture, .name = "logo", .image = &path, .width = 40, .height = 40 };
+    var session: Session = try .init(gpa, &.{ .controls = &.{picture} });
+    defer session.deinit();
+    try session.paste(&.{picture});
+    @memset(&path, 0);
+    for (session.controls.items) |*c| try testing.expectEqualStrings("old.bmp", c.image);
 }
 
 test "pasting nothing changes nothing" {

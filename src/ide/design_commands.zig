@@ -167,7 +167,7 @@ pub fn remove(arena: Allocator, d: *Design, cut: bool, contents: Session.Content
     const session = &d.session;
     var out: Effect = .{ .took = true };
     if (cut) {
-        try copy(arena, d, try session.copiesOf(arena, try session.doomed(arena, contents)), &out);
+        try copy(arena, d, try session.selected(arena, contents), &out);
         if (out.why != null) return out;
     }
     try session.removeSelected(contents);
@@ -176,7 +176,7 @@ pub fn remove(arena: Allocator, d: *Design, cut: bool, contents: Session.Content
 }
 
 /// Applies `evt` to `d`, an event of the editing commands: a copy writes
-/// the selected controls as text in `arena`, a paste reads its string,
+/// the selected controls and what lies in them as text in `arena`, a paste reads its string,
 /// the arrows nudge by the grid, select all selects every control, and
 /// cancel leaves tab-order mode and puts the tool down.
 pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Effect {
@@ -201,7 +201,7 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
                 if (try d.askRemove(if (copies) .cut else .delete)) return out;
                 return remove(arena, d, copies, .stay);
             }
-            if (copies) try copy(arena, d, try session.selected(arena), &out);
+            if (copies) try copy(arena, d, try session.selected(arena, .with), &out);
             return out;
         },
         .text => {

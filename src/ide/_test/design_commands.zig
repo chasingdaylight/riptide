@@ -221,6 +221,33 @@ test "ide design commands: deleting a group box with controls in it asks in the 
     try testing.expectEqual(1, session.controls.items.len);
 }
 
+test "ide design commands: a copied group box pastes with what lies in it, once each, into either language" {
+    for ([_][]const u8{ "p.form.zig", "p.form.c" }) |name| {
+        var o: Opened = undefined;
+        try o.init(name);
+        defer o.deinit();
+        const session = &o.d.session;
+        const arena = o.arena.allocator();
+        try addBoxed(session);
+        const event: core.Event = .{ .kind = .edit, .flags = core.event_flag.copy };
+        const alone = try design_commands.apply(arena, o.d, &event);
+        const text = alone.copy orelse return error.TestUnexpectedResult;
+        try testing.expectEqual(2, (try clip.parse(arena, text)).len);
+        try testing.expectEqual(2, session.controls.items.len);
+        // the button selected too is copied once
+        try session.selectAll();
+        const both = try design_commands.apply(arena, o.d, &event);
+        try testing.expectEqualStrings(text, both.copy orelse return error.TestUnexpectedResult);
+        _ = try design_commands.apply(arena, o.d, &.{ .kind = .text, .flags = core.event_flag.paste, .string = text });
+        try testing.expectEqual(4, session.controls.items.len);
+        try testing.expectEqual(o.control(1).x - o.control(0).x, o.control(3).x - o.control(2).x);
+        try testing.expectEqual(o.control(1).y - o.control(0).y, o.control(3).y - o.control(2).y);
+        try testing.expectEqualSlices(usize, &.{2}, session.selection.items.items);
+        try testing.expect(try session.undo());
+        try testing.expectEqual(2, session.controls.items.len);
+    }
+}
+
 test "ide design commands: a cut group box takes to the clipboard what goes with it" {
     var o: Opened = undefined;
     try o.init("u.form.zig");

@@ -51,12 +51,18 @@ pub fn shown(session: *const Session, index: usize) bool {
 /// control shown that its top left corner is on, or on no page. A tab
 /// control never goes on a page of itself or of one on its pages.
 pub fn follow(session: *Session, index: usize) void {
-    followBut(session, index, &.{});
+    put(session, index, &.{}, .any);
 }
 
-/// As `follow`, but never onto a page of a tab control that the one at
-/// `index` takes along: `holders` says for each control which takes it, null for none
+/// As `follow`, for a control moved or copied: never onto a page of a tab control that the one at
+/// `index` takes along (`holders` says for each control which takes it, null for none), and a group
+/// box or a tab control only onto a page of a larger one, or where it is already, so that a copy
+/// beside what it was copied from does not go into it
 pub fn followBut(session: *Session, index: usize, holders: []const ?usize) void {
+    put(session, index, holders, .larger);
+}
+
+fn put(session: *Session, index: usize, holders: []const ?usize, onto: enum { any, larger }) void {
     const controls = session.controls.items;
     const control = &controls[index];
     if (control.kind.info().bottom) return;
@@ -65,6 +71,8 @@ pub fn followBut(session: *Session, index: usize, holders: []const ?usize) void 
         if (tab.kind != .tabs or tab.pages.len == 0 or i == index or !shown(session, i)) continue;
         if (!Session.rect(tab).contains(control.x, control.y) or form_pages.within(controls, i, index)) continue;
         if (goesWith(holders, i, index)) continue;
+        const container = control.kind == .tabs or control.kind == .groupbox;
+        if (onto == .larger and container and area(tab) <= area(control) and form_pages.tabOf(controls, index) != i) continue;
         if (under) |u| if (!form_pages.over(controls, i, u)) continue;
         under = i;
     }
@@ -73,6 +81,10 @@ pub fn followBut(session: *Session, index: usize, holders: []const ?usize) void 
     if (control.page == page and std.mem.eql(u8, control.tab, name)) return;
     control.tab = name;
     control.page = page;
+}
+
+fn area(control: *const Form.Control) i64 {
+    return @as(i64, control.width) * control.height;
 }
 
 /// Whether the control at `index` is taken along by the one at `by`, at any depth
