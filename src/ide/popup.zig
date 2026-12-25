@@ -1,7 +1,7 @@
 //! A question asked over the whole window, answered Yes or No, inside the
 //! window rather than in a message box: the designer's question of a tab
 //! control put over controls (emanspeaks, 2026-12-22; #392), the Git
-//! view's before it discards, deletes or aborts a merge (#384, #719), and a text tab's of a
+//! view's before it discards, deletes, skips or aborts (#384, #719, #742), and a text tab's of a
 //! linked step (#146), a text tab's of its file changed on disk (#443), and
 //! an agent's before it controls the debugger (#463) or saves a file with
 //! changes not saved (#464), an ACP agent's before it reads or writes a

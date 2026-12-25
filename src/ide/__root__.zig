@@ -88,6 +88,7 @@ test {
     _ = @import("_test/git_view.zig");
     _ = @import("_test/git_branches.zig");
     _ = @import("_test/git_merges.zig");
+    _ = @import("_test/git_rebases.zig");
     _ = @import("_test/git_writes.zig");
     _ = @import("_test/packages.zig");
     _ = @import("_test/terminal_view.zig");

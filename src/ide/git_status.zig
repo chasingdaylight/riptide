@@ -1,6 +1,7 @@
 //! The project's git status for the Git view (#342): the repository's top
 //! folder and git's own asked of git once per project (`rev-parse`), then
-//! the status and whether a merge is under way, read again while a Git tab is shown and the folder was
+//! the status and whether a merge, a rebase, a cherry-pick
+//! or a revert is under way, read again while a Git tab is shown and the folder was
 //! marked stale since (a file written, the window activated) or Refresh
 //! asked for it. One query runs at a time; nothing is done without git.
 
@@ -10,7 +11,7 @@ const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
 const Query = project_mod.git.Query;
-const merge = project_mod.git.merge;
+const UnderWay = project_mod.git.UnderWay;
 const status = project_mod.git.status;
 
 pub const State = enum {
@@ -32,15 +33,15 @@ pub const Git = struct {
     root: std.ArrayList(u8) = .empty,
     /// The repository's top folder, with the platform's separators.
     top: std.ArrayList(u8) = .empty,
-    /// Git's folder of the working tree, where a merge under way leaves its files.
+    /// Git's folder of the working tree, where what is under way leaves its files.
     git_dir: std.ArrayList(u8) = .empty,
     query: ?Query = null,
     /// Whether `query` asks for the folders.
     asking_top: bool = false,
     arena: std.heap.ArenaAllocator,
     status: status.Status = .{},
-    /// While a merge is under way, the first line of git's message for it.
-    merging: ?[]const u8 = null,
+    /// The merge, rebase, cherry-pick or revert under way.
+    under_way: ?UnderWay = null,
     /// Why it failed: git's message.
     message: []const u8 = "",
     /// The project's `stales` when last read.
@@ -70,7 +71,7 @@ pub const Git = struct {
         self.top.clearRetainingCapacity();
         self.git_dir.clearRetainingCapacity();
         self.status = .{};
-        self.merging = null;
+        self.under_way = null;
         self.message = "";
         _ = self.arena.reset(.retain_capacity);
     }
@@ -132,7 +133,7 @@ fn take(g: *Git, io: std.Io, q: *Query, outcome: Query.Outcome) Allocator.Error!
         .failed => |e| {
             _ = g.arena.reset(.retain_capacity);
             g.status = .{};
-            g.merging = null;
+            g.under_way = null;
             g.message = try g.arena.allocator().dupe(u8, std.mem.trim(u8, e, " \r\n"));
             // git says so when the folder is in no repository
             g.state = if (g.asking_top and std.mem.find(u8, e, "not a git repository") != null) .no_repository else .failed;
@@ -152,7 +153,7 @@ fn take(g: *Git, io: std.Io, q: *Query, outcome: Query.Outcome) Allocator.Error!
             }
             _ = g.arena.reset(.retain_capacity);
             g.message = "";
-            g.merging = try merge.message(g.arena.allocator(), io, g.git_dir.items);
+            g.under_way = try UnderWay.read(g.arena.allocator(), io, g.git_dir.items);
             g.status = status.parse(g.arena.allocator(), out) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Malformed => {

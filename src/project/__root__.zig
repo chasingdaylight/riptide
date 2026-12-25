@@ -40,6 +40,7 @@ test {
     _ = @import("_test/git.zig");
     _ = @import("_test/git_branches.zig");
     _ = @import("_test/git_failure.zig");
+    _ = @import("_test/git_under_way.zig");
     _ = @import("_test/git_hunk.zig");
     _ = @import("_test/zig_cc.zig");
 }

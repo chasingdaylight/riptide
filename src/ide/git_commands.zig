@@ -2,7 +2,8 @@
 //! selected in a Git tab or on a group's files: stage, unstage, discard (a
 //! changed file's changes, an untracked file deleted; asked about first),
 //! commit with the view's message (or git's own, for a merge under way),
-//! abort a merge, switch to a branch from their list, make one or delete
+//! abort a merge, go on with, skip a commit of or abort a rebase, a
+//! cherry-pick or a revert, switch to a branch from their list, make one or delete
 //! one, fetch, push, pull, stash and pop the stash (`git_actions.zig`).
 
 const std = @import("std");
@@ -20,7 +21,7 @@ const branches = project_mod.git.branches;
 const Branch = branches.Branch;
 const Spec = ui.commands.Spec;
 
-pub const Kind = enum { git_stage, git_unstage, git_discard, git_stage_all, git_unstage_all, git_commit, git_abort_merge, git_switch_branch, git_create_branch, git_delete_branch, git_fetch, git_push, git_pull, git_stash, git_stash_pop };
+pub const Kind = enum { git_stage, git_unstage, git_discard, git_stage_all, git_unstage_all, git_commit, git_continue, git_skip, git_abort, git_switch_branch, git_create_branch, git_delete_branch, git_fetch, git_push, git_pull, git_stash, git_stash_pop };
 
 pub const specs = [_]Spec{
     .{ .name = "git_stage", .display_name = "Stage", .description = "Stages the file selected in the Git view.", .search_tags = "git,add,stage,index" },
@@ -28,8 +29,10 @@ pub const specs = [_]Spec{
     .{ .name = "git_discard", .display_name = "Discard Changes", .description = "Gives up the selected file's changes, or deletes it if untracked; asked about first.", .search_tags = "git,restore,discard,clean,delete,revert" },
     .{ .name = "git_stage_all", .display_name = "Stage All", .description = "Stages every changed, untracked and conflicted file.", .search_tags = "git,add,stage,all" },
     .{ .name = "git_unstage_all", .display_name = "Unstage All", .description = "Takes every staged change out of the index.", .search_tags = "git,restore,unstage,all" },
-    .{ .name = "git_commit", .display_name = "Commit", .description = "Commits what is staged, with the Git view's message, or git's own for a merge under way.", .search_tags = "git,commit,merge" },
-    .{ .name = "git_abort_merge", .display_name = "Abort Merge", .description = "Gives up the merge under way and what was resolved; asked about first.", .search_tags = "git,merge,abort,cancel,conflict" },
+    .{ .name = "git_commit", .display_name = "Commit", .description = "Commits what is staged, with the Git view's message, or git's own for a merge, a cherry-pick or a revert under way.", .search_tags = "git,commit,merge" },
+    .{ .name = "git_continue", .display_name = "Continue Rebase", .description = "Commits what is staged with the message and author of the commit the rebase, cherry-pick or revert stopped at, and goes on.", .search_tags = "git,rebase,cherry-pick,revert,continue,resume,conflict" },
+    .{ .name = "git_skip", .display_name = "Skip Commit", .description = "Goes on with the rebase, cherry-pick or revert without the commit it stopped at; asked about first.", .search_tags = "git,rebase,cherry-pick,revert,skip,conflict" },
+    .{ .name = "git_abort", .display_name = "Abort Merge or Rebase", .description = "Gives up the merge, rebase, cherry-pick or revert under way and what was resolved; asked about first.", .search_tags = "git,merge,rebase,cherry-pick,revert,abort,cancel,conflict" },
     .{ .name = "git_switch_branch", .display_name = "Switch Branch", .description = "Switches to a branch from their list; one only on a remote gets a local branch that tracks it.", .search_tags = "git,branch,switch,checkout" },
     .{ .name = "git_create_branch", .display_name = "Create Branch", .description = "Makes a branch at the commit checked out, with the Git view's name, and switches to it.", .search_tags = "git,branch,new,create" },
     .{ .name = "git_delete_branch", .display_name = "Delete Branch", .description = "Deletes a branch from their list, here or on its remote; asked about first.", .search_tags = "git,branch,delete,remove,remote" },
@@ -95,14 +98,23 @@ pub fn run(fr: *Frame, kind: Kind, tab: u64, string: []const u8, opener: core.Ke
         .git_unstage_all => try groups(fr, arena, &.{.staged}, .unstage),
         .git_commit => {
             const message = std.mem.trim(u8, if (string.len != 0) string else sel.message, " \r\n\t");
-            if (message.len == 0 and fr.git.merging != null) return git_actions.request(fr, .commit_merge, null);
+            if (message.len == 0) if (fr.git.under_way) |u| {
+                // an ordinary commit would have the user as its author
+                if (u.kind == .rebase) return fr.setStatus("Continue commits with the message and author the commit had; to change the message, write it first");
+                if (u.message.len != 0) return git_actions.request(fr, .{ .commit_under_way = u.kind }, null);
+            };
             if (message.len == 0) return fr.setStatus("Write the commit's message in the Git view first");
             // with nothing staged git still concludes a merge, and refuses anything else
             try git_actions.request(fr, .commit, message);
         },
-        .git_abort_merge => {
-            if (fr.git.merging == null) return fr.setStatus("No merge is under way");
-            try git_actions.request(fr, .abort_merge, null);
+        .git_abort => {
+            const u = fr.git.under_way orelse return fr.setStatus("Nothing is under way");
+            try git_actions.request(fr, .{ .abort = u.kind }, null);
+        },
+        .git_continue, .git_skip => {
+            const u = fr.git.under_way orelse return fr.setStatus("Nothing is under way");
+            if (u.kind == .merge) return fr.setStatus("Commit concludes a merge");
+            try git_actions.request(fr, if (kind == .git_continue) .{ .go_on = u.kind } else .{ .skip = u.kind }, null);
         },
         .git_switch_branch, .git_delete_branch => {
             if (string.len == 0) {

@@ -1,7 +1,8 @@
 //! The Git view's changes to the repository (#345, #384): one git command
 //! at a time (`project.git.actions`), run in the repository's top folder
 //! as the view's reads are. One that loses work (discarding, deleting,
-//! a merge given up) is asked about first, in the window (`popup.zig`). When one ends, the
+//! a commit left out, a merge or a rebase given up) is asked about first,
+//! in the window (`popup.zig`). When one ends, the
 //! status is read again and the folder marked stale, and a failure is said
 //! in the status bar with the line of git's that says why
 //! (`git/failure.zig`), and all git wrote goes to the Output view. The
@@ -30,7 +31,7 @@ pub const Writes = struct {
     /// What goes on git's standard input for it: a hunk's patch.
     asked_input: ?[]const u8 = null,
     asked_arena: std.heap.ArenaAllocator,
-    /// Count the commits made or merges given up, and the branches made, for
+    /// Count the commits made or given up, and the branches made, for
     /// the view to empty its fields.
     messages_done: u64 = 0,
     branches_made: u64 = 0,
@@ -84,10 +85,19 @@ pub fn request(fr: *Frame, action: Action, input: ?[]const u8) Allocator.Error!v
             w.question = "Discard this hunk's changes?";
             return;
         },
-        .abort_merge => {
-            w.asking = .abort_merge;
-            w.question = "Abort the merge?";
-            w.detail = "The files go back to how they were before it, and what was resolved is lost.";
+        .abort => |k| {
+            w.asking = action;
+            w.question = try a.print("Abort the {s}?", .{k.command()});
+            w.detail = if (k == .merge)
+                "The files go back to how they were before it, and what was resolved is lost."
+            else
+                "The branch and the files go back to how they were before it, and what was resolved is lost.";
+            return;
+        },
+        .skip => |k| {
+            w.asking = action;
+            w.question = "Skip this commit?";
+            w.detail = try a.print("The {s} goes on without it, and what was resolved for it is lost.", .{k.command()});
             return;
         },
         .delete_branch => |b| {
@@ -135,7 +145,9 @@ fn start(fr: *Frame, action: Action, input: ?[]const u8) Allocator.Error!void {
     defer arena_state.deinit();
     const repo: actions.Repo = .{ .has_commits = g.status.commit.len != 0, .has_upstream = g.status.upstream.len != 0 };
     const args = try actions.args(arena_state.allocator(), action, repo);
-    w.query = Query.startFed(w.gpa, io, g.top.items, args, input, fr.projects.process_options) catch |err| switch (err) {
+    var options = fr.projects.process_options;
+    if (options.env == null) options.env = try actions.environment(arena_state.allocator());
+    w.query = Query.startFed(w.gpa, io, g.top.items, args, input, options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return fr.setStatus("no thread could be started for git"),
     };
@@ -179,7 +191,7 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     switch (outcome) {
         .done => {
             switch (w.running) {
-                .commit, .commit_merge, .abort_merge => w.messages_done += 1,
+                .commit, .commit_under_way, .go_on, .skip, .abort => w.messages_done += 1,
                 .create_branch => w.branches_made += 1,
                 else => {},
             }
@@ -187,6 +199,11 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
         },
         .failed => |e| {
             const why = project_mod.git.failure.line(e, q.output.items);
+            // it went on to another commit, with a message of its own
+            if (w.running == .go_on or w.running == .skip) {
+                if (std.mem.find(u8, e, "could not apply") != null or std.mem.find(u8, e, "could not revert") != null) w.messages_done += 1;
+                if (std.mem.find(u8, q.output.items, ": needs merge") != null or std.mem.find(u8, e, "unmerged files") != null) return fr.setStatus("Resolve and stage the files in conflict first");
+            }
             // git says it at length, or not at all
             if (w.running == .commit and e.len == 0 and fr.git.status.count(.staged) == 0) return fr.setStatus("Nothing is staged to commit");
             // its commits are in no other branch git compares it with
