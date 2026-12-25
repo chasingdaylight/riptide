@@ -110,6 +110,6 @@ pub fn endLine(gpa: Allocator, end: project_mod.Process.End, argv: []const []con
         .exited => |code| if (code == 0) gpa.dupe(u8, "Succeeded") else gpa.print("Failed with exit code {d}", .{code}),
         .killed => gpa.dupe(u8, "Ended without an exit code"),
         .stopped => gpa.dupe(u8, "Stopped"),
-        .failed => |err| gpa.print("{s} could not be started ({t}); set \"zig\" in {s}", .{ if (argv.len != 0) argv[0] else "zig", err, project_mod.Settings.file_name }),
+        .failed => |why| gpa.print("{s} could not be started ({s}); set \"zig\" in {s}", .{ if (argv.len != 0) argv[0] else "zig", why, project_mod.Settings.file_name }),
     };
 }

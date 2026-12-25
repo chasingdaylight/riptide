@@ -125,7 +125,7 @@ pub fn ensure(self: *Mcp, io: ?std.Io) Allocator.Error!bool {
     // at most 39 bytes
     const n = std.fmt.bufPrint(&self.name_buf, "riptide-mcp-{d}-{s}", .{ self.pid, &std.fmt.bytesToHex(salt, .lower) }) catch unreachable;
     self.name_len = n.len;
-    self.endpoint = st.start(st.ctx, self.gpa, self.name(), &self.token, self.wake) catch |err| switch (err) {
+    self.endpoint = st.open(self.gpa, self.name(), &self.token, self.wake) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotStart => {
             self.failed = true;

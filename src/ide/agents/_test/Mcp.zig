@@ -146,8 +146,8 @@ test "ide agents mcp: no endpoint without the window's starter, and none tried a
     f.frame.io = testing.io;
     try testing.expect(!try f.frame.mcp.ensure(f.frame.io));
     const failing: Endpoint.Starter = .{ .start = struct {
-        fn start(_: ?*anyopaque, _: Allocator, _: []const u8, _: []const u8, _: ?Wake) Endpoint.StartError!Endpoint {
-            return error.CannotStart;
+        fn start(_: ?*anyopaque, _: Allocator, _: []const u8, _: []const u8, _: ?Wake) Endpoint.Started {
+            return .cannot_start;
         }
     }.start };
     f.frame.mcp.starter = failing;

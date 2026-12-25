@@ -44,16 +44,24 @@ test "ide bind: sets every address of the program that the frame keeps" {
     try endpoint.message(1, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}");
     try f.step();
 
+    // git's processes, which use the frame's `Io` while they run, end first (#783)
+    var tries: usize = 0;
+    while (f.frame.git.query != null) : (tries += 1) {
+        if (tries == 3000) return error.TestUnexpectedResult;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+        try f.step();
+    }
+
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     // what the window gives, and a constant of texts
     const mcp_endpoint = f.frame.mcp.endpoint orelse return error.TestUnexpectedResult;
-    const known = [_]usize{ @intFromPtr(gpa.vtable), @intFromPtr(testing.io.vtable), @intFromPtr(mcp_endpoint.vtable), @intFromPtr(&Fake.start), @intFromPtr(f.frame.symbols.value.path.ptr) };
+    const known = [_]usize{ @intFromPtr(gpa.vtable), @intFromPtr(mcp_endpoint.vtable), @intFromPtr(&Fake.start), @intFromPtr(f.frame.symbols.value.path.ptr) };
     const found = try kept.scan(arena_state.allocator(), std.mem.asBytes(&f.frame), &known);
     // the rules, commands, bindings, availability and tools at least
     try testing.expect(found.len >= 8);
     Kept.spoil(found);
-    f.frame.bind();
+    f.frame.bind(testing.io);
     var left: usize = 0;
     for (found) |w| if (kept.isSpoiled(w)) {
         left += 1;

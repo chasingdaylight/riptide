@@ -345,7 +345,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         try self.trust.read(text);
         _ = try self.user_path_maps.read(text);
     }
-    self.bind();
+    self.bind(null);
 }
 
 /// Sets what the frame keeps that points into the program: its functions
@@ -353,7 +353,8 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
 /// code left it, and this alone makes it use the new. What points there
 /// and is kept anywhere under the frame is set here (`_test/bind.zig`
 /// finds what is not).
-pub fn bind(self: *Frame) void {
+pub fn bind(self: *Frame, io: ?std.Io) void {
+    self.io = io;
     self.panel_frame.rules = &views.rules;
     self.panel_frame.specs = &commands.table;
     self.panel_frame.bindings = self.listerContext().bindings;

@@ -127,7 +127,11 @@ pub fn starter(base: *const Base) Pty.Starter {
     return .{ .ctx = @constCast(base), .start = start };
 }
 
-fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, on: Pty.On, wake: ?Wake) Pty.StartError!Pty {
+fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, on: Pty.On, wake: ?Wake) Pty.Started {
+    return .of(open(ctx, gpa, command_line, cwd, env, on, wake));
+}
+
+fn open(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, on: Pty.On, wake: ?Wake) Pty.StartError!Pty {
     const base: *const Base = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
     const environment: ?rstd.pty.Env = if (env.len == 0) null else .{ .base = base.environ orelse return error.CannotStart, .changes = env };
     const self = try gpa.create(Shell);
@@ -163,23 +167,25 @@ fn shellOf(ctx: *anyopaque) *Shell {
     return @ptrCast(@alignCast(ctx));
 }
 
-fn take(ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void {
+fn take(ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) bool {
     const self = shellOf(ctx);
     // a change from here on is told of anew
     _ = self.changed.take();
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
-    try out.appendSlice(gpa, self.output.items);
+    out.appendSlice(gpa, self.output.items) catch return false;
     self.output.clearRetainingCapacity();
+    return true;
 }
 
-fn write(ctx: *anyopaque, bytes: []const u8) Allocator.Error!void {
+fn write(ctx: *anyopaque, bytes: []const u8) bool {
     const self = shellOf(ctx);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
-    if (self.closing) return;
-    try self.input.appendSlice(self.gpa, bytes);
+    if (self.closing) return true;
+    self.input.appendSlice(self.gpa, bytes) catch return false;
     self.input_ready.signal(self.io);
+    return true;
 }
 
 fn resize(ctx: *anyopaque, size: Pty.Size) void {

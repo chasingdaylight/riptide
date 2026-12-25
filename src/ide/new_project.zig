@@ -99,6 +99,6 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     switch (end) {
         .exited => |code| if (code == 0) return project_commands.openProject(fr, r.folder) else fr.setStatus(try arena.print("zig init failed with exit code {d}; its output is in the Output view", .{code})),
         .killed, .stopped => fr.setStatus("zig init was stopped"),
-        .failed => |err| fr.setStatus(try arena.print("zig init could not be started ({t}); set \"zig\" in {s}", .{ err, Settings.file_name })),
+        .failed => |why| fr.setStatus(try arena.print("zig init could not be started ({s}); set \"zig\" in {s}", .{ why, Settings.file_name })),
     }
 }

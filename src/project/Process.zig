@@ -24,8 +24,9 @@ pub const End = union(enum) {
     killed,
     /// Ended by `stop`.
     stopped,
-    /// It could not be started: why.
-    failed: std.process.SpawnError,
+    /// It could not be started: the error's name, since an error's number
+    /// is another one in a program compiled apart.
+    failed: []const u8,
 };
 
 /// Calls from the job's thread, for the interface.
@@ -197,7 +198,7 @@ fn runChild(self: *Process) End {
     const io = self.io;
     var map: std.process.Environ.Map = .init(self.gpa);
     defer map.deinit();
-    if (self.env) |env| for (env) |v| map.put(v.name, v.value) catch return .{ .failed = error.OutOfMemory };
+    if (self.env) |env| for (env) |v| map.put(v.name, v.value) catch return .{ .failed = @errorName(error.OutOfMemory) };
     const options: std.process.SpawnOptions = .{
         .argv = self.argv,
         .cwd = if (self.cwd.len == 0) .inherit else .{ .path = self.cwd },
@@ -208,7 +209,7 @@ fn runChild(self: *Process) End {
         .create_no_window = true,
         .start_suspended = self.group != null,
     };
-    var child = self.spawn(options) catch |err| return .{ .failed = err };
+    var child = self.spawn(options) catch |err| return .{ .failed = @errorName(err) };
     const group = if (self.group) |g| g.adopt(g.ctx, &child) else null;
     defer if (group) |h| if (self.group) |g| g.release(g.ctx, h);
     // the input's own thread; without one, input is never written

@@ -378,7 +378,7 @@ pub fn adapterEnded(s: *Session, end: Process.End) Allocator.Error!void {
     const how: []const u8 = switch (end) {
         .exited => |code| std.mem.print(&buf, "exited with code {d}", .{code}) catch "exited",
         .killed, .stopped => "was ended",
-        .failed => |err| std.mem.print(&buf, "could not be started ({t})", .{err}) catch "could not be started",
+        .failed => |why| std.mem.print(&buf, "could not be started ({s})", .{why}) catch "could not be started",
     };
     const words = s.adapter.lastWords(300);
     var text_buf: [480]u8 = undefined;
