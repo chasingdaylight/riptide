@@ -33,7 +33,7 @@ test "shell pty: a shell's output, then its exit code once it ended" {
     defer screen.deinit();
     const base: shell_pty.Base = .{ .io = testing.io };
     const st = shell_pty.starter(&base);
-    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c echo riptide-term & exit 3", "", &.{}, on(&screen), null);
+    const p = try st.open(gpa, "cmd.exe /d /c echo riptide-term & exit 3", "", &.{}, on(&screen), null);
     defer p.close();
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -52,7 +52,7 @@ test "shell pty: a line written reaches the shell; closing ends one that still r
     defer screen.deinit();
     const base: shell_pty.Base = .{ .io = testing.io };
     const st = shell_pty.starter(&base);
-    const p = try st.start(st.ctx, gpa, "cmd.exe /d /v:on /c set /p x=? & echo got-!x! & set /p y=?", "", &.{}, on(&screen), null);
+    const p = try st.open(gpa, "cmd.exe /d /v:on /c set /p x=? & echo got-!x! & set /p y=?", "", &.{}, on(&screen), null);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     p.resize(.{ .columns = 60, .rows = 10 });
@@ -70,7 +70,7 @@ test "shell pty: a large write to a shell that does not read holds up neither th
     const base: shell_pty.Base = .{ .io = testing.io };
     const st = shell_pty.starter(&base);
     // ends by itself after half a minute should the test fail to end it
-    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c ping -n 30 127.0.0.1", "", &.{}, on(&screen), null);
+    const p = try st.open(gpa, "cmd.exe /d /c ping -n 30 127.0.0.1", "", &.{}, on(&screen), null);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     const big = try gpa.alloc(u8, 8 << 20);
@@ -93,7 +93,7 @@ test "shell pty: a shell sees the variables added to the environment" {
     defer screen.deinit();
     const base: shell_pty.Base = .{ .io = testing.io, .environ = &environ };
     const st = shell_pty.starter(&base);
-    const p = try st.start(st.ctx, gpa, "cmd.exe /d /c echo got-%RIPTIDE_TERM_TEST%", "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "added" }}, on(&screen), null);
+    const p = try st.open(gpa, "cmd.exe /d /c echo got-%RIPTIDE_TERM_TEST%", "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "added" }}, on(&screen), null);
     defer p.close();
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -125,7 +125,7 @@ test "shell pty: on rstd's console server the shell writes into the screen" {
     const st = shell_pty.starter(&base);
     var with = on(&screen);
     with.host = .server;
-    const p = try st.start(st.ctx, gpa, build_options.test_shell_exe, "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "added" }}, with, .{ .ctx = &wakes, .func = Wakes.add });
+    const p = try st.open(gpa, build_options.test_shell_exe, "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "added" }}, with, .{ .ctx = &wakes, .func = Wakes.add });
     defer p.close();
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
@@ -158,7 +158,7 @@ fn keysReach(host: ?Pty.Host) !void {
     const st = shell_pty.starter(&base);
     var with = on(&screen);
     with.host = host;
-    const p = try st.start(st.ctx, gpa, build_options.test_shell_exe, "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "records" }}, with, null);
+    const p = try st.open(gpa, build_options.test_shell_exe, "", &.{.{ .name = "RIPTIDE_TERM_TEST", .value = "records" }}, with, null);
     defer p.close();
     screen.win32_keys = if (p.lock != null) .always else .asked;
     var out: std.ArrayList(u8) = .empty;

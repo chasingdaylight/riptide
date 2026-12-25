@@ -39,7 +39,7 @@ test "gui agent pipe: a client with the token heard and answered, one without re
     var salt: [8]u8 = undefined;
     testing.io.random(&salt);
     const name = try std.fmt.bufPrint(&name_buf, "riptide-test-{s}", .{&std.fmt.bytesToHex(salt, .lower)});
-    const e = try st.start(st.ctx, testing.allocator, name, token, null);
+    const e = try st.open(testing.allocator, name, token, null);
     defer e.close();
 
     // a wrong token: the pipe is closed on the client

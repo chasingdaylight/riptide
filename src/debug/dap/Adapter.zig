@@ -30,8 +30,8 @@ log: std.ArrayList(u8) = .empty,
 heard: bool = false,
 /// How the process ended, once it has.
 end: ?Process.End = null,
-/// Why its output could not be read, which ended it.
-broken: ?dap.base.Reader.Error = null,
+/// The name of the error that kept its output from being read, which ended it.
+broken: ?[]const u8 = null,
 
 /// Starts `argv` in the folder `cwd`.
 pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!*Adapter {
@@ -90,7 +90,7 @@ pub fn poll(self: *Adapter, arena: Allocator) Allocator.Error![]const dap.Client
         while (true) {
             // what is not framed cannot be read past: the adapter is ended
             const body = (self.reader.next() catch |err| {
-                self.broken = err;
+                self.broken = @errorName(err);
                 self.process.stop();
                 break;
             }) orelse break;

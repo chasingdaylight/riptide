@@ -184,7 +184,11 @@ fn end(conn: *Conn) void {
     gpa.destroy(conn);
 }
 
-fn start(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const u8, wake: ?Wake) Endpoint.StartError!Endpoint {
+fn start(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const u8, wake: ?Wake) Endpoint.Started {
+    return .of(open(ctx, gpa, name, token, wake));
+}
+
+fn open(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const u8, wake: ?Wake) Endpoint.StartError!Endpoint {
     const base: *const Base = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
     if (token.len != 32) return error.CannotStart;
     const server = pipe.Server.create(gpa, name) catch |err| switch (err) {
@@ -205,8 +209,13 @@ fn pipeOf(ctx: *anyopaque) *Pipe {
     return @ptrCast(@alignCast(ctx));
 }
 
+fn take(ctx: *anyopaque, arena: Allocator, out: *std.ArrayList(Endpoint.Event)) bool {
+    moveEvents(ctx, arena, out) catch return false;
+    return true;
+}
+
 /// Moves the events into `arena`; dropped if it is out of memory.
-fn take(ctx: *anyopaque, arena: Allocator, out: *std.ArrayList(Endpoint.Event)) Allocator.Error!void {
+fn moveEvents(ctx: *anyopaque, arena: Allocator, out: *std.ArrayList(Endpoint.Event)) Allocator.Error!void {
     const self = pipeOf(ctx);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
@@ -228,7 +237,12 @@ fn freeEvent(gpa: Allocator, ev: Endpoint.Event) void {
     }
 }
 
-fn send(ctx: *anyopaque, conn_id: u32, body: []const u8) Allocator.Error!void {
+fn send(ctx: *anyopaque, conn_id: u32, body: []const u8) bool {
+    sendTo(ctx, conn_id, body) catch return false;
+    return true;
+}
+
+fn sendTo(ctx: *anyopaque, conn_id: u32, body: []const u8) Allocator.Error!void {
     const self = pipeOf(ctx);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
