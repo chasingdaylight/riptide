@@ -8,6 +8,7 @@
 //! attach to as `pid`.
 
 const std = @import("std");
+const Process = @import("../../project/Process.zig");
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
@@ -22,6 +23,9 @@ pub const Names = struct {
     /// `env` is the program's whole environment, not what is put over the
     /// adapter's.
     whole_env: bool = false,
+    /// A variable the adapter itself is started with, unless RIPTIDE's own
+    /// environment has it.
+    variable: ?Process.Variable = null,
 };
 
 const Known = struct { program: []const u8, names: Names };
@@ -29,8 +33,13 @@ const Known = struct { program: []const u8, names: Names };
 /// The adapters known, by what their program's name begins or ends with
 /// (`lldb-dap-21`, `x86_64-w64-mingw32-gdb`). Where gdb's `stopOnEntry`
 /// stops at the first instruction, its other is where the rest stop.
+///
+/// lldb-dap 23 debugs through `lldb-server` on Windows, and so loses a stop
+/// now and then, the program running on to its end; with this variable it
+/// debugs in its own process, as those before it do (#702; to be looked at
+/// again with LLVM 24, which has llvm-project's #227353 and #231502).
 const known = [_]Known{
-    .{ .program = "lldb-dap", .names = default },
+    .{ .program = "lldb-dap", .names = .{ .stop_at_entry = default.stop_at_entry, .variable = .{ .name = "LLDB_USE_LLDB_SERVER", .value = "0" } } },
     .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram", .hits_ignored = true, .whole_env = true } },
 };
 
@@ -44,6 +53,17 @@ pub fn namesOf(program: []const u8) Names {
         if (std.ascii.startsWithIgnoreCase(stem, k.program) or std.ascii.endsWithIgnoreCase(stem, k.program)) return k.names;
     }
     return default;
+}
+
+/// The whole environment to start an adapter with, in `arena`, its strings
+/// `inherited`'s; null where `inherited` does as it is.
+pub fn processEnvironment(arena: Allocator, names: Names, inherited: *const std.process.Environ.Map) Allocator.Error!?[]const Process.Variable {
+    const own = names.variable orelse return null;
+    if (inherited.get(own.name) != null) return null;
+    const out = try arena.alloc(Process.Variable, inherited.count() + 1);
+    for (out[0 .. out.len - 1], inherited.keys(), inherited.values()) |*d, k, v| d.* = .{ .name = k, .value = v };
+    out[out.len - 1] = own;
+    return out;
 }
 
 pub const Error = Allocator.Error || error{
