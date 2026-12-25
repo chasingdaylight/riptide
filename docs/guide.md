@@ -216,7 +216,7 @@ trusted_projects: { "C:/work/app/default.riptide_project": { agents_run_commands
 A build for work on RIPTIDE's own code takes a change of its interface while it runs, without ending it:
 
 1. `zig build -Dhot-reload` makes the program with its interface in a DLL beside it, `riptide-ui.dll`. Start `zig-out/bin/riptide.exe` as always.
-2. After a change, `zig build interface -Dhot-reload` builds that DLL alone, in about a minute. In RIPTIDE it can be a build configuration's command.
+2. After a change, `zig build interface -Dhot-reload` builds that DLL alone, in about a minute.
 3. The window goes over to the new DLL by itself within a second, with the tabs, the changes not saved and all that runs as they were. The status bar says so. A build with errors changes nothing.
 
 Not every change can be taken so far. If what the interface keeps from one frame to the next got another layout (a field added, say), or if the window's own side changed, the status bar says it and the code that was running goes on: save, build with `zig build -Dhot-reload` with RIPTIDE closed, and start it again. New code that crashes takes the program with it, so save first.
