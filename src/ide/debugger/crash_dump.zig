@@ -6,7 +6,6 @@
 //! `write_crash_dump`, RIPTIDE's own, which writes one of the program that
 //! is stopped.
 
-// cspell:ignore mdmp
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const ui = @import("../../ui/__root__.zig");

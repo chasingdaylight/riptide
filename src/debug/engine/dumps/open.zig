@@ -6,7 +6,6 @@
 //! stop says all a live exception's does, and the module's debug info is the
 //! one the dump names, not its image's.
 
-// cspell:ignore vsize vranges
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("../types.zig");
