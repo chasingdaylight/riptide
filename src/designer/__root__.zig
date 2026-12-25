@@ -2,6 +2,7 @@
 
 pub const Design = @import("Design.zig");
 pub const Link = @import("Link.zig");
+pub const Saved = @import("Saved.zig");
 pub const Selection = @import("Selection.zig");
 pub const Session = @import("Session.zig");
 pub const Steps = @import("Steps.zig");
@@ -35,6 +36,7 @@ test {
     _ = @import("_test/paste.zig");
     _ = @import("_test/preview.zig");
     _ = @import("_test/properties.zig");
+    _ = @import("_test/saved.zig");
     _ = @import("_test/scroll.zig");
     _ = @import("_test/selection.zig");
     _ = @import("_test/session.zig");
