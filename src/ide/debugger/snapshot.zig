@@ -89,6 +89,10 @@ pub fn cfgsOf(a: Allocator, breakpoints: []const project.debugging.Breakpoint, t
             .{ "log_message", b.log_message },
             .{ "source_location", loc },
             .{ "address_location", b.address },
+            .{ "address_range_size", if (b.address_range_size != 0) try a.print("{d}", .{b.address_range_size}) else "" },
+            .{ "break_on_write", if (b.break_on_write) "1" else "" },
+            .{ "break_on_read", if (b.break_on_read) "1" else "" },
+            .{ "break_on_execute", if (b.break_on_execute) "1" else "" },
         }) });
     }
     for (targets, 0..) |t, i| {

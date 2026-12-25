@@ -87,7 +87,8 @@ fn addressTrap(process: Handle, vaddr: u64, idx: usize, bp: Breakpoint) demon.Tr
         .vaddr = vaddr,
         .id = userTrapId(idx),
         .flags = bp.flags.trapFlags(),
-        .size = @intCast(@min(bp.size, std.math.maxInt(u32))),
+        // where one runs, it is its first byte
+        .size = if (bp.flags.trapFlags() == demon.TrapFlags.break_on_execute) 1 else @intCast(@min(bp.size, std.math.maxInt(u32))),
     };
 }
 

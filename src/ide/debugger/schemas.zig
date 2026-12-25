@@ -48,6 +48,10 @@ const breakpoint = [_]Member{
     .{ .name = "log_message", .kind = .string },
     .{ .name = "source_location", .kind = .path_pt },
     .{ .name = "address_location", .kind = .expr_string },
+    .{ .name = "address_range_size", .kind = .string },
+    .{ .name = "break_on_write", .kind = .bool },
+    .{ .name = "break_on_read", .kind = .bool },
+    .{ .name = "break_on_execute", .kind = .bool },
     .{ .name = "hit_count", .kind = .u64 },
     .{ .name = "enabled", .kind = .bool, .no_expand = true },
 };

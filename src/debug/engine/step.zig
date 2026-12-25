@@ -7,6 +7,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");
+const hits = @import("hits.zig");
 const next_event = @import("next_event.zig");
 const Ctrl = @import("Ctrl.zig");
 
@@ -69,13 +70,13 @@ pub fn singleStep(c: *Ctrl, arena: Allocator, m: *const Msg) Allocator.Error!voi
             stop = ev;
         }
     }
-    if (stop) |ev| return pushStopped(c, m, ev, cause, 0, "");
+    if (stop) |ev| return pushStopped(c, m, ev, cause, .{});
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id }});
 }
 
-/// The `stopped` event of a run or a step that `ev` ended; `why` a
-/// breakpoint's condition could not be evaluated, if it could not.
-pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, code: u64, why: []const u8) Allocator.Error!void {
+/// The `stopped` event of a run or a step that `ev` ended, `hit` the
+/// breakpoint that stops it, if one does.
+pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, hit: hits.Hit) Allocator.Error!void {
     try c.pushEvents(&.{.{
         .kind = .stopped,
         .cause = cause,
@@ -86,7 +87,8 @@ pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, 
         .exception_kind = ev.exception_kind,
         .vaddr_rng = .{ .min = ev.address, .max = ev.address },
         .rip_vaddr = ev.instruction_pointer,
-        .u64_code = code,
-        .string = why,
+        .u64_code = hit.id,
+        .bp_flags = hit.flags,
+        .string = hit.why,
     }});
 }

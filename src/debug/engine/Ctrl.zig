@@ -103,6 +103,8 @@ user_entry_points: []const []const u8 = &.{},
 /// The breakpoints' hits; a launch or an attach with nothing debugged
 /// starts them again.
 hit_counts: hits.Counts = .{},
+/// The traps the processor cannot watch, by ID, said since the launch.
+refused: std.AutoHashMapUnmanaged(u64, void) = .empty,
 /// The readers of the launched programs' output (`output_pipe.zig`).
 readers: std.ArrayList(output_pipe.Reader) = .empty,
 
@@ -172,6 +174,7 @@ fn freeState(c: *Ctrl) void {
     c.attached.deinit(c.gpa);
     c.jobs.deinit(c.gpa);
     c.hit_counts.map.deinit(c.gpa);
+    c.refused.deinit(c.gpa);
     c.msg_arena.deinit();
     c.events.deinit(c.gpa);
     c.event_arena.deinit();

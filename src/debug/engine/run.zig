@@ -10,6 +10,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");
 const resolve = @import("resolve.zig");
+const data_traps = @import("data_traps.zig");
 const hits = @import("hits.zig");
 const entry = @import("entry.zig");
 const next_event = @import("next_event.zig");
@@ -49,6 +50,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
             }
             try resolve.appendProcessTraps(c, arena, p, thread, m.user_bps, &traps);
         }
+        try data_traps.keep(c, arena, m, &traps);
     }
 
     // read before any thread moves, a stuck one included
@@ -140,6 +142,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
             }
             if (new_traps.items.len != 0) {
                 try traps.appendSlice(arena, new_traps.items);
+                try data_traps.keep(c, arena, m, &traps);
                 ctrls.traps = traps.items;
             }
 
@@ -251,5 +254,5 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 
     const ev = stop_event orelse return;
     if (stop_cause != .user_breakpoint) hit = .{};
-    try step.pushStopped(c, m, ev, stop_cause, hit.id, hit.why);
+    try step.pushStopped(c, m, ev, stop_cause, hit);
 }
