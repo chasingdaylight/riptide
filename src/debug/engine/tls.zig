@@ -22,7 +22,7 @@ pub fn moduleTlsVaddr(c: *Ctrl, thread: Handle, module: Handle) ?u64 {
 }
 
 /// `d_tls_vaddr_artifact_create`.
-fn create(ctx: ?*anyopaque, key_bytes: []const u8, cancel: *const std.atomic.Value(bool), status: *artifact.Status, gen: *u64) artifact.Artifact {
+pub fn create(ctx: ?*anyopaque, key_bytes: []const u8, cancel: *const std.atomic.Value(bool), status: *artifact.Status, gen: *u64) artifact.Artifact {
     _ = cancel;
     _ = gen;
     // zwanzig-disable-next-line optional-unwrap -- the lookups always pass the engine
@@ -45,7 +45,7 @@ pub fn cachedTlsVaddr(c: *Ctrl, thread: Handle, module: Handle, deadline_us: u64
     var access: artifact.Access = .init(c.gpa);
     defer access.close(c.io);
     const key: Key = .{ .thread = thread, .module = module };
-    const got = try c.cache.get(&access, std.mem.asBytes(&key), .{ .create = create, .ctx = c }, deadline_us);
+    const got = try c.cache.get(&access, std.mem.asBytes(&key), .{ .create = c.makers.tls.create, .ctx = c }, deadline_us);
     if (stale) |p| p.* = got.stale;
     return got.artifact.u64[0];
 }

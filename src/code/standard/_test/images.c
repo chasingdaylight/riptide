@@ -190,6 +190,10 @@ static void on_page(void) {
 }
 
 int main(void) {
+    if (!leave_foreground()) {
+        fprintf(stderr, "no desktop of the test's own: %lu\n", GetLastError());
+        return 1;
+    }
     names();
     has_icons();
     has_none();

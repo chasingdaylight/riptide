@@ -18,6 +18,8 @@ const run = @import("run.zig");
 const step = @import("step.zig");
 const regs = @import("regs.zig");
 const memory = @import("memory.zig");
+const call_stack = @import("call_stack.zig");
+const tls = @import("tls.zig");
 const hits = @import("hits.zig");
 const output_pipe = @import("output_pipe.zig");
 const LaunchJobs = @import("LaunchJobs.zig");
@@ -37,6 +39,14 @@ const artifact = rstd.artifact;
 const RegBlock = rstd.arch.x64.RegBlock;
 
 const Ctrl = @This();
+
+pub const Makers = struct {
+    call_stack: Maker = .{ .create = call_stack.create, .destroy = call_stack.destroy },
+    memory: Maker = .{ .create = memory.create, .destroy = memory.destroy },
+    tls: Maker = .{ .create = tls.create },
+
+    pub const Maker = struct { create: artifact.CreateFn, destroy: ?artifact.DestroyFn = null };
+};
 
 pub const Options = struct {
     /// How long a run waits for a module's debug info before it resolves
@@ -62,6 +72,9 @@ modules: module_info.Cache,
 reg_cache: regs.Cache,
 /// Memory, call stacks and TLS addresses, computed on its workers.
 cache: *artifact.Cache,
+/// What makes the cache's artifacts on its threads: the code that made
+/// this, as an interface loaded later asks for them too (#783).
+makers: Makers = .{},
 pages: memory.Store,
 
 /// The messages the control thread has yet to take, in `msg_arena`.

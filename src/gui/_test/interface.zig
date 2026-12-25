@@ -6,11 +6,13 @@
 const std = @import("std");
 const sysinfo = @import("builtin");
 const rstd = @import("rstd");
+const Interface = @import("../Interface.zig");
+const Lasting = @import("../Lasting.zig");
 const line = @import("../table.zig");
 const procedures = @import("../procedures.zig");
 
 const testing = std.testing;
-const table = @import("../Interface.zig").table;
+const table = Interface.table;
 const win32 = rstd.win32.everything;
 
 fn wake(_: ?*anyopaque) void {}
@@ -30,6 +32,9 @@ test "gui interface: a frame, a key, the questions and the user's file through t
     defer environ.deinit();
     var cache: rstd.rgl.font.cache.Cache = .init(testing.allocator);
     defer cache.deinit();
+    var lasting: Lasting = .init(testing.allocator, testing.io, &environ, null, wake);
+    defer lasting.deinit();
+    const starters = lasting.starters();
     var made: line.Made = .{};
     try testing.expectEqual(line.Result.ok, table.make(&.{
         .gpa = testing.allocator,
@@ -38,6 +43,7 @@ test "gui interface: a frame, a key, the questions and the user's file through t
         .environ = &environ,
         .wake = .{ .func = wake },
         .procedures = &procedures.all,
+        .starters = &starters,
         .user_path = user,
         .project = null,
         .open = file,
@@ -76,4 +82,22 @@ test "gui interface: a frame, a key, the questions and the user's file through t
     try testing.expectEqual(null, unsaved);
     const written = try tmp.dir.readFileAlloc(testing.io, "user", arena, .limited(1 << 20));
     try testing.expect(written.len != 0);
+}
+
+test "gui interface: nothing that lasts keeps an error, whose number is each compilation's own" {
+    const layout = rstd.layout;
+    const nodes = try layout.reach(testing.allocator, &.{ layout.of(line.Table), layout.of(line.Start), layout.of(line.Made), layout.of(Interface) });
+    defer testing.allocator.free(nodes);
+    var errors: usize = 0;
+    for (nodes) |n| for (n.fields) |f| {
+        const t = f.type orelse continue;
+        for ([_]?*const layout.Node{ t, if (t.children.len > 0) t.children[0] else null }) |held| switch ((held orelse continue).kind) {
+            .error_set, .error_union, .any_error => {
+                std.debug.print("the field {s}, beside {s}, keeps an error\n", .{ f.name, n.fields[0].name });
+                errors += 1;
+            },
+            else => {},
+        };
+    };
+    try testing.expectEqual(0, errors);
 }

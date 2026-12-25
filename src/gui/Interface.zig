@@ -11,16 +11,12 @@ const Design = @import("../designer/Design.zig");
 const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
-const agent_pipe = @import("agent_pipe.zig");
-const agent_socket = @import("agent_socket.zig");
 const controls = @import("controls.zig");
-const debug_engine = @import("debug_engine.zig");
 const line = @import("table.zig");
 const marks = @import("marks.zig");
 const package_fetch = @import("package_fetch.zig");
 const page_color = @import("page_color.zig");
 const preview = @import("preview.zig");
-const process_group = @import("process_group.zig");
 const surface = @import("surface.zig");
 const messages = @import("ui_messages.zig");
 
@@ -31,7 +27,6 @@ const rgl = rstd.rgl;
 const win32 = rstd.win32.everything;
 const Allocator = std.mem.Allocator;
 const Handle = line.Handle;
-const Job = rstd.windows.job.Job;
 const Result = line.Result;
 const L = win32.L;
 
@@ -53,11 +48,7 @@ wake: @FieldType(line.Start, "wake"),
 /// What lives as long as the interface.
 arena: std.heap.ArenaAllocator,
 fonts: ide.font_settings.Settings,
-/// Closed after the frame, whose engine ends what is in it first.
-debug_job: ?Job,
-pty_base: ide.terminal.shell_pty.Base,
-pipe_base: agent_pipe.Base,
-socket_base: agent_socket.Base,
+starters: *const line.Starters,
 frame: ide.Frame,
 state: core.State,
 input: ui.Input,
@@ -149,10 +140,7 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
         .procedures = start.procedures,
         .arena = .init(gpa),
         .fonts = undefined,
-        .debug_job = null,
-        .pty_base = .{ .io = io, .environ = start.environ },
-        .pipe_base = .{ .io = io },
-        .socket_base = .{ .io = io },
+        .starters = start.starters,
         .frame = undefined,
         .state = undefined,
         .input = undefined,
@@ -169,8 +157,6 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
         return err;
     };
     made.bad_font = opened.failed;
-    self.debug_job = Job.create() catch null;
-    errdefer if (self.debug_job) |j| j.close();
     const icon_font = try ui.icons.open(start.cache);
     const faces = try ide.font_settings.faces(arena, start.cache, io, opened.main);
     const fr = &self.frame;
@@ -220,12 +206,12 @@ fn bind(self: *Interface) void {
     const fr = &self.frame;
     fr.bind(self.io);
     fr.designs.on_release = forgetDesign;
-    fr.projects.process_options.group = process_group.group;
-    fr.terminals.starter = ide.terminal.shell_pty.starter(&self.pty_base);
+    fr.projects.process_options.runner = self.starters.process;
+    fr.terminals.starter = self.starters.terminal;
     // RIPTIDE's MCP server, its endpoint made with the first agent's tab
-    fr.mcp.starter = agent_pipe.starter(&self.pipe_base);
+    fr.mcp.starter = self.starters.agent_pipe;
     // Claude Code's `ide` server, made with the first Claude Code tab (#464)
-    fr.claude_ide.core.starter = agent_socket.starter(&self.socket_base);
+    fr.claude_ide.core.starter = self.starters.agent_socket;
     fr.claude_ide.running = rstd.windows.process.isRunning;
     fr.shell = .{ .recycle = rstd.windows.shell.recycle, .open = rstd.windows.shell.openWithDefault, .reveal = rstd.windows.shell.showInExplorer };
     fr.packages.fetcher = package_fetch.fetcher;
@@ -240,16 +226,31 @@ fn end(handle: *Handle) callconv(.c) void {
     self.input.deinit();
     self.state.deinit();
     self.frame.deinit();
-    if (self.debug_job) |j| j.close();
     self.fonts.deinit();
     self.arena.deinit();
     gpa.destroy(self);
 }
 
-fn windowMade(handle: *Handle, hwnd: win32.HWND, rdis_dir: ?*const []const u8) callconv(.c) Result {
+fn windowMade(handle: *Handle, hwnd: win32.HWND) callconv(.c) Result {
     const self = of(handle);
     self.surfaces = .init(self.gpa, win32.GetModuleHandleW(null), hwnd, self.procedures, &self.shown);
-    debug_engine.start(self.gpa, self.arena.allocator(), self.io, &self.frame, self.debug_job, if (rdis_dir) |d| d.* else null, self.wake.func) catch |err| return self.failed(err);
+    const debugger = &self.frame.debugger;
+    var got: line.Debugger = .{};
+    const result = self.starters.engine(self.starters.ctx, &self.frame.symbols.value, &got);
+    if (got.exe.len > 0) debugger.dap.own = .{ .exe = got.exe, .symbols_dir = got.symbols_dir };
+    const why = switch (result) {
+        .ok => {
+            debugger.engine = got.engine;
+            return .ok;
+        },
+        .out_of_memory => return .out_of_memory,
+        .no_job => "no job could be made for its converters",
+        .no_folder => "LOCALAPPDATA is not set",
+        .no_path => "the program's path is not known",
+        .no_threads => "its threads could not be started",
+    };
+    var buf: [120]u8 = undefined;
+    self.frame.setStatus(std.mem.print(&buf, "The debugger is not there: {s}", .{why}) catch why);
     return .ok;
 }
 

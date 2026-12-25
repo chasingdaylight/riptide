@@ -30,6 +30,7 @@ fn icon(hwnd: win32.HWND, which: u32) usize {
 fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerror!void) !void {
     var controls: [8]?win32.HWND = @splat(null);
     var form: Instance = .{ .desc = desc, .controls = &controls };
+    try foreground.leave();
     try form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
     const hwnd = form.hwnd orelse return error.NoWindow;
     defer {
