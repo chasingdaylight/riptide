@@ -9,7 +9,12 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const Profile = @import("../ide/terminal/Profiles.zig").Profile;
-const Wake = @import("../project/Process.zig").Wake;
+const Endpoint = @import("../ide/agents/Endpoint.zig");
+const Engine = @import("../ide/debugger/Engine.zig");
+const Process = @import("../project/Process.zig");
+const Pty = @import("../ide/terminal/Pty.zig");
+const SymbolSettings = @import("../debug/info/symbols.zig").Settings;
+const Wake = Process.Wake;
 
 const Bucket = rstd.rgl.drawlist.Bucket;
 const win32 = rstd.win32.everything;
@@ -52,6 +57,44 @@ pub const Procedures = struct {
     controls: std.EnumArray(ControlKind, win32.SUBCLASSPROC),
 };
 
+/// What starting the debugger's engine gave.
+pub const EngineResult = enum(u8) {
+    ok,
+    out_of_memory,
+    /// No job object for the converters.
+    no_job,
+    /// No folder for the RDIs.
+    no_folder,
+    /// The program's own path is not known.
+    no_path,
+    no_threads,
+};
+
+/// The debugger's part that lasts, as its starter gives it.
+pub const Debugger = struct {
+    /// Set if the result is `ok`.
+    engine: Engine = undefined,
+    /// RIPTIDE's program and the folder of the PDBs it fetches, for a debug
+    /// adapter of its own; empty where they are not known.
+    exe: []const u8 = "",
+    symbols_dir: []const u8 = "",
+};
+
+/// Starts what has threads that last (#783): they go on through a reload,
+/// so their code is the window's. What a starter gives is shared by both
+/// sides, whose layouts of it must be the same.
+pub const Starters = struct {
+    process: Process.Runner,
+    terminal: Pty.Starter,
+    /// Where RIPTIDE's MCP server meets its clients, and where Claude Code's does.
+    agent_pipe: Endpoint.Starter,
+    agent_socket: Endpoint.Starter,
+    ctx: *anyopaque,
+    /// Starts the debugger's engine with the user's symbol settings; given
+    /// `ctx`.
+    engine: *const fn (ctx: *anyopaque, symbols: *const SymbolSettings, made: *Debugger) callconv(.c) EngineResult,
+};
+
 /// What the interface is made from; all of it outlives the interface.
 pub const Start = struct {
     gpa: std.mem.Allocator,
@@ -61,6 +104,7 @@ pub const Start = struct {
     /// Asks the window for a frame, from any thread.
     wake: Wake,
     procedures: *const Procedures,
+    starters: *const Starters,
     /// The user's settings file.
     user_path: ?[]const u8,
     /// The folder opened as the project.
@@ -151,8 +195,8 @@ pub const Table = struct {
     /// The name of the error behind the last `failed`; it stays.
     failure: *const fn (ui: *Handle, name: *[]const u8) callconv(.c) void,
     /// The window was made: the design surfaces can be placed on it, and the
-    /// debugger, which keeps its RDIs in `rdis_dir`, can wake it.
-    windowMade: *const fn (ui: *Handle, hwnd: win32.HWND, rdis_dir: ?*const []const u8) callconv(.c) Result,
+    /// debugger can wake it.
+    windowMade: *const fn (ui: *Handle, hwnd: win32.HWND) callconv(.c) Result,
     /// The window is going, and its children with it.
     windowGoing: *const fn (ui: *Handle) callconv(.c) void,
     /// The window went to a display of `dpi`.

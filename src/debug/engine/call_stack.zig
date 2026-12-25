@@ -76,7 +76,7 @@ const Owned = struct {
 };
 
 /// `d_call_stack_artifact_create`.
-fn create(ctx: ?*anyopaque, key_bytes: []const u8, cancel: *const std.atomic.Value(bool), status: *artifact.Status, gen: *u64) artifact.Artifact {
+pub fn create(ctx: ?*anyopaque, key_bytes: []const u8, cancel: *const std.atomic.Value(bool), status: *artifact.Status, gen: *u64) artifact.Artifact {
     _ = cancel;
     _ = gen;
     // zwanzig-disable-next-line optional-unwrap -- the lookups always pass the engine
@@ -112,7 +112,7 @@ fn build(c: *Ctrl, thread: Handle) (unwind.SnapshotError || error{ Retry, Failed
 }
 
 /// `d_call_stack_artifact_destroy`.
-fn destroy(ctx: ?*anyopaque, a: artifact.Artifact) void {
+pub fn destroy(ctx: ?*anyopaque, a: artifact.Artifact) void {
     // zwanzig-disable-next-line optional-unwrap -- the lookups always pass the engine
     const c: *Ctrl = @ptrCast(@alignCast(ctx.?));
     if (a.u64[0] == 0) return;
@@ -125,8 +125,8 @@ fn destroy(ctx: ?*anyopaque, a: artifact.Artifact) void {
 /// `access` closes; empty and stale where none is known by `deadline_us`.
 pub fn fromThread(c: *Ctrl, access: *artifact.Access, thread: Handle, high_priority: bool, wait_for_fresh: bool, deadline_us: u64) Allocator.Error!CallStack {
     const got = try c.cache.get(access, std.mem.asBytes(&thread), .{
-        .create = create,
-        .destroy = destroy,
+        .create = c.makers.call_stack.create,
+        .destroy = c.makers.call_stack.destroy,
         .ctx = c,
         .gen = c.memGen() + c.regGen(),
         .evict_threshold_us = 10_000_000,

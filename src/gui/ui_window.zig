@@ -15,6 +15,7 @@ const rstd = @import("rstd");
 
 const GpuFrame = @import("gpu_frame.zig");
 const interface = @import("Interface.zig").table;
+const Lasting = @import("Lasting.zig");
 const line = @import("table.zig");
 const procedures = @import("procedures.zig");
 
@@ -78,6 +79,10 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     defer cache.deinit();
     // after the fallback fonts the frame opens (`ide.fallback_fonts`)
     cache.useSystemFallback(io) catch {};
+    var lasting: Lasting = .init(gpa, io, environ, rdis_dir, wake);
+    // after the interface, whose debugger ends what is in its job first
+    defer lasting.deinit();
+    const starters = lasting.starters();
     var made: line.Made = .{};
     switch (interface.make(&.{
         .gpa = gpa,
@@ -86,6 +91,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         .environ = environ,
         .wake = .{ .func = wake },
         .procedures = &procedures.all,
+        .starters = &starters,
         .user_path = user_path,
         .project = project,
         .open = open,
@@ -140,7 +146,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), @bitCast(@as(u32, @bitCast(win32.WS_OVERLAPPEDWINDOW)) | @as(u32, @bitCast(win32.WS_CLIPCHILDREN))), win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
     if (made.renderer != .software) openGpu(instance, made.renderer);
     // once the window is there for the debugger's threads to wake
-    try check(interface.windowMade(handle, window.hwnd, if (rdis_dir) |*d| d else null));
+    try check(interface.windowMade(handle, window.hwnd));
     _ = win32.ShowWindow(window.hwnd, win32.SW_SHOWDEFAULT);
 
     var msg: win32.MSG = undefined;
