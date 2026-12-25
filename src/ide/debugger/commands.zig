@@ -390,14 +390,15 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
 }
 
 /// What the status bar says of a stop at an address without a line (in a
-/// system DLL, say): its module, its function and the nearest frame with a line. Not the
-/// reference's, whose status says the stop alone.
+/// system DLL, say): its module, its function and the nearest frame with
+/// a line. Not the reference's, whose status says the stop alone.
 fn elsewhere(arena: Allocator, e: *Engine, d: *const Debugger, s: Debugger.Stopped) Allocator.Error![]const u8 {
     const why = try stopWhy(arena, d.last_stop);
     const function = if (d.stack.rows.len != 0) d.stack.rows[0].place.procedure else "";
     const in = if (try place_mod.moduleOf(e, arena, s.process, s.vaddr)) |m|
         if (function.len != 0) try arena.print("{s} in {s} ({s})", .{ why, m.name, function }) else try arena.print("{s} in {s}", .{ why, m.name })
-    else try arena.print("{s} at 0x{x}", .{ why, s.vaddr });
+    else
+        try arena.print("{s} at 0x{x}", .{ why, s.vaddr });
     for (d.stack.rows, 0..) |r, i| {
         if (r.place.line == 0) continue;
         const name = if (r.place.procedure.len != 0) r.place.procedure else "?";
