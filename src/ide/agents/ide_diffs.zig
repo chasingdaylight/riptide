@@ -1,15 +1,16 @@
 //! The diff tools of Claude Code's `ide` server (#465): `openDiff` shows
 //! a proposed edit in a tab of its own (`proposal_view.zig`) and waits;
-//! once it is accepted, the file is written with the hunks accepted and
-//! saved, and the call answered `FILE_SAVED` with that text, as the
-//! third-party editors answer; rejected, `DIFF_REJECTED` with the tab's
-//! name. A call with the name of an open diff replaces it, the call before
+//! once it is accepted, the call is answered `FILE_SAVED` with the text of
+//! the hunks accepted, which Claude Code then writes to the file itself; it
+//! refuses to where the file changed since it read it, so RIPTIDE leaves
+//! the disk alone (#720). Rejected, `DIFF_REJECTED` with the tab's name. A call with the name of an open diff replaces it, the call before
 //! answered as rejected; `close_tab` and `closeAllDiffTabs` close them,
 //! and a diff whose call is gone (its connection closed) closes too.
 
 const std = @import("std");
 const Frame = @import("../Frame.zig");
 const file_tabs = @import("../file_tabs.zig");
+const file_edits = @import("../file_edits.zig");
 const file_writes = @import("file_writes.zig");
 const ide_files = @import("ide_files.zig");
 const proposal_view = @import("proposal_view.zig");
@@ -70,15 +71,24 @@ fn open(fr: *Frame, arena: Allocator, req: tools.Request) Allocator.Error!Reply 
         };
     // one of the same name is replaced, its tab kept
     var tab: u64 = 0;
+    var over: u64 = 0;
+    var from: u64 = 0;
     if (props.byName(tab_name)) |prev| {
         tab = prev.tab;
+        over = prev.over;
+        from = prev.from;
         prev.tab = 0;
         prev.outcome = .rejected;
     }
     const p = try props.add(tab_name, req.serial, new, before, after);
     p.tab = tab;
+    p.over = over;
+    p.from = from;
     if (fr.tree.tabFromId(tab) == null) {
         const panel = file_tabs.textPanel(fr);
+        // what the diff covers, shown again once it closes
+        if (panel.selected_tab) |t| p.over = t.id;
+        if (fr.tree.focused.selected_tab) |t| p.from = t.id;
         const t = try fr.tree.openTab(panel, proposal_view.name);
         try fr.tree.setTabExpr(t, tab_name);
         p.tab = t.id;
@@ -114,14 +124,23 @@ fn end(fr: *Frame, p: *Proposal, o: Proposals.Outcome) void {
     fr.redrawIn(0);
 }
 
+/// Closes `p`'s tab, and where it was in front shows the tab it covered and
+/// gives the keyboard back to the panel that had it.
 fn closeTab(fr: *Frame, p: *Proposal) void {
-    if (fr.tree.tabFromId(p.tab)) |t| fr.tree.closeTab(t);
-    p.tab = 0;
+    defer p.tab = 0;
+    const t = fr.tree.tabFromId(p.tab) orelse return;
+    const panel = t.panel;
+    const shown = panel.selected_tab == t;
+    const focused = fr.tree.focused == panel;
+    fr.tree.closeTab(t);
+    if (!shown) return;
+    if (fr.tree.tabFromId(p.over)) |o| if (o.panel == panel) fr.tree.focusTab(panel, o);
+    if (focused) if (fr.tree.tabFromId(p.from)) |f| fr.tree.focusPanel(f.panel);
 }
 
 /// The user's Accept or Reject of hunk `hunk`, or of the whole (null):
 /// the whole's Accept takes the hunks not rejected, its Reject all of
-/// them; once each hunk is decided the file is written and saved.
+/// them; once each hunk is decided the call is answered.
 pub fn choose(fr: *Frame, p: *Proposal, hunk: ?usize, what: Proposals.Choice) Allocator.Error!void {
     if (p.outcome != null) return;
     if (hunk) |h| {
@@ -133,14 +152,21 @@ pub fn choose(fr: *Frame, p: *Proposal, hunk: ?usize, what: Proposals.Choice) Al
     if (p.hunks.len != 0 and !p.decided()) return;
     if (hunk == null and what == .rejected or p.hunks.len != 0 and !p.anyAccepted()) return end(fr, p, .rejected);
     const text = try p.accepted(p.arena.allocator());
-    end(fr, p, try write(fr, p, text));
+    end(fr, p, try accept(fr, p, text));
 }
 
-/// Writes `text` to `p`'s file and saves it (`file_writes.zig`).
-fn write(fr: *Frame, p: *Proposal, text: []const u8) Allocator.Error!Proposals.Outcome {
-    if (try file_writes.save(fr, p.arena.allocator(), p.path, text)) |why| return .{ .failed = why };
+/// Gives `text` to Claude Code to write. An open file with changes not
+/// saved takes it into its buffer, as one step of its history, so that the
+/// file and the buffer are the same once it is written
+/// (`disk_changes.zig`); any other open file is read again then.
+fn accept(fr: *Frame, p: *Proposal, text: []const u8) Allocator.Error!Proposals.Outcome {
+    if (ide_files.find(fr, p.path)) |d| if (d.buf.isModified()) {
+        const arena = p.arena.allocator();
+        const reps = try file_writes.replacements(arena, try d.buf.slice(arena, .{ .min = 0, .max = d.buf.len() }), text);
+        if (reps.len != 0 and !try file_edits.apply(d, reps)) return .{ .failed = "The file's text could not be replaced" };
+    };
     var buf: [256]u8 = undefined;
-    fr.setStatus(std.fmt.bufPrint(&buf, "Saved {s} as accepted", .{Io.Dir.path.basename(p.path)}) catch "Saved the accepted edit");
+    fr.setStatus(std.fmt.bufPrint(&buf, "Accepted the edit of {s}", .{Io.Dir.path.basename(p.path)}) catch "Accepted the edit");
     return .{ .saved = text };
 }
 

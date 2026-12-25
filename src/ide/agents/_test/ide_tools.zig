@@ -80,7 +80,7 @@ test "ide agent claude tools: diagnostics by file, for one file or all; the diff
     f.frame.analysis.version += 1;
     const all = (try call(&f, a, "getDiagnostics", null)).array.items;
     try testing.expectEqual(@as(usize, 2), all.len);
-    try testing.expectEqualStrings("file:///C:/p/a.zig", (try get(all[0], "uri")).string);
+    try testing.expectEqualStrings("file://C:\\p\\a.zig", (try get(all[0], "uri")).string);
     const in_a = (try get(all[0], "diagnostics")).array.items;
     try testing.expectEqual(@as(usize, 2), in_a.len);
     try testing.expectEqualStrings("Error", (try get(in_a[0], "severity")).string);
@@ -94,6 +94,12 @@ test "ide agent claude tools: diagnostics by file, for one file or all; the diff
     const one = (try call(&f, a, "getDiagnostics", "{\"uri\":\"file:///c%3A/p/B.zig\"}")).array.items;
     try testing.expectEqual(@as(usize, 1), one.len);
     try testing.expectEqualStrings("Warning", (try get((try get(one[0], "diagnostics")).array.items[0], "severity")).string);
+    // Claude Code's own form, the same with slashes, and a path
+    for ([_][]const u8{ "file://C:\\\\p\\\\b.zig", "file://C:/p/b.zig", "C:/p/b.zig" }) |uri| {
+        const got = (try call(&f, a, "getDiagnostics", try a.print("{{\"uri\":\"{s}\"}}", .{uri}))).array.items;
+        try testing.expectEqual(@as(usize, 1), got.len);
+        try testing.expectEqualStrings("file://C:\\p\\b.zig", (try get(got[0], "uri")).string);
+    }
     try testing.expectError(error.ToolFailed, call(&f, a, "getDiagnostics", "{\"uri\":\"https://x\"}"));
     try testing.expectError(error.ToolFailed, call(&f, a, "getDiagnostics", "{\"uri\":3}"));
 

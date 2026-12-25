@@ -17,9 +17,9 @@ pub const context = 3;
 
 pub const Choice = enum { open, accepted, rejected };
 
-/// How a proposal ended: its text written, or the edit rejected (also by
-/// `close_tab`, or its tab closed); `failed` where the file could not be
-/// written, with why.
+/// How a proposal ended: its text, for Claude Code to write, or the edit
+/// rejected (also by `close_tab`, or its tab closed); `failed` where an open
+/// file could not take it, with why.
 pub const Outcome = union(enum) { saved: []const u8, rejected, failed: []const u8 };
 
 pub const Proposal = struct {
@@ -28,7 +28,7 @@ pub const Proposal = struct {
     name: []const u8,
     /// The waiting call's number, which `Mcp` keeps.
     serial: u64,
-    /// The file written on accepting (`new_file_path`).
+    /// The file Claude Code writes once accepted (`new_file_path`).
     path: []const u8,
     before: []const u8,
     after: []const u8,
@@ -36,6 +36,10 @@ pub const Proposal = struct {
     hunks: []Choice,
     /// Its tab, 0 before one is opened.
     tab: u64 = 0,
+    /// The tab that was in front where its own opened, and the one that had
+    /// the keyboard.
+    over: u64 = 0,
+    from: u64 = 0,
     outcome: ?Outcome = null,
 
     /// The text with the hunks accepted, in `arena`.
