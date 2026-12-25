@@ -8,7 +8,10 @@ name: CI
 # start the workflow by hand on a branch to check it alone
 # (`gh workflow run CI --ref <branch>`). Started by hand with `-f archive=true`,
 # it also makes the release archive (`archive.sh`), with the language servers
-# it carries, as an artifact of the run; no release is made.
+# it carries, as an artifact of the run; no release is made. With
+# `-f sign=true` the archive's riptide.exe is signed (Azure Artifact Signing;
+# #706), as a release's is to be: never for a pull request or a push, since
+# signings are limited per month.
 #
 # The repository is private, so a hosted runner's minutes count, and a Windows
 # runner's count double: the Windows job does only what needs Windows, and
@@ -24,6 +27,10 @@ on:
     inputs:
       archive:
         description: Make the release archive, as an artifact of the run
+        type: boolean
+        default: false
+      sign:
+        description: Make the release archive with riptide.exe signed
         type: boolean
         default: false
 
@@ -82,10 +89,20 @@ jobs:
   archive:
     name: Release archive
     # by hand only (`gh workflow run CI --ref BRANCH -f archive=true`): it
-    # downloads the servers the archive carries; no release is made
-    if: github.event_name == 'workflow_dispatch' && inputs.archive
+    # downloads the servers the archive carries; no release is made. With
+    # `-f sign=true` riptide.exe is signed before it goes into the archive,
+    # through the Entra identity whose federated credential trusts this
+    # repository's main (and a branch while a signing change is tested); the
+    # signing steps are skipped while SIGN_AZURE_CLIENT_ID is unset, and one
+    # that fails fails the run
+    if: github.event_name == 'workflow_dispatch' && (inputs.archive || inputs.sign)
     runs-on: windows-2025
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGN: ${{ inputs.sign && vars.SIGN_AZURE_CLIENT_ID != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,8 +114,60 @@ jobs:
           # a canceled run saves a half-built cache, and the next run fails on its missing files
           use-cache: false
 
+      - name: Build
+        run: zig build -Doptimize=ReleaseSafe
+
+      - name: Signing is not configured
+        if: inputs.sign && env.SIGN != 'true'
+        run: echo "::warning::signing is not configured (SIGN_AZURE_CLIENT_ID); riptide.exe stays unsigned"
+
+      - name: Sign in to Azure
+        if: env.SIGN == 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.SIGN_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.SIGN_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.SIGN_AZURE_SUBSCRIPTION_ID }}
+
+      # SHA-256 and a trusted timestamp: the certificates last 3 days, the
+      # signature must stay valid after. Only riptide.exe: the console host
+      # beside it carries Microsoft's signature
+      - name: Sign riptide.exe
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGN_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGN_PROFILE }}
+          files-folder: ${{ github.workspace }}\zig-out\bin
+          files-folder-filter: exe
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify the signature
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: .github/workflows/signed.ps1 zig-out/bin/riptide.exe
+
+      - name: The signed program runs
+        if: env.SIGN == 'true'
+        run: ./zig-out/bin/riptide version
+
+      # the program as built above, signed or not, goes into the archive
       - name: Archive
+        env:
+          RIPTIDE_BUILT: 1
         run: bash .github/workflows/archive.sh
+
+      # what ships is the signed file
+      - name: Verify the archive's program
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item zig-out/archive/*.zip) $env:RUNNER_TEMP/shipped
+          .github/workflows/signed.ps1 (Get-Item $env:RUNNER_TEMP/shipped/*/riptide.exe)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
