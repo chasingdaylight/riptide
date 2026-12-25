@@ -7,6 +7,7 @@
 
 const std = @import("std");
 
+// cspell:ignore msgnum
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
