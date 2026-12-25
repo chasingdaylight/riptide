@@ -1061,12 +1061,12 @@ Plain data in one place and functions over it is what all of this asks for, and 
 ### A reload
 
 1. The host sees that the DLL's file is new and whole, copies it with its PDB to a folder of its own (`live/N/`) and loads the copy. The old DLL stays loaded, so that nothing which still points into it goes wrong; that costs its size, about 31 MB, for each reload. The two newest folders are kept on the disk.
-2. It compares three hashes of layouts. **The line's** (both tables and their data) and **the shared types'** (what the threads that last and the C libraries' wrappers share with the interface) must be the same, or the DLL is refused. **The state's** says which way the state goes over.
+2. It compares two hashes of layouts. **The shared one** (`src/gui/layouts.zig`: the tables with their data, and the types of what lasts) must be the same, or the DLL is refused. **The state's** says which way the state goes over; until #787 a DLL with another is refused too.
 3. **The same**: the new code is given the state, sets the pointers, and draws the next frame.
 4. **Not the same**: the old code writes the state, the new makes its own and reads it. Only when that is done does the old code let go of its state, without ending what runs; if the reading fails for want of memory, the old code goes on as if nothing had been.
 5. The status bar says what was done, or why not.
 
-A reload waits for the end of a frame in which no tab, divider or form is dragged, no question is open, and, when the layout changed, no short thread runs.
+The window looks for a new DLL four times a second from its own message loop alone (`src/gui/live.zig`), so that a question or a menu, which have loops of their own, are over before a reload and none of the interface's functions is running; and not while the mouse is held. When the layout changed (#787), a reload also waits for the short threads.
 
 ### The written form of the state
 
@@ -1080,7 +1080,7 @@ A reload waits for the end of a frame in which no tab, divider or form is dragge
 ### One source, both builds
 
 - **The release** is as today: one module, LLVM, one executable. The window takes the interface's table by `@import`.
-- **The split build** (#785) is an option of the build script: the host with the C libraries in a DLL of their own, which is loaded once and used by both sides, and the interface's DLL, which exports one function that returns the table. The trial's host was built both ways from the same files, with one `if` on a build option at the place where the table is had.
+- **The split build** (`-Dhot-reload`, #785, `build/hot_reload.zig`) makes `riptide.exe`, `riptide-ui.dll`, whose one function (`src/__interface__.zig`) gives the table and the two hashes, and `riptide-c.dll` with the C libraries, which is loaded once and used by both sides. The same sources make both builds: the one difference is where the table is had (`src/gui/current.zig`) and whether the interface makes an `Io` of its own (`src/gui/own_io.zig`). `zig build interface -Dhot-reload` builds the interface's DLL alone, in 54 to 67 s after a change.
 - **In rstd** (#784; general, nothing about RIPTIDE): `rstd.reload` finds that a library's file is another and no longer written to, copies it with its PDB to a folder of its own, refuses one that is cut off or whose PDB is of another build, and deletes the older folders (rstd N457); `rstd.layout` is a type's layout as data, with every type it reaches, and its hash (N456, N458). An error set's errors are in the hash with their numbers, so a type that holds one is taken for changed where the numbers are others.
 
 ### RIPTIDE in RIPTIDE
@@ -1099,7 +1099,7 @@ Each lands alone and leaves RIPTIDE working; the default build stays as it is th
 4. The design surfaces' logic on the interface's side of it (#782): done.
 5. The threads that last, started by the host (#783): done.
 6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784): done.
-7. The split build, and the reload with the same layout; other changes are refused, and said (#785).
+7. The split build, and the reload with the same layout; other changes are refused, and said (#785): done.
 8. The written form of the texts, the forms and their undo trees (#786).
 9. The written form of the rest, and the reload that changes a layout (#787).
 10. RIPTIDE's own project in the split build, in daily use (#788).
