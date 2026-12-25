@@ -1048,7 +1048,7 @@ The code is cut well for it already: `src/ide`, `src/ui` and `src/designer` make
 
 **What a reload asks of the code:**
 
-- **Pointers into the program that are kept across frames** are set by one function, when the frame is made and after each reload (#779): the views' rules, the commands' table and their availability, the highlighters and folds of open files, the wakes. A test looks through the memory the interface keeps for addresses of the program's code and of its tables, and fails for one that this function does not set.
+- **Pointers into the program that are kept across frames** are set by one function, `Frame.bind`, when the frame is made and after each reload (#779): the views' rules, the commands' table and their availability, the tools of the agents' servers; what the evaluators hold is dropped, and made again at the next frame. A test (`src/ide/_test/bind.zig`) looks through the memory the interface keeps, with every kind of view open but a terminal, for addresses of the program's functions and tables, writes over them, and fails for one that this function does not set. The boxes of `core.State` are given their functions anew at each build. A terminal's screen holds functions of the C library and of rstd's wrapper of it, and is the host's (#783).
 - **Strings kept across frames** may point into the old DLL (`Frame.status = "Ready"`), since it stays loaded. The written form copies them.
 - **Errors do not cross** (#780), in either direction: the functions of both tables answer with plain values. This holds for `std.Io` too: its functions return errors, so the interface has an `Io` of its own, made again by each DLL, and does not keep the host's.
 - **Allocators** are the host's `gpa`, whose functions return no errors. An arena's `allocator()` is made where it is used, and is not kept.
@@ -1091,7 +1091,7 @@ A reload waits for the end of a frame in which no tab, divider or form is dragge
 
 Each lands alone and leaves RIPTIDE working; the default build stays as it is throughout.
 
-1. The pointers into the program that the interface keeps, set in one place and found by a test (#779).
+1. The pointers into the program that the interface keeps, set in one place and found by a test (#779): done.
 2. No errors across the line, and the interface's own `Io` (#780).
 3. The interface behind its table, still linked in (#781).
 4. The design surfaces' logic on the interface's side of it (#782).

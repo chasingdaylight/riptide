@@ -80,6 +80,13 @@ pub fn deinit(self: *Mcp) void {
     self.question.deinit(self.gpa);
 }
 
+/// Gives the server and each client's its tools and what answers them.
+pub fn bind(self: *Mcp, list: []const Server.Tool, answer_fn: agent_tools.AnswerFn) void {
+    self.tools = list;
+    self.answer = answer_fn;
+    for (self.sessions.items) |*s| s.server.tools = list;
+}
+
 /// The user's answer about call `serial`, asked in RIPTIDE's popup with
 /// `title` and `detail` once its turn comes; null until it is given.
 pub fn confirm(self: *Mcp, serial: u64, title: []const u8, detail: []const u8) Allocator.Error!?bool {
