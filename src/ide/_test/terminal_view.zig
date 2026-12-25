@@ -140,7 +140,7 @@ test "ide terminal view: a drag selects, Ctrl+Shift+C and Ctrl+C copy, a key let
     try f.step();
     const sel = session.selection orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 0), sel.anchor.line);
-    for (0..Profiles.default_scrollback) |_| try fake.fake.output.appendSlice(testing.allocator, "y\r\n");
+    for (0..Profiles.default_scrollback + fake.fake.size.rows) |_| try fake.fake.output.appendSlice(testing.allocator, "y\r\n");
     try f.step();
     try testing.expect(session.selection == null);
     // a key lets go of it

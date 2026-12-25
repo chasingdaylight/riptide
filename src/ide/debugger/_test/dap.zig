@@ -18,6 +18,7 @@ const harness = @import("../../../ui/core/_test/harness.zig");
 const memory_settings = @import("../memory/settings.zig");
 const memory_view = @import("../memory/view.zig");
 const output_view = @import("../../output_view.zig");
+const problems_view = @import("../../problems_view.zig");
 const watch_views = @import("../watch/views.zig");
 const watch_rows = @import("../watch/text_rows.zig");
 const Settings = @import("../../../project/Settings.zig");
@@ -109,8 +110,8 @@ test "ide debugger: through a debug adapter, Run stops at a breakpoint, the view
     _ = try project(&f, &tmp, a, "");
     try (try f.frame.projects.get(io)).setWatch(io, 0, "x + 1");
 
-    const beside = f.shownBeside(output_view.name) orelse return error.TestUnexpectedResult;
-    try testing.expect(!std.mem.eql(u8, output_view.name, beside));
+    try f.select(problems_view.name);
+    try testing.expectEqualStrings(problems_view.name, f.shownBeside(output_view.name) orelse "");
     try f.frame.queue.push("run", .{});
     try stepUntil(&f, stopped);
     const d = &f.frame.debugger;

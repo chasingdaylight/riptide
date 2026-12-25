@@ -1,12 +1,15 @@
-//! The Output view shown for a build or a run, and the Tests view for a run
-//! of the tests. Its tab is selected in its panel, as Visual Studio shows
+//! The Output view shown for a build or a run, the Tests view for a run of
+//! the tests, and the Find Results view for Find in Files. Its tab is selected in its panel, as Visual Studio shows
 //! its output when a build starts; but a terminal or an agent's tab that
 //! has the focus is not covered by it: the panel is split once and the tab
-//! goes to the new half, on the right, where the two views stay for the
-//! next time (emanspeaks, #749, #762). The focus stays in the terminal.
+//! goes to the new half, on the right, where these views stay for the next
+//! time (emanspeaks, #749, #762, #792). The focus stays in the terminal,
+//! but for Find Results, whose query is typed there.
 
 const std = @import("std");
+const find_view = @import("find_view.zig");
 const output_view = @import("output_view.zig");
+const output_views = @import("output_views.zig");
 const stop_focus = @import("debugger/stop_focus.zig");
 const tests_view = @import("tests_view.zig");
 const ui = @import("../ui/__root__.zig");
@@ -31,12 +34,28 @@ pub fn showTests(fr: *Frame) Allocator.Error!void {
         _ = try view_tabs.show(fr, tests_view.name);
         return;
     };
-    const tab = find(fr, tests_view.name, terminal) orelse tab: {
+    _ = try showOrMake(fr, terminal, tests_view.name);
+}
+
+/// Shows a Find Results tab, made beside the Output view if there is none,
+/// and focuses it: the caller opens a query in it.
+pub fn showFind(fr: *Frame) Allocator.Error!*Tab {
+    const terminal = focusedTerminal(fr) orelse return view_tabs.show(fr, find_view.name);
+    const tab = try showOrMake(fr, terminal, find_view.name);
+    fr.tree.focusPanel(tab.panel);
+    return tab;
+}
+
+/// Shows a tab of `view`, made beside the Output view if there is none; the
+/// focus stays in `terminal`.
+fn showOrMake(fr: *Frame, terminal: *Panel, view: []const u8) Allocator.Error!*Tab {
+    const tab = find(fr, view, terminal) orelse tab: {
         const panel = if (find(fr, output_view.name, terminal)) |o| o.panel else terminal;
         const tabs = panel.tabs.items;
-        break :tab try fr.tree.newTab(panel, if (tabs.len > 0) tabs[tabs.len - 1] else null, tests_view.name);
+        break :tab try fr.tree.newTab(panel, if (tabs.len > 0) tabs[tabs.len - 1] else null, view);
     };
     try show(fr, terminal, tab);
+    return tab;
 }
 
 /// The focused panel, if the tab it shows is one that keeps the focus.
@@ -63,15 +82,12 @@ fn show(fr: *Frame, terminal: ?*Panel, tab: *Tab) Allocator.Error!void {
     tree.focusPanel(panel);
 }
 
-/// The panel right of `panel`, if one of the two views is there already.
+/// The panel right of `panel`, if a view that reports a result is there.
 fn half(panel: *const Panel) ?*Panel {
     const parent = panel.parent orelse return null;
     if (parent.split_axis != .x) return null;
     const next = panel.next orelse return null;
-    for (next.tabs.items) |t| for ([_][]const u8{ output_view.name, tests_view.name }) |v| {
-        if (std.mem.eql(u8, t.view, v)) return next;
-    };
-    return null;
+    return if (output_views.has(next)) next else null;
 }
 
 /// The first tab of `view`, one in `last` only where no other panel has one.

@@ -1,12 +1,14 @@
-//! Tests: the Output view shown for a build or a run, and the Tests view for
-//! a run of the tests, split the panel of a terminal that has the focus
-//! once, and go beside it (#749, #762); where they cover no such tab they
-//! are selected in their panel, as before.
+//! Tests: the Output view shown for a build or a run, the Tests view for a
+//! run of the tests, and the Find Results view for Find in Files, split the
+//! panel of a terminal that has the focus once, and go beside it (#749, #762,
+//! #792); where they cover no such tab they are selected in their panel, as
+//! before.
 
 const std = @import("std");
 const frame_test = @import("frame.zig");
 const broken = @import("../../project/_test/building.zig");
 const beside_terminal = @import("../beside_terminal.zig");
+const find_view = @import("../find_view.zig");
 const output_view = @import("../output_view.zig");
 const terminal_view = @import("../terminal_view.zig");
 const tests_view = @import("../tests_view.zig");
@@ -203,7 +205,7 @@ test "ide tests view: a run of the tests goes beside a terminal with the focus, 
     const terminal = try openOver(&f, terminal_view.name);
     const before = leaves(tree);
 
-    // made in Output's panel, which is the terminal's
+    // in Output's panel, which is the terminal's
     try f.frame.queue.push("list_tests", .{});
     try f.step();
     try testing.expectEqualStrings("Listing the tests", f.frame.status);
@@ -273,4 +275,51 @@ test "ide tests view: with the focus elsewhere it takes it, over a terminal too"
     try testing.expectEqual(tests, tests.panel.selected_tab);
     try testing.expectEqual(tests.panel, tree.focused);
     try testing.expectEqual(before, leaves(tree));
+}
+
+test "ide find results: Find in Files goes beside a terminal with the focus, and takes it for its query" {
+    var fake: Fake = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try open(&f, &fake);
+    defer f.deinit();
+    const tree = f.frame.tree;
+    const terminal = try openOver(&f, terminal_view.name);
+    const before = leaves(tree);
+    try f.frame.queue.push("find_in_files", .{});
+    try f.step();
+    const found = try tabOf(tree, find_view.name);
+    try testing.expectEqual(found.panel, tree.focused);
+    try testing.expectEqual(terminal, terminal.panel.selected_tab);
+    try f.typeText("needle");
+    try testing.expectEqualStrings("", fake.written.items);
+    tree.focusPanel(terminal.panel);
+    try expectBeside(tree, terminal, find_view.name);
+
+    // Output and Tests join it
+    try beside_terminal.showOutput(&f.frame);
+    try beside_terminal.showTests(&f.frame);
+    try testing.expectEqual(before + 1, leaves(tree));
+    try testing.expectEqual(@as(usize, 3), found.panel.tabs.items.len);
+    try testing.expectEqual(terminal.panel, tree.focused);
+}
+
+test "ide find results: with no tab yet, one is made beside Output, not over a terminal" {
+    var fake: Fake = .{};
+    defer fake.deinit();
+    var f: Fixture = undefined;
+    try open(&f, &fake);
+    defer f.deinit();
+    const tree = f.frame.tree;
+    tree.closeTab(try tabOf(tree, find_view.name));
+    tree.closeTab(try tabOf(tree, tests_view.name));
+    const terminal = try openOver(&f, terminal_view.name);
+    try f.frame.queue.push("find_in_files", .{});
+    try f.step();
+    try testing.expectEqual(terminal.panel.next, tree.focused);
+    try testing.expectEqual(tree.focused, (try tabOf(tree, find_view.name)).panel);
+    try testing.expectEqual(terminal, terminal.panel.selected_tab);
+    tree.focusPanel(terminal.panel);
+    try beside_terminal.showTests(&f.frame);
+    try testing.expectEqual(terminal.panel.next, (try tabOf(tree, tests_view.name)).panel);
 }
