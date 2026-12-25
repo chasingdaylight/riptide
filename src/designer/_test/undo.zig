@@ -34,7 +34,7 @@ test "every kind of change is undone and redone" {
     try std.testing.expectEqual(2, session.controls.items.len);
 
     _ = try session.click(0, false);
-    try session.removeSelected();
+    try session.removeSelected(.stay);
     try expectUndoRedo(session);
     try std.testing.expectEqualStrings("cancel", session.controls.items[0].name);
     try std.testing.expect(try session.undo());
@@ -126,7 +126,7 @@ test "undo and redo select what the change was about" {
     defer tied.deinit();
     const session = &tied.session;
     _ = try session.click(0, false);
-    try session.removeSelected();
+    try session.removeSelected(.stay);
     try std.testing.expectEqual(null, session.primary());
     // the removed control comes back selected
     try std.testing.expect(try session.undo());

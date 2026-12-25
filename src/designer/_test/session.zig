@@ -35,7 +35,7 @@ test "adding, placing, naming and removing controls" {
     try session.place(second, .{ .x = 40, .y = 40, .width = 2, .height = 30 });
     try std.testing.expectEqual(8, session.controls.items[second].width);
 
-    try session.removeSelected();
+    try session.removeSelected(.stay);
     try std.testing.expectEqual(1, session.controls.items.len);
     try std.testing.expectEqual(null, session.primary());
     // a name that was given up is free again

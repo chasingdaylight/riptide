@@ -8,6 +8,8 @@ const geometry = @import("../designer/geometry.zig");
 const tab_order_mode = @import("../designer/tab_order_mode.zig");
 const ui = @import("../ui/__root__.zig");
 const Design = @import("../designer/Design.zig");
+const Form = @import("../form/Form.zig");
+const Session = @import("../designer/Session.zig");
 
 const Allocator = std.mem.Allocator;
 const Event = ui.core.Event;
@@ -147,6 +149,32 @@ pub const Effect = struct {
     why: ?[]const u8 = null,
 };
 
+/// Writes `picked` as text into `out.copy`, or why it cannot be into `out.why`.
+fn copy(arena: Allocator, d: *const Design, picked: []const Form.Control, out: *Effect) Allocator.Error!void {
+    const language = if (d.where) |where| where.language else .zig;
+    out.copy = clip.write(arena, language, picked) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.CommentInTheWay, error.Unwritable => {
+            out.why = "The controls could not be written as a form's file. This is a bug of RIPTIDE.";
+            return;
+        },
+    };
+}
+
+/// Deletes the selected controls, or with `cut` moves them to the clipboard
+/// with all that goes with them; those in a group box as `contents` says.
+pub fn remove(arena: Allocator, d: *Design, cut: bool, contents: Session.Contents) Allocator.Error!Effect {
+    const session = &d.session;
+    var out: Effect = .{ .took = true };
+    if (cut) {
+        try copy(arena, d, try session.copiesOf(arena, try session.doomed(arena, contents)), &out);
+        if (out.why != null) return out;
+    }
+    try session.removeSelected(contents);
+    d.changed();
+    return out;
+}
+
 /// Applies `evt` to `d`, an event of the editing commands: a copy writes
 /// the selected controls as text in `arena`, a paste reads its string,
 /// the arrows nudge by the grid, select all selects every control, and
@@ -167,18 +195,13 @@ pub fn apply(arena: Allocator, d: *Design, evt: *const Event) Allocator.Error!Ef
         .edit => {
             var out: Effect = .{ .took = true };
             if (session.selection.count() == 0) return out;
-            if (evt.flags & ef.copy != 0) {
-                const picked = try session.selected(arena);
-                const language = if (d.where) |where| where.language else .zig;
-                out.copy = clip.write(arena, language, picked) catch |err| switch (err) {
-                    error.OutOfMemory => return error.OutOfMemory,
-                    error.CommentInTheWay, error.Unwritable => return .{ .took = true, .why = "The controls could not be written as a form's file. This is a bug of RIPTIDE." },
-                };
-            }
+            const copies = evt.flags & ef.copy != 0;
             if (evt.flags & ef.delete != 0) {
-                try session.removeSelected();
-                d.changed();
+                // the controls in a group box: the window asks, and `remove` has the answer
+                if (try d.askRemove(if (copies) .cut else .delete)) return out;
+                return remove(arena, d, copies, .stay);
             }
+            if (copies) try copy(arena, d, try session.selected(arena), &out);
             return out;
         },
         .text => {

@@ -53,14 +53,18 @@ pub fn freeName(session: *Session, kind: kinds.Kind) error{OutOfMemory}!struct {
 /// The selected controls, in their order on the form, allocated with
 /// `gpa`; their strings are the session's
 pub fn selected(session: *const Session, gpa: std.mem.Allocator) error{OutOfMemory}![]Form.Control {
-    const picked = try gpa.alloc(Form.Control, session.selection.count());
-    var n: usize = 0;
-    for (session.controls.items, 0..) |control, i| {
-        if (!session.selection.contains(i)) continue;
-        picked[n] = control;
-        n += 1;
-    }
-    return picked;
+    const picked = try gpa.dupe(usize, session.selection.items.items);
+    defer gpa.free(picked);
+    std.mem.sort(usize, picked, {}, std.sort.asc(usize));
+    return session.copiesOf(gpa, picked);
+}
+
+/// The controls at `indices`, in their order, allocated with `gpa`; their
+/// strings are the session's
+pub fn copiesOf(session: *const Session, gpa: std.mem.Allocator, indices: []const usize) error{OutOfMemory}![]Form.Control {
+    const copies = try gpa.alloc(Form.Control, indices.len);
+    for (indices, copies) |i, *copy| copy.* = session.controls.items[i];
+    return copies;
 }
 
 /// Adds copies of `controls` after the others, as one step, and selects
