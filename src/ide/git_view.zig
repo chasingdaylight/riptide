@@ -39,6 +39,10 @@ pub const TabState = struct {
     /// The field being edited, one at a time
     edit_buf: [512]u8 = undefined,
     edit: ui.widgets.Edit = .{ .buffer = &.{} },
+    /// The command of the field last pressed, which has the focus of the two.
+    field: []const u8 = "",
+    /// Whether a field was edited at the last build: Return is then its own.
+    editing: bool = false,
     message_buf: [512]u8 = undefined,
     message_len: usize = 0,
     branch_buf: [128]u8 = undefined,
@@ -123,7 +127,8 @@ pub fn build(ctx: Context) core.Error!void {
         .file => |x| x,
         else => null,
     } else null;
-    _ = try s.push(.focus_active, .on);
+    _ = try s.push(.focus_active, if (st.editing) .off else .on);
+    st.editing = false;
     const focused = s.isFocusActive();
     if (st.scroll_pt.settle(s.animation_info.scroll_animation_rate)) s.is_animating = true;
     const sl = try ui.widgets.scrollListBegin(s, &params, &st.scroll_pt, &st.cursor, null);
@@ -137,7 +142,10 @@ pub fn build(ctx: Context) core.Error!void {
         switch (r) {
             .buttons, .message, .new_branch => {
                 const out = try git_rows.build(fr, s, st, r, ctx.tab.id);
-                if (out.editing) fr.text_edit_mode = true;
+                if (out.editing) {
+                    fr.text_edit_mode = true;
+                    st.editing = true;
+                }
                 pressed = pressed or out.pressed;
                 continue;
             },
@@ -165,7 +173,9 @@ fn branchLine(arena: std.mem.Allocator, st: status.Status) std.mem.Allocator.Err
         try arena.print("Detached at {s}", .{st.commit[0..@min(st.commit.len, 10)]});
     const first = if (st.commit.len == 0) ", no commits yet" else "";
     if (st.upstream.len == 0) return arena.print("{s}{s}", .{ head, first });
-    const ab = if (st.ahead == 0 and st.behind == 0)
+    const ab = if (!st.upstream_exists)
+        "not on the remote"
+    else if (st.ahead == 0 and st.behind == 0)
         "up to date"
     else
         try arena.print("{d} ahead, {d} behind", .{ st.ahead, st.behind });
