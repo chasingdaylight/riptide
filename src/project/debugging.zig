@@ -39,6 +39,9 @@ pub const Target = struct {
     /// The variables put over RIPTIDE's own, `NAME=value` each (#699); an
     /// `environment` of the target for each, as the reference's.
     environment: []const []const u8 = &.{},
+    /// The programs it starts are debugged too, but those of 32 bits, as the
+    /// reference's (#700).
+    debug_subprocesses: bool = false,
     /// Launched by `run` with the other enabled ones; with none enabled, the
     /// only target is.
     enabled: bool = false,
@@ -109,6 +112,7 @@ pub const Debugging = struct {
                     .stdin_path = try field(a, n, "stdin_path"),
                     .launch_arguments = try field(a, n, "launch_arguments"),
                     .environment = try environment.read(a, n),
+                    .debug_subprocesses = settings_text.flag(try field(a, n, "debug_subprocesses")) orelse false,
                     .enabled = settings_text.flag(try field(a, n, "enabled")) orelse false,
                 });
             } else if (std.mem.eql(u8, n.string, "breakpoint")) {
@@ -148,6 +152,7 @@ pub const Debugging = struct {
             try put(arena, n, "stdin_path", t.stdin_path);
             try put(arena, n, "launch_arguments", t.launch_arguments);
             for (t.environment) |v| try put(arena, n, "environment", v);
+            if (t.debug_subprocesses) try put(arena, n, "debug_subprocesses", "1");
             try put(arena, n, "enabled", if (t.enabled) "1" else "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -289,6 +294,9 @@ pub const Debugging = struct {
                     &t.launch_arguments
                 else if (eql(u8, name, "console")) {
                     t.console = std.meta.stringToEnum(Console, std.mem.trim(u8, text, " \t")) orelse return false;
+                    return true;
+                } else if (eql(u8, name, "debug_subprocesses")) {
+                    t.debug_subprocesses = settings_text.flag(text) orelse return false;
                     return true;
                 } else if (eql(u8, name, "environment")) {
                     t.environment = try environment.parse(a, text) orelse return false;

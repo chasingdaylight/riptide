@@ -349,6 +349,7 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
         .path = run_in,
         .stdin_path = if (stdin.len == 0 or t.console == .new) "" else try project.debugging.absolute(a, run_in, stdin),
         .entry_points = entries,
+        .debug_subprocesses = t.debug_subprocesses,
         .env_inherit = true,
         .env = try environment(a, t.environment),
         .no_window = t.console != .new,
