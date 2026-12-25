@@ -1,11 +1,12 @@
 //! Where a new terminal's tab goes: beside the terminals there are,
 //! wherever the user put them, else in the panel along the bottom of the
-//! window, across its width and below every other, made if there is none
-//! (emanspeaks, #777). The layout file needs no mark for it: the panel is
+//! window, across its width and below every other, which the default layout
+//! has and which is made if there is none (emanspeaks, #777, #792). The layout file needs no mark for it: the panel is
 //! known by its terminal's tab, or by its place.
 
 const std = @import("std");
 const file_tabs = @import("file_tabs.zig");
+const output_views = @import("output_views.zig");
 const terminal_view = @import("terminal_view.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -14,7 +15,7 @@ const Allocator = std.mem.Allocator;
 const Panel = ui.panels.Panel;
 
 /// The share of the window's height a new bottom panel takes: the default
-/// layout's for its column of tools.
+/// layout's.
 pub const share = 0.30;
 
 /// The panel for a new terminal. One made is empty; the focus stays where
@@ -38,18 +39,32 @@ fn hasTerminal(panel: *const Panel) bool {
     return false;
 }
 
+/// Whether `panel`, along the bottom of the window or a part of what is,
+/// is for terminals or for the views that report a result, not for files.
+pub fn isTools(tree: *const ui.panels.Tree, panel: *const Panel) bool {
+    if (tree.root.split_axis != .y or !(hasTerminal(panel) or output_views.has(panel))) return false;
+    var p = panel;
+    while (p.parent) |up| : (p = up) if (up == tree.root) return p == up.last;
+    return false;
+}
+
 /// The panel along the bottom, or where that is split the first part left
-/// empty, as by a terminal closed beside the output; never the one files
-/// open in.
+/// empty, as by a terminal closed beside the output, or else the first with
+/// a view that reports a result; never the one files open in.
 fn atBottom(fr: *Frame) ?*Panel {
     const root = fr.tree.root;
     if (root.split_axis != .y) return null;
     const row = root.last orelse return null;
     const files = file_tabs.textPanel(fr);
     if (row.isLeaf()) return if (row == files) null else row;
+    var results: ?*Panel = null;
     var it: ?*Panel = row;
-    while (it) |p| : (it = p.nextPre(row)) if (p.isLeaf() and p.tabs.items.len == 0 and p != files) return p;
-    return null;
+    while (it) |p| : (it = p.nextPre(row)) {
+        if (!p.isLeaf() or p == files) continue;
+        if (p.tabs.items.len == 0) return p;
+        if (results == null and output_views.has(p)) results = p;
+    }
+    return results;
 }
 
 fn make(fr: *Frame) Allocator.Error!*Panel {

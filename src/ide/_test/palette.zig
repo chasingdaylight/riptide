@@ -89,7 +89,7 @@ test "ide palette: the add button lists the views and opens the one chosen in it
     try initLarge(&f);
     defer f.deinit();
     for (0..3) |_| try f.step();
-    const panel = f.frame.tree.root.first orelse return error.TestUnexpectedResult;
+    const panel = f.frame.tree.root.firstLeaf();
     var buf: [64]u8 = undefined;
     try f.click(.left, try std.fmt.bufPrint(&buf, "+##add_new_tab_button_{d}", .{panel.id}));
     try testing.expect(f.frame.lister.open);
@@ -107,7 +107,7 @@ test "ide palette: the add button pressed again closes the lister it opened, and
     try initLarge(&f);
     defer f.deinit();
     for (0..3) |_| try f.step();
-    const panel = f.frame.tree.root.first orelse return error.TestUnexpectedResult;
+    const panel = f.frame.tree.root.firstLeaf();
     const other = (panel.next orelse return error.TestUnexpectedResult).firstLeaf();
     var buf: [64]u8 = undefined;
     const button = try std.fmt.bufPrint(&buf, "+##add_new_tab_button_{d}", .{panel.id});

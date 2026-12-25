@@ -11,6 +11,7 @@ const designs = @import("designs.zig");
 const form_resources = @import("form_resources.zig");
 const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
+const terminal_panel = @import("terminal_panel.zig");
 const text_view = @import("text_view.zig");
 const Design = @import("../designer/Design.zig");
 const Steps = @import("../designer/Steps.zig");
@@ -75,7 +76,8 @@ fn showsFile(fr: *Frame, t: *const panels.Tab, path: []const u8) bool {
 }
 
 /// The panel a new text or designer tab goes to: the one that last showed
-/// a file, or the largest.
+/// a file, or the largest but for the bottom's (`terminal_panel.isTools`),
+/// which is larger than each half of the default layout's code panel.
 pub fn textPanel(fr: *Frame) *panels.Panel {
     var largest: *panels.Panel = fr.tree.root.firstLeaf();
     var largest_share: f32 = 0;
@@ -89,7 +91,7 @@ pub fn textPanel(fr: *Frame) *panels.Panel {
         var share: f32 = 1;
         var q: ?*panels.Panel = p;
         while (q) |n| : (q = n.parent) share *= n.pct_of_parent;
-        if (share > largest_share) {
+        if (share > largest_share and !terminal_panel.isTools(fr.tree, p)) {
             largest = p;
             largest_share = share;
         }
