@@ -118,6 +118,11 @@ pub fn within(root: []const u8, p: []const u8) bool {
     return true;
 }
 
+/// Whether `a` and `b` name the same folder.
+pub fn sameFolder(a: []const u8, b: []const u8) bool {
+    return normal(a).len == normal(b).len and samePath(normal(a), normal(b));
+}
+
 /// Whether `a` and `b` name the same path, case and separators aside.
 fn samePath(a: []const u8, b: []const u8) bool {
     for (a, b) |x, y| {

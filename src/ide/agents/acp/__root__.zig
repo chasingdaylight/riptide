@@ -15,6 +15,7 @@ pub const markdown = @import("markdown.zig");
 pub const options = @import("options.zig");
 pub const files = @import("files.zig");
 pub const rows = @import("rows.zig");
+pub const sessions = @import("sessions.zig");
 pub const shell = @import("shell.zig");
 pub const slash = @import("slash.zig");
 pub const terminals = @import("terminals.zig");
@@ -33,6 +34,7 @@ test {
     _ = markdown;
     _ = options;
     _ = rows;
+    _ = sessions;
     _ = shell;
     _ = slash;
     _ = terminals;

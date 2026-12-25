@@ -17,6 +17,7 @@ const markdown = @import("markdown.zig");
 const again = @import("again.zig");
 const attachments = @import("attachments.zig");
 const logins = @import("logins.zig");
+const sessions = @import("sessions.zig");
 const terminals = @import("terminals.zig");
 const split = @import("../../../project/CompileCommands.zig").split;
 
@@ -25,6 +26,7 @@ const types = rstd.acp.types;
 const Agents = @This();
 
 pub const view_name = "agent";
+pub const Last = again.Last;
 
 /// An Agent tab's agent; `conn` null before it starts and after it could
 /// not.
@@ -52,6 +54,8 @@ last_tab: u64 = 0,
 /// The option whose choices the lister shows, by its ID (`options.zig`);
 /// in `gpa`.
 choosing: []u8 = "",
+/// The agent asked for its sessions while the lister shows them (`sessions.zig`).
+asking_sessions: sessions.Asking = .{},
 
 pub fn init(gpa: Allocator) Agents {
     return .{ .gpa = gpa, .profiles = .init(gpa) };
@@ -64,6 +68,7 @@ pub fn deinit(self: *Agents) void {
         t.texts.deinit();
         t.attachments.deinit();
     }
+    self.asking_sessions.end(self.gpa);
     self.tabs.deinit(self.gpa);
     self.profiles.deinit();
     self.question.deinit(self.gpa);
@@ -115,46 +120,57 @@ pub fn connection(self: *const Agents, tab: u64) ?*Connection {
 
 /// Starts the agent `name` in the Agent tab `tab`, ending the one there,
 /// with the session `session` taken up, or a new one for none.
-pub fn start(self: *Agents, fr: *Frame, tab: u64, name: []const u8, session: []const u8) Allocator.Error!void {
+pub fn start(self: *Agents, fr: *Frame, tab: u64, name: []const u8, session: Last) Allocator.Error!void {
     var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     // the caller's may be the ending agent's
-    const id = try arena.dupe(u8, session);
+    const name_now = try arena.dupe(u8, name);
+    const wanted: Last = .{ .id = try arena.dupe(u8, session.id), .title = try arena.dupe(u8, session.title) };
     const t = try self.entry(tab);
     self.freeTab(fr, t);
-    const why = try self.startIn(fr, arena, t, name) orelse {
-        if (t.conn) |c| c.again = try self.gpa.dupe(u8, id);
-        return;
-    };
-    t.failed = try self.gpa.dupe(u8, why);
+    switch (try self.connect(fr, arena, name_now, .session)) {
+        .conn => |c| {
+            t.conn = c;
+            c.again = try self.gpa.dupe(u8, wanted.id);
+            c.again_title = try self.gpa.dupe(u8, wanted.title);
+        },
+        .why => |w| t.failed = try self.gpa.dupe(u8, w),
+    }
 }
 
-/// Starts the agent `name` for `t`; why not, where it could not.
-fn startIn(self: *Agents, fr: *Frame, arena: Allocator, t: *Tab, name: []const u8) Allocator.Error!?[]const u8 {
-    const io = fr.io orelse return "RIPTIDE cannot start programs here.";
-    const p = self.profiles.find(name) orelse return try arena.print("No agent is named {s}.", .{name});
-    const root = if (fr.projects.current) |*pr| pr.root else return "Open a project first: the agent works in the project's folder.";
+/// An agent started, or why it could not be.
+pub const Connected = union(enum) { conn: *Connection, why: []const u8 };
+
+/// Starts the agent `name` in the project's folder, for a session there or
+/// for the list of its sessions alone.
+pub fn connect(self: *Agents, fr: *Frame, arena: Allocator, name: []const u8, use: enum { session, list }) Allocator.Error!Connected {
+    const io = fr.io orelse return .{ .why = "RIPTIDE cannot start programs here." };
+    const p = self.profiles.find(name) orelse return .{ .why = try arena.print("No agent is named {s}.", .{name}) };
+    const root = if (fr.projects.current) |*pr| pr.root else return .{ .why = "Open a project first: the agent works in the project's folder." };
     const argv = try split(arena, p.command);
-    if (argv.len == 0) return try arena.print("The agent {s} has no command line.", .{name});
-    // the files as they are before the first agent of this folder
-    const ch = &fr.agent_changes;
-    if (!ch.started or !std.mem.eql(u8, ch.root, root)) try ch.begin(io, root);
+    if (argv.len == 0) return .{ .why = try arena.print("The agent {s} has no command line.", .{name}) };
     var servers: std.ArrayList(types.McpServer) = .empty;
-    if (try fr.mcp.ensure(fr.io) and fr.mcp.exe.len != 0) {
-        const vars = try fr.mcp.env(arena);
-        const env = try arena.alloc(types.EnvVariable, vars.len);
-        for (vars, env) |v, *e| e.* = .{ .name = v.name, .value = v.value };
-        try servers.append(arena, .{ .name = "riptide", .command = fr.mcp.exe, .args = &.{"mcp"}, .env = env });
-    }
+    if (use == .session) try self.prepare(fr, io, arena, root, &servers);
     const c = Connection.start(self.gpa, io, argv, root, servers.items, fr.projects.process_options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return try arena.print("{s} could not be started: {t}", .{ argv[0], err }),
+        else => return .{ .why = try arena.print("{s} could not be started: {t}", .{ argv[0], err }) },
     };
     c.next_serial = self.next_base << 32;
     self.next_base += 1;
-    t.conn = c;
-    return null;
+    return .{ .conn = c };
+}
+
+/// Before a session in `root`: the files as they are before the first agent
+/// of this folder, and RIPTIDE's MCP server for it, into `servers`.
+fn prepare(_: *Agents, fr: *Frame, io: std.Io, arena: Allocator, root: []const u8, servers: *std.ArrayList(types.McpServer)) Allocator.Error!void {
+    const ch = &fr.agent_changes;
+    if (!ch.started or !std.mem.eql(u8, ch.root, root)) try ch.begin(io, root);
+    if (!try fr.mcp.ensure(fr.io) or fr.mcp.exe.len == 0) return;
+    const vars = try fr.mcp.env(arena);
+    const env = try arena.alloc(types.EnvVariable, vars.len);
+    for (vars, env) |v, *e| e.* = .{ .name = v.name, .value = v.value };
+    try servers.append(arena, .{ .name = "riptide", .command = fr.mcp.exe, .args = &.{"mcp"}, .env = env });
 }
 
 /// Handles what each agent sent and answers its files; ends those whose
@@ -185,6 +201,7 @@ pub fn poll(self: *Agents, fr: *Frame, arena: Allocator) Allocator.Error!bool {
         // last, as it may start the agent again
         if (try logins.poll(fr, self, c, t.tab, arena) != .none) changed = true;
     }
+    if (try sessions.poll(fr, &self.asking_sessions)) changed = true;
     // a question about a request no longer waiting is withdrawn
     if (self.question.about()) |n| if (!self.waiting(n)) self.question.clear(self.gpa);
     return changed;

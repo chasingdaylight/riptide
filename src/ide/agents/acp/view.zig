@@ -194,9 +194,9 @@ fn hasDiff(t: *const rstd.acp.Session.Tool) bool {
 
 fn act(fr: *Frame, st: *TabState, tab: *const Tab, conn: ?*Connection, a: Action, arena: Allocator) Allocator.Error!void {
     switch (a) {
-        .start => |n| try fr.acp.start(fr, tab.id, n, ""),
-        .restart => try fr.acp.start(fr, tab.id, tab.expr, ""),
-        .again => if (again.last(fr, tab)) |l| try fr.acp.start(fr, tab.id, tab.expr, l.id),
+        .start => |n| try fr.acp.start(fr, tab.id, n, .none),
+        .restart => try fr.acp.start(fr, tab.id, tab.expr, .none),
+        .again => if (again.last(fr, tab)) |l| try fr.acp.start(fr, tab.id, tab.expr, l),
         .toggle_log => st.show_log = !st.show_log,
         .unfold => |m| if (st.unfolded_len < st.unfolded.len) {
             st.unfolded[st.unfolded_len] = m;
