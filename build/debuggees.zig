@@ -10,6 +10,8 @@ const CompileCommands = @import("compile_commands.zig");
 const Program = struct {
     name: []const u8,
     src: []const u8,
+    /// A second C file of the program.
+    other: ?[]const u8 = null,
     /// The version of DWARF in the image, null for a PDB alone.
     dwarf: ?enum { v4, v5 } = null,
     optimize: std.builtin.Optimize = .debug,
@@ -24,8 +26,8 @@ const programs = [_]Program{
     .{ .name = "debuggee_zig_dwarf", .src = "src/debug/engine/_test/debuggee.zig", .dwarf = .v4 },
     .{ .name = "entry_pdb", .src = "src/debug/engine/_test/entry_values.c", .optimize = .fast },
     .{ .name = "entry_dwarf", .src = "src/debug/engine/_test/entry_values.c", .dwarf = .v4, .optimize = .fast },
-    .{ .name = "conditions", .src = "src/debug/engine/_test/conditions.c" },
-    .{ .name = "conditions_dwarf", .src = "src/debug/engine/_test/conditions.c", .dwarf = .v4 },
+    .{ .name = "conditions", .src = "src/debug/engine/_test/conditions.c", .other = "src/debug/engine/_test/conditions_other.c" },
+    .{ .name = "conditions_dwarf", .src = "src/debug/engine/_test/conditions.c", .other = "src/debug/engine/_test/conditions_other.c", .dwarf = .v4 },
     .{ .name = "environment", .src = "src/debug/engine/_test/environment.c" },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
@@ -49,6 +51,7 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
             .v5 => &(warn ++ .{"-gdwarf-5"}),
         } else &warn;
         if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = flags });
+        if (p.other) |other| mod.addCSourceFile(.{ .file = b.path(other), .flags = flags });
         // the same source again says nothing more to clangd
         if (p.dwarf == null) commands.addModule(mod);
         const exe = b.addExecutable(.{ .name = p.name, .root_module = mod, .use_llvm = true, .use_lld = true });

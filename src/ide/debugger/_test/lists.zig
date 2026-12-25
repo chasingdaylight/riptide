@@ -201,6 +201,54 @@ fn has(f: *Fixture, string: []const u8) bool {
     return harness.findString(root, string) != null;
 }
 
+/// Clicks the window's last box keyed by `string`.
+fn clickLast(f: *Fixture, string: []const u8) !void {
+    const root = f.h.state.rootBox() orelse return error.TestUnexpectedResult;
+    var last: ?*ui.core.Box = null;
+    var it: ?*ui.core.Box = root;
+    while (it) |b| : (it = b.recDfPre(root).next) {
+        if (harness.findKey(b, string) == b) last = b;
+    }
+    const at = (last orelse return error.TestUnexpectedResult).rect.center();
+    try f.h.moveMouse(at.x, at.y);
+    try f.step();
+    try f.h.press(.left);
+    try f.step();
+    try f.h.release(.left);
+    try f.step();
+    try f.step();
+}
+
+test "ide debugger lists: a target's switch among its rows, kept in the project" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try tmp.dir.writeFile(io, .{ .sub_path = project.Settings.file_name, .data = "target: { executable: \"a.exe\", enabled: 1 }\n" });
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    f.frame.io = io;
+    try f.frame.queue.push("open_project", .{ .string = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path}) });
+    try f.step();
+    const p = try f.frame.projects.get(io);
+    try f.frame.queue.push(views.targets_name, .{ .panel = f.frame.tree.focused.id });
+    for (0..2) |_| try f.step();
+    try f.click(.left, "###expander");
+    // down to the last row, which is out of sight
+    for (0..12) |_| try f.key(.down, 0);
+    const t = p.settings.debugging.targets.items;
+    for ([_]bool{ true, false }) |on| {
+        try clickLast(&f, "###toggle");
+        try testing.expectEqual(on, t[0].debug_subprocesses);
+        try testing.expect(t[0].enabled);
+        const text = try tmp.dir.readFileAlloc(io, project.Settings.file_name, a, .limited(1 << 16));
+        try testing.expectEqual(on, std.mem.find(u8, text, "debug_subprocesses") != null);
+    }
+}
+
 test "ide debugger lists: a breakpoint disabled from its row in the Breakpoints view, kept in the project" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
