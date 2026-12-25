@@ -6,8 +6,8 @@
 //! Problems view's. It changes the repository too (#384;
 //! `git_commands.zig`): buttons on each file and group stage, unstage and
 //! discard, a row of buttons commits, switches and deletes branches,
-//! fetches, pushes, pulls and stashes, a merge under way is said and can be
-//! aborted, and line edits hold the commit's message and a new
+//! fetches, pushes, pulls and stashes, a merge, a rebase, a cherry-pick or a
+//! revert under way is said and can be gone on with or aborted, and line edits hold the commit's message and a new
 //! branch's name.
 
 const std = @import("std");
@@ -183,6 +183,21 @@ fn branchLine(arena: std.mem.Allocator, st: status.Status) std.mem.Allocator.Err
     return arena.print("{s}{s}, tracking {s}: {s}", .{ head, first, st.upstream, ab });
 }
 
+/// The words for what is under way: a rebase's branch, as the head is
+/// detached meanwhile, and how far it is.
+fn underWayLine(arena: std.mem.Allocator, u: project_mod.git.UnderWay) std.mem.Allocator.Error![]const u8 {
+    return switch (u.kind) {
+        .merge => "merging",
+        .cherry_pick => "cherry-picking",
+        .revert => "reverting",
+        .rebase => {
+            const what = if (u.branch.len != 0) try arena.print("rebasing {s}", .{u.branch}) else "rebasing";
+            if (u.step == 0 or u.steps == 0) return what;
+            return arena.print("{s}, commit {d} of {d}", .{ what, u.step, u.steps });
+        },
+    };
+}
+
 fn row(fr: *Frame, s: *core.State, g: *const git_status.Git, r: Row, selected: bool, tab_id: ui.panels.Panel.Id, i: i64) core.Error!core.Signal {
     const fs = s.top(.font_size);
     const arena = s.buildArena();
@@ -200,15 +215,15 @@ fn row(fr: *Frame, s: *core.State, g: *const git_status.Git, r: Row, selected: b
     switch (r) {
         .branch => {
             _ = try ui.widgets.label(s, try branchLine(arena, g.status));
-            if (g.merging != null) {
+            if (g.under_way) |u| {
                 _ = try s.setNextTag("neutral");
-                _ = try ui.widgets.label(s, "merging");
+                _ = try ui.widgets.label(s, try underWayLine(arena, u));
             }
             if (g.status.files.len == 0) {
                 _ = try s.setNextTag("weak");
                 _ = try ui.widgets.label(s, "nothing changed");
             }
-            if (g.merging != null) try git_rows.mergeButtons(fr, s, tab_id);
+            if (g.under_way) |u| try git_rows.underWayButtons(fr, s, u.kind, tab_id);
         },
         .buttons, .message, .new_branch => {},
         .group => |grp| {

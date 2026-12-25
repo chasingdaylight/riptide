@@ -1,13 +1,15 @@
 //! The git commands that change a repository, as the Git view runs them
 //! (#345, #384): files and hunks staged and unstaged, changes discarded,
-//! untracked files deleted, commits, a merge under way concluded or given
-//! up, branches switched to, made and deleted, fetch, push and pull, and
+//! untracked files deleted, commits, a merge, a rebase, a cherry-pick or a
+//! revert under way concluded, gone on with or given up, branches switched to, made and deleted, fetch, push and pull, and
 //! the stash. Each is the arguments after `git`
 //! (and `Query.prefix`); paths are from the repository's top folder, with
 //! forward slashes, as `status` gives them. Credentials are git's own
 //! helpers' to ask for.
 
 const std = @import("std");
+const Process = @import("../Process.zig");
+const UnderWay = @import("UnderWay.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -25,10 +27,15 @@ pub const Action = union(enum) {
     discard_hunk,
     /// The message comes on standard input.
     commit,
-    /// The merge under way committed with the message git has for it.
-    commit_merge,
-    /// The merge under way given up, and what was resolved with it.
-    abort_merge,
+    /// What is under way committed with the message git has for it.
+    commit_under_way: UnderWay.Kind,
+    /// The commit a rebase, a cherry-pick or a revert stopped at made of
+    /// what is staged, with its own message and author, and the rest done.
+    go_on: UnderWay.Kind,
+    /// The commit it stopped at left out, and the rest done.
+    skip: UnderWay.Kind,
+    /// What is under way given up, and what was resolved with it.
+    abort: UnderWay.Kind,
     switch_branch: []const u8,
     /// A local branch made that tracks a remote's, given as `origin/topic`,
     /// and switched to.
@@ -47,7 +54,7 @@ pub const Action = union(enum) {
     /// Whether it loses work, and is asked about first.
     pub fn loses(self: Action) bool {
         return switch (self) {
-            .discard, .delete, .discard_hunk, .abort_merge, .delete_branch, .delete_unmerged_branch, .delete_remote_branch => true,
+            .discard, .delete, .discard_hunk, .skip, .abort, .delete_branch, .delete_unmerged_branch, .delete_remote_branch => true,
             else => false,
         };
     }
@@ -63,8 +70,25 @@ pub const Action = union(enum) {
             .unstage_hunk => "Unstaging the hunk",
             .discard_hunk => "Discarding the hunk",
             .commit => "Committing",
-            .commit_merge => "Committing the merge",
-            .abort_merge => "Aborting the merge",
+            .commit_under_way => |k| switch (k) {
+                .merge => "Committing the merge",
+                .rebase => "Committing",
+                .cherry_pick => "Committing the cherry-pick",
+                .revert => "Committing the revert",
+            },
+            .go_on => |k| switch (k) {
+                .merge => "Continuing the merge",
+                .rebase => "Continuing the rebase",
+                .cherry_pick => "Continuing the cherry-pick",
+                .revert => "Continuing the revert",
+            },
+            .skip => "Skipping the commit",
+            .abort => |k| switch (k) {
+                .merge => "Aborting the merge",
+                .rebase => "Aborting the rebase",
+                .cherry_pick => "Aborting the cherry-pick",
+                .revert => "Aborting the revert",
+            },
             .switch_branch, .track_branch => "Switching branches",
             .create_branch => "Making the branch",
             .delete_branch, .delete_unmerged_branch => "Deleting the branch",
@@ -101,8 +125,10 @@ pub fn args(arena: Allocator, action: Action, repo: Repo) Allocator.Error![]cons
         .discard_hunk => arena.dupe([]const u8, &.{ "apply", "-R", "--whitespace=nowarn", "-" }),
         .commit => arena.dupe([]const u8, &.{ "commit", "-q", "-F", "-" }),
         // the message's comments, as the files in conflict, left out
-        .commit_merge => arena.dupe([]const u8, &.{ "commit", "-q", "--no-edit", "--cleanup=strip" }),
-        .abort_merge => arena.dupe([]const u8, &.{ "merge", "--abort" }),
+        .commit_under_way => arena.dupe([]const u8, &.{ "commit", "-q", "--no-edit", "--cleanup=strip" }),
+        .go_on => |k| arena.dupe([]const u8, &.{ k.command(), "--continue" }),
+        .skip => |k| arena.dupe([]const u8, &.{ k.command(), "--skip" }),
+        .abort => |k| arena.dupe([]const u8, &.{ k.command(), "--abort" }),
         .switch_branch => |b| arena.dupe([]const u8, &.{ "switch", "-q", b }),
         .create_branch => |b| arena.dupe([]const u8, &.{ "switch", "-q", "-c", b }),
         .track_branch => |b| arena.dupe([]const u8, &.{ "switch", "-q", "--track", b }),
@@ -118,6 +144,17 @@ pub fn args(arena: Allocator, action: Action, repo: Repo) Allocator.Error![]cons
         .stash => arena.dupe([]const u8, &.{ "stash", "push", "-q" }),
         .stash_pop => arena.dupe([]const u8, &.{ "stash", "pop", "-q" }),
     };
+}
+
+/// This process's environment, in `arena`, for a command that would open
+/// an editor on a message it has: the message is taken as it is, whatever
+/// editor the user's settings or environment name.
+pub fn environment(arena: Allocator) Allocator.Error![]const Process.Variable {
+    var map = std.process.Environ.createMap(.{ .block = .global }, arena) catch return error.OutOfMemory;
+    try map.put("GIT_EDITOR", "true");
+    const out = try arena.alloc(Process.Variable, map.count());
+    for (out, map.keys(), map.values()) |*d, k, v| d.* = .{ .name = k, .value = v };
+    return out;
 }
 
 /// `head`, then `--` and `paths`, so that no path reads as an option.
