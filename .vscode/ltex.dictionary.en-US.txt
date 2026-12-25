@@ -275,3 +275,6 @@ libcxx
 movzx
 PUSHFQ
 POPFQ
+Vexu
+arocc
+FUNCSIG
