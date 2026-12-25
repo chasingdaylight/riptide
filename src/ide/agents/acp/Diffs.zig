@@ -89,6 +89,14 @@ pub fn choices(self: *Diffs, tool: []const u8, index: usize, d: types.Diff, ask:
     return &.{};
 }
 
+/// Has the choices for content `index` of `tool` be for the permission
+/// request whose key is `ask` (#787).
+pub fn setAsk(self: *Diffs, tool: []const u8, index: usize, ask: u64) void {
+    for (self.list.items) |*e| {
+        if (e.index == index and std.mem.eql(u8, e.tool, tool)) e.ask = ask;
+    }
+}
+
 fn askKey(id: Id) u64 {
     return switch (id) {
         .number => |n| std.hash.Wyhash.hash(1, std.mem.asBytes(&n)),

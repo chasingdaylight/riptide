@@ -99,6 +99,14 @@ fn freeTab(self: *Agents, fr: ?*Frame, t: *Tab) void {
     t.attachments.dropNotes();
 }
 
+/// Forgets the agents, whose processes another interface has now (#787).
+pub fn letGo(self: *Agents) void {
+    for (self.tabs.items) |*t| {
+        if (t.conn) |c| c.letGo();
+        t.conn = null;
+    }
+}
+
 /// The agent of the Agent tab `tab`, if one runs or ran there.
 pub fn of(self: *const Agents, tab: u64) ?*Tab {
     for (self.tabs.items) |*t| if (t.tab == tab) return t;

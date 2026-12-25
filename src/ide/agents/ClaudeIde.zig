@@ -190,6 +190,13 @@ fn writeLock(self: *ClaudeIde, fr: *Frame) Allocator.Error!void {
     if (self.running) |r| try stale_locks.remove(gpa, io, ide_dir, std.Io.Dir.path.basename(file), ide_name, r);
 }
 
+/// Forgets the endpoint and its lock file, which another interface has now
+/// (#787).
+pub fn letGo(self: *ClaudeIde) void {
+    self.core.endpoint = null;
+    self.removeLock(null);
+}
+
 fn removeLock(self: *ClaudeIde, io: ?Io) void {
     const p = self.lock_path orelse return;
     if (io) |v| std.Io.Dir.cwd().deleteFile(v, p) catch {};

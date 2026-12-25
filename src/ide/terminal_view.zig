@@ -150,7 +150,7 @@ pub fn build(ctx: Context) core.Error!void {
     try Terminals.resize(session, grid);
     session.hold();
     defer session.letGo();
-    const screen = &session.screen;
+    const screen = session.screen;
 
     _ = try s.setNext(.pref_width, .pct(1, 0));
     _ = try s.setNext(.pref_height, .pct(1, 0));

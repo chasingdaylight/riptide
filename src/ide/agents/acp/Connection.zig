@@ -167,6 +167,28 @@ pub fn finish(self: *Connection) void {
         self.io.sleep(.fromMilliseconds(20), .awake) catch {};
     }
     self.process.finish();
+    self.letGo();
+}
+
+/// An agent whose `process` an earlier interface started; what it said and
+/// was asked is to be set (#787).
+pub fn adopt(gpa: Allocator, io: Io, process: *Process) Allocator.Error!*Connection {
+    const self = try gpa.create(Connection);
+    self.* = .{
+        .gpa = gpa,
+        .io = io,
+        .process = process,
+        .client = .init(gpa),
+        .session = .init(gpa),
+        .info_arena = .init(gpa),
+        .cwd = &.{},
+        .servers_arena = .init(gpa),
+    };
+    return self;
+}
+
+/// Frees it all but the process, which another has.
+pub fn letGo(self: *Connection) void {
     self.freeParts();
     self.gpa.destroy(self);
 }
@@ -340,7 +362,7 @@ fn copyAgent(a: Allocator, agent: types.Agent) Allocator.Error!types.Agent {
     return out;
 }
 
-fn addAsk(self: *Connection, id: Id, is_write: bool, path: []const u8, line: ?u32, limit: ?u32, content: []const u8) Allocator.Error!void {
+pub fn addAsk(self: *Connection, id: Id, is_write: bool, path: []const u8, line: ?u32, limit: ?u32, content: []const u8) Allocator.Error!void {
     const gpa = self.gpa;
     var f: FileAsk = .{ .id = id, .write = is_write, .path = try gpa.dupe(u8, path), .line = line, .limit = limit, .serial = self.next_serial };
     f.id = switch (id) {
