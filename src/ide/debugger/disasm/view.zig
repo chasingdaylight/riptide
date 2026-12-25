@@ -49,7 +49,7 @@ const debugging = project_mod.debugging;
 
 pub const name = "disasm";
 
-const TabState = struct {
+pub const TabState = struct {
     ed: editor.State = .{},
     /// The address last gone to: the selected frame's, plus one.
     followed: u64 = 0,

@@ -42,7 +42,7 @@ pub const name = "memory";
 /// The most a process's memory goes to (`rd_whole_range_from_eval_space`).
 pub const whole: Range = .{ .min = 0, .max = 0x7FFFFFFFFFFF };
 
-const TabState = struct {
+pub const TabState = struct {
     scroll_pt: core.ScrollPt = .{},
     cur: keys.Cursor = .{},
     inited: bool = false,
