@@ -21,6 +21,7 @@ examples/*
 *.code-workspace
 .cspell.jsonc
 .editorconfig
+# cspell:ignore envrc
 .envrc
 .gitignore
 .markdownlint-cli2.jsonc
