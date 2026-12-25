@@ -61,6 +61,7 @@ pub const Inputs = struct {
     folder: []const u8 = "",
     /// The codes whose first-chance exceptions stop the debuggees.
     exception_filters: dbg_engine.exception_codes.Filters = dbg_engine.exception_codes.defaults(),
+    /// The user's and the project's.
     path_maps: []const project.path_maps.PathMap = &.{},
 };
 

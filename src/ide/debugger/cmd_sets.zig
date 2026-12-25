@@ -1,8 +1,8 @@
 //! The `commands` collection (`query:commands.NAME`) as far as the tables
 //! of settings entries have rows of it: a command's row runs it. Ported
 //! from the RAD Debugger's `src/raddbg/raddbg_eval.c` (the `commands` type
-//! hooks), and the `@collection_commands` of the `breakpoint` and `target`
-//! schemas (`src/raddbg/raddbg.mdesk`), commit d33d0a49 of
+//! hooks), and the `@collection_commands` of the `breakpoint`, `target` and
+//! `file_path_map` schemas (`src/raddbg/raddbg.mdesk`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
@@ -16,13 +16,14 @@ const Error = core.Error;
 const IrTreeAndType = core.IrTreeAndType;
 
 /// The commands with rows, by their names.
-pub const Kind = enum { add_target, add_breakpoint, clear_breakpoints };
+pub const Kind = enum { add_target, add_breakpoint, clear_breakpoints, add_file_path_map };
 
 /// The commands before the entries of `s`.
 pub fn ofSet(s: schemas.Schema) []const Kind {
     return switch (s) {
         .breakpoint => &.{ .add_breakpoint, .clear_breakpoints },
         .target => &.{.add_target},
+        .file_path_map => &.{.add_file_path_map},
         .thread, .process, .module => &.{},
     };
 }

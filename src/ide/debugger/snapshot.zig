@@ -1,7 +1,8 @@
 //! What the entity and settings collections list, copied once a frame:
 //! the engine's processes, threads and modules (the reference's control
-//! entities), and the project's breakpoints and targets (its configuration
-//! trees), with their spaces of evaluation (`RD_EvalSpaceKind_MetaCtrlEntity`,
+//! entities), and the project's breakpoints and targets and the file path
+//! maps (its configuration trees), with their spaces of evaluation
+//! (`RD_EvalSpaceKind_MetaCtrlEntity`,
 //! `RD_EvalSpaceKind_MetaCfg`, `rd_eval_space_from_ctrl_entity` and
 //! `rd_eval_space_from_cfg` of `src/raddbg/raddbg_core.c`, commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools).
@@ -10,6 +11,7 @@ const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const eval = @import("../../debug/eval/__root__.zig");
 const project = @import("../../project/__root__.zig");
+const path_map_commands = @import("path_map_commands.zig");
 const schemas = @import("schemas.zig");
 
 const Allocator = std.mem.Allocator;
@@ -32,7 +34,8 @@ pub const Entity = struct {
     dbg_state: debug.info.DebugInfo.LoadState = .closed,
 };
 
-/// A breakpoint or target of the project, by its index there.
+/// A breakpoint or target of the project, by its index there, or a file
+/// path map, by its index among the user's and then the project's.
 pub const Cfg = struct {
     schema: Schema,
     index: usize,
@@ -40,6 +43,11 @@ pub const Cfg = struct {
     values: []const []const u8,
     enabled: bool,
     hit_count: u64 = 0,
+    /// A breakpoint without code, whose file may be one in another folder
+    /// (`path_map_commands.offered`).
+    elsewhere: bool = false,
+    /// A file path map of the project's file, not the user's.
+    of_project: bool = false,
 
     pub fn value(c: *const Cfg, name: []const u8) []const u8 {
         const n = schemas.num(c.schema, name);
@@ -77,12 +85,20 @@ pub fn entitiesOf(a: Allocator, store: *const debug.engine.entities.Store) Alloc
     return out.items;
 }
 
-/// The project's breakpoints and then its targets, in `a`.
-pub fn cfgsOf(a: Allocator, breakpoints: []const project.debugging.Breakpoint, targets: []const project.debugging.Target) Allocator.Error![]const Cfg {
+/// The settings entries the collections list.
+pub const Entries = struct {
+    breakpoints: []const project.debugging.Breakpoint = &.{},
+    targets: []const project.debugging.Target = &.{},
+    user_path_maps: []const project.path_maps.PathMap = &.{},
+    project_path_maps: []const project.path_maps.PathMap = &.{},
+};
+
+/// The breakpoints, the targets and then the file path maps, in `a`.
+pub fn cfgsOf(a: Allocator, entries: Entries) Allocator.Error![]const Cfg {
     var out: std.ArrayList(Cfg) = .empty;
-    for (breakpoints, 0..) |b, i| {
+    for (entries.breakpoints, 0..) |*b, i| {
         const loc = if (b.file.len != 0 and b.line != 0) try a.print("{s}:{d}:{d}", .{ b.file, b.line, b.column }) else "";
-        try out.append(a, .{ .schema = .breakpoint, .index = i, .enabled = b.enabled, .hit_count = b.hit_count, .values = try texts(a, .breakpoint, &.{
+        try out.append(a, .{ .schema = .breakpoint, .index = i, .enabled = b.enabled, .hit_count = b.hit_count, .elsewhere = path_map_commands.offered(b).len != 0, .values = try texts(a, .breakpoint, &.{
             .{ "label", b.label },
             .{ "condition", b.condition },
             .{ "ignore_hits", if (b.ignore_hits != 0) try a.print("{d}", .{b.ignore_hits}) else "" },
@@ -95,7 +111,7 @@ pub fn cfgsOf(a: Allocator, breakpoints: []const project.debugging.Breakpoint, t
             .{ "break_on_execute", if (b.break_on_execute) "1" else "" },
         }) });
     }
-    for (targets, 0..) |t, i| {
+    for (entries.targets, 0..) |t, i| {
         try out.append(a, .{ .schema = .target, .index = i, .enabled = t.enabled, .values = try texts(a, .target, &.{
             .{ "label", t.label },
             .{ "executable", t.executable },
@@ -107,6 +123,13 @@ pub fn cfgsOf(a: Allocator, breakpoints: []const project.debugging.Breakpoint, t
             .{ "launch_arguments", t.launch_arguments },
             .{ "environment", try project.environment.text(a, t.environment) },
             .{ "debug_subprocesses", if (t.debug_subprocesses) "1" else "" },
+        }) });
+    }
+    const users = entries.user_path_maps.len;
+    for (try std.mem.concat(a, project.path_maps.PathMap, &.{ entries.user_path_maps, entries.project_path_maps }), 0..) |m, i| {
+        try out.append(a, .{ .schema = .file_path_map, .index = i, .enabled = true, .of_project = i >= users, .values = try texts(a, .file_path_map, &.{
+            .{ "source", m.source },
+            .{ "dest", m.dest },
         }) });
     }
     return out.items;

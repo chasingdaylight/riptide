@@ -18,7 +18,6 @@ const popup = @import("popup.zig");
 const samePath = @import("../project/__root__.zig").CompileCommands.samePath;
 const settings_text = @import("settings_text.zig");
 const ui = @import("../ui/__root__.zig");
-const user_file = @import("user_file.zig");
 const Connection = @import("agents/acp/Connection.zig");
 const Frame = @import("Frame.zig");
 
@@ -80,8 +79,6 @@ pub const Trust = struct {
     every: bool = false,
     shared: Allow = .{},
     asked: ?Asked = null,
-    /// A change the user's file does not have, as it could not be written.
-    unsaved: bool = false,
 
     pub fn init(gpa: Allocator) Trust {
         return .{ .gpa = gpa };
@@ -246,7 +243,7 @@ pub fn isOn(fr: *const Frame, which: Switch) bool {
 /// from the settings of the project open, and leaves each its own when it
 /// is turned off.
 pub fn set(fr: *Frame, which: Switch, on: bool, arena: Allocator) Allocator.Error!bool {
-    try reread(fr);
+    _ = try fr.rereadUserFile();
     const t = &fr.trust;
     var buf: PathBuf = undefined;
     const i = if (currentFile(fr, &buf)) |file| t.indexOf(file) else null;
@@ -265,7 +262,7 @@ pub fn set(fr: *Frame, which: Switch, on: bool, arena: Allocator) Allocator.Erro
             t.every = on;
         },
     }
-    try store(fr, arena);
+    _ = try fr.saveUserFile(arena);
     return true;
 }
 
@@ -303,7 +300,7 @@ pub fn build(fr: *Frame, s: *core.State, window: core.Bounds) core.Error!void {
 
 /// Changes the list as asked, and the user's file with it at once.
 fn change(fr: *Frame, asked: Asked, arena: Allocator) Allocator.Error!void {
-    try reread(fr);
+    _ = try fr.rereadUserFile();
     if (asked.add) try fr.trust.add(asked.file, .{}) else {
         fr.trust.remove(asked.file);
         // what was allowed for a session ends too
@@ -311,37 +308,11 @@ fn change(fr: *Frame, asked: Asked, arena: Allocator) Allocator.Error!void {
             c.commands_allowed = false;
         };
     }
-    try store(fr, arena);
-    if (fr.trust.unsaved) return;
+    if (!try fr.saveUserFile(arena)) return;
     fr.setStatus(if (!asked.add)
         "The project is no longer trusted"
     else if (words(allowed(fr))) |what|
         try arena.print("The project is trusted: agents {s} without asking", .{what})
     else
         "The project is trusted: RIPTIDE still asks, until you turn that off in User Settings");
-}
-
-/// Writes the user's file, and says so where it cannot.
-fn store(fr: *Frame, arena: Allocator) Allocator.Error!void {
-    fr.trust.unsaved = true;
-    if (fr.io) |io| if (fr.user_path) |path| {
-        if (user_file.save(io, path, try fr.userText(arena))) fr.trust.unsaved = false else |_| {}
-    };
-    if (fr.trust.unsaved) fr.setStatus("The change holds, but your settings file could not be written");
-}
-
-/// Reads the list and settings again from the user's file, which may have
-/// been edited since; as they are while the file cannot be read.
-pub fn reread(fr: *Frame) Allocator.Error!void {
-    if (fr.trust.unsaved) return;
-    const io = fr.io orelse return;
-    var arena_state: std.heap.ArenaAllocator = .init(fr.trust.gpa);
-    defer arena_state.deinit();
-    const text = try user_file.load(arena_state.allocator(), io, fr.user_path orelse return) orelse return;
-    try fr.trust.read(text);
-}
-
-/// Reads them again if `path`, which was saved, is the user's file.
-pub fn saved(fr: *Frame, path: []const u8) Allocator.Error!void {
-    if (samePath(path, fr.user_path orelse return)) try reread(fr);
 }

@@ -2,7 +2,7 @@
 //! its process where there are several and the functions of its call stack,
 //! a process's name and ID, a module's file and how its debug info stands;
 //! a breakpoint's label, place, condition, state and hits; a target's
-//! label, program and arguments.
+//! label, program and arguments; a file path map's folders.
 //! Ported from the RAD Debugger's `src/raddbg/raddbg_widgets.c`
 //! (`rd_title_fstrs_from_ctrl_entity`, `rd_title_fstrs_from_cfg`) and
 //! `rd_name_from_ctrl_entity` (`src/raddbg/raddbg_core.c`), commit d33d0a49
@@ -166,6 +166,7 @@ pub fn cfgIcons(a: Allocator, c: *const Cfg, stop_breakpoint: u64) Allocator.Err
     switch (c.schema) {
         .breakpoint => try out.append(a, .{ .kind = .circle_filled }),
         .target => try out.append(a, .{ .kind = .target }),
+        .file_path_map => try out.append(a, .{ .kind = .file_outline }),
         else => {},
     }
     return out.items;
@@ -197,9 +198,18 @@ pub fn cfgPlain(a: Allocator, c: *const Cfg) Allocator.Error![]const u8 {
             const args = c.value("arguments");
             if (args.len != 0) try parts.append(a, args);
         },
+        .file_path_map => {
+            const source = c.value("source");
+            const dest = c.value("dest");
+            try parts.append(a, if (source.len != 0) source else "(source path)");
+            try parts.append(a, "\u{2192}");
+            try parts.append(a, if (dest.len != 0) dest else "(destination path)");
+            if (c.of_project) try parts.append(a, "(Project)");
+        },
         else => {},
     }
     if (disabled(c)) try parts.append(a, "(Disabled)");
+    if (c.elsewhere) try parts.append(a, "(No code; its file may be one in another folder)");
     if (c.hit_count != 0) try parts.append(a, try a.print("({d} hit{s})", .{ c.hit_count, if (c.hit_count == 1) "" else "s" }));
     return std.mem.join(a, "  ", parts.items);
 }

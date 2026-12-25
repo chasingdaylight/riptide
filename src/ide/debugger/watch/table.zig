@@ -103,8 +103,10 @@ pub const Outcome = struct {
     chosen_thread: ?Handle = null,
     /// A switch flipped.
     toggled: ?Toggled = null,
-    /// A breakpoint's or target's row's Delete.
+    /// A settings entry's row's Delete.
     deleted_cfg: ?snapshot.CfgRef = null,
+    /// A breakpoint's button that maps its file's folder, by its index.
+    map_source_of: ?usize = null,
     /// A command's row clicked or taken with Return.
     command: ?cmd_sets.Kind = null,
     /// A target's button that launches it.
@@ -368,6 +370,7 @@ fn activate(out: *Outcome, info: *const cells.RowInfo, cell: ?*const cells.Cell)
     const ref = info.cfg orelse return false;
     switch (b) {
         .launch_and_run, .launch_and_step_into => out.launch = .{ .target = ref.index, .into = b == .launch_and_step_into },
+        .map_source_folder => out.map_source_of = ref.index,
         .remove => out.deleted_cfg = ref,
     }
     return true;

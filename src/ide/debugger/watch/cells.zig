@@ -17,6 +17,7 @@ const cmd_sets = @import("../cmd_sets.zig");
 const collections = @import("../collections.zig");
 const dap_sets = @import("../dap_sets.zig");
 const Evaluator = @import("../Evaluator.zig");
+const path_map_commands = @import("../path_map_commands.zig");
 const schemas = @import("../schemas.zig");
 const ui = @import("../../../ui/__root__.zig");
 const snapshot = @import("../snapshot.zig");
@@ -50,7 +51,7 @@ pub const Flags = struct {
 };
 
 /// What a button of an entry's row does (`@row_commands`).
-pub const Button = enum { launch_and_run, launch_and_step_into, remove };
+pub const Button = enum { launch_and_run, launch_and_step_into, map_source_folder, remove };
 
 /// The bytes a cell's value is in, at most 64 (`cell_vaddr_rng`); null
 /// where it has none, or shows a name.
@@ -150,11 +151,14 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
     } else if (info.cfg) |ref| {
         // its title, the switch of `enable_cfg`, and its commands
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true, .title = true }, .eval = row.eval, .pct = 1 });
-        try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = try eval.bundles.evalWrap(c, row.eval, "$.enabled"), .em = 5.5 });
+        if (ref.schema != .file_path_map) try cells.append(a, .{ .flags = .{ .toggle = true }, .eval = try eval.bundles.evalWrap(c, row.eval, "$.enabled"), .em = 5.5 });
         if (ref.schema == .target) {
             try cells.append(a, .{ .button = .launch_and_run, .em = 3 });
             try cells.append(a, .{ .button = .launch_and_step_into, .em = 3 });
         }
+        // RIPTIDE's (#731)
+        const cfg = if (Evaluator.fromCtx(c)) |ev| snapshot.cfgOf(ev.cfgs, ref.schema, ref.index) else null;
+        if (cfg) |x| if (x.elsewhere) try cells.append(a, .{ .button = .map_source_folder, .em = 3 });
         try cells.append(a, .{ .button = .remove, .em = 3 });
     } else if (info.entity) |h| {
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true, .title = true }, .eval = row.eval, .pct = 1 });
@@ -235,7 +239,7 @@ fn title(c: *eval.Ctx, a: Allocator, e: core.Eval) Error!Text {
         return .{ .value = try titles.entityPlain(a, ev, x), .icons = try titles.entityIcons(a, ev, x), .after = titles.entityAfter(x) };
     }
     if (try cmd_sets.of(c, e)) |k| {
-        const table = target_commands.specs ++ breakpoint_commands.specs;
+        const table = target_commands.specs ++ breakpoint_commands.specs ++ path_map_commands.specs;
         const spec = ui.commands.Spec.fromName(&table, @tagName(k)) orelse return .{};
         return .{ .value = spec.display_name, .icons = if (spec.icon) |i| try a.dupe(titles.Icon, &.{.{ .kind = i }}) else &.{} };
     }
@@ -259,6 +263,7 @@ pub fn cellText(c: *eval.Ctx, a: Allocator, row: *const viz.Row, cell: *const Ce
     if (cell.button) |b| return .{ .icons = try a.dupe(titles.Icon, &.{.{ .kind = switch (b) {
         .launch_and_run => .play,
         .launch_and_step_into => .play_step_forward,
+        .map_source_folder => .file_outline,
         .remove => .trash,
     } }}) };
     const e = cell.eval;

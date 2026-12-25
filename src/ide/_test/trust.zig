@@ -240,7 +240,7 @@ test "ide trust: User Settings turns them on for the trusted project open, or fo
 
     // the question before another is trusted says so
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "test.riptide_user", .data = "agents_every_trusted_project: 1\nagents_run_commands: 1\nagents_control_debugger: 1\ntrusted_projects: { \"C:/other/default.riptide_project\" }\n" });
-    try trust.reread(&f.frame);
+    _ = try f.frame.rereadUserFile();
     try testing.expect(!trust.controlAllowed(&f.frame));
     try trust.ask(&f.frame);
     try f.step();

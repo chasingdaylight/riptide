@@ -37,7 +37,8 @@ pub const Options = struct {
 di: *DebugInfo,
 ctrl: *Ctrl,
 launch_job: ?*anyopaque,
-/// The project's, for the files debug info names; the window's thread's.
+/// The user's and the project's, for the files debug info names; the
+/// window's thread's.
 maps: path_maps.Kept,
 
 pub const StartError = DebugInfo.InitError || Ctrl.InitError;

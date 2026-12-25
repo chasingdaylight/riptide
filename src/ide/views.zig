@@ -62,6 +62,7 @@ pub const rules = [_]Rule{
     .{ .name = watch_views.modules_name, .title = "Modules", .icon = .module, .build = watch_views.buildModules },
     .{ .name = watch_views.breakpoints_name, .title = "Breakpoints", .icon = .circle_filled, .build = watch_views.buildBreakpoints },
     .{ .name = watch_views.targets_name, .title = "Targets", .icon = .target, .build = watch_views.buildTargets },
+    .{ .name = watch_views.file_path_maps_name, .title = "File Path Maps", .icon = .file_outline, .build = watch_views.buildFilePathMaps },
     .{ .name = memory_view.name, .title = "Memory", .icon = .grid, .build = memory_view.build, .settings = memory_settings.rows },
     .{ .name = disasm_view.name, .title = "Disassembly", .icon = .glasses, .build = disasm_view.build, .settings = disasm_settings.settings },
     .{ .name = watch_views.globals_name, .title = "Globals", .icon = .binoculars, .build = watch_views.buildGlobals },

@@ -1,7 +1,7 @@
-//! The collections of the project's settings for the debugger
-//! (`query:breakpoints`, `query:targets`): sets whose `[i]` is the `i`th
-//! breakpoint or target, typed by its schema, whose members are read from
-//! the project's entry. Ported from the RAD Debugger's
+//! The collections of the settings for the debugger (`query:breakpoints`,
+//! `query:targets`, `query:file_path_maps`): sets whose `[i]` is the `i`th
+//! breakpoint, target or map, typed by its schema, whose members are read
+//! from the entry. Ported from the RAD Debugger's
 //! `src/raddbg/raddbg_eval.c` ("Config Collection Type Hooks", `cfgs_slice`,
 //! and "Schema Type Hooks", for settings) and the settings reads of
 //! `rd_eval_space_read` (`src/raddbg/raddbg_core.c`), commit d33d0a49 of
@@ -33,6 +33,7 @@ const Cfg = snapshot.Cfg;
 const sets = [_]struct { name: []const u8, schema: Schema }{
     .{ .name = "breakpoints", .schema = .breakpoint },
     .{ .name = "targets", .schema = .target },
+    .{ .name = "file_path_maps", .schema = .file_path_map },
 };
 
 pub fn insert(c: *eval.Ctx, a: Allocator, macro_map: *eval.maps.ExprMap) Error!void {
