@@ -20,6 +20,7 @@ test {
     _ = geometry;
     _ = @import("_test/arrange.zig");
     _ = @import("_test/c_names.zig");
+    _ = @import("_test/copy_carries.zig");
     _ = @import("_test/design.zig");
     _ = @import("_test/docking.zig");
     _ = @import("_test/form_handles.zig");
