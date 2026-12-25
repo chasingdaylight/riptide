@@ -6,8 +6,8 @@
 //! `terminal_profile: {name: "Zsh", command: "C:/msys64/usr/bin/zsh.exe -l"}`,
 //! `terminal_default_profile: "Git Bash"`, `terminal_scrollback: 5000`;
 //! and the console host of the terminals started from then on:
-//! `terminal_host: server` (rstd's, in this process; the default),
-//! `packaged` (Microsoft's, beside `riptide.exe`) or `system` (Windows' own).
+//! `terminal_host: server` (rstd's, in this process; the default) or
+//! `system` (Windows' own).
 //! A user's profile named as a found one takes its place, and a found one a
 //! package's. A profile that
 //! runs a coding agent (#457) names its kind:
@@ -80,15 +80,11 @@ pub fn lines(self: *const Profiles) usize {
     return self.scrollback orelse default_scrollback;
 }
 
-/// The host a terminal started now is given; none for the packaged one, so
-/// that Windows' own takes its place where its files are not there.
-pub fn hostWanted(self: *const Profiles) ?Host {
-    return if (self.host == .packaged) null else self.host;
-}
-
 /// Sets the host from its name; other text changes nothing.
 pub fn setHost(self: *Profiles, text: []const u8) void {
-    self.host = std.meta.stringToEnum(Host, std.mem.trim(u8, text, " ")) orelse return;
+    const name = std.mem.trim(u8, text, " ");
+    // Microsoft's packaged host, which older files may name
+    self.host = if (std.mem.eql(u8, name, "packaged")) .server else std.meta.stringToEnum(Host, name) orelse return;
 }
 
 fn named(list: []const Profile, name: []const u8) ?Profile {

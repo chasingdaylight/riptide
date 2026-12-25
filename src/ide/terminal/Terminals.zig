@@ -254,7 +254,7 @@ fn start(self: *Terminals, s: *Session) Allocator.Error!void {
     };
     s.seen = s.mark();
     s.seen_version = s.screen.version;
-    const on: Pty.On = .{ .size = .{ .columns = s.screen.columns, .rows = s.screen.rows }, .host = self.profiles.hostWanted(), .screen = &s.screen };
+    const on: Pty.On = .{ .size = .{ .columns = s.screen.columns, .rows = s.screen.rows }, .host = self.profiles.host, .screen = &s.screen };
     s.pty = st.open(self.gpa, s.command, s.cwd, s.env, on, self.wake) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotStart => blk: {
