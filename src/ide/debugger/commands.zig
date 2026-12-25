@@ -292,6 +292,8 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
             .line = try fr.debugger.lines.toBuilt(fr, file, b.line),
             .vaddr_expr = b.address,
             .condition = b.condition,
+            .ignore_hits = b.ignore_hits,
+            .log_message = b.log_message,
         });
     }
     return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters };
@@ -348,7 +350,9 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             try fr.output.write(ev.string);
             try d.wrote(ev.string);
         }
-        if (ev.kind == .stopped and ev.cause == .user_breakpoint) countHit(fr, ev.u64_code);
+        // the engine counts every hit; an adapter says only its stops
+        if (ev.kind == .breakpoint_hit) countHit(fr, ev.u64_code, ev.hits);
+        if (adapter and ev.kind == .stopped and ev.cause == .user_breakpoint) countHit(fr, ev.u64_code, null);
     }
     if (d.dap.members.items.len == 0) d.dap.detached.clearRetainingCapacity();
     if (adapter) {
@@ -405,13 +409,14 @@ fn disasmFocused(fr: *const Frame) bool {
     return std.mem.eql(u8, t.view, disasm_view.name);
 }
 
-/// A stop at breakpoint `id` (its number from 1) counted, as the
-/// reference's `hit_count`.
-fn countHit(fr: *Frame, id: u64) void {
+/// A hit of breakpoint `id` (its number from 1), the reference's
+/// `hit_count`: the `hits`th since the launch, or one more.
+fn countHit(fr: *Frame, id: u64, hits: ?u64) void {
     const p = if (fr.projects.current) |*p| p else return;
     const bps = p.settings.debugging.breakpoints.items;
     if (id == 0 or id > bps.len) return;
-    bps[@intCast(id - 1)].hit_count += 1;
+    const b = &bps[@intCast(id - 1)];
+    b.hit_count = hits orelse b.hit_count + 1;
 }
 
 /// A launch with nothing running, or a restart, counts hits again.

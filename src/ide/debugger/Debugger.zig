@@ -208,6 +208,8 @@ fn hashBreakpoints(bps: []const dbg_engine.Breakpoint) u64 {
         h.update(std.mem.asBytes(&b.line));
         h.update(b.vaddr_expr);
         h.update(b.condition);
+        h.update(std.mem.asBytes(&b.ignore_hits));
+        h.update(b.log_message);
         h.update(std.mem.asBytes(&b.size));
     }
     return h.final();
@@ -287,6 +289,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 d.file_path = try a.dupe(u8, b.file_path);
                 d.vaddr_expr = try a.dupe(u8, b.vaddr_expr);
                 d.condition = try a.dupe(u8, b.condition);
+                d.log_message = try a.dupe(u8, b.log_message);
             }
             // `run_extra_bps` of `D_CmdKind_RunToLine`
             if (extra != 0) bps[bps.len - 1] = .{

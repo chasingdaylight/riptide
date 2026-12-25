@@ -17,6 +17,8 @@ const Value = std.json.Value;
 pub const Names = struct {
     /// Stops the program where it starts.
     stop_at_entry: []const u8,
+    /// `hitCondition` is the hits ignored, not the first hit that stops.
+    hits_ignored: bool = false,
 };
 
 const Known = struct { program: []const u8, names: Names };
@@ -26,7 +28,7 @@ const Known = struct { program: []const u8, names: Names };
 /// stops at the first instruction, its other is where the rest stop.
 const known = [_]Known{
     .{ .program = "lldb-dap", .names = default },
-    .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram" } },
+    .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram", .hits_ignored = true } },
 };
 
 /// An adapter not known is taken to read lldb-dap's names.

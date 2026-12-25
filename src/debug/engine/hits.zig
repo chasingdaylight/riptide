@@ -5,6 +5,8 @@
 //! "evaluate hit stop conditions") at d33d0a49 (MIT; Epic Games Tools),
 //! but for each breakpoint on its own: in the reference one that filters
 //! the hit does so for another without a condition at the same address.
+//! RIPTIDE's own (#701): the hits a breakpoint lets go by, and those that
+//! write a log message.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -15,6 +17,24 @@ const Ctrl = @import("Ctrl.zig");
 
 const Allocator = std.mem.Allocator;
 const demon = rstd.demon;
+
+/// The hits of each breakpoint since the launch, by its place and
+/// condition: its number changes as others are taken out.
+pub const Counts = struct {
+    map: std.AutoHashMapUnmanaged(u64, u64) = .empty,
+
+    /// The number of this hit of `bp`, from 1.
+    fn add(self: *Counts, gpa: Allocator, bp: *const types.Breakpoint) Allocator.Error!u64 {
+        var h: std.hash.Wyhash = .init(bp.line);
+        for ([_][]const u8{ bp.file_path, bp.vaddr_expr, bp.condition }) |s| {
+            h.update(s);
+            h.update("\x00");
+        }
+        const e = try self.map.getOrPutValue(gpa, h.final(), 0);
+        e.value_ptr.* += 1;
+        return e.value_ptr.*;
+    }
+};
 
 /// What the event hit.
 pub const Hit = struct {
@@ -34,7 +54,6 @@ pub const Hit = struct {
 /// on, which the user's breakpoints there are not hit by.
 pub fn of(c: *Ctrl, arena: Allocator, m: *const types.Msg, ev: demon.Event, traps: []const demon.Trap, at_start: bool) Allocator.Error!Hit {
     var hit: Hit = .{};
-    // in the arena: the evaluator's hooks point at it
     var scope: ?*eval_scope.Scope = null;
     defer if (scope) |s| s.end();
     for (traps) |t| {
@@ -55,12 +74,8 @@ pub fn of(c: *Ctrl, arena: Allocator, m: *const types.Msg, ev: demon.Event, trap
         var why: []const u8 = "";
         const text = std.mem.trim(u8, bp.condition, " \t");
         if (text.len != 0) {
-            const s = scope orelse blk: {
-                const s = try arena.create(eval_scope.Scope);
-                try s.begin(arena, c, ev.process, ev.thread, m.user_bps);
-                scope = s;
-                break :blk s;
-            };
+            const s = scope orelse try begun(c, arena, m, ev);
+            scope = s;
             switch (try s.condition(arena, text)) {
                 .zero => {
                     hit.filtered = true;
@@ -70,13 +85,35 @@ pub fn of(c: *Ctrl, arena: Allocator, m: *const types.Msg, ev: demon.Event, trap
                 .failed => |reason| why = reason,
             }
         }
+        const n = try c.hit_counts.add(c.gpa, bp);
+        try c.pushEvents(&.{.{ .kind = .breakpoint_hit, .msg_id = m.msg_id, .u64_code = bp.id, .hits = n }});
+        // one whose condition has no value stops whatever else it has
+        if (why.len == 0 and n <= bp.ignore_hits) {
+            hit.filtered = true;
+            continue;
+        }
+        if (why.len == 0 and bp.log_message.len != 0) {
+            const s = scope orelse try begun(c, arena, m, ev);
+            scope = s;
+            try c.pushEvents(&.{.{ .kind = .output, .msg_id = m.msg_id, .string = try s.message(arena, bp.log_message) }});
+            hit.filtered = true;
+            continue;
+        }
         hit.stops = true;
+        // the first that stops is the stop's; the others may have messages
+        if (hit.id != 0) continue;
         hit.id = bp.id;
         hit.why = why;
-        break;
     }
     // a data breakpoint hit that is none of the user's is the program's
     if (ev.address != 0 and !hit.filtered) hit.stops = true;
     if (hit.stops) hit.filtered = false;
     return hit;
+}
+
+/// The evaluator for the thread of `ev`, in `arena`: its hooks point at it.
+fn begun(c: *Ctrl, arena: Allocator, m: *const types.Msg, ev: demon.Event) Allocator.Error!*eval_scope.Scope {
+    const s = try arena.create(eval_scope.Scope);
+    try s.begin(arena, c, ev.process, ev.thread, m.user_bps);
+    return s;
 }
