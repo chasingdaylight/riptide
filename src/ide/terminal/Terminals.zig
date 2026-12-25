@@ -167,6 +167,9 @@ keys_tab: panels.Panel.Id = 0,
 agent_tab: panels.Panel.Id = 0,
 /// Whether output waits to be drawn by the next frame (`frame_output`).
 behind: bool = false,
+/// Whose program wrote to its screen since this was last read and cleared
+/// (`disk_changes.zig`); an agent's before a shell's.
+wrote: ?enum { shell, agent } = null,
 /// The time of the frame, as the window gives it, for the cursor's blinking.
 now_us: u64 = 0,
 /// How long the cursor shows and hides when it blinks, as Windows sets the
@@ -358,13 +361,17 @@ pub fn poll(self: *Terminals, tree: *const panels.Tree) Allocator.Error!void {
         if (p.lock != null) {
             s.hold();
             defer s.letGo();
-            if (s.screen.version != s.seen_version) s.blink_from_us = self.now_us;
+            if (s.screen.version != s.seen_version) {
+                s.blink_from_us = self.now_us;
+                self.noteWrote(s);
+            }
             s.seen_version = s.screen.version;
         } else if (waiting.len != 0) {
             const n = @min(waiting.len, frame_output);
             const before = s.mark();
             s.screen.feed(waiting[0..n]);
             s.drawn += n;
+            self.noteWrote(s);
             s.moved(before);
             s.blink_from_us = self.now_us;
             var buf: [vt.Screen.max_replies]u8 = undefined;
@@ -372,6 +379,11 @@ pub fn poll(self: *Terminals, tree: *const panels.Tree) Allocator.Error!void {
         }
         if (s.drawn == s.output.items.len) s.exit = p.exitCode() else self.behind = true;
     }
+}
+
+/// `s`'s program wrote to its screen: `wrote` says so until it is read.
+fn noteWrote(self: *Terminals, s: *const Session) void {
+    if (s.agent != null) self.wrote = .agent else if (self.wrote == null) self.wrote = .shell;
 }
 
 /// Gives the keys of `events` to the terminal that had the keyboard at the

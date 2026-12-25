@@ -200,6 +200,8 @@ disk_asked: ?*documents_mod.Document = null,
 popup_keys: PopupKeys = .{},
 /// The project's stale count when the documents' files were last looked at.
 disk_checked: u64 = 0,
+/// When the terminals' output has them looked at (`disk_changes.zig`).
+terminal_watch: disk_changes.Watch = .{},
 /// What the shell does with files (`file_actions.zig`), given by the window.
 shell: ?file_actions.Shell = null,
 /// Text a command put on the clipboard, in the frame's arena, for the build.
@@ -404,6 +406,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     // the files read on threads that are done become documents
     try self.documents.poll(self.io);
     // the files written meanwhile by other programs are read again
+    disk_changes.watch(self, s.input.now_us);
     try disk_changes.check(self);
     // the forms whose files changed are read again
     if (try self.designs.sync()) |why| self.setStatus(why);
