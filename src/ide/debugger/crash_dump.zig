@@ -7,6 +7,8 @@
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
+const attach = @import("attach.zig");
+const samePath = @import("../../project/__root__.zig").CompileCommands.samePath;
 const watch_views = @import("watch/views.zig");
 const Debugger = @import("Debugger.zig");
 const Frame = @import("../Frame.zig");
@@ -53,10 +55,32 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
     switch (kind) {
         .open_crash_dump => {
             if (path.len == 0) return watch_views.openQuery(fr, regs.tab, .open_crash_dump);
+            const full = try fr.projects.absolute(arena, io, path);
+            if (try isOpen(fr, arena, full)) return fr.setStatus(try arena.print("The crash dump {s} is open already", .{std.Io.Dir.path.basename(full)}));
             if (!d.active()) try d.lines.renew(fr);
-            try d.openCrashDump(try fr.projects.absolute(arena, io, path));
+            try d.openCrashDump(full);
         },
     }
+}
+
+/// Whether the dump `path` is open, a thread of it then selected; the
+/// second click of a double click in the Files view opens it no second time.
+fn isOpen(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error!bool {
+    const d = &fr.debugger;
+    const process = for (try attach.debugged(fr, arena)) |p| {
+        if (debug.engine.isDump(p.handle) and samePath(p.name, path)) break p.handle;
+    } else return false;
+    if (d.running) return true;
+    if (d.stopped) |s| if (s.process.eql(process)) return true;
+    const thread = if (d.engine) |*e| t: {
+        const store = e.ctrl.lockEntities();
+        defer e.ctrl.unlockEntities();
+        const p = store.fromHandle(process) orelse break :t null;
+        const threads = try p.children(arena, .thread);
+        break :t if (threads.len != 0) threads[0].handle else null;
+    } else null;
+    if (thread) |t| try d.selectThread(t, process);
+    return true;
 }
 
 /// What the status bar says of the stop that ends the opening of a dump,

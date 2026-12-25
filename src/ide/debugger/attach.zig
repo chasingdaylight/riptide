@@ -84,7 +84,7 @@ fn ask(fr: *Frame, tag: []const u8, regs: ui.commands.Regs) void {
 }
 
 /// The engine's processes, in `arena`.
-fn debugged(fr: *Frame, arena: Allocator) Allocator.Error![]const snapshot.Entity {
+pub fn debugged(fr: *Frame, arena: Allocator) Allocator.Error![]const snapshot.Entity {
     const e = fr.debugger.engine orelse return &.{};
     const all = blk: {
         const store = e.ctrl.lockEntities();

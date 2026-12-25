@@ -111,10 +111,20 @@ test "ide debugger: a crash dump opened is shown as its program was, and neither
     // nor is it a program to be asked about
     try testing.expect(exit_question.mayClose(fr));
 
-    // a second one, each named by its file
+    // open already, and then a second one, each named by its file
+    try fr.queue.push("open_crash_dump", .{ .string = path });
+    try f.step();
+    try testing.expectEqualStrings("The crash dump program.dmp is open already", fr.status);
+    try testing.expect(!d.waiting());
+    const first = (d.stopped orelse return error.TestUnexpectedResult).process;
+    try s.tmp.dir.copyFile("program.dmp", s.tmp.dir, "second.dmp", testing.io, .{});
+    try fr.queue.push("open_crash_dump", .{ .string = try a.print(".zig-cache/tmp/{s}/second.dmp", .{s.tmp.sub_path}) });
+    try s.stepUntil(opened);
+    try testing.expectEqual(2, d.dumps);
+    try testing.expect(!(d.stopped orelse return error.TestUnexpectedResult).process.eql(first));
     try fr.queue.push("open_crash_dump", .{ .string = path });
     try s.stepUntil(opened);
-    try testing.expectEqual(2, fr.debugger.dumps);
+    try testing.expect((d.stopped orelse return error.TestUnexpectedResult).process.eql(first));
     const items = try attach.debuggeeItems(fr, a);
     try testing.expectEqual(2, items.len);
     try testing.expectEqualStrings("program.dmp", items[0].name);
