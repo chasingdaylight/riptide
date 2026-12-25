@@ -278,3 +278,7 @@ POPFQ
 Vexu
 arocc
 FUNCSIG
+mdmp
+vsize
+vranges
+msgnum

@@ -3,7 +3,6 @@
 //! program had them; what runs or changes it refused; Detach and Kill All
 //! close it; what is no dump said; and one written by the window (#704).
 
-// cspell:ignore mdmp
 const std = @import("std");
 const attach = @import("../attach.zig");
 const availability = @import("../../availability.zig");
