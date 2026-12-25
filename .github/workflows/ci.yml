@@ -13,9 +13,7 @@ name: CI
 # #706), as a release's is to be: never for a pull request or a push, since
 # signings are limited per month.
 #
-# The repository is private, so a hosted runner's minutes count, and a Windows
-# runner's count double: the Windows job does only what needs Windows, and
-# the rest runs on Linux.
+# The Windows job does only what needs Windows, and the rest runs on Linux.
 
 on:
   push:
