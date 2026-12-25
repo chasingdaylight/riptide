@@ -477,3 +477,29 @@ test "ide debugger: Attach lists the processes that run and attaches the debug a
     try stepUntil(&f, ended);
     try testing.expectEqualStrings("Detached", fr.status);
 }
+
+test "ide debugger: through a debug adapter, Disassembly decodes a 32-bit program's code as such" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    _ = try project(&f, &tmp, a, "--x86");
+    try f.frame.queue.push("run", .{});
+    try atLine(&f, 12);
+    try f.frame.queue.push(disasm_view.name, .{ .panel = f.frame.tree.focused.id });
+    try shows(&f, "(read only)");
+    const store = &f.frame.debugger.disasm;
+    for (0..1000) |_| {
+        try f.step();
+        if (store.tabs.count() != 0) break;
+        try testing.io.sleep(.fromMilliseconds(10), .awake);
+    } else return error.TestTimedOut;
+    var it = store.tabs.valueIterator();
+    const code = try (it.next() orelse return error.TestUnexpectedResult).buf.slice(a, .{ .min = 0, .max = 4000 });
+    try testing.expect(std.mem.find(u8, code, "push ebp") != null and std.mem.find(u8, code, "mov ebp, esp") != null);
+    try testing.expect(std.mem.find(u8, code, "rbp") == null);
+}

@@ -5,6 +5,7 @@
 //! early and one that cannot be started, each said, none waited on long.
 
 const std = @import("std");
+const rstd = @import("rstd");
 const build_options = @import("build_options");
 const engine = @import("../../engine/__root__.zig");
 const Session = @import("../Session.zig");
@@ -474,5 +475,15 @@ test "dap session: a pause and a crash in lldb-dap's and gdb's words on Windows"
         const crash = r.last(.stopped) orelse return error.TestUnexpectedResult;
         try testing.expectEqual(engine.EventCause.interrupted_by_exception, crash.cause);
         try testing.expectEqualStrings("signal", crash.string);
+    }
+}
+
+test "dap session: what a program's code is for, as its adapter says" {
+    for ([_][]const []const u8{ &.{}, &.{"--x86"} }, [_]rstd.arch.Arch{ .x64, .x86 }) |args, arch| {
+        var r: Run = undefined;
+        try r.start("prog.exe", args, true);
+        defer r.deinit();
+        try r.until(framesReady);
+        try testing.expectEqual(arch, r.session.arch);
     }
 }

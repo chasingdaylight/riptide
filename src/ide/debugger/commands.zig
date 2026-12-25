@@ -342,13 +342,15 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     };
     if (d.engine) |e| for (try e.di.takeEvents(arena)) |ev| {
         const name = std.Io.Dir.path.basename(ev.string);
+        // what is downloaded may be a crash dump's module itself
+        const what = if (std.ascii.endsWithIgnoreCase(name, ".pdb")) "debug info" else "image";
         fr.setStatus(try switch (ev.kind) {
             .conversion_started => arena.print("Converting the debug info {s}", .{name}),
             .conversion_ended => arena.print("Converted the debug info {s}", .{name}),
             .conversion_failed => arena.print("The debug info {s} could not be had", .{name}),
-            .download_started => arena.print("Downloading the debug info {s}", .{name}),
-            .download_ended => arena.print("Downloaded the debug info {s}", .{name}),
-            .download_failed => arena.print("The debug info {s} could not be downloaded", .{name}),
+            .download_started => arena.print("Downloading the {s} {s}", .{ what, name }),
+            .download_ended => arena.print("Downloaded the {s} {s}", .{ what, name }),
+            .download_failed => arena.print("The {s} {s} could not be downloaded", .{ what, name }),
         });
     };
     // a launch, unless a build took them when it started
