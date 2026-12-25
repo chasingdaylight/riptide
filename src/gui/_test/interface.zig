@@ -64,6 +64,11 @@ test "gui interface: a frame, a key, the questions and the user's file through t
     var next: line.Next = .{};
     table.next(ui, &next);
 
+    // another build of the code goes on with it, with an `Io` of its own
+    try testing.expectEqual(line.Result.ok, table.adopt(ui));
+    try testing.expectEqual(line.Result.ok, table.frame(ui, &in, &out));
+    table.next(ui, &next);
+
     // half of a character waits for the other
     try testing.expectEqual(line.Outcome.passed, table.message(ui, hwnd, win32.WM_NULL, 0, 0));
     try testing.expectEqual(line.Outcome.held, table.message(ui, hwnd, win32.WM_CHAR, 0xd83d, 0));

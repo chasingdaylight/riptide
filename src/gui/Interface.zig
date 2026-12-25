@@ -12,9 +12,11 @@ const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
 const Surfaces = @import("surfaces.zig");
 const controls = @import("controls.zig");
+const current = @import("current.zig");
 const line = @import("table.zig");
 const marks = @import("marks.zig");
 const package_fetch = @import("package_fetch.zig");
+const own_io = @import("own_io.zig");
 const page_color = @import("page_color.zig");
 const preview = @import("preview.zig");
 const surface = @import("surface.zig");
@@ -44,6 +46,8 @@ else
 
 gpa: Allocator,
 io: std.Io,
+/// Where `io` is from in the split build.
+ios: ?*own_io.Kept = null,
 wake: @FieldType(line.Start, "wake"),
 /// What lives as long as the interface.
 arena: std.heap.ArenaAllocator,
@@ -77,6 +81,7 @@ var owner: ?win32.HWND = null;
 
 pub const table: line.Table = .{
     .make = make,
+    .adopt = adopt,
     .end = end,
     .failure = failure,
     .windowMade = windowMade,
@@ -132,10 +137,13 @@ fn make(start: *const line.Start, made: *line.Made) callconv(.c) Result {
 
 fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
     const gpa = start.gpa;
-    const io = start.io;
+    var ios: ?*own_io.Kept = null;
+    const io = if (current.hot_reload) try own_io.make(gpa, &ios) else start.io;
+    errdefer own_io.end(gpa, ios);
     self.* = .{
         .gpa = gpa,
         .io = io,
+        .ios = ios,
         .wake = start.wake,
         .procedures = start.procedures,
         .arena = .init(gpa),
@@ -199,6 +207,13 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
     self.input = .init(gpa);
 }
 
+fn adopt(handle: *Handle) callconv(.c) Result {
+    const self = of(handle);
+    self.io = own_io.make(self.gpa, &self.ios) catch return .out_of_memory;
+    self.bind();
+    return .ok;
+}
+
 /// Sets what is kept that points into the program (`ide.Frame.bind`), with
 /// the functions of Windows' that the frame is given.
 fn bind(self: *Interface) void {
@@ -228,6 +243,7 @@ fn end(handle: *Handle) callconv(.c) void {
     self.frame.deinit();
     self.fonts.deinit();
     self.arena.deinit();
+    own_io.end(gpa, self.ios);
     gpa.destroy(self);
 }
 
