@@ -31,7 +31,7 @@ const Session = @This();
 pub const Launch = adapters.Launch;
 
 /// What is debugged: a program launched, a process that runs, or a crash
-/// dump by its path (RIPTIDE's own adapter alone).
+/// dump by its path.
 pub const What = union(enum) { launch: Launch, attach: adapters.Attach, dump: []const u8 };
 
 pub const Breakpoint = breakpoints.Breakpoint;
@@ -96,6 +96,8 @@ launch_arena: std.heap.ArenaAllocator,
 /// The debuggee ran before: it goes on when the session ends, unless it
 /// is `killed`.
 attached: bool = false,
+/// What is debugged is a crash dump.
+dump: bool = false,
 /// The debuggee's process ID, once the adapter or Attach says it; else 0.
 process_id: u32 = 0,
 killed: bool = false,
@@ -147,7 +149,10 @@ watch_texts: std.ArrayList([]u8) = .empty,
 modules: std.ArrayList(dap.types.Module) = .empty,
 module_arena: std.heap.ArenaAllocator,
 
-pub const StartError = adapters.Error || std.Thread.SpawnError;
+pub const StartError = adapters.Error || std.Thread.SpawnError || error{
+    /// The adapter opens no crash dumps.
+    NoCrashDumps,
+};
 
 /// Starts the adapter `argv` in `cwd` to debug `what`.
 pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, what: What, options: Process.Options) StartError!*Session {
@@ -197,8 +202,10 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, cwd: []const u8, 
             self.arguments = try adapters.attachArguments(a, .{ .process = x.process, .program = self.program });
         },
         .dump => |path| {
+            self.dump = true;
+            self.attached = names.dump == .core_file;
             self.program = try a.dupe(u8, path);
-            self.arguments = try adapters.dumpArguments(a, self.program);
+            self.arguments = try adapters.dumpArguments(a, names.dump, self.program);
         },
     }
     var with = options;
