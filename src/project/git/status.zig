@@ -65,6 +65,8 @@ pub const Status = struct {
     /// The head's commit; empty before the first commit.
     commit: []const u8 = "",
     upstream: []const u8 = "",
+    /// Whether the upstream's branch is there, as last fetched: git gives the counts only then.
+    upstream_exists: bool = false,
     ahead: u32 = 0,
     behind: u32 = 0,
     /// By group, each by path.
@@ -145,6 +147,7 @@ fn header(arena: Allocator, s: *Status, line: []const u8) Error!void {
         if (a.len < 2 or b.len < 2) return error.Malformed;
         s.ahead = std.fmt.parseInt(u32, a[1..], 10) catch return error.Malformed;
         s.behind = std.fmt.parseInt(u32, b[1..], 10) catch return error.Malformed;
+        s.upstream_exists = true;
     }
 }
 
