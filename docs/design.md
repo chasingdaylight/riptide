@@ -239,7 +239,6 @@ VibeFPMGUI (`github.com/jacobwilliams/VibeFPMGUI`, MIT; a Python and Qt interfac
 
 ### A C server on aro: the trial
 
-
 emanspeaks wants a C server of RIPTIDE's own on aro later (#206), after a trial (#379; he approved aro as a dependency for it on 2026-12-24). It was made that day with Zig 0.17.1, by a small program outside the repository that reads a file as a server would and prints the diagnostics, the tree at a place and the times. Nothing of aro is in RIPTIDE. **The recommendation: stay with clangd for now and wait with a server on aro** until RIPTIDE moves to a Zig that aro's current version builds with, then look at the points below again. aro reads our C as well as Clang does, which was the doubt; what is missing is what an editor needs beyond a compiler, and most of it must be made inside aro. When, and where such changes would live, is **open** (#687).
 
 **Which aro.** The trial used the copy in Zig 0.17.1 (`lib/compiler/aro`), as nothing newer can be had: it is upstream (`Vexu/arocc`) as of the end of September 2026 with small changes of Zig's (its compiler driver is cut down and does not build alone, the modules a program uses do). Upstream moved to Zig 0.18 on 2026-10-09; the last commit that builds with 0.17.1 is `c1299971` of 2026-10-02, which was fetched by hash, built, and gave the same results and the same crashes. The copy is no base for a product: Zig's readme says that Zig will stop carrying aro once C translation is a package. A server would pin upstream in `build.zig.zon`.
