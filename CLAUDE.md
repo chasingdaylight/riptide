@@ -6,7 +6,7 @@ The repository's setup follows Skein (chasingdaylight/skein), zfls (cesiumlang/z
 
 ## What RIPTIDE is
 
-Randy's Interface Prototyping Toolkit IDE: a native Windows IDE with a visual GUI designer that writes forms as plain Win32 calls in the project's language (C and Zig first), an editor with tree-sitter and language servers, analysis, and a debugger after the model of the RAD Debugger. `docs/design.md` is the design: read it before changing anything substantial. A change to the design starts as a pull request that changes it.
+Randy's Interface Prototyping Toolkit IDE: a native Windows IDE with a visual GUI designer that writes forms as plain Win32 calls in the project's language (C and Zig first), an editor with tree-sitter and language servers, analysis, and a debugger after the model of the RAD Debugger. `docs/design.md` is the design: read it before changing anything substantial. A change to the design starts as a pull request that changes it. A change to what the user sees updates `docs/guide.md`, and the readme only when the overview there changes.
 
 The design's **Open** questions are emanspeaks's to answer; each has an issue. Until he answers, keep to what the design says stands, and never close or decide one. A new question of that kind (a trade-off between two reasonable designs, a new dependency, a change to the shape of a form's file or of the standard files) gets an issue labeled `question`, assigned to him, with the options laid out and no recommendation unless one is obvious.
 
@@ -30,7 +30,7 @@ The design's **Open** questions are emanspeaks's to answer; each has an issue. U
 
 ## Git
 
-- `main` and `dev`. Work goes on a branch from `dev` and reaches `dev` through a pull request; `main` only takes releases, through the `dev` to `main` pull request, which emanspeaks merges.
+- `main` and `dev`. Work goes on a branch from `dev` and reaches `dev` through a pull request; `main` only takes releases, through the `dev` to `main` pull request, which emanspeaks merges. Until v0.1.0 is released, `main` may also take drafts, that is, a `dev` that passed CI, merged through the same pull request, without a tag; from v0.1.0 on, a merge into `main` is a release. Either is his to merge or to order, never an agent's own decision (emanspeaks, 2026-12-25).
 - On GitHub, agents act as the GitHub App Chasing Daylight Agent, never as emanspeaks: `GH_TOKEN="$(bash /c/scratch/github-apps/app-token.sh chasingdaylight)"` for `gh`, and `bash /c/scratch/github-apps/app-git.sh chasingdaylight <git arguments>` for commits, fetches and pushes, with the harness's AI attribution trailer. Never print, copy or commit anything in `/c/scratch/github-apps/chasingdaylight/`.
 - **Commits here are the agent's own:** agents stage, commit, push and merge into `dev` as in Skein. Small commits, one per unit of work, as the work goes.
 - Commit messages are one short line (about 50 characters), with no body; rationale and test results go in the pull request or the issue.
