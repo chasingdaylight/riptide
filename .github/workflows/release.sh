@@ -9,10 +9,14 @@
 #     newest commit, or whose version has a tag already.
 #
 # Until the first release (no v* tag yet) main also takes drafts (CLAUDE.md):
-# a push to it releases nothing, and the first release is started by hand.
-# From then on a push to main releases, as zfls's does, when its version has
-# no tag and something a release ships has changed since the last one.
+# a push to it releases nothing. When emanspeaks says RIPTIDE is ready,
+# `ready` below becomes true on dev, and the merge that takes it into main is
+# the first release (#822). From then on a push to main releases, as zfls's
+# does, when its version has no tag and something a release ships has changed
+# since the last one.
 set -euo pipefail
+
+ready=false
 
 say() { echo "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 fail() { echo "::error::$*"; exit 1; }
@@ -53,9 +57,9 @@ case "$EVENT" in
   push)
     if [ "$REF" != refs/heads/main ]; then
       say "Not main: nothing is released."
-    elif [ -z "$last" ]; then
-      say "A draft: until the first release, which is started by hand, a push to main releases nothing."
-    elif [ -z "$(shipped_change "$last")" ]; then
+    elif [ -z "$last" ] && [ "$ready" != true ]; then
+      say "A draft: until RIPTIDE is ready for its first release, a push to main releases nothing."
+    elif [ -n "$last" ] && [ -z "$(shipped_change "$last")" ]; then
       say "Nothing a release ships has changed since $last: no release."
     elif [ "$tagged" = true ]; then
       echo "::warning::main holds v$version, which is released already; testing only. Set a newer version on dev and merge it."
