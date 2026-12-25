@@ -17,6 +17,11 @@ const Value = std.json.Value;
 pub const Names = struct {
     /// Stops the program where it starts.
     stop_at_entry: []const u8,
+    /// `hitCondition` is the hits ignored, not the first hit that stops.
+    hits_ignored: bool = false,
+    /// `env` is the program's whole environment, not what is put over the
+    /// adapter's.
+    whole_env: bool = false,
 };
 
 const Known = struct { program: []const u8, names: Names };
@@ -26,7 +31,7 @@ const Known = struct { program: []const u8, names: Names };
 /// stops at the first instruction, its other is where the rest stop.
 const known = [_]Known{
     .{ .program = "lldb-dap", .names = default },
-    .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram" } },
+    .{ .program = "gdb", .names = .{ .stop_at_entry = "stopAtBeginningOfMainSubprogram", .hits_ignored = true, .whole_env = true } },
 };
 
 /// An adapter not known is taken to read lldb-dap's names.
@@ -52,6 +57,8 @@ pub const Launch = struct {
     args: []const []const u8 = &.{},
     cwd: []const u8,
     stop_on_entry: bool = false,
+    /// The variables to set, `NAME=value` each.
+    env: []const []const u8 = &.{},
     /// A JSON object whose members are given as they are, in place of those
     /// of the same name; empty for none.
     extra: []const u8 = "",
@@ -73,8 +80,9 @@ pub fn attachArguments(arena: Allocator, x: Attach) Allocator.Error!Value {
     return .{ .object = o };
 }
 
-/// `launch`'s arguments, in `arena`.
-pub fn launchArguments(arena: Allocator, names: Names, l: Launch) Error!Value {
+/// `launch`'s arguments, in `arena`; `inherited` is the environment under
+/// the variables of `l`, for an adapter that takes it whole.
+pub fn launchArguments(arena: Allocator, names: Names, l: Launch, inherited: ?*const std.process.Environ.Map) Error!Value {
     var o: std.json.ObjectMap = .empty;
     try o.put(arena, "program", .{ .string = l.program });
     var args: std.json.Array = .init(arena);
@@ -82,7 +90,23 @@ pub fn launchArguments(arena: Allocator, names: Names, l: Launch) Error!Value {
     try o.put(arena, "args", .{ .array = args });
     try o.put(arena, "cwd", .{ .string = l.cwd });
     try o.put(arena, names.stop_at_entry, .{ .bool = l.stop_on_entry });
+    if (l.env.len != 0) try o.put(arena, "env", try environment(arena, l.env, inherited));
     try putExtra(arena, &o, l.extra);
+    return .{ .object = o };
+}
+
+fn environment(arena: Allocator, list: []const []const u8, inherited: ?*const std.process.Environ.Map) Allocator.Error!Value {
+    // names compare as the system compares them
+    var map: std.process.Environ.Map = .init(arena);
+    if (inherited) |m| {
+        for (m.keys(), m.values()) |k, v| try map.put(k, v);
+    }
+    for (list) |s| {
+        const i = std.mem.findScalar(u8, s, '=') orelse s.len;
+        try map.put(s[0..i], if (i < s.len) s[i + 1 ..] else "");
+    }
+    var o: std.json.ObjectMap = .empty;
+    for (map.keys(), map.values()) |k, v| try o.put(arena, k, .{ .string = v });
     return .{ .object = o };
 }
 

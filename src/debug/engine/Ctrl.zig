@@ -18,6 +18,7 @@ const run = @import("run.zig");
 const step = @import("step.zig");
 const regs = @import("regs.zig");
 const memory = @import("memory.zig");
+const hits = @import("hits.zig");
 const output_pipe = @import("output_pipe.zig");
 const LaunchJobs = @import("LaunchJobs.zig");
 
@@ -99,6 +100,9 @@ dmn_events: std.ArrayList(demon.Event) = .empty,
 dmn_head: usize = 0,
 user_entry_points_arena: std.heap.ArenaAllocator,
 user_entry_points: []const []const u8 = &.{},
+/// The breakpoints' hits; a launch or an attach with nothing debugged
+/// starts them again.
+hit_counts: hits.Counts = .{},
 /// The readers of the launched programs' output (`output_pipe.zig`).
 readers: std.ArrayList(output_pipe.Reader) = .empty,
 
@@ -167,6 +171,7 @@ fn freeState(c: *Ctrl) void {
     c.msgs.deinit(c.gpa);
     c.attached.deinit(c.gpa);
     c.jobs.deinit(c.gpa);
+    c.hit_counts.map.deinit(c.gpa);
     c.msg_arena.deinit();
     c.events.deinit(c.gpa);
     c.event_arena.deinit();

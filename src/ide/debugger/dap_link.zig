@@ -212,6 +212,7 @@ fn launchTarget(fr: *Frame, arena: Allocator, root: []const u8, t: project.debug
         .cwd = if (wd.len != 0) try project.debugging.absolute(arena, root, wd) else root,
         .stop_on_entry = into,
         .extra = t.launch_arguments,
+        .env = t.environment,
     } });
     if (t.console == .output) build_commands.showOutput(fr);
 }
@@ -265,6 +266,8 @@ fn breakpointsOf(fr: *Frame, arena: Allocator) Allocator.Error![]const Session.B
             .line = try d.lines.toBuilt(fr, file, b.line),
             .function = if (b.file.len == 0) std.mem.trim(u8, b.address, " \t") else "",
             .condition = b.condition,
+            .ignore_hits = b.ignore_hits,
+            .log_message = b.log_message,
             .number = i + 1,
         });
         const x = out.items[out.items.len - 1];

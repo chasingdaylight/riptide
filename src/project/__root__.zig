@@ -10,6 +10,7 @@ pub const Settings = @import("Settings.zig");
 pub const Tree = @import("Tree.zig");
 pub const debugging = @import("debugging.zig");
 pub const configurations = @import("configurations.zig");
+pub const environment = @import("environment.zig");
 pub const files = @import("files.zig");
 pub const git = @import("git/__root__.zig");
 pub const locations = @import("locations.zig");
@@ -31,6 +32,7 @@ test {
     _ = @import("_test/tree.zig");
     _ = @import("_test/debugging.zig");
     _ = @import("_test/configurations.zig");
+    _ = environment;
     _ = @import("_test/tests.zig");
     _ = @import("_test/test_run.zig");
     _ = @import("_test/git.zig");

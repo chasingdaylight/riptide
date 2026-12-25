@@ -1,6 +1,6 @@
 //! The evaluator on the control thread: an evaluation scope for a thread
 //! of a process, its memory and registers read at once from the demon, and
-//! what a breakpoint's condition and address come to in it. Ported from
+//! what a breakpoint's condition, address and log message come to in it. Ported from
 //! the RAD Debugger's `dbg_engine/dbg_engine_ctrl.c`
 //! (`d_ctrl_thread__eval_scope_begin`, `d_ctrl_eval_space_read` and
 //! "evaluate hit stop conditions" of `d_ctrl_thread__run`) at d33d0a49
@@ -23,6 +23,9 @@ const core = eval.core;
 const kinds = eval.types.kinds;
 const Handle = types.Handle;
 const RegBlock = rstd.arch.x64.RegBlock;
+
+/// The most of a value a log message has.
+const value_cap = 1024;
 
 const memory_space: core.Space = .{ .kind = core.SpaceKind.first_user_defined };
 const register_space: core.Space = .{ .kind = core.SpaceKind.first_user_defined + 1 };
@@ -106,6 +109,26 @@ pub const Scope = struct {
         const size = eval.types.keys.byteSizeFromKey(&s.ctx, e.irtree.type_key);
         const n: usize = if (size == 0 or size > @sizeOf(core.Value)) 8 else @intCast(size);
         return if (std.mem.allEqual(u8, e.value.bytes[0..n], 0)) .zero else .nonzero;
+    }
+
+    /// The log message `text` as a line, in `arena`: each `{expression}` its
+    /// value as the Watch view shows it, or `<expression: why it has none>`.
+    pub fn message(s: *Scope, arena: Allocator, text: []const u8) core.Error![]const u8 {
+        var out: std.ArrayList(u8) = .empty;
+        var rest = text;
+        while (std.mem.findScalar(u8, rest, '{')) |open| {
+            const close = std.mem.findScalarPos(u8, rest, open, '}') orelse break;
+            try out.appendSlice(arena, rest[0..open]);
+            const expr = std.mem.trim(u8, rest[open + 1 .. close], " \t");
+            const e = try eval.bundles.evalFromString(&s.ctx, expr);
+            if (try failure(arena, try eval.bundles.valueEvalFromEval(&s.ctx, e))) |why| {
+                try out.print(arena, "<{s}: {s}>", .{ expr, why });
+            } else try out.appendSlice(arena, try eval.viz.string_iter.valueStringFromEval(&s.ctx, arena, &.{}, e, value_cap));
+            rest = rest[close + 1 ..];
+        }
+        try out.appendSlice(arena, rest);
+        try out.append(arena, '\n');
+        return out.items;
     }
 
     /// The address `text` names: a variable's own, else its value; null
