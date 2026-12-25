@@ -44,7 +44,7 @@ fn relay(gpa: Allocator, io: Io, name: []const u8, token: []const u8, pid: []con
     const input = try std.Thread.spawn(.{}, copyInput, .{ io, c });
     input.detach();
     var buf: [8192]u8 = undefined;
-    const stdout = Io.File.stdout();
+    const stdout = rstd.io.stdout();
     while (true) {
         const n = c.read(&buf) catch return 0;
         stdout.writeStreamingAll(io, buf[0..n]) catch return 0;
@@ -53,12 +53,12 @@ fn relay(gpa: Allocator, io: Io, name: []const u8, token: []const u8, pid: []con
 
 /// A message on standard error, which the agent keeps in its log.
 fn say(io: Io, text: []const u8) void {
-    Io.File.stderr().writeStreamingAll(io, text) catch {};
+    rstd.io.stderr().writeStreamingAll(io, text) catch {};
 }
 
 fn copyInput(io: Io, c: rstd.windows.pipe.Connection) void {
     var buf: [8192]u8 = undefined;
-    const stdin = Io.File.stdin();
+    const stdin = rstd.io.stdin();
     while (true) {
         const n = stdin.readStreaming(io, &.{&buf}) catch break;
         c.writeAll(buf[0..n]) catch break;
@@ -79,8 +79,8 @@ fn serveAlone(gpa: Allocator, io: Io) !u8 {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     var buf: [8192]u8 = undefined;
-    const stdin = Io.File.stdin();
-    const stdout = Io.File.stdout();
+    const stdin = rstd.io.stdin();
+    const stdout = rstd.io.stdout();
     while (true) {
         const n = stdin.readStreaming(io, &.{&buf}) catch return 0;
         try lines.feed(gpa, buf[0..n]);
