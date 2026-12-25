@@ -497,6 +497,20 @@ pub fn openCrashDump(self: *Debugger, path: []const u8) Allocator.Error!void {
     self.opening_dump = true;
 }
 
+/// Writes a crash dump of the stopped thread's process to the new file
+/// `path`, with all its memory for `full`.
+pub fn writeCrashDump(self: *Debugger, path: []const u8, full: bool) Allocator.Error!void {
+    const s = self.stopped orelse return;
+    try self.msgs.append(self.gpa, .{
+        .kind = .write_crash_dump,
+        .entity = s.thread,
+        .parent = s.process,
+        .path = try self.msg_arena.allocator().dupe(u8, path),
+        .full_memory = full,
+        .msg_id = self.newId(),
+    });
+}
+
 /// `D_MsgKind_SetModuleDebugInfoPath`: `module`'s debug info is the file
 /// at `path` from now on.
 pub fn setModuleDebugInfoPath(self: *Debugger, module: dbg_engine.Handle, path: []const u8) Allocator.Error!void {

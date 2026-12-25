@@ -106,6 +106,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     for (m.traps) |t| try traps.append(arena, .{ .process = m.parent, .vaddr = t.vaddr });
 
     if (stop_event == null) {
+        c.exception = null;
         try c.pushEvents(&.{.{ .kind = .started, .msg_id = m.msg_id }});
         var entry_traps: std.ArrayList(demon.Trap) = .empty;
         var ctrls: demon.RunCtrls = .{

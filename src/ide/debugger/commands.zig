@@ -93,8 +93,8 @@ comptime {
 /// The Debug menu's commands, and their letters: the reference's Control
 /// menu, with the breakpoint's, run to line and set next statement after
 /// them.
-pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "attach", "detach", "open_crash_dump", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
-pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'a', 'd', 'c', 0, 'b', 'l', 'n' };
+pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "attach", "detach", "open_crash_dump", "write_crash_dump", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
+pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'a', 'd', 'c', 'w', 0, 'b', 'l', 'n' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -365,6 +365,8 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
             try fr.output.write(ev.string);
             try d.wrote(ev.string);
         }
+        // the Files view shows it
+        if (ev.kind == .crash_dump_written) fr.projects.markStale();
         // the engine counts every hit; an adapter says only its stops
         if (ev.kind == .breakpoint_hit) countHit(fr, ev.u64_code, ev.hits);
         if (ev.kind == .breakpoint_bound) if (breakpointOf(fr, ev.u64_code)) |b| {
@@ -473,6 +475,7 @@ fn said(d: *const Debugger, arena: Allocator, ev: engine.Event) Allocator.Error!
         else
             try stopWhy(arena, ev),
         .end_proc => if (engine.isDump(ev.entity)) "Closed the crash dump" else if (d.dap.wasDetached(ev.entity) or (ev.msg_id != 0 and ev.msg_id == d.detach_id)) "Detached" else try arena.print("The program exited with code {d}", .{ev.u64_code}),
+        .crash_dump_written => try arena.print("Wrote the crash dump {s}", .{std.Io.Dir.path.basename(ev.string)}),
         .@"error" => if (ev.msg_id != 0) ev.string else try arena.print("The debugger: {s}", .{ev.string}),
         else => null,
     };

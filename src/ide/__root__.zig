@@ -43,6 +43,7 @@ test {
     _ = @import("_test/symbol_settings.zig");
     _ = @import("_test/renderer_setting.zig");
     _ = @import("_test/unusual_setting.zig");
+    _ = @import("_test/dump_setting.zig");
     _ = @import("_test/infer_setting.zig");
     _ = @import("_test/themes.zig");
     _ = @import("_test/project_theme.zig");

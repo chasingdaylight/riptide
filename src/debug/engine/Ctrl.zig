@@ -23,6 +23,7 @@ const output_pipe = @import("output_pipe.zig");
 const LaunchJobs = @import("LaunchJobs.zig");
 const Dumps = @import("dumps/Store.zig");
 const open_dump = @import("dumps/open.zig");
+const write_dump = @import("dumps/write.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -54,6 +55,8 @@ opts: Options,
 dmn: demon.Demon,
 /// The crash dumps open.
 dumps: Dumps,
+/// The exception the debuggees are stopped at, for a crash dump of them.
+exception: ?write_dump.Exception = null,
 thread: std.Thread = undefined,
 modules: module_info.Cache,
 reg_cache: regs.Cache,
@@ -412,6 +415,7 @@ fn handleMsg(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         .launch => try ops.launch(c, arena, m),
         .attach => try ops.attach(c, arena, m),
         .open_crash_dump => try open_dump.open(c, arena, m),
+        .write_crash_dump => try write_dump.write(c, arena, m),
         .kill => try ops.kill(c, arena, m),
         .kill_all => try ops.killAll(c, arena, m),
         .detach => try ops.detach(c, arena, m),

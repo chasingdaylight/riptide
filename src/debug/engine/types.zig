@@ -168,6 +168,9 @@ pub const MsgKind = enum(u8) {
     set_module_debug_info_path,
     freeze_thread,
     thaw_thread,
+    /// RIPTIDE's (#704): a crash dump of the process `parent`, as `entity`
+    /// is selected, written to the new file `path`.
+    write_crash_dump,
     /// RIPTIDE's: the engine's last, which lets go what was attached to
     /// and kills the rest.
     end,
@@ -206,6 +209,8 @@ pub const Msg = struct {
     no_window: bool = false,
     new_console: bool = false,
     capture_output: bool = false,
+    /// A crash dump has all the process's memory.
+    full_memory: bool = false,
     /// `stdin_path`: the file a launched program reads as its standard
     /// input, an absolute path; none for its own.
     stdin_path: []const u8 = "",
@@ -266,6 +271,8 @@ pub const EventKind = enum(u8) {
     /// RIPTIDE's (#698): the breakpoint `u64_code` has an address in a module
     /// loaded, or is at one.
     breakpoint_bound,
+    /// RIPTIDE's (#704): the crash dump `string` was written.
+    crash_dump_written,
     thread_name,
     thread_color,
     set_breakpoint,

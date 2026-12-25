@@ -140,18 +140,23 @@ pub const Harness = struct {
     /// The events until the `stopped` of message `id`, which it returns;
     /// the others go to `seen`.
     pub fn waitStopped(h: *Harness, id: engine.MsgId) !Event {
+        return h.waitKind(id, .stopped);
+    }
+
+    /// `waitStopped` for an event of `kind`.
+    pub fn waitKind(h: *Harness, id: engine.MsgId, kind: engine.EventKind) !Event {
         const end = h.di.nowUs() + deadline_ms * 1000;
         while (true) {
             const now = h.di.nowUs();
             if (now >= end) {
-                std.debug.print("engine test: no stop for message {d} in {d} ms\n", .{ id, deadline_ms });
+                std.debug.print("engine test: no event {t} for message {d} in {d} ms\n", .{ kind, id, deadline_ms });
                 return error.Timeout;
             }
             const evs = try h.ctrl.waitEvents(h.arena(), (end - now) * 1000);
             // those after the stop too
             try h.seen.appendSlice(h.arena(), evs);
             for (evs) |e| {
-                if (e.kind == .stopped and e.msg_id == id) {
+                if (e.kind == kind and e.msg_id == id) {
                     if (h.timed_out.load(.acquire)) std.debug.print("engine test: the watchdog ended the programs after {d} ms\n", .{deadline_ms});
                     // the event comes before the batch ends; registers read sooner may be refused
                     if (!h.ctrl.waitIdle(deadline_ms * std.time.ns_per_ms)) return error.Timeout;

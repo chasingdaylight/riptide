@@ -46,6 +46,7 @@ pub fn past(c: *Ctrl, arena: Allocator, m: *const Msg, thread: Handle, stuck: bo
 /// `d_ctrl_thread__single_step`: the message's thread steps one
 /// instruction; a breakpoint there stops it as a user breakpoint.
 pub fn singleStep(c: *Ctrl, arena: Allocator, m: *const Msg) Allocator.Error!void {
+    c.exception = null;
     try c.pushEvents(&.{.{ .kind = .started, .msg_id = m.msg_id }});
     const thread: Handle = if (types.isDump(m.entity)) .zero else m.entity;
     var stop: ?demon.Event = null;
@@ -79,6 +80,7 @@ pub fn singleStep(c: *Ctrl, arena: Allocator, m: *const Msg) Allocator.Error!voi
 /// breakpoint that stops it, if one does.
 pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, hit: hits.Hit) Allocator.Error!void {
     output_pipe.settle(c);
+    c.exception = if (cause == .interrupted_by_exception) .of(ev) else null;
     try c.pushEvents(&.{.{
         .kind = .stopped,
         .cause = cause,

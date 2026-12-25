@@ -179,6 +179,52 @@ test "engine: a crash dump whose program is gone has its lines, and not its code
     try testing.expect(h.ctrl.read(stop.parent, at, &code) < code.len);
 }
 
+test "engine: a crash dump written of a program at an exception opens at it, and at a breakpoint at its thread" {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    try h.launch(null_read);
+    const live = try h.run(&.{});
+    const folder = try h.absolute(try h.arena().print(".zig-cache/tmp/{s}", .{h.tmp.sub_path}));
+    const path = try h.arena().print("{s}/written.dmp", .{folder});
+    const msg: engine.Msg = .{ .kind = .write_crash_dump, .path = path, .entity = live.entity, .parent = live.parent };
+    try testing.expectEqualStrings(path, (try h.waitKind(try h.push(msg), .crash_dump_written)).string);
+    // never over a file
+    const no = try h.waitKind(try h.push(msg), .@"error");
+    try testing.expect(std.mem.endsWith(u8, no.string, "written.dmp could not be written: a file of that name exists"));
+    try killAll(&h);
+    // nor of what is gone, of which no file is left
+    var gone = msg;
+    gone.path = try h.arena().print("{s}/gone.dmp", .{folder});
+    _ = try h.waitKind(try h.push(gone), .@"error");
+    try testing.expectError(error.FileNotFound, h.tmp.dir.access(testing.io, "gone.dmp", .{}));
+
+    const stop = try open(&h, path);
+    try testing.expectEqual(engine.EventCause.interrupted_by_exception, stop.cause);
+    try testing.expectEqual(live.exception_code, stop.exception_code);
+    try testing.expectEqual(live.exception_kind, stop.exception_kind);
+    try testing.expectEqual(live.vaddr_rng.min, stop.vaddr_rng.min);
+    try testing.expectEqual(live.rip_vaddr, stop.rip_vaddr);
+    try killAll(&h);
+
+    // all the memory, at a breakpoint
+    const src = harness.c_program.src;
+    try h.launch(harness.c_program);
+    const at = try h.run(&.{.{ .file_path = try h.absolute(src), .line = try harness.markedLine(src, "inner_body") }});
+    const full = try h.arena().print("{s}/full.dmp", .{folder});
+    _ = try h.waitKind(try h.push(.{ .kind = .write_crash_dump, .path = full, .entity = at.entity, .parent = at.parent, .full_memory = true }), .crash_dump_written);
+    const regs = try h.ctrl.regBlock(at.entity);
+    var page: [64]u8 = undefined;
+    try testing.expectEqual(64, h.ctrl.read(at.parent, regs.rsp & ~@as(u64, 0xfff), &page));
+    try killAll(&h);
+    const dump = try open(&h, full);
+    try testing.expectEqual(engine.EventCause.interrupted_by_trap, dump.cause);
+    try testing.expectEqual(at.rip_vaddr, dump.rip_vaddr);
+    var same: [64]u8 = undefined;
+    try testing.expectEqual(64, h.ctrl.read(dump.parent, regs.rsp & ~@as(u64, 0xfff), &same));
+    try testing.expectEqualSlices(u8, &page, &same);
+}
+
 test "engine: a file that is no crash dump is an error" {
     var h: Harness = undefined;
     try h.init();
