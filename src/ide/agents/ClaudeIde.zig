@@ -63,6 +63,11 @@ pub fn init(gpa: Allocator) ClaudeIde {
     };
 }
 
+/// Sets its tools again (`Frame.bind`).
+pub fn bind(self: *ClaudeIde) void {
+    self.core.bind(&ide_tools.list, ide_tools.answer);
+}
+
 /// Ends the server and deletes its lock file.
 pub fn deinit(self: *ClaudeIde, io: ?Io) void {
     self.removeLock(io);

@@ -337,7 +337,6 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
-    self.panel_frame.bindings = self.listerContext().bindings;
     if (user) |text| try self.projects.readRecent(text);
     if (user) |text| try self.packages.read(text);
     if (user) |text| try self.terminals.profiles.read(text);
@@ -346,7 +345,22 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         try self.trust.read(text);
         _ = try self.user_path_maps.read(text);
     }
+    self.bind();
+}
+
+/// Sets what the frame keeps that points into the program: its functions
+/// and tables. After a reload of this code (#760) the frame is as the old
+/// code left it, and this alone makes it use the new. What points there
+/// and is kept anywhere under the frame is set here (`_test/bind.zig`
+/// finds what is not).
+pub fn bind(self: *Frame) void {
+    self.panel_frame.rules = &views.rules;
+    self.panel_frame.specs = &commands.table;
+    self.panel_frame.bindings = self.listerContext().bindings;
     self.panel_frame.availability = availability.of(self);
+    self.mcp.bind(&agents.tools.list, agents.tools.answer);
+    self.claude_ide.bind();
+    self.debugger.tables.forget();
 }
 
 /// Builds `theme` from `theme_settings`, the project's theme and the
