@@ -13,6 +13,7 @@ const project_mod = @import("../project/__root__.zig");
 const quoteArg = @import("agents/launch.zig").quoteArg;
 const settings_text = @import("settings_text.zig");
 const Profiles = @import("terminal/Profiles.zig");
+const Var = @import("terminal/Pty.zig").Var;
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -182,7 +183,9 @@ pub const Packages = struct {
             var command: std.ArrayList(u8) = .empty;
             try command.appendSlice(arena, try quoteArg(arena, try Store.filePath(arena, root, p, t.command)));
             for (t.arguments) |a| try command.print(arena, " {s}", .{try quoteArg(arena, a)});
-            try out.append(arena, .{ .name = t.name, .command = command.items });
+            const env = try arena.alloc(Var, t.environment.len);
+            for (t.environment, env) |v, *e| e.* = .{ .name = v.name, .value = v.value };
+            try out.append(arena, .{ .name = t.name, .command = command.items, .env = env });
         }
         return out.items;
     }
