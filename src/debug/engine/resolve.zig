@@ -51,8 +51,16 @@ pub fn rdiForModule(c: *Ctrl, access: *artifact.Access, module: *const Entity, b
 /// is evaluated in `thread`, or without one, and resolves in the module its
 /// address is in.
 pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, process: Handle, thread: Handle, module: *const Entity, bps: []const Breakpoint, out: *std.ArrayList(demon.Trap)) Allocator.Error!void {
-    const p = try rdiForModule(c, access, module, bps) orelse return;
     const base = module.vaddr_range.min;
+    const p = try rdiForModule(c, access, module, bps) orelse {
+        // only an exported name is known of it
+        for (bps, 0..) |bp, idx| {
+            if (bp.file_path.len != 0 or bp.vaddr_expr.len == 0) continue;
+            const voff = c.modules.exportVoff(module.handle, bp.vaddr_expr) orelse continue;
+            try out.append(arena, addressTrap(process, voff + base, idx, bp));
+        }
+        return;
+    };
     var exprs: Exprs = .{ .c = c, .arena = arena, .process = process, .thread = thread, .bps = bps };
     defer exprs.end();
     for (bps, 0..) |bp, idx| {
@@ -64,7 +72,8 @@ pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, p
         } else if (bp.vaddr_expr.len != 0 and parseNumber(bp.vaddr_expr) == null) {
             // a procedure's name, looked up in this module
             const proc = p.procedureFromName(bp.vaddr_expr);
-            const voff = p.firstVoffFromProcedure(proc);
+            const named = p.firstVoffFromProcedure(proc);
+            const voff = if (named != 0) named else c.modules.exportVoff(module.handle, bp.vaddr_expr) orelse 0;
             const vaddr = if (voff != 0) voff + base else try exprs.address(bp.vaddr_expr) orelse continue;
             if (vaddr < base or module.vaddr_range.max <= vaddr) continue;
             try out.append(arena, addressTrap(process, vaddr, idx, bp));

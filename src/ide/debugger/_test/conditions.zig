@@ -60,3 +60,20 @@ test "ide conditions: a breakpoint with a log message writes to the Output view"
 fn ended(f: *Fixture) bool {
     return !f.frame.debugger.active();
 }
+
+test "ide export names: the frame Windows starts a thread in" {
+    var s: Session = undefined;
+    try s.initWith(engine_harness.conditions_program, "loop_call", "");
+    defer s.deinit();
+    // the frames are read on a worker
+    try s.stepUntil(framesRead);
+    const rows = s.f.frame.debugger.stack.rows;
+    const at = rows[rows.len - 1].place;
+    try testing.expect(std.ascii.startsWithIgnoreCase(at.module, "ntdll"));
+    try testing.expect(std.mem.startsWith(u8, at.procedure, "RtlUserThreadStart+0x"));
+    try s.kill();
+}
+
+fn framesRead(f: *Fixture) bool {
+    return f.frame.debugger.stack.rows.len > 1;
+}

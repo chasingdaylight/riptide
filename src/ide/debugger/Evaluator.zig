@@ -286,6 +286,7 @@ fn modulesOf(self: *Evaluator, a: Allocator, e: *Engine, ip: u64, ip_module: *Ha
                 .name = try a.dupe(u8, m.string),
                 .dbg_info_path = try a.dupe(u8, path),
                 .space = spaceOf(space_kind.memory, self.input.process),
+                .namer = e.ctrl.modules.namer(m.handle),
             }, .key = try e.ctrl.dbgiKeyFromModule(m) });
         }
     }

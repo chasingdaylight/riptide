@@ -146,6 +146,7 @@ pub fn build(ctx: Context) core.Error!void {
         .syntax = set.syntax,
         .base_vaddr = if (mod) |m| m.base else 0,
         .rdi = rdi,
+        .namer = if (engine) |e| if (mod) |m| e.ctrl.modules.namer(m.handle) else null else null,
     }, files.sources());
     if (info.lines.len == 0) return text_view.message(ctx, "No code here.");
     const got = try d.disasm.tab(ctx.tab.id, info);

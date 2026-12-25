@@ -29,6 +29,7 @@ const programs = [_]Program{
     .{ .name = "conditions", .src = "src/debug/engine/_test/conditions.c", .other = "src/debug/engine/_test/conditions_other.c" },
     .{ .name = "conditions_dwarf", .src = "src/debug/engine/_test/conditions.c", .other = "src/debug/engine/_test/conditions_other.c", .dwarf = .v4 },
     .{ .name = "environment", .src = "src/debug/engine/_test/environment.c" },
+    .{ .name = "exports", .src = "src/debug/engine/_test/exports.c" },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
 
@@ -58,4 +59,10 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
         options.addOptionPath(b.fmt("{s}_exe", .{p.name}), exe.getEmittedBin());
         options.addOptionPath(b.fmt("{s}_src", .{p.name}), b.path(p.src));
     }
+    // the DLL `exports.c` loads, stripped so that it has no PDB
+    const mod = b.createModule(.{ .target = target, .optimize = .debug, .strip = true, .link_libc = true });
+    mod.addCSourceFile(.{ .file = b.path("src/debug/engine/_test/exports_dll.c"), .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" } });
+    commands.addModule(mod);
+    const dll = b.addLibrary(.{ .name = "exports_dll", .linkage = .dynamic, .root_module = mod, .use_llvm = true, .use_lld = true });
+    options.addOptionPath("exports_dll", dll.getEmittedBin());
 }

@@ -10,6 +10,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const tables = @import("tables.zig");
+const Namer = @import("../namer.zig").Namer;
 
 const Allocator = std.mem.Allocator;
 const Ctx = @import("Ctx.zig");
@@ -466,6 +467,8 @@ pub const Module = struct {
     arch: Arch = .null,
     space: Space = .{},
     name: []const u8 = "",
+    /// Names its addresses where its debug information does not.
+    namer: ?Namer = null,
 };
 
 /// `E_SpaceRangeFlags`.
