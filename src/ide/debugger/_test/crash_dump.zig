@@ -1,7 +1,7 @@
 //! Tests: a crash dump opened in the window, alone: the thread it names
 //! selected, its line, its call stack, its locals and its registers as the
 //! program had them; what runs or changes it refused; Detach and Kill All
-//! close it; what is no dump said (#704).
+//! close it; what is no dump said; and one written by the window (#704).
 
 // cspell:ignore mdmp
 const std = @import("std");
@@ -36,6 +36,14 @@ fn answered(f: *Fixture) bool {
     return !f.frame.debugger.waiting();
 }
 
+fn written(f: *Fixture) bool {
+    return std.mem.startsWith(u8, f.frame.status, "Wrote ");
+}
+
+fn notWritten(f: *Fixture) bool {
+    return std.mem.find(u8, f.frame.status, "could not be written") != null;
+}
+
 fn enabled(f: *Fixture, name: []const u8) bool {
     return Availability.of(availability.of(&f.frame), name).enabled;
 }
@@ -61,6 +69,17 @@ test "ide debugger: a crash dump opened is shown as its program was, and neither
     const want = try s.rows(0, "query:locals", &.{}, &.{.{ "v", "3" }});
     try testing.expectEqualStrings("3", try Session.valueOf(want, "v"));
     const depth = fr.debugger.stack.rows.len;
+
+    // written with no ending named, and never over a file
+    const by_name = try a.print(".zig-cache/tmp/{s}/written", .{s.tmp.sub_path});
+    try testing.expect(enabled(f, "write_crash_dump"));
+    try fr.queue.push("write_crash_dump", .{ .string = by_name });
+    try s.stepUntil(written);
+    try testing.expectEqualStrings("Wrote the crash dump written.dmp", fr.status);
+    try s.tmp.dir.access(testing.io, "written.dmp", .{});
+    try fr.queue.push("write_crash_dump", .{ .string = by_name });
+    try s.stepUntil(notWritten);
+    try testing.expectEqualStrings("The crash dump written.dmp could not be written: a file of that name exists", fr.status);
 
     const path = try a.print(".zig-cache/tmp/{s}/program.dmp", .{s.tmp.sub_path});
     {
@@ -107,7 +126,7 @@ test "ide debugger: a crash dump opened is shown as its program was, and neither
     for ([_][]const u8{ "step_into", "step_over", "step_out", "step_over_inst" }) |name| try expectRefused(f, name, "", "Cannot step a thread from a dump file.");
     try expectRefused(f, "run_to_line", at, "Cannot run a thread from a dump file.");
     try expectRefused(f, "set_next_statement", at, "Cannot write register values to dump file threads.");
-    try testing.expect(!enabled(f, "break_when_value_changes") and !enabled(f, "halt"));
+    try testing.expect(!enabled(f, "break_when_value_changes") and !enabled(f, "write_crash_dump") and !enabled(f, "halt"));
     try testing.expect(enabled(f, "open_crash_dump") and enabled(f, "kill_all"));
     // nor is it a program to be asked about
     try testing.expect(exit_question.mayClose(fr));

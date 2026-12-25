@@ -2,7 +2,9 @@
 //! shows the program as it was when the dump was written, by RIPTIDE's own
 //! engine whatever the project's debug adapter (#704). The command is the
 //! RAD Debugger's (`src/dbg_engine/dbg_engine.mdesk`), commit d33d0a49 of
-//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools.
+//! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. And
+//! `write_crash_dump`, RIPTIDE's own, which writes one of the program that
+//! is stopped.
 
 // cspell:ignore mdmp
 const std = @import("std");
@@ -18,10 +20,11 @@ const Allocator = std.mem.Allocator;
 const Spec = ui.commands.Spec;
 const Status = ui.commands.Availability.Status;
 
-pub const Kind = enum { open_crash_dump };
+pub const Kind = enum { open_crash_dump, write_crash_dump };
 
 pub const specs = [_]Spec{
     .{ .name = "open_crash_dump", .display_name = "Open Crash Dump", .icon = .file_outline, .description = "Opens a crash dump file and recreates debuggee state at the time of the crash.", .search_tags = "minidump,dmp,postmortem" },
+    .{ .name = "write_crash_dump", .display_name = "Write Crash Dump", .icon = .save, .description = "Writes a crash dump file of the stopped program, to be opened later.", .search_tags = "minidump,dmp,save,postmortem" },
 };
 
 comptime {
@@ -34,11 +37,13 @@ pub fn isDumpFile(path: []const u8) bool {
     return std.ascii.eqlIgnoreCase(ext, ".dmp") or std.ascii.eqlIgnoreCase(ext, ".mdmp");
 }
 
-/// A dump is opened one at a time, and beside no debug adapter's program.
+/// A dump is opened one at a time, and beside no debug adapter's program;
+/// one is written of a program that is stopped.
 pub fn status(fr: *const Frame, kind: Kind) Status {
     const d = &fr.debugger;
     return .{ .enabled = switch (kind) {
         .open_crash_dump => d.engine != null and d.dap.session == null and !d.waiting(),
+        .write_crash_dump => d.engine != null and d.dap.session == null and d.stopped != null and !d.running and !d.onDump(),
     } };
 }
 
@@ -49,7 +54,9 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
     if (!status(fr, kind).enabled) return fr.setStatus(if (d.engine == null)
         "The debugger is not there"
     else if (d.dap.session != null)
-        "A crash dump is not opened while a debug adapter is used"
+        "A debug adapter's programs have no crash dumps here"
+    else if (kind == .write_crash_dump)
+        "A crash dump is written of a program that is stopped"
     else
         "The debugger is attaching to a process or opening a crash dump");
     const path = std.mem.trim(u8, regs.string, " \t\"");
@@ -60,6 +67,12 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
             if (try isOpen(fr, arena, full)) return fr.setStatus(try arena.print("The crash dump {s} is open already", .{std.Io.Dir.path.basename(full)}));
             if (!d.active()) try d.lines.renew(fr);
             try d.openCrashDump(full);
+        },
+        .write_crash_dump => {
+            if (path.len == 0) return watch_views.openQuery(fr, regs.tab, .write_crash_dump);
+            const named = if (isDumpFile(path)) path else try arena.print("{s}.dmp", .{path});
+            try d.writeCrashDump(try fr.projects.absolute(arena, io, named), fr.full_memory_crash_dumps);
+            fr.setStatus(try arena.print("Writing the crash dump {s}", .{std.Io.Dir.path.basename(named)}));
         },
     }
 }
