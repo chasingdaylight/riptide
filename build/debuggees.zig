@@ -1,0 +1,70 @@
+//! The programs the engine's tests debug (`src/debug/engine/_test`):
+//! console programs in C and Zig, compiled for x86_64-windows with LLD,
+//! which writes a PDB beside each; those built with DWARF have none of the
+//! program in theirs. The tests start them without a window in a job.
+
+const std = @import("std");
+
+const CompileCommands = @import("compile_commands.zig");
+
+const Program = struct {
+    name: []const u8,
+    src: []const u8,
+    /// A second C file of the program.
+    other: ?[]const u8 = null,
+    /// The version of DWARF in the image, null for a PDB alone.
+    dwarf: ?enum { v4, v5 } = null,
+    optimize: std.builtin.Optimize = .debug,
+};
+
+const programs = [_]Program{
+    .{ .name = "debuggee_c", .src = "src/debug/engine/_test/debuggee.c" },
+    .{ .name = "debuggee_zig", .src = "src/debug/engine/_test/debuggee.zig" },
+    .{ .name = "debuggee_exceptions", .src = "src/debug/engine/_test/exceptions.c" },
+    .{ .name = "debuggee_dwarf4", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v4 },
+    .{ .name = "debuggee_dwarf5", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v5 },
+    .{ .name = "debuggee_zig_dwarf", .src = "src/debug/engine/_test/debuggee.zig", .dwarf = .v4 },
+    .{ .name = "entry_pdb", .src = "src/debug/engine/_test/entry_values.c", .optimize = .fast },
+    .{ .name = "entry_dwarf", .src = "src/debug/engine/_test/entry_values.c", .dwarf = .v4, .optimize = .fast },
+    .{ .name = "conditions", .src = "src/debug/engine/_test/conditions.c", .other = "src/debug/engine/_test/conditions_other.c" },
+    .{ .name = "conditions_dwarf", .src = "src/debug/engine/_test/conditions.c", .other = "src/debug/engine/_test/conditions_other.c", .dwarf = .v4 },
+    .{ .name = "environment", .src = "src/debug/engine/_test/environment.c" },
+    .{ .name = "exports", .src = "src/debug/engine/_test/exports.c" },
+    .{ .name = "interleaved", .src = "src/debug/engine/_test/interleaved.c" },
+    .{ .name = "two_writers", .src = "src/debug/engine/_test/two_writers.c" },
+    .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
+};
+
+/// Adds `<name>_exe` and `<name>_src` to the tests' options.
+pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCommands) void {
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu });
+    for (programs) |p| {
+        const is_zig = std.mem.endsWith(u8, p.src, ".zig");
+        const mod = b.createModule(.{
+            .root_source_file = if (is_zig) b.path(p.src) else null,
+            .target = target,
+            .optimize = p.optimize,
+            .strip = false,
+            .link_libc = if (is_zig) null else true,
+            .dwarf_format = if (p.dwarf != null) .@"32" else null,
+        });
+        const warn = [_][]const u8{ "-std=c11", "-Wall", "-Wextra", "-Werror" };
+        const flags: []const []const u8 = if (p.dwarf) |v| switch (v) {
+            .v4 => &(warn ++ .{"-gdwarf-4"}),
+            .v5 => &(warn ++ .{"-gdwarf-5"}),
+        } else &warn;
+        if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = flags });
+        if (p.other) |other| mod.addCSourceFile(.{ .file = b.path(other), .flags = flags });
+        // the same source again says nothing more to clangd
+        if (p.dwarf == null) commands.addModule(mod);
+        const exe = b.addExecutable(.{ .name = p.name, .root_module = mod, .use_llvm = true, .use_lld = true });
+        options.addOptionPath(b.fmt("{s}_exe", .{p.name}), exe.getEmittedBin());
+        options.addOptionPath(b.fmt("{s}_src", .{p.name}), b.path(p.src));
+    }
+    // the DLL `exports.c` loads, stripped so that it has no PDB
+    const mod = b.createModule(.{ .target = target, .optimize = .debug, .strip = true, .link_libc = true });
+    mod.addCSourceFile(.{ .file = b.path("src/debug/engine/_test/exports_dll.c"), .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" } });
+    commands.addModule(mod);
+    const dll = b.addLibrary(.{ .name = "exports_dll", .linkage = .dynamic, .root_module = mod, .use_llvm = true, .use_lld = true });
+    options.addOptionPath("exports_dll", dll.getEmittedBin());
+}

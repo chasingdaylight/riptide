@@ -1,0 +1,48 @@
+.{
+    .name = .riptide,
+    .fingerprint = 0xafa05c3117a27be2,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .rstd = .{ .path = "vendor/rstd" },
+        .tree_sitter = .{
+            .url = "https://github.com/tree-sitter/tree-sitter/archive/refs/tags/v0.27.3.tar.gz",
+            .hash = "tree_sitter-0.27.3-Tw2sR0cMDgAo3hYbVZcDMEVoSTcRFf9yGDlY-XKLl2MT",
+        },
+        .tree_sitter_c = .{
+            .url = "https://github.com/tree-sitter/tree-sitter-c/archive/refs/tags/v0.24.1.tar.gz",
+            .hash = "N-V-__8AANxPSABzw3WBTSH_YkwaGAfrK6PBqAMqQedkDDim",
+        },
+        .tree_sitter_zig = .{
+            .url = "https://github.com/tree-sitter-grammars/tree-sitter-zig/archive/refs/tags/v1.1.2.tar.gz",
+            .hash = "N-V-__8AAN6NXgCZxLUnqe4620P_FqHrEY8PHTA1-VlOn4yX",
+        },
+        // approved by emanspeaks, 2026-12-24 (#524)
+        .tree_sitter_markdown = .{
+            .url = "https://github.com/tree-sitter-grammars/tree-sitter-markdown/archive/refs/tags/v0.5.4.tar.gz",
+            .hash = "N-V-__8AAP9XVABr5KsZTXvcDyJk7qu2PQc0r4e1uFczkpyy",
+        },
+        .zydis = .{
+            .url = "https://github.com/zyantific/zydis/archive/refs/tags/v4.1.1.tar.gz",
+            .hash = "N-V-__8AAJsW3QCg3rcJXbMXD_5wEt3pBTPTR8ooTX208MAE",
+        },
+        .fonts = .{
+            .url = "https://github.com/chasingdaylight/fonts/archive/6b0ac7b6e53bb1b7f3eec6c8b96293d5f04b8294.tar.gz",
+            .hash = "fonts-0.1.0-GSTxUqkVnQOJ6d9Aem3d0bLCUDwKbjQ1wBc1fh2oPJzn",
+        },
+        .zycore = .{
+            .url = "https://github.com/zyantific/zycore-c/archive/refs/tags/v1.5.2.tar.gz",
+            .hash = "N-V-__8AAJe4BwDhgLhC22C6rNfZwfc46h_dlfe00b4_w3dQ",
+        },
+    },
+
+    // package hash is computed from files in .paths
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "build",
+        "src",
+        "examples",
+        "LICENSE",
+    },
+}

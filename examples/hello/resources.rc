@@ -1,0 +1,4 @@
+// The icons and images the forms name, written by RIPTIDE (`riptide resources`)
+// whenever a form is saved: it is written again, not edited.
+RIPTIDE_CLEAR_BMP BITMAP "clear.bmp"
+RIPTIDE_HELLO_ICO ICON "hello.ico"

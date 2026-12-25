@@ -1,0 +1,19 @@
+package:
+{
+  name: "powershell"
+  version: "7.7.1"
+  title: "PowerShell"
+  description: "PowerShell 7, for the Terminal view"
+  homepage: "https://github.com/PowerShell/PowerShell"
+  license: "MIT"
+  riptide: "0.1.0"
+  download:
+  {
+    platform: "x86_64-windows"
+    url: "https://example.com/shell/PowerShell.zip"
+    sha256: "4944ca5a49d77f9728ed3e30eb052e91e102daab4f70c8a2399e12fabe86533f"
+    size: 4884740
+    format: "zip"
+  }
+  terminal_profile: { name: "PowerShell", command: "pwsh.exe", arguments: { "-NoLogo" } }
+}

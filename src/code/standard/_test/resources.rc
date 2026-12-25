@@ -1,0 +1,4 @@
+// The icon and the bitmap the standard files' image tests name ("test.ico",
+// "test.bmp"), by the names RIPTIDE makes of those paths
+RIPTIDE_TEST_ICO ICON "../../../../examples/hello/hello.ico"
+RIPTIDE_TEST_BMP BITMAP "test.bmp"

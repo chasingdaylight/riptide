@@ -1,0 +1,14 @@
+// Named so that the editor does not take it for its own settings.
+// What CI and the checks before a pull request give cspell: the project's
+// settings, and the dictionaries that emanspeaks's editor has from
+// extensions of their own and the command line lacks. The versions, in
+// linters.sh, are the ones those VS Code extensions carry, so that both
+// report the same words.
+{
+  "version": "0.2",
+  "import": [
+    "../../.cspell.jsonc",
+    "@cspell/dict-win32/cspell-ext.json",
+    "@cspell/dict-scientific-terms-us/cspell-ext.json"
+  ]
+}

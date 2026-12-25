@@ -1,0 +1,19 @@
+package:
+{
+  name: "noto-sans-jp"
+  version: "2.4.0"
+  title: "Noto Sans JP"
+  description: "Japanese, in its own forms"
+  homepage: "https://github.com/notofonts/noto-cjk"
+  license: "OFL-1.1"
+  riptide: "0.1.0"
+  download:
+  {
+    platform: "any"
+    url: "https://example.com/fonts/NotoSansJP-Regular.otf"
+    sha256: "4944ca5a49d77f9728ed3e30eb052e91e102daab4f70c8a2399e12fabe86533f"
+    size: 4884740
+    format: "file"
+  }
+  font: { file: "NotoSansJP-Regular.otf" }
+}
