@@ -11,6 +11,7 @@ const rstd = @import("rstd");
 const embedded = @import("embedded.zig");
 const exception_codes = @import("exception_codes.zig");
 const types = @import("types.zig");
+const export_names = @import("export_names.zig");
 const paths = @import("paths.zig");
 const Ctrl = @import("Ctrl.zig");
 const info = @import("../info/__root__.zig");
@@ -176,6 +177,7 @@ fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, out:
         initial = try paths.normalized(arena, p.cache);
     };
 
+    const dbg_timestamp = paths.props(c.io, initial).modified;
     try c.modules.store(ev.module, .{
         .entry_point_voff = mi.entry_point_voff,
         .pdatas = pdatas,
@@ -183,6 +185,9 @@ fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, out:
         .dbg_name = paths.fileName(mi.debug_info_path),
         .dbg_guid = mi.debug_info_guid,
         .dbg_age = mi.debug_info_age,
+        .size = ev.size,
+        // the names debug info on the disk has are better
+        .exports = if (dbg_timestamp == 0) try export_names.read(c, arena, ev.process, ev.address) else &.{},
     });
     try out.append(arena, .{
         .kind = .new_module,
@@ -198,7 +203,6 @@ fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, out:
         .tls_index = mi.tls_index,
         .tls_offset = mi.tls_offset,
     });
-    const dbg_timestamp = paths.props(c.io, initial).modified;
     try out.append(arena, .{
         .kind = .module_debug_info_path_change,
         .msg_id = msg.msg_id,

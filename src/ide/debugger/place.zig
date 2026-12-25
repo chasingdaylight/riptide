@@ -22,7 +22,8 @@ pub const Place = struct {
     file: []const u8 = "",
     /// 1-based; 0 where the address has no line.
     line: u32 = 0,
-    /// The function's name: the procedure's, or the inlined function's.
+    /// The function's name: the procedure's, or the inlined function's, or
+    /// where the debug info has none the nearest export's (`name+0x1a3`).
     procedure: []const u8 = "",
     /// The module's file name.
     module: []const u8 = "",
@@ -49,16 +50,17 @@ pub fn lookup(e: *Engine, arena: Allocator, process: Handle, vaddr: u64) Allocat
 /// The place of `vaddr` in `process` in the function `inner` counts from
 /// the innermost inlined there (0), past them the one they are inlined
 /// into; null for the innermost that has a line. A module without debug
-/// info gives its name alone.
+/// info gives its name, and the nearest export's.
 pub fn lookupIn(e: *Engine, arena: Allocator, process: Handle, vaddr: u64, inner: ?usize) Allocator.Error!Lookup {
     const mod = try moduleOf(e, arena, process, vaddr) orelse return .none;
-    if (mod.key.isZero()) return .{ .found = .{ .module = mod.name } };
+    const voff = vaddr - mod.base;
+    if (mod.key.isZero()) return .{ .found = .{ .module = mod.name, .procedure = try e.ctrl.modules.exportName(arena, mod.handle, voff) orelse "" } };
     var access: artifact.Access = .init(e.ctrl.gpa);
     defer access.close(e.ctrl.io);
     const r = try e.di.rdiFromKey(&access, mod.key, true, 0) orelse return .pending;
-    const voff = vaddr - mod.base;
     const at = lineIn(r, voff, inner);
-    var out: Place = .{ .module = mod.name, .procedure = try arena.dupe(u8, at.name) };
+    const name = if (at.name.len != 0) try arena.dupe(u8, at.name) else try e.ctrl.modules.exportName(arena, mod.handle, voff) orelse "";
+    var out: Place = .{ .module = mod.name, .procedure = name };
     if (at.line.line_num != 0) {
         const file = r.sourceFileFromLine(at.line);
         const named = try rdi.local.pathFromPathNodeIdx(arena, r, file.file_path_node_idx);
@@ -69,6 +71,7 @@ pub fn lookupIn(e: *Engine, arena: Allocator, process: Handle, vaddr: u64, inner
 }
 
 pub const Module = struct {
+    handle: Handle,
     /// Its file's name, in the arena.
     name: []const u8,
     base: u64,
@@ -83,7 +86,7 @@ pub fn moduleOf(e: *Engine, arena: Allocator, process: Handle, vaddr: u64) Alloc
     const p = store.fromHandle(process) orelse return null;
     const m = p.moduleFromVaddr(vaddr) orelse return null;
     const name = try arena.dupe(u8, std.Io.Dir.path.basename(m.string));
-    return .{ .name = name, .base = m.vaddr_range.min, .key = try e.ctrl.dbgiKeyFromModule(m) };
+    return .{ .handle = m.handle, .name = name, .base = m.vaddr_range.min, .key = try e.ctrl.dbgiKeyFromModule(m) };
 }
 
 const At = struct { line: rdi.format.Line, name: []const u8 };

@@ -18,6 +18,7 @@ const entry_values = @import("entry_values.zig");
 
 const Allocator = std.mem.Allocator;
 const Ctx = @import("Ctx.zig");
+const Namer = @import("../namer.zig").Namer;
 
 /// A module of the thread's process (or of another process the scope
 /// sees), with its debug information.
@@ -30,6 +31,7 @@ pub const Module = struct {
     rdi: *const rstd.rdi.Parsed = &core.rdi_nil,
     /// The space of the process it is loaded into.
     space: core.Space = .{},
+    namer: ?Namer = null,
 };
 
 /// The stopped thread an evaluation is about.
@@ -118,6 +120,7 @@ pub fn begin(c: *Ctx, a: Allocator, thread: Thread, options: Options) core.Error
             .vaddr_range = mod.vaddr_range,
             .space = mod.space,
             .name = mod.name,
+            .namer = mod.namer,
         };
         try module_from_name.insert(a, mod.name, i + 1);
         try module_from_name.insert(a, skipLastSlash(mod.name), i + 1);

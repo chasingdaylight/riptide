@@ -16,6 +16,7 @@ const Allocator = std.mem.Allocator;
 const Arch = rstd.arch.Arch;
 const rdi = rstd.rdi;
 const Syntax = inst_mod.Syntax;
+const Namer = @import("../namer.zig").Namer;
 
 /// `DASM_StyleFlags`.
 pub const StyleFlags = packed struct(u32) {
@@ -36,6 +37,8 @@ pub const Params = struct {
     syntax: Syntax = .intel,
     base_vaddr: u64 = 0,
     rdi: ?*const rdi.Parsed = null,
+    /// Names an address of the module where the debug info does not.
+    namer: ?Namer = null,
 };
 
 /// `DASM_LineFlags`.
@@ -202,14 +205,18 @@ pub fn fromCode(gpa: Allocator, params: Params, data: []const u8, sources: Sourc
             try line_text.append(scratch, ' ');
         }
         try line_text.appendSlice(scratch, inst.string);
-        if (inst.dst_vaddr != 0 and sf.symbol_names) if (params.rdi) |r| {
-            const scope_idx = r.scopeIdxFromVoff(inst.dst_vaddr -% params.base_vaddr);
-            if (scope_idx != 0) {
-                const scope = r.element(.scopes, scope_idx);
-                const name = r.nameFromProcedure(r.element(.procedures, scope.proc_idx));
-                if (name.len != 0) try line_text.print(scratch, " ({s})", .{name});
+        if (inst.dst_vaddr != 0 and sf.symbol_names) {
+            const voff = inst.dst_vaddr -% params.base_vaddr;
+            var name: []const u8 = "";
+            if (params.rdi) |r| {
+                const scope_idx = r.scopeIdxFromVoff(voff);
+                if (scope_idx != 0) name = r.nameFromProcedure(r.element(.procedures, r.element(.scopes, scope_idx).proc_idx));
             }
-        };
+            if (name.len == 0) if (params.namer) |n| {
+                name = try n.name(scratch, voff) orelse "";
+            };
+            if (name.len != 0) try line_text.print(scratch, " ({s})", .{name});
+        }
         try b.push(off, .{}, inst.dst_vaddr, line_text.items);
         off += inst.size;
     }

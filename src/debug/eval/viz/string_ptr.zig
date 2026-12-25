@@ -292,6 +292,10 @@ fn symbolName(c: *Ctx, a: Allocator, params: *const viz.StringParams, type_key: 
             }
             good = out.len != 0;
         }
+        if (out.len == 0) if (try otherName(a, module, voff, pre_prefix)) |n| {
+            out = n;
+            good = true;
+        };
         if (out.len == 0 and keys.kindFromKey(data.type.direct_type_key) == .function) {
             out = try std.fmt.allocPrint(a, "{s}???", .{pre_prefix});
             good = true;
@@ -301,10 +305,21 @@ fn symbolName(c: *Ctx, a: Allocator, params: *const viz.StringParams, type_key: 
         const procedure = rdi.procedureFromScope(scope);
         const name = try rstd.rdi.local.fullyQualifiedSymbol(a, rdi, procedure);
         if (name.len != 0) out = try std.fmt.allocPrint(a, "{s}{s}", .{ pre_prefix, name });
-        good = name.len != 0;
+        if (out.len == 0) if (try otherName(a, module, voff, pre_prefix)) |n| {
+            out = n;
+        };
+        good = out.len != 0;
     }
     data.did_prefix_content = good;
     return out;
+}
+
+/// What `module` has for `voff` where its debug information has no name; not
+/// the reference's.
+fn otherName(a: Allocator, module: *const core.Module, voff: u64, pre_prefix: []const u8) Error!?[]const u8 {
+    const namer = module.namer orelse return null;
+    const name = try namer.name(a, voff) orelse return null;
+    return try std.fmt.allocPrint(a, "{s}{s}", .{ pre_prefix, name });
 }
 
 /// `name` declared with type `key` (`int main(int, char **)`), after
