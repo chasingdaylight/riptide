@@ -116,6 +116,10 @@ test "ide terminal profiles: those found, MSYS2 first, Git Bash from PATH" {
     for (names, ps) |n, p| try testing.expectEqualStrings(n, p.name);
     try testing.expectEqualStrings("D:\\msys64\\msys2_shell.cmd -defterm -here -no-start -ucrt64", ps[0].command);
     try testing.expectEqualStrings("\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"", ps[3].command);
+    // PowerShell 7 alone is told to send no telemetry
+    for (ps, 0..) |p, i| try testing.expectEqual(@as(usize, if (i == 3) 1 else 0), p.env.len);
+    try testing.expectEqualStrings("POWERSHELL_TELEMETRY_OPTOUT", ps[3].env[0].name);
+    try testing.expectEqualStrings("1", ps[3].env[0].value);
     try testing.expectEqualStrings("E:\\Tools\\Git\\bin\\bash.exe --login -i", ps[4].command);
 }
 

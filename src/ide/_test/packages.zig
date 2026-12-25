@@ -172,6 +172,8 @@ test "ide packages: a shell package's profile once installed, kept while a termi
     try f.step();
     try f.step();
     try testing.expectEqualStrings(p.command, pty.command);
+    try testing.expectEqual(1, pty.env.len);
+    try testing.expectEqualStrings("POWERSHELL_TELEMETRY_OPTOUT", pty.env[0].name);
     try f.frame.queue.push("remove_package", .{ .string = "powershell" });
     try f.step();
     try testing.expect(f.frame.packages.job == null);
