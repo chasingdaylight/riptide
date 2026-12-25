@@ -51,6 +51,12 @@ pub fn shown(session: *const Session, index: usize) bool {
 /// control shown that its top left corner is on, or on no page. A tab
 /// control never goes on a page of itself or of one on its pages.
 pub fn follow(session: *Session, index: usize) void {
+    followBut(session, index, &.{});
+}
+
+/// As `follow`, but never onto a page of a tab control that the one at
+/// `index` takes along: `holders` says for each control which takes it, null for none
+pub fn followBut(session: *Session, index: usize, holders: []const ?usize) void {
     const controls = session.controls.items;
     const control = &controls[index];
     if (control.kind.info().bottom) return;
@@ -58,6 +64,7 @@ pub fn follow(session: *Session, index: usize) void {
     for (controls, 0..) |*tab, i| {
         if (tab.kind != .tabs or tab.pages.len == 0 or i == index or !shown(session, i)) continue;
         if (!Session.rect(tab).contains(control.x, control.y) or form_pages.within(controls, i, index)) continue;
+        if (goesWith(holders, i, index)) continue;
         if (under) |u| if (!form_pages.over(controls, i, u)) continue;
         under = i;
     }
@@ -68,11 +75,14 @@ pub fn follow(session: *Session, index: usize) void {
     control.page = page;
 }
 
-/// The controls on the pages of the tab control at `tab`, at any depth, by index
-pub fn onPages(session: *const Session, tab: usize, out: *std.ArrayList(usize)) error{OutOfMemory}!void {
-    for (0..session.controls.items.len) |i| {
-        if (form_pages.within(session.controls.items, i, tab)) try out.append(session.gpa, i);
+/// Whether the control at `index` is taken along by the one at `by`, at any depth
+pub fn goesWith(holders: []const ?usize, index: usize, by: usize) bool {
+    var at = index;
+    for (holders) |_| {
+        at = holders[at] orelse return false;
+        if (at == by) return true;
     }
+    return false;
 }
 
 /// Points the controls on the pages of the tab control that was named `old` to `new`

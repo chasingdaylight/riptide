@@ -5,7 +5,9 @@
 //! designer once saved; the Edit menu reaches the designer focused.
 
 const std = @import("std");
+const clip = @import("../../code/clip.zig");
 const core = @import("../../ui/core/__root__.zig");
+const design_commands = @import("../design_commands.zig");
 const designer_view = @import("../designer_view.zig");
 const frame_test = @import("frame.zig");
 const geometry = @import("../../designer/geometry.zig");
@@ -13,6 +15,7 @@ const text_view = @import("../text_view.zig");
 const Design = @import("../../designer/Design.zig");
 const Form = @import("../../form/Form.zig");
 const Panel = @import("../../ui/panels/Panel.zig");
+const Session = @import("../../designer/Session.zig");
 
 const testing = std.testing;
 const Fixture = frame_test.Fixture;
@@ -169,4 +172,78 @@ test "ide design commands: the Edit menu's select all selects the controls of th
     try o.f.click(.left, "###cmd_select_all");
     for (0..2) |_| try o.f.step();
     try testing.expectEqual(@as(usize, 2), session.selection.count());
+}
+
+// a group box with a button in it, the box selected
+fn addBoxed(session: *Session) !void {
+    const box = try session.add(.groupbox, 8, 8);
+    _ = try session.add(.button, 20, 32);
+    try session.selection.only(testing.allocator, box);
+}
+
+test "ide design commands: deleting a group box with controls in it asks in the window" {
+    var o: Opened = undefined;
+    try o.init("g.form.zig");
+    defer o.deinit();
+    const session = &o.d.session;
+    try addBoxed(session);
+    // cancel leaves everything
+    try o.f.key(.delete, 0);
+    try testing.expect(o.d.remove_asked != null);
+    try testing.expectEqual(2, session.controls.items.len);
+    try o.f.step();
+    try testing.expect(o.f.frame.panel_frame.query_open);
+    try o.f.popupKey(.esc);
+    try testing.expectEqual(null, o.d.remove_asked);
+    try testing.expectEqual(2, session.controls.items.len);
+    try o.f.step();
+    try testing.expect(!o.f.frame.panel_frame.query_open);
+    // leave them: the box alone goes
+    try o.f.key(.delete, 0);
+    try o.f.step();
+    try o.f.click(.left, "Leave Them###popup_more");
+    try testing.expectEqual(1, session.controls.items.len);
+    try testing.expectEqual(.button, o.control(0).kind);
+    try testing.expect(try session.undo());
+    // delete them, by Return
+    try o.f.key(.delete, 0);
+    try o.f.step();
+    try o.f.popupKey(.@"return");
+    try testing.expectEqual(0, session.controls.items.len);
+    try testing.expect(try session.undo());
+    try testing.expectEqual(2, session.controls.items.len);
+    // an empty one goes at once
+    try session.begin();
+    try session.dragSelected(200, 200, .stay);
+    try session.end();
+    try o.f.key(.delete, 0);
+    try testing.expectEqual(null, o.d.remove_asked);
+    try testing.expectEqual(1, session.controls.items.len);
+}
+
+test "ide design commands: a cut group box takes to the clipboard what goes with it" {
+    var o: Opened = undefined;
+    try o.init("u.form.zig");
+    defer o.deinit();
+    const session = &o.d.session;
+    const arena = o.arena.allocator();
+    try addBoxed(session);
+    const event: core.Event = .{ .kind = .edit, .flags = core.event_flag.copy | core.event_flag.delete };
+    // nothing is copied until it is answered
+    const asked = try design_commands.apply(arena, o.d, &event);
+    try testing.expect(asked.took and asked.copy == null);
+    try testing.expectEqual(.cut, o.d.remove_asked);
+    o.d.remove_asked = null;
+    const alone = try design_commands.remove(arena, o.d, true, .stay);
+    try testing.expectEqual(1, (try clip.parse(arena, alone.copy orelse return error.TestUnexpectedResult)).len);
+    try testing.expect(try session.undo());
+    const both = try design_commands.remove(arena, o.d, true, .with);
+    try testing.expectEqual(2, (try clip.parse(arena, both.copy orelse return error.TestUnexpectedResult)).len);
+    try testing.expectEqual(0, session.controls.items.len);
+    // through the window
+    try testing.expect(try session.undo());
+    _ = try design_commands.apply(arena, o.d, &event);
+    try o.f.step();
+    try o.f.popupKey(.@"return");
+    try testing.expectEqual(0, session.controls.items.len);
 }

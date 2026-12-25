@@ -99,7 +99,7 @@ test "page question: a tab control gone takes its question with it" {
     defer t.deinit();
     try testing.expect(d.pages_asked != null);
     try d.session.selection.only(testing.allocator, 2);
-    try d.session.removeSelected();
+    try d.session.removeSelected(.stay);
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     try testing.expectEqual(null, try d.pagesQuestion(arena.allocator()));
