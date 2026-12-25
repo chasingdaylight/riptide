@@ -1,4 +1,4 @@
-//! Tests: the window frame of `riptide ui` built in a window of 400 by 300
+//! Tests: the window frame of `riptide ui` built in a window of 400 by 500
 //! and driven as the window drives it.
 
 const std = @import("std");
@@ -8,6 +8,8 @@ const harness = @import("../../ui/core/_test/harness.zig");
 const Frame = @import("../Frame.zig");
 const Panel = @import("../../ui/panels/Panel.zig");
 const PopupKeys = @import("../PopupKeys.zig");
+const output_views = @import("../output_views.zig");
+const terminal_panel = @import("../terminal_panel.zig");
 const font = @import("rstd").rgl.font.cache;
 
 const testing = std.testing;
@@ -32,6 +34,8 @@ pub const Fixture = struct {
         // on in its own tests only
         self.frame.analysis.on = false;
         self.h = .init(&self.cache);
+        // room for a few lines in each panel of the default layout
+        self.h.size = .{ .x = 400, .y = 500 };
         self.h.theme = self.frame.theme;
     }
 
@@ -58,6 +62,15 @@ pub const Fixture = struct {
             return (p.selected_tab orelse return null).view;
         };
         return null;
+    }
+
+    /// Selects the first tab of the view `view` in its panel; the focus stays.
+    pub fn select(self: *Fixture, view: []const u8) !void {
+        var it: ?*Panel = self.frame.tree.root;
+        while (it) |p| : (it = p.nextPre(self.frame.tree.root)) for (p.tabs.items) |t| {
+            if (std.mem.eql(u8, t.view, view)) return self.frame.tree.focusTab(p, t);
+        };
+        return error.TestUnexpectedResult;
     }
 
     pub fn step(self: *Fixture) !void {
@@ -139,14 +152,52 @@ fn leafCount(tree: *const @import("../../ui/panels/Tree.zig")) usize {
     return leaves;
 }
 
-test "ide: the default layout has four panels, the code focused" {
+test "ide: the default layout has five panels, the code focused" {
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
     const tree = f.frame.tree;
-    try testing.expectEqual(@as(usize, 4), leafCount(tree));
+    try testing.expectEqual(@as(usize, 5), leafCount(tree));
     try testing.expectEqual(@as(usize, 0), tree.focused.tabs.items.len);
-    try testing.expectEqual(tree.root.first, tree.focused);
+    try testing.expectEqual(tree.root.firstLeaf(), tree.focused);
+}
+
+test "ide: the default layout has the views that report a result along the bottom, Output shown, the debugger's on the right" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    const root = f.frame.tree.root;
+    const bottom = root.last orelse return error.TestUnexpectedResult;
+    const r = Panel.targetRect(.{ .max = .{ .x = 1000, .y = 1000 } }, root, bottom);
+    try testing.expectApproxEqAbs(0, r.min.x, 1);
+    try testing.expectApproxEqAbs(1000, r.max.x, 1);
+    try testing.expectApproxEqAbs(1000 * (1 - terminal_panel.share), r.min.y, 1);
+    try testing.expectApproxEqAbs(1000, r.max.y, 1);
+    try expectViews(bottom, &output_views.names, "output");
+    const column = (root.first orelse return error.TestUnexpectedResult).last orelse return error.TestUnexpectedResult;
+    const files = column.first orelse return error.TestUnexpectedResult;
+    try expectViews(files, &.{ "files", "toolbox" }, "files");
+    try expectViews(files.next orelse return error.TestUnexpectedResult, &.{ "properties", "watch", "locals", "call_stack", "registers" }, "properties");
+    try expectViews(column.last orelse return error.TestUnexpectedResult, &.{"symbols"}, "symbols");
+}
+
+fn expectViews(panel: *const Panel, views: []const []const u8, selected: []const u8) !void {
+    try testing.expectEqual(views.len, panel.tabs.items.len);
+    for (views, panel.tabs.items) |v, t| try testing.expectEqualStrings(v, t.view);
+    try testing.expectEqualStrings(selected, (panel.selected_tab orelse return error.TestUnexpectedResult).view);
+}
+
+test "ide: a file opens in a half of the default layout's code panel, not over Output" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    const tree = f.frame.tree;
+    const code = tree.focused;
+    _ = try tree.split(code, .right);
+    tree.focusPanel(tree.root.last orelse return error.TestUnexpectedResult);
+    try f.openSamples();
+    try testing.expectEqual(code, tree.focused);
+    try testing.expectEqual(@as(usize, 2), code.tabs.items.len);
 }
 
 test "ide: the View menu opens a view in the focused panel" {
@@ -209,9 +260,9 @@ test "ide: reset_to_default_panels brings back the default layout" {
     try f.step();
     try f.frame.queue.push("close_panel", .{ .panel = f.frame.tree.focused.id });
     try f.step();
-    try testing.expectEqual(@as(usize, 3), leafCount(f.frame.tree));
+    try testing.expectEqual(@as(usize, 4), leafCount(f.frame.tree));
     try f.frame.queue.push("reset_to_default_panels", .{});
     try f.step();
-    try testing.expectEqual(f.frame.tree.root.first, f.frame.tree.focused);
+    try testing.expectEqual(f.frame.tree.root.firstLeaf(), f.frame.tree.focused);
     try testing.expectEqual(@as(usize, 0), f.frame.tree.focused.tabs.items.len);
 }

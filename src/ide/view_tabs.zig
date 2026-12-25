@@ -1,5 +1,6 @@
 //! A view's tab shown: the Find Results and the Tests views open beside
-//! the Output view, as Visual Studio docks its tool windows together.
+//! the Output view, as Visual Studio docks its tool windows together, and
+//! the Memory view beside Watch.
 
 const std = @import("std");
 const output_view = @import("output_view.zig");
@@ -10,9 +11,14 @@ const Allocator = std.mem.Allocator;
 const Panel = ui.panels.Panel;
 const Tab = ui.panels.Tab;
 
-/// The first tab of the view `view`, or a new one in the Output view's
-/// panel, or the focused one if there is none; selected, its panel focused.
+/// `showBeside` the Output view.
 pub fn show(fr: *Frame, view: []const u8) Allocator.Error!*Tab {
+    return showBeside(fr, view, output_view.name);
+}
+
+/// The first tab of the view `view`, or a new one in the panel of the view
+/// `beside`, or the focused one if there is none; selected, its panel focused.
+pub fn showBeside(fr: *Frame, view: []const u8, beside: []const u8) Allocator.Error!*Tab {
     var it: ?*Panel = fr.tree.root;
     var home: ?*Panel = null;
     while (it) |p| : (it = p.nextPre(fr.tree.root)) for (p.tabs.items) |t| {
@@ -21,7 +27,7 @@ pub fn show(fr: *Frame, view: []const u8) Allocator.Error!*Tab {
             fr.tree.focusPanel(p);
             return t;
         }
-        if (home == null and std.mem.eql(u8, t.view, output_view.name)) home = p;
+        if (home == null and std.mem.eql(u8, t.view, beside)) home = p;
     };
     const panel = home orelse fr.tree.focused;
     const t = try fr.tree.openTab(panel, view);

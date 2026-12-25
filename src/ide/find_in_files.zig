@@ -7,10 +7,10 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
+const beside_terminal = @import("beside_terminal.zig");
 const file_edits = @import("file_edits.zig");
 const find_view = @import("find_view.zig");
 const query_bar = @import("query_bar.zig");
-const view_tabs = @import("view_tabs.zig");
 const ui = @import("../ui/__root__.zig");
 const Frame = @import("Frame.zig");
 
@@ -265,7 +265,7 @@ pub fn command(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.E
                 else => .find_exclude,
             };
             if (regs.string.len != 0) return answer(fr, q_kind, regs.string);
-            const tab = try view_tabs.show(fr, find_view.name);
+            const tab = try beside_terminal.showFind(fr);
             const st = try fr.panel_frame.states.get(find_view.TabState, tab.id);
             st.query.begin(q_kind, switch (q_kind) {
                 .find_in_files => f.needle.items,
@@ -285,7 +285,7 @@ pub fn command(fr: *Frame, kind: Kind, regs: Regs, arena: Allocator) Allocator.E
         },
         .replace_all_in_files => try replace(fr, arena, .all),
         .replace_match => {
-            const tab = try view_tabs.show(fr, find_view.name);
+            const tab = try beside_terminal.showFind(fr);
             const st = try fr.panel_frame.states.get(find_view.TabState, tab.id);
             const all = try find_view.rows(arena, f);
             if (st.cursor[1] < 1 or st.cursor[1] > all.len) return fr.setStatus("No match is selected in the Find Results view");

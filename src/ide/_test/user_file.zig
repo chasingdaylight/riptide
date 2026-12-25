@@ -24,7 +24,7 @@ test "user file: a layout saved is read back the same" {
     const path = ".zig-cache/tmp/riptide-user-test/default.riptide_user";
     var tree = try default_layout.build(testing.allocator);
     defer tree.deinit();
-    const right = tree.root.last orelse return error.TestUnexpectedResult;
+    const right = (tree.root.first orelse return error.TestUnexpectedResult).last orelse return error.TestUnexpectedResult;
     tree.focusPanel(right.firstLeaf());
     const text = try panels.config.write(testing.allocator, &tree);
     defer testing.allocator.free(text);

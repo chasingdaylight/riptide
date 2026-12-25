@@ -42,4 +42,9 @@ test "ide debugger go to memory: the Memory view opened on the whole process, or
     try testing.expectEqualStrings(view.name, t.view);
     try testing.expectEqualStrings("", t.expr);
     try f.step();
+
+    // with none open, beside Watch in the debugger's column
+    f.frame.tree.closeTab(t);
+    try go_to.run(&f.frame, .{ .string = "0x1010" });
+    try testing.expectEqualStrings(view.name, f.shownBeside("watch") orelse "");
 }

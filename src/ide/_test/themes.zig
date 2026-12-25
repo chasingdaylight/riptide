@@ -66,7 +66,7 @@ test "ide themes: colors added, forked and saved as a theme file, which is liste
     var f: Fixture = undefined;
     try f.init();
     defer f.deinit();
-    f.h.size = .{ .x = 1200, .y = 900 };
+    f.h.size = .{ .x = 1200, .y = 1300 };
     f.frame.io = io;
     f.frame.user_path = try a.print(".zig-cache/tmp/{s}/default.riptide_user", .{tmp.sub_path});
     try f.frame.queue.push("edit_user_theme", .{});

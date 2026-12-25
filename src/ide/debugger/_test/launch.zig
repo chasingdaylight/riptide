@@ -9,6 +9,7 @@ const rstd = @import("rstd");
 const dbg_test = @import("debugger.zig");
 const frame_test = @import("../../_test/frame.zig");
 const output_view = @import("../../output_view.zig");
+const problems_view = @import("../../problems_view.zig");
 const projects = @import("../../projects.zig");
 const Engine = @import("../Engine.zig");
 const Settings = @import("../../../project/Settings.zig");
@@ -53,8 +54,8 @@ test "ide debugger: a target that cannot be started says so and does not stay ru
     });
     try f.frame.queue.push("open_project", .{ .string = root });
     try f.step();
-    const beside = f.shownBeside(output_view.name) orelse return error.TestUnexpectedResult;
-    try testing.expect(!std.mem.eql(u8, output_view.name, beside));
+    try f.select(problems_view.name);
+    try testing.expectEqualStrings(problems_view.name, f.shownBeside(output_view.name) orelse "");
     try f.frame.queue.push("run", .{});
     try dbg_test.stepUntil(&f, &woke, failed);
     try testing.expectEqualStrings(output_view.name, f.shownBeside(output_view.name) orelse "");
