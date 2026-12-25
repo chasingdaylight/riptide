@@ -9,6 +9,7 @@ pub const Drag = @import("Drag.zig");
 pub const menus = @import("menus.zig");
 pub const Frame = @import("Frame.zig");
 pub const Panel = @import("Panel.zig");
+pub const Saved = @import("Saved.zig");
 pub const Tab = Panel.Tab;
 pub const TabSettings = @import("TabSettings.zig");
 pub const Tree = @import("Tree.zig");
@@ -21,5 +22,6 @@ test {
     _ = @import("_test/frame.zig");
     _ = @import("_test/drag.zig");
     _ = @import("_test/config.zig");
+    _ = @import("_test/saved.zig");
     _ = @import("_test/tab_settings.zig");
 }
