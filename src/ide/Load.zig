@@ -16,9 +16,11 @@ const Load = @This();
 gpa: Allocator,
 io: Io,
 path: []u8,
-result: OpenError!text.Buffer = error.CannotRead,
+result: Result = .{ .unread = .cannot_read },
 done: std.atomic.Value(bool) = .init(false),
 thread: std.Thread = undefined,
+
+pub const Result = union(enum) { buffer: text.Buffer, unread: documents.Unread };
 
 /// Starts reading `path`; `gpa` must be one that two threads may use at
 /// once.
@@ -33,7 +35,7 @@ pub fn start(gpa: Allocator, io: Io, path: []const u8) (Allocator.Error || std.T
 }
 
 fn run(self: *Load) void {
-    self.result = read(self.gpa, self.io, self.path);
+    self.result = if (read(self.gpa, self.io, self.path)) |b| .{ .buffer = b } else |err| .{ .unread = .of(err) };
     self.done.store(true, .release);
 }
 
@@ -55,7 +57,7 @@ pub fn finished(self: *const Load) bool {
 
 /// What a finished load gives: its path, which the caller frees, and the
 /// buffer read or why there is none.
-pub const Done = struct { path: []u8, result: OpenError!text.Buffer };
+pub const Done = struct { path: []u8, result: Result };
 
 /// Waits for the read, frees the load and gives what it read.
 pub fn finish(self: *Load) Done {

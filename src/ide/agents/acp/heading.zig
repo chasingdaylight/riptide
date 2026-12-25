@@ -42,7 +42,7 @@ pub fn heading(s: *core.State, conn: ?*Connection, st: *TabState, tab: u64) core
             .exited => |code| try arena.print("ended with exit code {d}", .{code}),
             .killed => "ended",
             .stopped => "stopped",
-            .failed => |err| try arena.print("could not start: {t}", .{err}),
+            .failed => |why| try arena.print("could not start: {s}", .{why}),
         } else "ended",
     };
     try fill(s, try arena.print("{s} {s}, {s}{s}", .{ who, c.agent.agent_version, state, try usage(arena, c.session.usage) }));

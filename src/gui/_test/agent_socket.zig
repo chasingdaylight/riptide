@@ -72,7 +72,7 @@ test "gui agent socket: a client with the token heard and answered, others refus
     const arena = arena_state.allocator();
     const base: agent_socket.Base = .{ .io = io };
     const st = agent_socket.starter(&base);
-    const e = try st.start(st.ctx, testing.allocator, "", token, null);
+    const e = try st.open(testing.allocator, "", token, null);
     defer e.close();
     try testing.expect(e.port >= agent_socket.first_port and e.port < agent_socket.end_port);
 
@@ -132,7 +132,7 @@ test "gui agent socket: a client with the token heard and answered, others refus
 test "gui agent socket: closed with a client connected and one that sent nothing" {
     const base: agent_socket.Base = .{ .io = io };
     const st = agent_socket.starter(&base);
-    const e = try st.start(st.ctx, testing.allocator, "", token, null);
+    const e = try st.open(testing.allocator, "", token, null);
     var c: Client = undefined;
     try c.connect(e.port, &auth);
     defer c.close();

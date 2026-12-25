@@ -30,10 +30,10 @@ pub const Fake = struct {
         self.written.deinit(testing.allocator);
     }
 
-    pub fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, on: Pty.On, wake: ?Process.Wake) Pty.StartError!Pty {
+    pub fn start(ctx: ?*anyopaque, gpa: Allocator, command_line: []const u8, cwd: []const u8, env: []const Pty.Var, on: Pty.On, wake: ?Process.Wake) Pty.Started {
         _ = gpa;
         _ = wake;
-        const self: *Fake = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
+        const self: *Fake = @ptrCast(@alignCast(ctx orelse return .cannot_start));
         self.starts += 1;
         self.command = command_line;
         self.cwd = cwd;
@@ -42,7 +42,7 @@ pub const Fake = struct {
         self.host = on.host;
         self.exit = null;
         if (on.host == .server) self.screen = on.screen;
-        return .{ .ctx = self, .vtable = &vtable, .lock = if (on.host == .server) .{ .io = testing.io, .mutex = &self.mutex } else null };
+        return .{ .pty = .{ .ctx = self, .vtable = &vtable, .lock = if (on.host == .server) .{ .io = testing.io, .mutex = &self.mutex } else null } };
     }
 
     /// Writes into the screen as the host `server` does.
@@ -58,14 +58,16 @@ pub const Fake = struct {
         return @ptrCast(@alignCast(ctx));
     }
 
-    fn take(ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) Allocator.Error!void {
+    fn take(ctx: *anyopaque, gpa: Allocator, out: *std.ArrayList(u8)) bool {
         const self = of(ctx);
-        try out.appendSlice(gpa, self.output.items);
+        out.appendSlice(gpa, self.output.items) catch return false;
         self.output.clearRetainingCapacity();
+        return true;
     }
 
-    fn write(ctx: *anyopaque, bytes: []const u8) Allocator.Error!void {
-        try of(ctx).written.appendSlice(testing.allocator, bytes);
+    fn write(ctx: *anyopaque, bytes: []const u8) bool {
+        of(ctx).written.appendSlice(testing.allocator, bytes) catch return false;
+        return true;
     }
 
     fn resize(ctx: *anyopaque, size: Pty.Size) void {

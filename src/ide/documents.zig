@@ -59,6 +59,35 @@ pub const Stamp = struct {
 
 /// What keeps a file from being read.
 pub const OpenError = Allocator.Error || error{ FileNotFound, CannotRead, FileTooBig, InvalidUtf16 };
+/// An `OpenError` that is kept: an error's number is another one in a
+/// program compiled apart, and what is kept may be read by one.
+pub const Unread = enum {
+    out_of_memory,
+    file_not_found,
+    cannot_read,
+    file_too_big,
+    invalid_utf16,
+
+    pub fn of(err: OpenError) Unread {
+        return switch (err) {
+            error.OutOfMemory => .out_of_memory,
+            error.FileNotFound => .file_not_found,
+            error.CannotRead => .cannot_read,
+            error.FileTooBig => .file_too_big,
+            error.InvalidUtf16 => .invalid_utf16,
+        };
+    }
+
+    pub fn toError(self: Unread) OpenError {
+        return switch (self) {
+            .out_of_memory => error.OutOfMemory,
+            .file_not_found => error.FileNotFound,
+            .cannot_read => error.CannotRead,
+            .file_too_big => error.FileTooBig,
+            .invalid_utf16 => error.InvalidUtf16,
+        };
+    }
+};
 /// What keeps a file from being written.
 pub const SaveError = Allocator.Error || error{ CannotWrite, InvalidUtf8 };
 
@@ -66,7 +95,7 @@ pub const SaveError = Allocator.Error || error{ CannotWrite, InvalidUtf8 };
 pub const max_bytes = 1 << 30;
 
 /// A file whose read on a thread failed.
-const Failure = struct { path: []u8, err: OpenError };
+const Failure = struct { path: []u8, why: Unread };
 
 pub const Documents = struct {
     gpa: Allocator,
@@ -95,7 +124,10 @@ pub const Documents = struct {
     pub fn deinit(self: *Documents) void {
         for (self.loads.items) |l| {
             var done = l.finish();
-            if (done.result) |*b| b.deinit() else |_| {}
+            switch (done.result) {
+                .buffer => |*b| b.deinit(),
+                .unread => {},
+            }
             self.gpa.free(done.path);
         }
         self.loads.deinit(self.gpa);
@@ -177,7 +209,7 @@ pub const Documents = struct {
     pub fn request(self: *Documents, io: Io, path: []const u8) OpenError!?*Document {
         if (self.find(path)) |d| return d;
         if (self.isLoading(path)) return null;
-        for (self.failed.items) |f| if (std.mem.eql(u8, f.path, path)) return f.err;
+        for (self.failed.items) |f| if (std.mem.eql(u8, f.path, path)) return f.why.toError();
         // a file that cannot be looked at is left to `open` to say why
         const stat = Io.Dir.cwd().statFile(io, path, .{}) catch return try self.open(io, path);
         if (stat.size < self.async_min_bytes) return try self.open(io, path);
@@ -213,10 +245,13 @@ pub const Documents = struct {
     fn take(self: *Documents, io: ?Io, l: *Load) OpenError!*Document {
         const done = l.finish();
         defer self.gpa.free(done.path);
-        const buf = done.result catch |err| {
-            try self.failed.ensureUnusedCapacity(self.gpa, 1);
-            self.failed.appendAssumeCapacity(.{ .path = try self.gpa.dupe(u8, done.path), .err = err });
-            return err;
+        const buf = switch (done.result) {
+            .buffer => |b| b,
+            .unread => |why| {
+                try self.failed.ensureUnusedCapacity(self.gpa, 1);
+                self.failed.appendAssumeCapacity(.{ .path = try self.gpa.dupe(u8, done.path), .why = why });
+                return why.toError();
+            },
         };
         const d = try self.adoptBuffer(done.path, buf);
         if (io) |v| d.stamp = .of(v, d.path);

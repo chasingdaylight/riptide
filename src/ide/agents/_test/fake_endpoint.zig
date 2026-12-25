@@ -49,7 +49,11 @@ pub fn lastSent(self: *const FakeEndpoint) ![]const u8 {
     return self.sent.items[self.sent.items.len - 1].body;
 }
 
-pub fn start(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const u8, wake: ?Wake) Endpoint.StartError!Endpoint {
+pub fn start(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const u8, wake: ?Wake) Endpoint.Started {
+    return .of(open(ctx, gpa, name, token, wake));
+}
+
+fn open(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const u8, wake: ?Wake) Endpoint.StartError!Endpoint {
     _ = wake;
     const self: *FakeEndpoint = @ptrCast(@alignCast(ctx orelse return error.CannotStart));
     self.starts += 1;
@@ -60,13 +64,23 @@ pub fn start(ctx: ?*anyopaque, gpa: Allocator, name: []const u8, token: []const 
 
 const vtable: Endpoint.VTable = .{ .take = take, .send = send, .close = close };
 
-fn take(ctx: *anyopaque, arena: Allocator, out: *std.ArrayList(Endpoint.Event)) Allocator.Error!void {
+fn take(ctx: *anyopaque, arena: Allocator, out: *std.ArrayList(Endpoint.Event)) bool {
+    moveEvents(ctx, arena, out) catch return false;
+    return true;
+}
+
+fn moveEvents(ctx: *anyopaque, arena: Allocator, out: *std.ArrayList(Endpoint.Event)) Allocator.Error!void {
     const self: *FakeEndpoint = @ptrCast(@alignCast(ctx));
     try out.appendSlice(arena, self.events.items);
     self.events.clearRetainingCapacity();
 }
 
-fn send(ctx: *anyopaque, conn: u32, body: []const u8) Allocator.Error!void {
+fn send(ctx: *anyopaque, conn: u32, body: []const u8) bool {
+    sendTo(ctx, conn, body) catch return false;
+    return true;
+}
+
+fn sendTo(ctx: *anyopaque, conn: u32, body: []const u8) Allocator.Error!void {
     const self: *FakeEndpoint = @ptrCast(@alignCast(ctx));
     try self.sent.append(self.gpa, .{ .conn = conn, .body = try self.gpa.dupe(u8, body) });
 }

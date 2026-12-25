@@ -92,8 +92,8 @@ log: std.ArrayList(u8) = .empty,
 log_dropped: u64 = 0,
 /// How the process ended, once it has.
 end: ?End = null,
-/// Why its output could not be read, which ended it.
-broken: ?lsp.base.Reader.Error = null,
+/// The name of the error that kept its output from being read, which ended it.
+broken: ?[]const u8 = null,
 /// The client's requests that wait for their answers.
 requests: Requests = .{},
 /// What the server offers (`InitializeResult.capabilities`), in
@@ -257,7 +257,7 @@ pub fn poll(self: *Server) Allocator.Error!bool {
         while (true) {
             // what is not framed cannot be read past: the server is ended
             const body = (self.reader.next() catch |err| {
-                self.broken = err;
+                self.broken = @errorName(err);
                 self.process.stop();
                 break;
             }) orelse break;

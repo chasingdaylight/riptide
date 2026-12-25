@@ -261,7 +261,7 @@ pub fn poll(self: *Project) Allocator.Error!bool {
     self.steps = switch (end) {
         .exited => |code| if (code == 0) .{ .listed = try steps_mod.parse(a, out) } else .{ .failed = try a.dupe(u8, out) },
         .killed, .stopped => .{ .failed = try a.dupe(u8, out) },
-        .failed => |err| .{ .failed = try a.print("{s} could not be started ({t}); set \"zig\" in {s}.", .{ self.zig(), err, Settings.file_name }) },
+        .failed => |why| .{ .failed = try a.print("{s} could not be started ({s}); set \"zig\" in {s}.", .{ self.zig(), why, Settings.file_name }) },
     };
     p.finish();
     self.listing = null;
