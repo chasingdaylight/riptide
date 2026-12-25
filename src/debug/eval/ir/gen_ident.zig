@@ -335,7 +335,7 @@ fn debugInfoMatch(g: *gen.Gen, expr: *Expr, m: *Mapped) Error!void {
     // not the reference's: a variable before a constant of another unit,
     // such as those of the Zig runtime every program of `zig cc` has
     if (match.section_kind == .constants and !unitHasConstant(match_rdi, c.base.thread_ip_voff, match.idx)) {
-        const variable = c.matchName(m.string, idx32, unit_idx, match_.Flag.global_vars | match_.Flag.thread_vars, target);
+        const variable = c.matchName(m.string, idx32, unit_idx, match_.Flag.global_vars | match_.Flag.thread_vars | (flags & match_.Flag.allow_other_debug_infos), target);
         if (variable.idx != 0) match = variable;
     }
     const rdi = if (c.rdiFromNum(match.dbg_info_num)) |r| r else &core.rdi_nil;
