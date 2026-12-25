@@ -60,7 +60,7 @@ test {
     _ = @import("_test/palette_items.zig");
     _ = @import("_test/building.zig");
     _ = @import("_test/output.zig");
-    _ = @import("_test/output_beside.zig");
+    _ = @import("_test/beside_terminal.zig");
     _ = @import("_test/history.zig");
     _ = @import("_test/format.zig");
     _ = @import("_test/code_actions.zig");
@@ -93,6 +93,7 @@ test {
     _ = @import("_test/git_rebases.zig");
     _ = @import("_test/git_writes.zig");
     _ = @import("_test/packages.zig");
+    _ = @import("_test/terminal_panel.zig");
     _ = @import("_test/terminal_view.zig");
     _ = @import("_test/agent_reference.zig");
     _ = @import("terminal/__root__.zig");

@@ -15,9 +15,8 @@ const problems = @import("problems.zig");
 const ui = @import("../ui/__root__.zig");
 const unsaved = @import("unsaved.zig");
 const tests_view = @import("tests_view.zig");
-const view_tabs = @import("view_tabs.zig");
 const output_mod = @import("output.zig");
-const output_beside = @import("output_beside.zig");
+const beside_terminal = @import("beside_terminal.zig");
 const palette_items = @import("palette_items.zig");
 const project_mod = @import("../project/__root__.zig");
 const Frame = @import("Frame.zig");
@@ -110,11 +109,10 @@ fn start(fr: *Frame, kind: project_mod.Build.Kind, arena: Allocator, only: ?[]co
         .run => fr.setStatus("Running"),
         .@"test", .list_tests => {
             fr.setStatus(if (kind == .list_tests) "Listing the tests" else if (picks == null) "Running the tests" else "Running the tests again");
-            _ = try view_tabs.show(fr, tests_view.name);
-            return;
+            return beside_terminal.showTests(fr);
         },
     }
-    try output_beside.show(fr);
+    try beside_terminal.showOutput(fr);
 }
 
 fn dupePicks(arena: Allocator, picks: []const project_mod.TestRun.Pick) Allocator.Error![]const project_mod.TestRun.Pick {
