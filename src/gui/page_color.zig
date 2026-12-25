@@ -1,7 +1,8 @@
 //! What a control on a page of a tab control is drawn on: the color the tab
 //! control paints its pages in, not the form's gray. The design surface and
 //! the preview answer the control's WM_CTLCOLORSTATIC and WM_CTLCOLORBTN with
-//! it, as the standard files do.
+//! it, and paint it beside the tabs of a tab control on a page, which asks
+//! for that with WM_ERASEBKGND and WM_PRINTCLIENT; as the standard files do.
 
 const kinds = @import("../form/kinds.zig");
 const win32 = @import("rstd").win32.everything;
@@ -10,8 +11,8 @@ const win32 = @import("rstd").win32.everything;
 /// corners, rather than a background of its own
 pub fn shows(kind: kinds.Kind) bool {
     return switch (kind) {
-        .label, .button, .checkbox, .radio, .groupbox, .slider, .picture => true,
-        .textbox, .listbox, .combobox, .progressbar, .datepicker, .listview, .treeview, .tabs, .statusbar => false,
+        .label, .button, .checkbox, .radio, .groupbox, .slider, .picture, .tabs => true,
+        .textbox, .listbox, .combobox, .progressbar, .datepicker, .listview, .treeview, .statusbar => false,
     };
 }
 
@@ -22,6 +23,20 @@ pub fn brush(dc: ?win32.HDC, tabs: win32.HWND) win32.LRESULT {
     _ = win32.SetBkColor(dc, color);
     _ = win32.SetDCBrushColor(dc, color);
     return @bitCast(@intFromPtr(win32.GetStockObject(win32.DC_BRUSH)));
+}
+
+/// The control whose background the form `form` is asked to paint in `dc` by
+/// WM_ERASEBKGND or WM_PRINTCLIENT; null when it is the form's own
+pub fn asking(form: win32.HWND, dc: ?win32.HDC) ?win32.HWND {
+    const from = win32.WindowFromDC(dc) orelse return null;
+    return if (from == form) null else from;
+}
+
+/// Fills what `dc` shows with the color of the pages of the tab control `tabs`
+pub fn paint(dc: ?win32.HDC, tabs: win32.HWND) void {
+    var area: win32.RECT = undefined;
+    _ = win32.GetClipBox(dc, &area);
+    _ = win32.FillRect(dc, &area, @ptrFromInt(@as(usize, @bitCast(brush(dc, tabs)))));
 }
 
 /// Fills the group box `window`, which draws its frame alone, with what its

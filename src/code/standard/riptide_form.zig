@@ -677,7 +677,7 @@ fn pageColor(dc: ?win32.HDC, tabs: ?win32.HWND) win32.COLORREF {
 }
 
 /// The brush for what is behind the control `window`, which draws in `dc`,
-/// when it is on a page and shows it; null otherwise
+/// when it is on a page and shows it, a tab control beside its tabs; null otherwise
 fn pageBrush(form: *const Instance, dc: ?win32.HDC, window: ?win32.HWND) ?win32.HGDIOBJ {
     if (!form.made) return null;
     const i = std.math.sub(usize, @intCast(@max(win32.GetDlgCtrlID(window), 0)), first_id) catch return null;
@@ -685,7 +685,7 @@ fn pageBrush(form: *const Instance, dc: ?win32.HDC, window: ?win32.HWND) ?win32.
     const row = &form.desc.controls[i];
     if (row.page == 0 or row.tab >= form.desc.controls.len) return null;
     switch (row.kind) {
-        .label, .button, .checkbox, .radio, .groupbox, .slider, .picture => {},
+        .label, .button, .checkbox, .radio, .groupbox, .slider, .picture, .tabs => {},
         // the others have a background of their own
         else => return null,
     }
@@ -1296,6 +1296,17 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             const own = win32.DefWindowProcW(hwnd, message, wparam, lparam);
             const page = pageBrush(form, @ptrFromInt(wparam), @ptrFromInt(@as(usize, @bitCast(lparam)))) orelse return own;
             return @bitCast(@intFromPtr(page));
+        },
+        // a tab control has the form paint what is behind its tabs, in its own `dc`
+        win32.WM_ERASEBKGND, win32.WM_PRINTCLIENT => {
+            const dc: ?win32.HDC = @ptrFromInt(wparam);
+            const from = win32.WindowFromDC(dc);
+            if (from != null and from != hwnd) if (pageBrush(form, dc, from)) |page| {
+                var r: win32.RECT = undefined;
+                _ = win32.GetClipBox(dc, &r);
+                _ = win32.FillRect(dc, &r, page);
+                return 1;
+            };
         },
         win32.WM_SIZE => {
             layOut(form);

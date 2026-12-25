@@ -410,6 +410,13 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             _ = win32.DefWindowProcW(hwnd, message, wparam, lparam);
             return page_color.brush(@ptrFromInt(wparam), tabs);
         },
+        win32.WM_ERASEBKGND, win32.WM_PRINTCLIENT => {
+            const dc: ?win32.HDC = @ptrFromInt(wparam);
+            if (page_color.asking(hwnd, dc)) |from| if (tabsBehind(p, @intFromPtr(from))) |tabs| {
+                page_color.paint(dc, tabs);
+                return 1;
+            };
+        },
         // the pictures let go of their images before their windows go
         win32.WM_DESTROY => for (p.plan.children, p.children) |child, window| {
             if (child.kind.info().shows_image) if (window) |w| images.set(w, child.kind, child.image, child.image, null);

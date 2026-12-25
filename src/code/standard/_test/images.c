@@ -155,9 +155,18 @@ static COLORREF painted(HWND window, int x, int y) {
     return color;
 }
 
+// The color the form of the tab control `tabs` paints beside its tabs
+static COLORREF beside_tabs(HWND tabs) {
+    HDC dc = GetDC(tabs);
+    SendMessageW(GetParent(tabs), WM_ERASEBKGND, (WPARAM)dc, 0);
+    COLORREF color = GetDCBrushColor(dc);
+    ReleaseDC(tabs, dc);
+    return color;
+}
+
 static void on_page(void) {
     static const WCHAR *const pages[] = {L"One"};
-    static const RiptideControl rows[7] = {
+    static const RiptideControl rows[8] = {
         {.kind = RIPTIDE_TABS, .width = 280, .height = 180, .pages = pages, .page_count = 1},
         {.kind = RIPTIDE_LABEL, .text = L"a", .x = 10, .y = 30, .width = 80, .height = 20, .tab = 0, .page = 1},
         {.kind = RIPTIDE_CHECKBOX, .text = L"b", .x = 10, .y = 60, .width = 80, .height = 20, .tab = 0, .page = 1},
@@ -165,14 +174,16 @@ static void on_page(void) {
         {.kind = RIPTIDE_SLIDER, .x = 10, .y = 120, .width = 80, .height = 40, .tab = 0, .page = 1},
         {.kind = RIPTIDE_GROUPBOX, .text = L"d", .x = 100, .y = 30, .width = 100, .height = 80, .tab = 0, .page = 1},
         {.kind = RIPTIDE_LABEL, .text = L"e", .y = 190, .width = 80, .height = 20},
+        {.kind = RIPTIDE_TABS, .x = 205, .y = 30, .width = 70, .height = 80, .pages = pages, .page_count = 1, .tab = 0, .page = 1},
     };
-    static const RiptideFormDesc desc = {.title = L"page", .width = 300, .height = 220, .controls = rows, .count = 7};
+    static const RiptideFormDesc desc = {.title = L"page", .width = 300, .height = 220, .controls = rows, .count = 8};
     RiptideForm form;
-    HWND controls[7];
+    HWND controls[8];
     if (!make(&form, controls, &desc)) return;
     COLORREF page = painted(controls[0], 140, 90);
     // each where it draws nothing of its own
     for (int i = 1; i < 6; i++) CHECK(painted(controls[i], 75, 16) == page);
+    CHECK(beside_tabs(controls[7]) == page);
     // on no page, the form's color
     CHECK(painted(controls[6], 75, 16) == GetSysColor(COLOR_BTNFACE));
     done(&form);

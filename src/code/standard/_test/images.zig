@@ -28,7 +28,7 @@ fn icon(hwnd: win32.HWND, which: u32) usize {
 
 /// Makes a form of `desc`, hidden, and gives its window to `check`
 fn withForm(desc: *const riptide_form.Form, check: *const fn (win32.HWND) anyerror!void) !void {
-    var controls: [7]?win32.HWND = @splat(null);
+    var controls: [8]?win32.HWND = @splat(null);
     var form: Instance = .{ .desc = desc, .controls = &controls };
     try form.create(win32.GetModuleHandleW(null), win32.SW_HIDE);
     const hwnd = form.hwnd orelse return error.NoWindow;
@@ -152,11 +152,20 @@ fn painted(window: ?win32.HWND, x: i32, y: i32) win32.COLORREF {
     return win32.GetPixel(memory, x, y);
 }
 
+/// The color the form `hwnd` paints beside the tabs of its tab control `tabs`
+fn besideTabs(hwnd: win32.HWND, tabs: ?win32.HWND) win32.COLORREF {
+    const dc = win32.GetDC(tabs);
+    defer _ = win32.ReleaseDC(tabs, dc);
+    _ = win32.SendMessageW(hwnd, win32.WM_ERASEBKGND, @intFromPtr(dc), 0);
+    return win32.GetDCBrushColor(dc);
+}
+
 fn onPage(hwnd: win32.HWND) !void {
     const page = painted(win32.GetDlgItem(hwnd, 1001), 140, 90);
     // a label, a check box, a radio button, a slider and a group box, each
     // where it draws nothing of its own
     for (1002..1007) |id| try testing.expectEqual(page, painted(win32.GetDlgItem(hwnd, @intCast(id)), 75, 16));
+    try testing.expectEqual(page, besideTabs(hwnd, win32.GetDlgItem(hwnd, 1008)));
     // on no page, the form's color
     const face: win32.COLORREF = .fromInt(win32.GetSysColor(win32.COLOR_BTNFACE));
     try testing.expectEqual(face, painted(win32.GetDlgItem(hwnd, 1007), 75, 16));
@@ -171,5 +180,6 @@ test "the controls on a page are drawn on the tab control's color" {
         .{ .kind = .slider, .x = 10, .y = 120, .width = 80, .height = 40, .tab = 0, .page = 1 },
         .{ .kind = .groupbox, .text = "d", .x = 100, .y = 30, .width = 100, .height = 80, .tab = 0, .page = 1 },
         .{ .kind = .label, .text = "e", .y = 190, .width = 80, .height = 20 },
+        .{ .kind = .tabs, .x = 205, .y = 30, .width = 70, .height = 80, .pages = &.{"One"}, .tab = 0, .page = 1 },
     } }, onPage);
 }
