@@ -25,6 +25,16 @@ const Handle = types.Handle;
 const EventCause = types.EventCause;
 const TrapFlags = types.TrapFlags;
 
+/// Says which user breakpoints `traps` are of, each once.
+fn sayBound(c: *Ctrl, m: *const Msg, traps: []const demon.Trap) Allocator.Error!void {
+    for (traps, 0..) |t, i| {
+        const bp = resolve.userBpFromTrapId(m.user_bps, t.id) orelse continue;
+        for (traps[0..i]) |x| {
+            if (x.id == t.id) break;
+        } else try c.pushEvents(&.{.{ .kind = .breakpoint_bound, .msg_id = m.msg_id, .u64_code = bp.id }});
+    }
+}
+
 /// `d_ctrl_thread__run`.
 pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     const target_thread = m.entity;
@@ -51,6 +61,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
             try resolve.appendProcessTraps(c, arena, p, thread, m.user_bps, &traps);
         }
         try data_traps.keep(c, arena, m, &traps);
+        try sayBound(c, m, traps.items);
     }
 
     // read before any thread moves, a stuck one included
@@ -143,6 +154,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
             if (new_traps.items.len != 0) {
                 try traps.appendSlice(arena, new_traps.items);
                 try data_traps.keep(c, arena, m, &traps);
+                try sayBound(c, m, new_traps.items);
                 ctrls.traps = traps.items;
             }
 

@@ -9,6 +9,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const debug = @import("../../debug/__root__.zig");
+const path_maps = @import("../../project/path_maps.zig");
 const Engine = @import("Engine.zig");
 
 const Allocator = std.mem.Allocator;
@@ -17,7 +18,8 @@ const rdi = rstd.rdi;
 const Handle = debug.engine.Handle;
 
 pub const Place = struct {
-    /// The source file's path as the debug info names it; empty where the
+    /// The source file's path as the debug info names it, or where the
+    /// project's file path maps have it (#698); empty where the
     /// address has no line.
     file: []const u8 = "",
     /// 1-based; 0 where the address has no line.
@@ -64,7 +66,8 @@ pub fn lookupIn(e: *Engine, arena: Allocator, process: Handle, vaddr: u64, inner
     if (at.line.line_num != 0) {
         const file = r.sourceFileFromLine(at.line);
         const named = try rdi.local.pathFromPathNodeIdx(arena, r, file.file_path_node_idx);
-        out.file = if (named.len != 0) named else try arena.dupe(u8, r.normalPathFromSourceFile(file));
+        const full = if (named.len != 0) named else try arena.dupe(u8, r.normalPathFromSourceFile(file));
+        out.file = try path_maps.local(arena, e.maps.list, full);
         out.line = at.line.line_num;
     }
     return .{ .found = out };

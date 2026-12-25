@@ -8,6 +8,7 @@
 //! Tools. `run` saves and builds first, as `run_program` does.
 
 const std = @import("std");
+const path_maps = @import("../../project/path_maps.zig");
 const debug = @import("../../debug/__root__.zig");
 const project_mod = @import("../../project/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
@@ -290,9 +291,10 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
     for (dbg.breakpoints.items, 0..) |b, i| {
         if (!b.enabled) continue;
         const file = if (b.file.len != 0) try debugging.absolute(arena, p.root, b.file) else "";
-        try bps.append(arena, .{
+        // one for each path its debug info may have
+        for (try path_maps.sources(arena, dbg.path_maps.items, file)) |f| try bps.append(arena, .{
             .id = i + 1,
-            .file_path = file,
+            .file_path = f,
             .line = try fr.debugger.lines.toBuilt(fr, file, b.line),
             .vaddr_expr = b.address,
             .condition = b.condition,
@@ -302,7 +304,7 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
             .size = b.address_range_size,
         });
     }
-    return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters };
+    return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters, .path_maps = dbg.path_maps.items };
 }
 
 /// The targets a launch is of: `list`, or the one asked for alone.
@@ -319,6 +321,7 @@ pub fn targetsOf(fr: *const Frame, arena: Allocator, list: []const debugging.Tar
 pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     const d = &fr.debugger;
     try d.lines.follow(fr, arena);
+    if (d.engine) |*e| try e.maps.set(if (fr.projects.current) |*p| p.settings.debugging.path_maps.items else &.{});
     if (d.launch_after_build) if (fr.projects.current) |*p| if (!p.build.running()) {
         d.launch_after_build = false;
         const ok = if (p.build.end) |e| e == .exited and e.exited == 0 else false;
@@ -358,6 +361,9 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         }
         // the engine counts every hit; an adapter says only its stops
         if (ev.kind == .breakpoint_hit) countHit(fr, ev.u64_code, ev.hits);
+        if (ev.kind == .breakpoint_bound) if (breakpointOf(fr, ev.u64_code)) |b| {
+            b.bound = .yes;
+        };
         if (adapter and ev.kind == .stopped and ev.cause == .user_breakpoint) countHit(fr, ev.u64_code, null);
     }
     if (d.dap.members.items.len == 0) d.dap.detached.clearRetainingCapacity();
@@ -366,6 +372,10 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     } else d.tick(try inputs(fr, arena)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NoTarget => fr.setStatus("No target to run: add one (Add Target), or enable one in Targets"),
+    };
+    // those a run is given for the first time have no code until it says so
+    if (!adapter) for (d.msgs.items) |m| if (m.kind == .run) for (m.user_bps) |x| if (breakpointOf(fr, x.id)) |b| {
+        if (b.bound == .unknown) b.bound = .no;
     };
     // the view its output goes to, as a build's (#650)
     for (d.msgs.items) |m| if (m.kind == .launch and m.capture_output) build_commands.showOutput(fr);
@@ -422,11 +432,15 @@ fn disasmFocused(fr: *const Frame) bool {
 /// A hit of breakpoint `id` (its number from 1), the reference's
 /// `hit_count`: the `hits`th since the launch, or one more.
 fn countHit(fr: *Frame, id: u64, hits: ?u64) void {
-    const p = if (fr.projects.current) |*p| p else return;
-    const bps = p.settings.debugging.breakpoints.items;
-    if (id == 0 or id > bps.len) return;
-    const b = &bps[@intCast(id - 1)];
+    const b = breakpointOf(fr, id) orelse return;
     b.hit_count = hits orelse b.hit_count + 1;
+}
+
+/// The project's breakpoint `id`, its number from 1.
+fn breakpointOf(fr: *Frame, id: u64) ?*debugging.Breakpoint {
+    const p = if (fr.projects.current) |*p| p else return null;
+    const bps = p.settings.debugging.breakpoints.items;
+    return if (id == 0 or id > bps.len) null else &bps[@intCast(id - 1)];
 }
 
 /// A launch with nothing running, or a restart, counts hits again.

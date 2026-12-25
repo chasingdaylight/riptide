@@ -61,6 +61,7 @@ pub const Inputs = struct {
     folder: []const u8 = "",
     /// The codes whose first-chance exceptions stop the debuggees.
     exception_filters: dbg_engine.exception_codes.Filters = dbg_engine.exception_codes.defaults(),
+    path_maps: []const project.path_maps.PathMap = &.{},
 };
 
 /// The thread the stop is about, and where it is.
@@ -282,8 +283,8 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
         if (need_run) {
             self.run_hash = hashBreakpoints(in.breakpoints);
             // kept until sent, which may be after the caller's arena is gone
-            const extra: usize = if (self.run_to_line != 0 or self.run_to_vaddr != 0) 1 else 0;
-            const bps = try a.alloc(dbg_engine.Breakpoint, in.breakpoints.len + extra);
+            const run_to = if (self.run_to_line != 0) try project.path_maps.sources(a, in.path_maps, try a.dupe(u8, self.run_to_file.items)) else if (self.run_to_vaddr != 0) &[_][]const u8{""} else &.{};
+            const bps = try a.alloc(dbg_engine.Breakpoint, in.breakpoints.len + run_to.len);
             for (bps[0..in.breakpoints.len], in.breakpoints) |*d, b| {
                 d.* = b;
                 d.file_path = try a.dupe(u8, b.file_path);
@@ -292,9 +293,9 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 d.log_message = try a.dupe(u8, b.log_message);
             }
             // `run_extra_bps` of `D_CmdKind_RunToLine`
-            if (extra != 0) bps[bps.len - 1] = .{
+            for (bps[in.breakpoints.len..], run_to) |*d, file| d.* = .{
                 .flags = .{ .break_selected_thread_only = true },
-                .file_path = try a.dupe(u8, self.run_to_file.items),
+                .file_path = file,
                 .line = self.run_to_line,
                 .vaddr_expr = if (self.run_to_vaddr != 0) try a.print("0x{x}", .{self.run_to_vaddr}) else "",
             };

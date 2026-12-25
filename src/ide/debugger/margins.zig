@@ -39,7 +39,7 @@ pub fn marks(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]c
     for (p.settings.debugging.breakpoints.items, 0..) |b, i| {
         if (b.file.len == 0 or b.line == 0) continue;
         if (!std.mem.eql(u8, try debugging.normalized(arena, p.root, b.file), here)) continue;
-        try out.append(arena, .{ .line = b.line - 1, .kind = .breakpoint, .disabled = !b.enabled, .id = i + 1 });
+        try out.append(arena, .{ .line = b.line - 1, .kind = .breakpoint, .disabled = !b.enabled, .unbound = unbound(&fr.debugger, &b), .id = i + 1 });
     }
     try selectedThread(fr, arena, here, &out);
     try otherThreads(fr, arena, here, &out);
@@ -48,6 +48,11 @@ pub fn marks(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]c
         try out.append(arena, .{ .line = try lines.toNow(fr, d.run_to_file.items, d.run_to_line) - 1, .kind = .run_to });
     }
     return out.items;
+}
+
+/// Whether `b` stops nowhere in the programs debugged now.
+pub fn unbound(d: *const Debugger, b: *const debugging.Breakpoint) bool {
+    return b.enabled and b.bound == .no and d.active() and d.dap.session == null;
 }
 
 /// A thread's mark ID: its handle.

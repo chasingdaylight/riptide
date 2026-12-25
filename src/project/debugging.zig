@@ -13,6 +13,7 @@
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
 const environment = @import("environment.zig");
+const path_maps = @import("path_maps.zig");
 const settings_text = @import("../ide/settings_text.zig");
 const exception_codes = @import("../debug/engine/exception_codes.zig");
 
@@ -82,12 +83,19 @@ pub const Breakpoint = struct {
     break_on_execute: bool = false,
     /// Its hits since the launch; not kept in the file.
     hit_count: u64 = 0,
+    /// Whether the last run found code for it; not kept in the file.
+    bound: Bound = .unknown,
 };
+
+/// Whether a breakpoint has code to stop at in the programs debugged (#698).
+pub const Bound = enum { unknown, no, yes };
 
 pub const Debugging = struct {
     arena: std.heap.ArenaAllocator,
     targets: std.ArrayList(Target) = .empty,
     breakpoints: std.ArrayList(Breakpoint) = .empty,
+    /// Folders of debug info that are others here (`file_path_map`).
+    path_maps: std.ArrayList(path_maps.PathMap) = .empty,
     /// The Watch view's expressions, in order (`watch_expression`).
     watches: std.ArrayList([]const u8) = .empty,
     /// The exception codes whose first-chance exceptions stop the program,
@@ -139,6 +147,8 @@ pub const Debugging = struct {
                     .break_on_execute = settings_text.flag(try field(a, n, "break_on_execute")) orelse false,
                     .enabled = settings_text.flag(try field(a, n, "enabled")) orelse true,
                 });
+            } else if (std.mem.eql(u8, n.string, "file_path_map")) {
+                try self.path_maps.append(a, .{ .source = try field(a, n, "source"), .dest = try field(a, n, "dest") });
             } else if (std.mem.eql(u8, n.string, "watch_expression")) {
                 try self.watches.append(a, try field(a, n, "expression"));
             } else if (exception_codes.indexOfSetting(n.string)) |i| {
@@ -181,6 +191,12 @@ pub const Debugging = struct {
             if (b.break_on_read) try put(arena, n, "break_on_read", "1");
             if (b.break_on_execute) try put(arena, n, "break_on_execute", "1");
             if (!b.enabled) try put(arena, n, "enabled", "0");
+            try parts.append(arena, try metadesk.text(arena, n));
+        }
+        for (self.path_maps.items) |m| {
+            const n = try Node.new(arena, null, "file_path_map");
+            try put(arena, n, "source", m.source);
+            try put(arena, n, "dest", m.dest);
             try parts.append(arena, try metadesk.text(arena, n));
         }
         for (self.watches.items) |w| {
@@ -336,6 +352,7 @@ pub const Debugging = struct {
                     b.column = loc.column;
                     b.file_line = 0;
                     b.anchor = 0;
+                    b.bound = .unknown;
                     return true;
                 }
                 if (eql(u8, name, "ignore_hits")) {
@@ -369,7 +386,10 @@ pub const Debugging = struct {
 
     /// Every breakpoint's hits back to none, as a new launch has them.
     pub fn resetHits(self: *Debugging) void {
-        for (self.breakpoints.items) |*b| b.hit_count = 0;
+        for (self.breakpoints.items) |*b| {
+            b.hit_count = 0;
+            b.bound = .unknown;
+        }
     }
 };
 

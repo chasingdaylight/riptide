@@ -243,6 +243,9 @@ pub const EventKind = enum(u8) {
     /// RIPTIDE's (#701): a hit of the breakpoint `u64_code` whose condition
     /// let it, the hit `hits` since the launch, stopping or not.
     breakpoint_hit,
+    /// RIPTIDE's (#698): the breakpoint `u64_code` has an address in a module
+    /// loaded, or is at one.
+    breakpoint_bound,
     thread_name,
     thread_color,
     set_breakpoint,

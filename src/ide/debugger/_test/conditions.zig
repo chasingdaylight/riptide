@@ -3,6 +3,9 @@
 
 const std = @import("std");
 const engine_harness = @import("../../../debug/engine/_test/harness.zig");
+const dbg_test = @import("debugger.zig");
+const debugging = @import("../../../project/debugging.zig");
+const margins = @import("../margins.zig");
 const Session = @import("Session.zig");
 const Fixture = @import("../../_test/frame.zig").Fixture;
 
@@ -107,4 +110,34 @@ test "ide conditions: Break When Value Changes, on a variable, a local and what 
 
 fn atData(f: *Fixture) bool {
     return std.mem.startsWith(u8, f.frame.status, "Stopped at data breakpoint");
+}
+
+test "ide path maps: a moved file's breakpoint stops there, and one without code is told apart" {
+    var s: Session = undefined;
+    try s.initMoved(engine_harness.conditions_program, "loop_call", "i > 5");
+    defer s.deinit();
+    const f = &s.f.frame;
+    const a = s.arena.allocator();
+    const stopped = f.debugger.stopped orelse return error.TestUnexpectedResult;
+    const pl = stopped.place orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(try debugging.normalized(a, "", s.src), try debugging.normalized(a, "", pl.file));
+    const p = &(f.projects.current orelse return error.TestUnexpectedResult);
+    // of the same name, in a folder no map has
+    const other = try p.pathOf(a, "other/conditions.c");
+    _ = try p.toggleBreakpoint(testing.io, other, 3, 1);
+    try testing.expect(!(try margins.marks(f, a, other))[0].unbound);
+    try f.queue.push("run", .{});
+    try s.stepUntil(hitTwice);
+    const bps = p.settings.debugging.breakpoints.items;
+    try testing.expectEqual(.yes, bps[0].bound);
+    try testing.expectEqual(.no, bps[1].bound);
+    try testing.expect((try margins.marks(f, a, other))[0].unbound);
+    try s.kill();
+    try s.stepUntil(ended);
+    try testing.expect(!(try margins.marks(f, a, other))[0].unbound);
+}
+
+fn hitTwice(f: *Fixture) bool {
+    const p = &(f.frame.projects.current orelse return false);
+    return p.settings.debugging.breakpoints.items[0].hit_count == 2 and dbg_test.stoppedWithPlace(f);
 }
