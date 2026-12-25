@@ -282,3 +282,7 @@ mdmp
 vsize
 vranges
 msgnum
+hresult
+vtable
+wchar
+dbgeng

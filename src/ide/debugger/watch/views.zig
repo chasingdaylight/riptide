@@ -282,6 +282,19 @@ pub fn notStopped(ctx: Context, fr: *Frame) core.Error!bool {
     return true;
 }
 
+/// The query row of a table's tab that shows a message in the table's place,
+/// as a command may ask for its text there.
+fn queryRow(ctx: Context, fr: *Frame) core.Error!void {
+    _ = try filter.build(ctx, fr, &(try ctx.state(table.TabState)).filter);
+}
+
+/// `notStopped`, of a table, its query row above the message.
+fn noTable(ctx: Context, fr: *Frame) core.Error!bool {
+    if (fr.debugger.stack.selectedRow() != null) return false;
+    try queryRow(ctx, fr);
+    return notStopped(ctx, fr);
+}
+
 pub fn buildWatch(ctx: Context) core.Error!void {
     const fr = frameOf(ctx) orelse return;
     const out = try build(ctx, fr, "query:watches");
@@ -308,13 +321,13 @@ fn watchIndex(id: u64, len: usize) usize {
 
 pub fn buildLocals(ctx: Context) core.Error!void {
     const fr = frameOf(ctx) orelse return;
-    if (try notStopped(ctx, fr)) return;
+    if (try noTable(ctx, fr)) return;
     _ = try build(ctx, fr, "query:locals");
 }
 
 pub fn buildCallStack(ctx: Context) core.Error!void {
     const fr = frameOf(ctx) orelse return;
-    if (try notStopped(ctx, fr)) return;
+    if (try noTable(ctx, fr)) return;
     const out = try build(ctx, fr, "query:call_stack");
     const f = out.chosen_frame orelse return;
     try select(fr, ctx.ui.buildArena(), @intCast(f));
@@ -334,7 +347,7 @@ pub fn select(fr: *Frame, arena: std.mem.Allocator, i: usize) std.mem.Allocator.
 
 pub fn buildRegisters(ctx: Context) core.Error!void {
     const fr = frameOf(ctx) orelse return;
-    if (try notStopped(ctx, fr)) return;
+    if (try noTable(ctx, fr)) return;
     _ = try build(ctx, fr, "query:registers");
 }
 
@@ -371,8 +384,12 @@ pub fn buildFilePathMaps(ctx: Context) core.Error!void {
 /// The debug info's tables, of the stopped process's modules.
 fn buildInfoTable(ctx: Context, query: []const u8) core.Error!void {
     const fr = frameOf(ctx) orelse return;
-    if (try notByAdapter(ctx, fr)) return;
-    if (try notStopped(ctx, fr)) return;
+    if (fr.debugger.dap.session != null) {
+        try queryRow(ctx, fr);
+        _ = try notByAdapter(ctx, fr);
+        return;
+    }
+    if (try noTable(ctx, fr)) return;
     _ = try build(ctx, fr, query);
 }
 

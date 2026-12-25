@@ -30,12 +30,17 @@ fn setting(fr: *const Frame) []const u8 {
 }
 
 /// Whether the project's adapter is RIPTIDE's own on Windows's Debugger
-/// Engine, which opens crash dumps too.
-pub fn isOwn(fr: *const Frame) bool {
+/// Engine.
+fn isOwn(fr: *const Frame) bool {
     return std.mem.eql(u8, setting(fr), debug.dap.adapters.dbgeng);
 }
 
-/// Opens the crash dump `path` with RIPTIDE's own adapter.
+/// Whether the project names an adapter.
+pub fn isNamed(fr: *const Frame) bool {
+    return setting(fr).len != 0;
+}
+
+/// Opens the crash dump `path` with the project's adapter.
 pub fn openDump(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error!void {
     fr.debugger.launch_error.clearRetainingCapacity();
     try start(fr, arena, .{ .dump = path });
@@ -256,6 +261,7 @@ fn start(fr: *Frame, arena: Allocator, what: Session.What) Allocator.Error!void 
     try d.dap.reserve();
     const s = Session.start(d.gpa, io, argv, root, what, fr.projects.process_options) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
+        error.NoCrashDumps => return fr.setStatus("The project's debug adapter opens no crash dumps: Open Crash Dump with RIPTIDE's Engine does"),
         error.BadExtraArguments => return fr.setStatus("Not started: the target's launch_arguments are not a JSON object"),
         else => return fr.setStatus("The debug adapter was not started: no thread could be started for it"),
     };
