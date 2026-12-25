@@ -8,7 +8,7 @@
 // The sets' authors and file names as their upstreams write them:
 .{
     .fonts = .{
-        .{ .file = "riptide-icons", .family = "RIPTIDE Icons", .version = "1.0", .url = "https://github.com/chasingdaylight/riptide" },
+        .{ .file = "riptide-icons", .family = "RIPTIDE Icons", .version = "1.0", .url = "https://github.com/riptide-editor/riptide" },
     },
     .sets = .{
         .{

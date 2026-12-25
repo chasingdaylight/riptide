@@ -1,0 +1,29 @@
+# Files whose changes change nothing a release ships: a merge into main that
+# only touches these is tested but not released (changes.sh; zfls's
+# no-ci.txt and ci-only.txt). One bash `case` glob per line, matched against
+# the path from the repository's root (`*` also matches `/`). Lines starting
+# with # and blank lines are ignored.
+#
+# Not listed, since the release archive carries them: LICENSE, licenses/*
+# and the pins of the language servers, .github/servers/*.
+
+*.md
+docs/*
+examples/*
+# the tests and what they read
+*/_test/*
+# CI, and the release notes' sections. A change to how the archive is made
+# is released with the next change to what it holds, or by hand
+.github/workflows/*
+.github/release.yml
+.gitattributes
+.vscode/*
+*.code-workspace
+.cspell.jsonc
+.editorconfig
+# cspell:ignore envrc
+.envrc
+.gitignore
+.markdownlint-cli2.jsonc
+.markdownlint.jsonc
+.shellcheckrc
