@@ -32,14 +32,14 @@ const paged: Form = .{ .title = "Main", .width = 600, .height = 400, .controls =
 } };
 
 /// The last controls of `session` are copies of those at `from`, in their
-/// order, moved by `by` both ways, each with a name of its own.
-fn expectCopies(session: *const Session, from: []const usize, by: i16) !void {
+/// order, moved by `by`, each with a name of its own.
+fn expectCopies(session: *const Session, from: []const usize, by: [2]i16) !void {
     const controls = session.controls.items;
     const first = controls.len - from.len;
     for (from, controls[first..], first..) |i, *copy, at| {
         const c = &controls[i];
         try testing.expectEqual(c.kind, copy.kind);
-        try testing.expectEqual([2]i16{ c.x + by, c.y + by }, [2]i16{ copy.x, copy.y });
+        try testing.expectEqual([2]i16{ c.x + by[0], c.y + by[1] }, [2]i16{ copy.x, copy.y });
         // it lies in the copy of what the first lies in, if that was copied
         const box = groups.container(controls, i) orelse continue;
         const k = std.mem.findScalar(usize, from, box) orelse continue;
@@ -61,7 +61,8 @@ test "copy: a group box is duplicated with what lies in it, at any depth, as one
         try session.selection.only(gpa, 1);
         try session.duplicateSelected();
         try testing.expectEqual(9, session.controls.items.len);
-        try expectCopies(session, &.{ 0, 1, 2, 3 }, 16);
+        // right of it, past the button there
+        try expectCopies(session, &.{ 0, 1, 2, 3 }, .{ 320, 0 });
         // clear of what is in the original, which stays the original's
         for ([_]?usize{ 1, null, 1, 2, null }, 0..) |box, i| try testing.expectEqual(box, groups.container(session.controls.items, i));
         // the copy of the box alone is selected
@@ -75,7 +76,7 @@ test "copy: a group box is duplicated with what lies in it, at any depth, as one
     }
 }
 
-test "copy: the inner box takes its own alone, and stays in the outer one" {
+test "copy: the inner box takes its own alone, and goes out of the outer one, which has no room for it" {
     var tied: Tied = undefined;
     try tied.init(gpa, .zig, &boxed);
     defer tied.deinit();
@@ -83,8 +84,8 @@ test "copy: the inner box takes its own alone, and stays in the outer one" {
     try session.selection.only(gpa, 2);
     try session.duplicateSelected();
     try testing.expectEqual(7, session.controls.items.len);
-    try expectCopies(session, &.{ 2, 3 }, 16);
-    try testing.expectEqual(1, groups.container(session.controls.items, 5));
+    try expectCopies(session, &.{ 2, 3 }, .{ 312, 0 });
+    try testing.expectEqual(null, groups.container(session.controls.items, 5));
 }
 
 test "copy: a control selected with its box is copied once" {
@@ -95,7 +96,7 @@ test "copy: a control selected with its box is copied once" {
     try session.select(&.{ 3, 1, 0, 4 });
     try session.duplicateSelected();
     try testing.expectEqual(10, session.controls.items.len);
-    try expectCopies(session, &.{ 0, 1, 2, 3, 4 }, 16);
+    try expectCopies(session, &.{ 0, 1, 2, 3, 4 }, .{ 0, 168 });
     try expectSelected(session, &.{ 6, 9 });
 }
 
@@ -108,7 +109,7 @@ test "copy: a tab control is duplicated with the controls on all its pages" {
         try session.selection.only(gpa, 0);
         try session.duplicateSelected();
         try testing.expectEqual(10, session.controls.items.len);
-        try expectCopies(session, &.{ 0, 1, 2, 3, 4 }, 8);
+        try expectCopies(session, &.{ 0, 1, 2, 3, 4 }, .{ 248, 0 });
         const controls = session.controls.items;
         for (controls[1..5], controls[6..]) |*c, *copy| {
             try testing.expectEqualStrings(controls[5].name, copy.tab);
@@ -137,14 +138,14 @@ test "copy: a box around a tab control does not go on its page" {
     defer session.deinit();
     try session.selection.only(gpa, 0);
     try session.duplicateSelected();
-    try expectCopies(&session, &.{ 0, 1, 2 }, 8);
+    try expectCopies(&session, &.{ 0, 1, 2 }, .{ 232, 0 });
     const controls = session.controls.items;
     try testing.expectEqual(0, controls[3].page);
     try testing.expectEqual(0, controls[4].page);
     try testing.expectEqualStrings(controls[4].name, controls[5].tab);
 }
 
-test "copy: a box on a page is duplicated on that page with what lies in it" {
+test "copy: a box on a page with no room for another goes beside the tab control with what lies in it" {
     var tied: Tied = undefined;
     try tied.init(gpa, .zig, &paged);
     defer tied.deinit();
@@ -152,10 +153,10 @@ test "copy: a box on a page is duplicated on that page with what lies in it" {
     try session.showPage(0, 2);
     try session.selection.only(gpa, 3);
     try session.duplicateSelected();
-    try expectCopies(session, &.{ 3, 4 }, 16);
+    try expectCopies(session, &.{ 3, 4 }, .{ 240, 0 });
     for (session.controls.items[5..]) |*copy| {
-        try testing.expectEqualStrings("book", copy.tab);
-        try testing.expectEqual(2, copy.page);
+        try testing.expectEqualStrings("", copy.tab);
+        try testing.expectEqual(0, copy.page);
     }
 }
 
@@ -205,7 +206,7 @@ test "copy: where no place on the form keeps a box's controls apart, the copy is
     try session.selection.only(gpa, 0);
     try session.duplicateSelected();
     try testing.expectEqual(4, session.controls.items.len);
-    try expectCopies(&session, &.{ 0, 1 }, 8);
+    try expectCopies(&session, &.{ 0, 1 }, .{ 8, 8 });
 }
 
 test "copy: a frame pasted alone goes back around what it was around" {
