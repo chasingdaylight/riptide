@@ -6,6 +6,7 @@
 //! and `D_CmdKind_StepOver`) at d33d0a49 (MIT; Epic Games Tools).
 
 const std = @import("std");
+const path_maps = @import("../../project/path_maps.zig");
 const debug = @import("../../debug/__root__.zig");
 const Debugger = @import("Debugger.zig");
 
@@ -78,7 +79,9 @@ pub fn setNextStatement(d: *Debugger, arena: Allocator, file: []const u8, line: 
     const s = &(d.stopped orelse return "Must have a selected thread to set its next statement.");
     if (d.running) return "Must halt before setting the next statement.";
     const e = d.engine orelse return "Must have a selected thread to set its next statement.";
-    const vaddr = try dbg_engine.resolve.vaddrFromFileLine(e.ctrl, arena, s.process, file, line) orelse return "No code for that line in the stopped program.";
+    const vaddr = for (try path_maps.sources(arena, e.maps.list, file)) |f| {
+        if (try dbg_engine.resolve.vaddrFromFileLine(e.ctrl, arena, s.process, f, line)) |v| break v;
+    } else return "No code for that line in the stopped program.";
     var block = try e.ctrl.regBlock(s.thread);
     block.rip = vaddr;
     if (!try e.ctrl.threadWriteRegs(s.thread, &block)) return "The thread's registers could not be written.";

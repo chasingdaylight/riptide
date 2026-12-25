@@ -38,6 +38,16 @@ pub fn init(s: *Session, program: engine_harness.Program, mark: []const u8) !voi
 
 /// `init`, the breakpoint with `condition`.
 pub fn initWith(s: *Session, program: engine_harness.Program, mark: []const u8, condition: []const u8) !void {
+    return s.begin(program, mark, condition, false);
+}
+
+/// `initWith`, the source a copy in the folder `moved` of the project, to
+/// which a file path map brings the folder it was built in.
+pub fn initMoved(s: *Session, program: engine_harness.Program, mark: []const u8, condition: []const u8) !void {
+    return s.begin(program, mark, condition, true);
+}
+
+fn begin(s: *Session, program: engine_harness.Program, mark: []const u8, condition: []const u8, moved: bool) !void {
     const io = testing.io;
     s.tmp = testing.tmpDir(.{});
     errdefer s.tmp.cleanup();
@@ -47,7 +57,17 @@ pub fn initWith(s: *Session, program: engine_harness.Program, mark: []const u8, 
     const cwd = try std.process.currentPathAlloc(io, a);
     s.src = try settingsPath(a, cwd, program.src);
     s.line = try engine_harness.markedLine(program.src, mark);
-    const settings = try a.print("target: {{ executable: \"{s}\", enabled: 1 }}\nbreakpoint: {{ source_location: \"{s}:{d}\", condition: \"{s}\" }}\n", .{ try settingsPath(a, cwd, program.exe), s.src, s.line, condition });
+    var map: []const u8 = "";
+    if (moved) {
+        const built = Io.Dir.path.dirname(s.src) orelse return error.TestUnexpectedResult;
+        const name = Io.Dir.path.basename(program.src);
+        try s.tmp.dir.createDirPath(io, "moved");
+        try s.tmp.dir.writeFile(io, .{ .sub_path = try a.print("moved/{s}", .{name}), .data = try Io.Dir.cwd().readFileAlloc(io, program.src, a, .limited(1 << 20)) });
+        const to = try settingsPath(a, cwd, try a.print(".zig-cache/tmp/{s}/moved", .{s.tmp.sub_path}));
+        map = try a.print("file_path_map: {{ source: \"{s}\", dest: \"{s}\" }}\n", .{ built, to });
+        s.src = try a.print("{s}/{s}", .{ to, name });
+    }
+    const settings = try a.print("{s}target: {{ executable: \"{s}\", enabled: 1 }}\nbreakpoint: {{ source_location: \"{s}:{d}\", condition: \"{s}\" }}\n", .{ map, try settingsPath(a, cwd, program.exe), s.src, s.line, condition });
     try s.tmp.dir.writeFile(io, .{ .sub_path = Settings.file_name, .data = settings });
 
     s.job = try .create();

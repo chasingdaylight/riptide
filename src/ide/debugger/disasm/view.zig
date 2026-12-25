@@ -13,6 +13,7 @@
 //! threads, which are the engine's.
 
 const std = @import("std");
+const path_maps = @import("../../../project/path_maps.zig");
 const rstd = @import("rstd");
 const debug = @import("../../../debug/__root__.zig");
 const eval = @import("../../../debug/eval/__root__.zig");
@@ -255,9 +256,9 @@ fn marksOf(fr: *Frame, engine: ?*Engine, a: Allocator, c: *eval.Ctx, process: de
         if (b.line != 0 and b.file.len != 0) {
             const e = engine orelse continue;
             const path = try debugging.absolute(a, p.root, b.file);
-            for (try debug.engine.resolve.lineAddresses(e.ctrl, a, process, at, path, b.line)) |v| {
+            for (try path_maps.sources(a, e.maps.list, path)) |f| for (try debug.engine.resolve.lineAddresses(e.ctrl, a, process, at, f, b.line)) |v| {
                 try bps.append(a, .{ .vaddr = v, .id = i + 1, .disabled = !b.enabled });
-            }
+            };
             continue;
         }
         if (b.address.len == 0) continue;

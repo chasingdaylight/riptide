@@ -32,6 +32,8 @@ pub const Mark = struct {
     kind: Kind,
     /// A breakpoint that does not stop.
     disabled: bool = false,
+    /// A breakpoint with no code in the programs debugged: a ring.
+    unbound: bool = false,
     /// A thread stopped by a halt, a trap or an exception.
     bad: bool = false,
     /// The thread's place in a frame unwound from its own.
@@ -180,7 +182,7 @@ fn markBox(ui: *State, top: *Box, p: Params, mk: Mark, colors: Colors) fnt.Error
             var color = colors.breakpoint;
             if (mk.disabled) color = .{ .r = color.r * 0.45, .g = color.g * 0.45, .b = color.b * 0.45, .a = color.a * 0.45 };
             _ = try ui.setNext(.text_color, color);
-            const box = try ui.buildBoxFromPrint(flag.disable_text_trunc | flag.clickable | flag.draw_text, "{s}###bp_{x}", .{ icons.text(.circle_filled), mk.id });
+            const box = try ui.buildBoxFromPrint(flag.disable_text_trunc | flag.clickable | flag.draw_text, "{s}###bp_{x}", .{ icons.text(if (mk.unbound) .radio_hollow else .circle_filled), mk.id });
             d.* = .{
                 .color = color,
                 .alive = alive,

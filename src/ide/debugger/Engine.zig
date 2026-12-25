@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
+const path_maps = @import("../../project/path_maps.zig");
 
 const Allocator = std.mem.Allocator;
 const Ctrl = debug.engine.Ctrl;
@@ -36,6 +37,8 @@ pub const Options = struct {
 di: *DebugInfo,
 ctrl: *Ctrl,
 launch_job: ?*anyopaque,
+/// The project's, for the files debug info names; the window's thread's.
+maps: path_maps.Kept,
 
 pub const StartError = DebugInfo.InitError || Ctrl.InitError;
 
@@ -55,7 +58,7 @@ pub fn start(gpa: Allocator, io: std.Io, opts: Options) StartError!Engine {
         .wakeup_hook = opts.wake,
         .wakeup_ctx = opts.wake_ctx,
     });
-    return .{ .di = di, .ctrl = ctrl, .launch_job = opts.launch_job };
+    return .{ .di = di, .ctrl = ctrl, .launch_job = opts.launch_job, .maps = .{ .arena = .init(gpa) } };
 }
 
 /// Lets go the debuggees attached to, kills the others, waits for that, and
@@ -63,4 +66,5 @@ pub fn start(gpa: Allocator, io: std.Io, opts: Options) StartError!Engine {
 pub fn stop(self: *Engine) void {
     self.ctrl.deinit();
     self.di.deinit();
+    self.maps.deinit();
 }
