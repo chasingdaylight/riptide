@@ -265,7 +265,7 @@ pub const Documents = struct {
     }
 
     /// A document of `buf`, which it takes, as the file `path`.
-    fn adoptBuffer(self: *Documents, path: []const u8, buf: text.Buffer) Allocator.Error!*Document {
+    pub fn adoptBuffer(self: *Documents, path: []const u8, buf: text.Buffer) Allocator.Error!*Document {
         var b = buf;
         errdefer b.deinit();
         try self.list.ensureUnusedCapacity(self.gpa, 1);

@@ -6,6 +6,7 @@
 const std = @import("std");
 const text = @import("rstd").text;
 const Design = @import("../designer/Design.zig");
+const Saved = @import("../designer/Saved.zig");
 const Steps = @import("../designer/Steps.zig");
 const documents = @import("documents.zig");
 const form_files = @import("../code/files.zig");
@@ -82,6 +83,30 @@ pub const Designs = struct {
         e.* = .{ .path = owned, .opened = try self.openDesign(io, path) };
         self.list.appendAssumeCapacity(e);
         return e;
+    }
+
+    /// Opens the form `path` as `saved` has it, tied to the documents of its
+    /// files, which are open.
+    pub fn restore(self: *Designs, path: []const u8, saved: *const Saved) Saved.Error!void {
+        if (self.find(path) != null) return error.BadSaved;
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const where = form_files.paths(arena.allocator(), saved.file) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.NotAFormFile => return error.BadSaved,
+        };
+        var buffers: Steps.Buffers = .{ null, null };
+        for (where.paths, &buffers) |p, *buf| if (p.len != 0) {
+            const d = self.docs.find(p) orelse return error.BadSaved;
+            buf.* = &d.buf;
+        };
+        try self.list.ensureUnusedCapacity(self.gpa, 1);
+        const owned = try self.gpa.dupe(u8, path);
+        errdefer self.gpa.free(owned);
+        const e = try self.gpa.create(Entry);
+        errdefer self.gpa.destroy(e);
+        e.* = .{ .path = owned, .opened = .{ .design = try saved.make(self.gpa, buffers) } };
+        self.list.appendAssumeCapacity(e);
     }
 
     /// The design of the form in the documents of the files of `path`;

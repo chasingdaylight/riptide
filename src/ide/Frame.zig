@@ -690,7 +690,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address, .open_crash_dump, .write_crash_dump => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address, .open_crash_dump, .open_crash_dump_in_engine, .write_crash_dump => "",
                 });
             } else if (std.mem.eql(u8, c.name, "search")) {
                 // a watch table's filter

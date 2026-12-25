@@ -12,6 +12,7 @@ const Host = @import("Host.zig");
 const controls = @import("controls.zig");
 const images = @import("images.zig");
 const layout = @import("../form/layout.zig");
+const line = @import("table.zig");
 const page_color = @import("page_color.zig");
 const plans = @import("../designer/preview.zig");
 
@@ -27,8 +28,10 @@ const style = win32.WS_OVERLAPPEDWINDOW;
 const ex_style = win32.WS_EX_CONTROLPARENT;
 
 /// The open preview
-const Open = struct {
+pub const Open = struct {
     gpa: Allocator,
+    /// Where it is kept while it is open
+    slot: *?*Open,
     arena: std.heap.ArenaAllocator,
     /// Its title, menu and pages' titles are the form's, read only in `show`
     plan: plans.Plan,
@@ -37,6 +40,8 @@ const Open = struct {
     children: []?win32.HWND = &.{},
     /// Which children take the focus by Tab, as of the last Tab
     stops: []bool = &.{},
+    /// Which are radio buttons that are checked, as of then
+    checked: []bool = &.{},
     /// Where `WM_SIZE` puts the children (`Plan.layOut`)
     places: []?layout.Rect = &.{},
     font: ?win32.HFONT = null,
@@ -44,14 +49,12 @@ const Open = struct {
     focus: ?win32.HWND = null,
 };
 
-var open: ?*Open = null;
-
 /// Shows `form`, whose file is `form_path`, in a new preview, owned by
-/// `owner`, closing the one open
-pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form: *const Form, form_path: []const u8) Allocator.Error!void {
-    close();
+/// `owner` and kept in `slot`, closing the one there
+pub fn show(slot: *?*Open, gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, procedures: *const line.Procedures, form: *const Form, form_path: []const u8) Allocator.Error!void {
+    if (slot.*) |p| close(p);
     const p = try gpa.create(Open);
-    p.* = .{ .gpa = gpa, .arena = .init(gpa), .plan = undefined };
+    p.* = .{ .gpa = gpa, .slot = slot, .arena = .init(gpa), .plan = undefined };
     var made: ?win32.HWND = null;
     errdefer if (made) |hwnd| {
         // frees `p` as it goes
@@ -63,6 +66,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
     p.children = try a.alloc(?win32.HWND, p.plan.children.len);
     @memset(p.children, null);
     p.stops = try a.alloc(bool, p.plan.children.len);
+    p.checked = try a.alloc(bool, p.plan.children.len);
     p.places = try a.alloc(?layout.Rect, p.plan.children.len);
     const title = try Host.widen(a, p.plan.title);
     const classes = try a.alloc([:0]const u16, p.plan.children.len);
@@ -71,17 +75,16 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         classes[i] = try Host.widen(a, child.class);
         texts[i] = try Host.widen(a, child.text);
     }
-    register(instance);
     const bar = makeMenu(p.plan.menu);
     var rect: win32.RECT = .{ .left = 0, .top = 0, .right = p.plan.width, .bottom = p.plan.height };
     _ = win32.AdjustWindowRectExForDpi(&rect, style, @intFromBool(bar != null), ex_style, dpi);
-    open = p;
-    made = win32.CreateWindowExW(ex_style, class, title, style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, owner, bar, instance, null);
+    slot.* = p;
+    made = win32.CreateWindowExW(ex_style, class, title, style, win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, owner, bar, instance, p);
     const hwnd = made orelse {
         if (bar) |m| _ = win32.DestroyMenu(m);
         // a window that failed in its creation has been freed by `WM_NCDESTROY`
-        if (open == p) {
-            open = null;
+        if (slot.* == p) {
+            slot.* = null;
             free(p);
         }
         return;
@@ -91,7 +94,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
         window.* = win32.CreateWindowExW(@bitCast(child.ex_style), class_name, text, @bitCast(child.style), child.x, child.y, child.width, child.height, hwnd, null, instance, null);
         const w = window.* orelse continue;
         _ = win32.SendMessageW(w, win32.WM_SETFONT, @intFromPtr(p.font), 1);
-        if (child.kind == .groupbox and child.tab != null) _ = win32.SetWindowSubclass(w, page_color.filled, 1, 0);
+        if (child.kind == .groupbox and child.tab != null) _ = win32.SetWindowSubclass(w, procedures.controls.get(.page_box), 1, 0);
         controls.setRange(w, child.kind, child.range);
         if (child.kind.info().shows_image) images.set(w, child.kind, "", child.image, try images.load(gpa, form_path, child.image, child.kind, child.width, child.height, dpi));
     }
@@ -117,9 +120,7 @@ pub fn show(gpa: Allocator, instance: ?win32.HINSTANCE, owner: win32.HWND, form:
     _ = win32.ShowWindow(hwnd, win32.SW_SHOWNOACTIVATE);
 }
 
-/// Closes the preview, if one is open
-pub fn close() void {
-    const p = open orelse return;
+fn close(p: *Open) void {
     if (p.hwnd) |hwnd| _ = win32.DestroyWindow(hwnd);
 }
 
@@ -127,8 +128,7 @@ pub fn close() void {
 /// files do: Tab and a label's & letter by the form's tab order or its rows'
 /// order, the arrows within a group by the rows' order, and the rest as the
 /// dialog manager does. Returns whether it took the message.
-pub fn dialogMessage(msg: *win32.MSG) bool {
-    const p = open orelse return false;
+pub fn dialogMessage(p: *Open, msg: *win32.MSG) bool {
     const hwnd = p.hwnd orelse return false;
     if (msg.hwnd != hwnd and win32.IsChild(hwnd, msg.hwnd) == 0) return false;
     if (msg.message == win32.WM_KEYDOWN and msg.wParam == @backingInt(win32.VK_TAB) and win32.GetKeyState(@backingInt(win32.VK_CONTROL)) >= 0) {
@@ -146,20 +146,34 @@ fn survey(p: *const Open, also: u32) ?usize {
     var from: ?usize = null;
     const focus = win32.GetFocus();
     for (p.children, p.stops, 0..) |child, *stop, i| {
-        const window = child orelse {
-            stop.* = false;
-            continue;
-        };
-        const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
-        stop.* = s & also == also and s & bits(win32.WS_VISIBLE) != 0 and s & bits(win32.WS_DISABLED) == 0;
+        stop.* = usable(child, also);
+        const window = child orelse continue;
         if (focus != null and (window == focus or win32.IsChild(window, focus) != 0)) from = i;
     }
     return from;
 }
 
+fn usable(child: ?win32.HWND, also: u32) bool {
+    const window = child orelse return false;
+    const s: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
+    return s & also == also and s & bits(win32.WS_VISIBLE) != 0 and s & bits(win32.WS_DISABLED) == 0;
+}
+
+// the place of the child with the focus, and in `p.stops` where Tab stops
+fn surveyStops(p: *const Open) ?usize {
+    const from = survey(p, bits(win32.WS_TABSTOP));
+    // Windows keeps the style only on the radio buttons that are checked
+    for (p.plan.children, p.children, p.stops, p.checked) |child, window, *stop, *checked| {
+        checked.* = child.kind == .radio and win32.SendMessageW(window, win32.BM_GETCHECK, 0, 0) == @backingInt(win32.BST_CHECKED);
+        if (child.kind == .radio) stop.* = usable(window, 0);
+    }
+    plans.oneRadioStop(p.plan.children, p.plan.tab_order, p.checked, p.stops);
+    return from;
+}
+
 // moves the focus on a Tab the user pressed, by the form's tab order
 fn tab(p: *const Open, back: bool) void {
-    const from = survey(p, bits(win32.WS_TABSTOP));
+    const from = surveyStops(p);
     const next = plans.nextTabStop(p.plan.tab_order, p.stops, from, back) orelse return;
     showFocus(p);
     giveFocus(p, next);
@@ -199,7 +213,7 @@ fn labelKey(p: *const Open, msg: *const win32.MSG) bool {
     }
     _ = survey(p, 0);
     const label = plans.labelWithLetter(p.plan.children, p.stops, @truncate(msg.wParam)) orelse return false;
-    _ = survey(p, bits(win32.WS_TABSTOP));
+    _ = surveyStops(p);
     const next = plans.nextTabStop(p.plan.tab_order, p.stops, label, false) orelse return false;
     showFocus(p);
     giveFocus(p, next);
@@ -234,18 +248,16 @@ fn bits(flags: win32.WINDOW_STYLE) u32 {
     return @bitCast(flags);
 }
 
-var registered = false;
-
-fn register(instance: ?win32.HINSTANCE) void {
-    if (registered) return;
-    registered = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
+/// Registers the class of the preview's window
+pub fn register(instance: ?win32.HINSTANCE, procedures: *const line.Procedures) void {
+    _ = win32.RegisterClassExW(&std.mem.zeroInit(win32.WNDCLASSEXW, .{
         .cbSize = @sizeOf(win32.WNDCLASSEXW),
-        .lpfnWndProc = proc,
+        .lpfnWndProc = procedures.windows.get(.preview),
         .hInstance = instance,
         .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
         .hbrBackground = @as(win32.HBRUSH, @ptrFromInt(@as(usize, @backingInt(win32.COLOR_BTNFACE)) + 1)),
         .lpszClassName = class,
-    })) != 0;
+    }));
 }
 
 /// The menu bar of `items`, or null when there are none or it cannot be made
@@ -362,9 +374,20 @@ fn tabsBehind(p: *const Open, window: usize) ?win32.HWND {
     return null;
 }
 
-fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) callconv(.winapi) win32.LRESULT {
-    const p = open orelse return win32.DefWindowProcW(hwnd, message, wparam, lparam);
-    switch (message) {
+// the preview a window is of, which it was made with (`lpCreateParams`)
+fn fromWindow(hwnd: win32.HWND, msg: u32, lparam: win32.LPARAM) ?*Open {
+    if (msg == win32.WM_NCCREATE) {
+        const cs: *const win32.CREATESTRUCTW = @ptrFromInt(@as(usize, @bitCast(lparam)));
+        _ = win32.SetWindowLongPtrW(hwnd, win32.GWLP_USERDATA, @bitCast(@intFromPtr(cs.lpCreateParams)));
+    }
+    const v: usize = @bitCast(win32.GetWindowLongPtrW(hwnd, win32.GWLP_USERDATA));
+    return if (v == 0) null else @ptrFromInt(v);
+}
+
+/// What a message of the preview's window does
+pub fn message(hwnd: win32.HWND, msg: u32, wparam: win32.WPARAM, lparam: win32.LPARAM) win32.LRESULT {
+    const p = fromWindow(hwnd, msg, lparam) orelse return win32.DefWindowProcW(hwnd, msg, wparam, lparam);
+    switch (msg) {
         win32.WM_NCCREATE => p.hwnd = hwnd,
         win32.WM_SIZE => if (p.hwnd != null) layOut(p, hwnd),
         win32.WM_GETMINMAXINFO => if (p.hwnd != null and (p.plan.min_width > 0 or p.plan.min_height > 0)) {
@@ -411,7 +434,7 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
         },
         win32.WM_CTLCOLORSTATIC, win32.WM_CTLCOLORBTN => if (tabsBehind(p, @bitCast(lparam))) |tabs| {
             // it sets the text's color
-            _ = win32.DefWindowProcW(hwnd, message, wparam, lparam);
+            _ = win32.DefWindowProcW(hwnd, msg, wparam, lparam);
             return page_color.brush(@ptrFromInt(wparam), tabs);
         },
         win32.WM_ERASEBKGND, win32.WM_PRINTCLIENT => {
@@ -426,10 +449,10 @@ fn proc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.LPAR
             if (child.kind.info().shows_image) if (window) |w| images.set(w, child.kind, child.image, child.image, null);
         },
         win32.WM_NCDESTROY => {
-            open = null;
+            p.slot.* = null;
             free(p);
         },
         else => {},
     }
-    return win32.DefWindowProcW(hwnd, message, wparam, lparam);
+    return win32.DefWindowProcW(hwnd, msg, wparam, lparam);
 }

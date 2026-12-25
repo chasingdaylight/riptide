@@ -12,6 +12,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const logins = @import("logins.zig");
+const sessions = @import("sessions.zig");
 const Process = @import("../../../project/Process.zig");
 const version = @import("build_options").version;
 
@@ -89,6 +90,10 @@ cwd: []u8,
 /// The session to take up again instead of a new one (#536), by its ID;
 /// empty for none.
 again: []u8 = "",
+/// Its title, kept until the agent gives one.
+again_title: []u8 = "",
+/// Set where the agent was started only to list its sessions (#581).
+listing: ?sessions.Listing = null,
 servers_arena: std.heap.ArenaAllocator,
 servers: []const types.McpServer = &.{},
 /// The agent's program and arguments, for its logins in a terminal.
@@ -178,6 +183,7 @@ fn freeParts(self: *Connection) void {
     gpa.free(self.notice);
     gpa.free(self.cwd);
     gpa.free(self.again);
+    gpa.free(self.again_title);
     for (self.files.items) |*f| freeAsk(gpa, f);
     self.files.deinit(gpa);
     for (self.term_asks.items) |*t| t.arena.deinit();
@@ -250,14 +256,17 @@ fn handle(self: *Connection, arena: Allocator, line: []const u8) Allocator.Error
                 return;
             }
             self.agent = try copyAgent(self.info_arena.allocator(), a);
+            if (self.listing != null) return sessions.started(self);
             try self.beginSession();
         },
         .authenticated => try self.beginSession(),
         .session => |x| {
             try self.session.setId(x.id);
             try self.session.setState(x.state);
+            if (self.session.title.len == 0 and self.again_title.len != 0) try self.session.apply(.{ .title = self.again_title });
             self.state = .ready;
         },
+        .sessions => |p| try sessions.took(self, p),
         .options => |o| if (std.mem.eql(u8, o.session, self.session.id)) try self.session.setOptions(o.options),
         .mode => |m| if (std.mem.eql(u8, m.session, self.session.id)) try self.session.setMode(m.mode),
         .turn_ended => |t| if (std.mem.eql(u8, t.session, self.session.id)) self.session.ended(t.reason),
@@ -283,6 +292,7 @@ fn handle(self: *Connection, arena: Allocator, line: []const u8) Allocator.Error
                 self.state = .ended;
                 self.process.stop();
             },
+            .list_sessions => try sessions.failed(self, f.code, f.message),
             .initialize => {
                 try self.setNotice(try arena.print("The agent did not start: {s}", .{f.message}));
                 self.state = .ended;
@@ -420,6 +430,8 @@ fn beginSession(self: *Connection) Allocator.Error!void {
 fn forgetAgain(self: *Connection) void {
     self.gpa.free(self.again);
     self.again = "";
+    self.gpa.free(self.again_title);
+    self.again_title = "";
 }
 
 fn newSession(self: *Connection) Allocator.Error!void {

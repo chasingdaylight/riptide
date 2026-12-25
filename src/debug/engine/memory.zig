@@ -124,7 +124,7 @@ pub fn dataFromRange(c: *Ctrl, arena: Allocator, process: Handle, min: u64, max:
 }
 
 /// `d_memory_artifact_create`.
-fn create(ctx: ?*anyopaque, key_bytes: []const u8, cancel: *const std.atomic.Value(bool), status: *artifact.Status, gen: *u64) artifact.Artifact {
+pub fn create(ctx: ?*anyopaque, key_bytes: []const u8, cancel: *const std.atomic.Value(bool), status: *artifact.Status, gen: *u64) artifact.Artifact {
     _ = cancel;
     // zwanzig-disable-next-line optional-unwrap -- the lookups always pass the engine
     const c: *Ctrl = @ptrCast(@alignCast(ctx.?));
@@ -185,7 +185,7 @@ fn create(ctx: ?*anyopaque, key_bytes: []const u8, cancel: *const std.atomic.Val
 }
 
 /// `d_memory_artifact_destroy`.
-fn destroy(ctx: ?*anyopaque, a: artifact.Artifact) void {
+pub fn destroy(ctx: ?*anyopaque, a: artifact.Artifact) void {
     // zwanzig-disable-next-line optional-unwrap -- the lookups always pass the engine
     const c: *Ctrl = @ptrCast(@alignCast(ctx.?));
     c.pages.release(a.u64[0]);
@@ -195,8 +195,8 @@ fn destroy(ctx: ?*anyopaque, a: artifact.Artifact) void {
 /// is of an older generation.
 fn request(c: *Ctrl, access: *artifact.Access, key: Key, wait_for_fresh: bool, deadline_us: u64) Allocator.Error!bool {
     const got = try c.cache.get(access, std.mem.asBytes(&key), .{
-        .create = create,
-        .destroy = destroy,
+        .create = c.makers.memory.create,
+        .destroy = c.makers.memory.destroy,
         .ctx = c,
         .slots_count = 2048,
         .gen = c.memGen(),

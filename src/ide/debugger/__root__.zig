@@ -51,6 +51,7 @@ test {
     _ = @import("_test/viz_views.zig");
     _ = @import("_test/dap.zig");
     _ = @import("_test/dap_group.zig");
+    _ = @import("_test/own_adapter.zig");
     _ = @import("_test/attach.zig");
     _ = @import("_test/crash_dump.zig");
     _ = @import("_test/conditions.zig");

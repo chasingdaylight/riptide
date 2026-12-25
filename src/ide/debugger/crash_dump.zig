@@ -1,6 +1,7 @@
 //! The command `open_crash_dump`, which asks for a crash dump's file and
-//! shows the program as it was when the dump was written, by RIPTIDE's own
-//! engine whatever the project's debug adapter (#704). The command is the
+//! shows the program as it was when the dump was written, through the debug
+//! adapter the project names (#705), else by RIPTIDE's own engine (#704),
+//! which `open_crash_dump_in_engine` always takes. The command is the
 //! RAD Debugger's (`src/dbg_engine/dbg_engine.mdesk`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. And
 //! `write_crash_dump`, RIPTIDE's own, which writes one of the program that
@@ -10,6 +11,7 @@ const std = @import("std");
 const debug = @import("../../debug/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const attach = @import("attach.zig");
+const dap_link = @import("dap_link.zig");
 const samePath = @import("../../project/__root__.zig").CompileCommands.samePath;
 const watch_views = @import("watch/views.zig");
 const Debugger = @import("Debugger.zig");
@@ -19,10 +21,11 @@ const Allocator = std.mem.Allocator;
 const Spec = ui.commands.Spec;
 const Status = ui.commands.Availability.Status;
 
-pub const Kind = enum { open_crash_dump, write_crash_dump };
+pub const Kind = enum { open_crash_dump, open_crash_dump_in_engine, write_crash_dump };
 
 pub const specs = [_]Spec{
     .{ .name = "open_crash_dump", .display_name = "Open Crash Dump", .icon = .file_outline, .description = "Opens a crash dump file and recreates debuggee state at the time of the crash.", .search_tags = "minidump,dmp,postmortem" },
+    .{ .name = "open_crash_dump_in_engine", .display_name = "Open Crash Dump with RIPTIDE's Engine", .icon = .file_outline, .description = "Opens a crash dump file with RIPTIDE's own engine, not the project's debug adapter.", .search_tags = "minidump,dmp,postmortem" },
     .{ .name = "write_crash_dump", .display_name = "Write Crash Dump", .icon = .save, .description = "Writes a crash dump file of the stopped program, to be opened later.", .search_tags = "minidump,dmp,save,postmortem" },
 };
 
@@ -37,11 +40,13 @@ pub fn isDumpFile(path: []const u8) bool {
 }
 
 /// A dump is opened one at a time, and beside no debug adapter's program;
-/// one is written of a program that is stopped.
+/// one is written of a program that is stopped. RIPTIDE's own engine is
+/// offered apart only where the project names an adapter.
 pub fn status(fr: *const Frame, kind: Kind) Status {
     const d = &fr.debugger;
     return .{ .enabled = switch (kind) {
-        .open_crash_dump => d.engine != null and d.dap.session == null and !d.waiting(),
+        .open_crash_dump => (d.engine != null or dap_link.inUse(fr)) and d.dap.session == null and !d.waiting(),
+        .open_crash_dump_in_engine => d.engine != null and dap_link.isNamed(fr) and d.dap.session == null and !d.waiting(),
         .write_crash_dump => d.engine != null and d.dap.session == null and d.stopped != null and !d.running and !d.onDump(),
     } };
 }
@@ -56,15 +61,18 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         "A debug adapter's programs have no crash dumps here"
     else if (kind == .write_crash_dump)
         "A crash dump is written of a program that is stopped"
+    else if (!d.waiting())
+        "The project names no debug adapter: Open Crash Dump uses RIPTIDE's engine"
     else
         "The debugger is attaching to a process or opening a crash dump");
     const path = std.mem.trim(u8, regs.string, " \t\"");
     switch (kind) {
-        .open_crash_dump => {
-            if (path.len == 0) return watch_views.openQuery(fr, regs.tab, .open_crash_dump);
+        .open_crash_dump, .open_crash_dump_in_engine => {
+            if (path.len == 0) return watch_views.openQuery(fr, regs.tab, if (kind == .open_crash_dump) .open_crash_dump else .open_crash_dump_in_engine);
             const full = try fr.projects.absolute(arena, io, path);
             if (try isOpen(fr, arena, full)) return fr.setStatus(try arena.print("The crash dump {s} is open already", .{std.Io.Dir.path.basename(full)}));
             if (!d.active()) try d.lines.renew(fr);
+            if (kind == .open_crash_dump and dap_link.inUse(fr)) return dap_link.openDump(fr, arena, full);
             try d.openCrashDump(full);
         },
         .write_crash_dump => {

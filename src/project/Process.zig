@@ -49,6 +49,16 @@ pub const Group = struct {
     release: *const fn (ctx: ?*anyopaque, group: *anyopaque) void,
 };
 
+/// What runs the threads of a process, given by the window: they last as
+/// long as the process, so their code is the window's and not the
+/// interface's, which may be loaded again meanwhile (#783). `begin` calls
+/// `Process.begin` after setting the job's `io` and `group` to its own;
+/// false when no thread could be had.
+pub const Runner = struct {
+    ctx: ?*anyopaque = null,
+    begin: *const fn (ctx: ?*anyopaque, process: *Process) bool,
+};
+
 gpa: Allocator,
 io: Io,
 arena: std.heap.ArenaAllocator,
@@ -84,6 +94,8 @@ pub const Options = struct {
     env: ?[]const Variable = null,
     wake: ?Wake = null,
     group: ?Group = null,
+    /// Null for a thread of the caller's own code.
+    runner: ?Runner = null,
     /// Whether it reads standard input, which `write` gives.
     input: bool = false,
     /// Whether standard error is kept apart, for `takeErrors`, rather than
@@ -119,8 +131,15 @@ pub fn start(gpa: Allocator, io: Io, argv: []const []const u8, options: Options)
         for (env, vars) |v, *d| d.* = .{ .name = try a.dupe(u8, v.name), .value = try a.dupe(u8, v.value) };
         self.env = vars;
     }
-    self.thread = try std.Thread.spawn(.{}, run, .{self});
+    if (options.runner) |r| {
+        if (!r.begin(r.ctx, self)) return error.SystemResources;
+    } else try self.begin();
     return self;
+}
+
+/// Starts the job's thread; for a `Runner`, once.
+pub fn begin(self: *Process) std.Thread.SpawnError!void {
+    self.thread = try std.Thread.spawn(.{}, run, .{self});
 }
 
 /// Asks the process to stop; `finish` waits for it.

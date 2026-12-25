@@ -364,7 +364,8 @@ pub const Instance = struct {
 
     /// The control Tab, or Shift+Tab when `back`, takes the focus to from the
     /// control `from`, or from none to the first: by the form's tab order, or
-    /// the rows' order without one, the next that is a tab stop, visible and enabled
+    /// the rows' order without one, the next that is a tab stop, visible and
+    /// enabled; of a group's radio buttons, the checked one, or else the first
     pub fn nextTabStop(self: *const Instance, from: ?win32.HWND, back: bool) ?win32.HWND {
         const order = self.desc.tab_order;
         const n = if (order.len == 0) self.desc.controls.len else order.len;
@@ -378,8 +379,7 @@ pub const Instance = struct {
         }
         for (0..n) |_| {
             at = if (back) (at + n - 1) % n else (at + 1) % n;
-            const window = self.controlAt(if (order.len == 0) at else order[at]) orelse continue;
-            if (usable(window, bits(win32.WS_TABSTOP))) return window;
+            if (isTabStop(self, at)) return self.controlAt(if (order.len == 0) at else order[at]);
         }
         return null;
     }
@@ -545,6 +545,31 @@ fn styleOf(row: *const Control) u32 {
 fn usable(window: win32.HWND, also: u32) bool {
     const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
     return style & also == also and style & bits(win32.WS_VISIBLE) != 0 and style & bits(win32.WS_DISABLED) == 0;
+}
+
+/// Whether Tab stops at the control `at` in the tab order, or the rows'
+/// order without one. Of a group's radio buttons it stops at the checked one,
+/// or else the first; Windows keeps `WS_TABSTOP` only on those checked, and
+/// at first every one has it.
+fn isTabStop(form: *const Instance, at: usize) bool {
+    const order = form.desc.tab_order;
+    const place = if (order.len == 0) at else order[at];
+    const window = form.controlAt(place) orelse return false;
+    if (form.desc.controls[place].kind != .radio) return usable(window, bits(win32.WS_TABSTOP));
+    if (!usable(window, 0)) return false;
+    if (isChecked(window)) return true;
+    for (0..if (order.len == 0) form.desc.controls.len else order.len) |k| {
+        const other = if (order.len == 0) k else order[k];
+        const beside = form.controlAt(other) orelse continue;
+        if (k == at or form.desc.controls[other].kind != .radio) continue;
+        if (!usable(beside, 0) or !sameGroup(form.desc, place, other)) continue;
+        if (k < at or isChecked(beside)) return false;
+    }
+    return true;
+}
+
+fn isChecked(radio: win32.HWND) bool {
+    return win32.SendMessageW(radio, win32.BM_GETCHECK, 0, 0) == @backingInt(win32.BST_CHECKED);
 }
 
 /// Gives the focus to the tab stop `window`, and selects its text when it

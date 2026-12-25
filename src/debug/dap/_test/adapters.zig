@@ -16,6 +16,10 @@ test "dap adapters: the names each reads" {
         .{ "another", "stopOnEntry" },
     };
     for (cases) |c| try testing.expectEqualStrings(c[1], adapters.namesOf(c[0]).stop_at_entry);
+    // RIPTIDE's own is known by its subcommand, whatever the program's name
+    try testing.expectEqualStrings("dbgeng", adapters.nameOf(&.{ "C:/x/riptide-2.exe", "dap", "dbgeng", "--symbols", "s" }));
+    try testing.expectEqualStrings("zfls", adapters.nameOf(&.{ "C:/x/zfls.exe", "dap" }));
+    try testing.expect(adapters.namesOf("dbgeng").new_console and !adapters.namesOf("gdb").new_console);
 }
 
 test "dap adapters: launch's arguments, with a target's extra ones" {
@@ -64,6 +68,21 @@ test "dap adapters: attach's arguments, the program given where its path is know
     try testing.expectEqualStrings("{\"pid\":7,\"program\":\"C:/w/a.exe\"}", try a.print("{f}", .{std.json.fmt(x, .{})}));
     const y = try adapters.attachArguments(a, .{ .process = 7, .program = "a.exe" });
     try testing.expectEqualStrings("{\"pid\":7}", try a.print("{f}", .{std.json.fmt(y, .{})}));
+}
+
+test "dap adapters: a crash dump's arguments, and none for an adapter that opens none" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][2][]const u8{
+        .{ "lldb-dap", "{\"coreFile\":\"C:/w/a.dmp\"}" },
+        .{ "another", "{\"coreFile\":\"C:/w/a.dmp\"}" },
+        .{ "dbgeng", "{\"dumpPath\":\"C:/w/a.dmp\"}" },
+    }) |c| {
+        const got = try adapters.dumpArguments(a, adapters.namesOf(c[0]).dump, "C:/w/a.dmp");
+        try testing.expectEqualStrings(c[1], try a.print("{f}", .{std.json.fmt(got, .{})}));
+    }
+    try testing.expectError(error.NoCrashDumps, adapters.dumpArguments(a, adapters.namesOf("gdb").dump, "C:/w/a.dmp"));
 }
 
 test "dap adapters: hits ignored as each counts them, and a log message where it has them" {

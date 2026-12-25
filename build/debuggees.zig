@@ -1,7 +1,7 @@
 //! The programs the engine's tests debug (`src/debug/engine/_test`):
-//! console programs in C and Zig, compiled for x86_64-windows with LLD,
-//! which writes a PDB beside each; those built with DWARF have none of the
-//! program in theirs. The tests start them without a window in a job.
+//! console programs in C and Zig, compiled for x86_64-windows, one also for
+//! x86, with LLD, which writes a PDB beside each; those built with DWARF have
+//! none of the program in theirs. The tests start them without a window in a job.
 
 const std = @import("std");
 
@@ -15,10 +15,12 @@ const Program = struct {
     /// The version of DWARF in the image, null for a PDB alone.
     dwarf: ?enum { v4, v5 } = null,
     optimize: std.builtin.Optimize = .debug,
+    arch: std.Target.Cpu.Arch = .x86_64,
 };
 
 const programs = [_]Program{
     .{ .name = "debuggee_c", .src = "src/debug/engine/_test/debuggee.c" },
+    .{ .name = "debuggee_x86", .src = "src/debug/engine/_test/debuggee.c", .arch = .x86 },
     .{ .name = "debuggee_zig", .src = "src/debug/engine/_test/debuggee.zig" },
     .{ .name = "debuggee_exceptions", .src = "src/debug/engine/_test/exceptions.c" },
     .{ .name = "debuggee_dwarf4", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v4 },
@@ -37,12 +39,12 @@ const programs = [_]Program{
 
 /// Adds `<name>_exe` and `<name>_src` to the tests' options.
 pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCommands) void {
-    const target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu });
+    const target = targetOf(b, .x86_64);
     for (programs) |p| {
         const is_zig = std.mem.endsWith(u8, p.src, ".zig");
         const mod = b.createModule(.{
             .root_source_file = if (is_zig) b.path(p.src) else null,
-            .target = target,
+            .target = targetOf(b, p.arch),
             .optimize = p.optimize,
             .strip = false,
             .link_libc = if (is_zig) null else true,
@@ -56,7 +58,7 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
         if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = flags });
         if (p.other) |other| mod.addCSourceFile(.{ .file = b.path(other), .flags = flags });
         // the same source again says nothing more to clangd
-        if (p.dwarf == null) commands.addModule(mod);
+        if (p.dwarf == null and p.arch == .x86_64) commands.addModule(mod);
         const exe = b.addExecutable(.{ .name = p.name, .root_module = mod, .use_llvm = true, .use_lld = true });
         options.addOptionPath(b.fmt("{s}_exe", .{p.name}), exe.getEmittedBin());
         options.addOptionPath(b.fmt("{s}_src", .{p.name}), b.path(p.src));
@@ -67,4 +69,8 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
     commands.addModule(mod);
     const dll = b.addLibrary(.{ .name = "exports_dll", .linkage = .dynamic, .root_module = mod, .use_llvm = true, .use_lld = true });
     options.addOptionPath("exports_dll", dll.getEmittedBin());
+}
+
+fn targetOf(b: *std.Build, arch: std.Target.Cpu.Arch) std.Build.ResolvedTarget {
+    return b.resolveTargetQuery(.{ .cpu_arch = arch, .os_tag = .windows, .abi = .gnu });
 }

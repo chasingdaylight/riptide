@@ -49,7 +49,7 @@ Both are text you can edit. A setting that is on or off takes `1` or `true`, and
 A form is a table in the project's own language: `NAME.form.zig`, or `NAME.form.h` and `NAME.form.c`, kept beside the code. One standard file per language makes the window from it with plain Win32 calls. A C program links only Windows; a Zig one also takes its Win32 declarations from rstd. [Forms](forms.md) has every field.
 
 - **Starting:** `riptide init --lang c` or `--lang zig` writes the standard files into a project, and a manifest (`app.manifest`) when it has none; a file that exists is left as it is. New Form, in the File menu, starts a form. `riptide NAME.form.zig` (or `.form.c`) opens one in a designer tab; F7 goes from a form to its text and Shift+F7 back.
-- **Adding controls:** pick a kind in the Toolbox and click on the form. There are labels, buttons, check boxes, radio buttons, group boxes, text boxes, list boxes, combo boxes, progress bars, sliders, date pickers, list views, tree views, tab controls, status bars and pictures.
+- **Adding controls:** pick a kind in the Toolbox and click on the form. There are labels, buttons, check boxes, radio buttons, group boxes, text boxes, list boxes, combo boxes, progress bars, sliders, date pickers, list views, tree views, tab controls, status bars and pictures. The radio buttons in one group box, or on one page of a tab control, are a group: one of them is checked at a time, and Tab stops at one of them.
 - **Selecting and moving:** Shift or Ctrl and a click selects several controls, as does a drag from empty form. Dragging and the arrow keys move them on a grid, handles size them, and handles on the form's edges size the form. A group box takes the controls in it along, unless Shift is held during the drag; a tab control those on its pages.
 - **Arranging:** the Format menu aligns the selected controls to the one selected last, spaces them evenly, and changes the drawing order. Tab Order numbers the controls, and clicking them one after another gives the order.
 - **Copying:** cut, copy, paste and Duplicate (Ctrl+D) take what lies in a container along. The clipboard holds the text of a form, so controls paste from a C form into a Zig one, or into a text editor.
@@ -103,7 +103,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 - **Targets**, in the view of that name, each have a program, its arguments, working directory and variables, where its console goes (`console`: `output`, `new` or `none`), the file it reads as its input, and whether the programs it starts are debugged too.
 - **Halt** is Pause, **Kill All** Shift+F5 and **Restart** Ctrl+Shift+F5.
 - **Attach** (Shift+F6) debugs a program that already runs, and Detach lets one go on by itself. Closing the window while a program is debugged asks first.
-- **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
+- **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
 
 ### Breakpoints and stepping
 
@@ -133,6 +133,8 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 
 `debug_adapter` in the project's settings names the command line of a debug adapter that debugs in place of RIPTIDE's engine, through the same commands and views. It does not do all that the engine does: Write Crash Dump, for one, and the Disassembly view's symbols and source lines, are the engine's alone. RIPTIDE knows the arguments of `lldb-dap` and `gdb`, and a target's `launch_arguments` adds others as JSON.
 
+RIPTIDE has an adapter of its own for programs of 32 bits, which its engine does not debug: `debug_adapter: "dbgeng"` debugs through Windows's Debugger Engine, the engine of WinDbg, which is part of Windows. Open Crash Dump then opens dumps of 32-bit programs too, which RIPTIDE's engine does not. It finds PDBs beside the program, in the folders of `symbol_path` and among those RIPTIDE has downloaded, but downloads none, and Disassembly still shows 32-bit code as if it were 64-bit.
+
 ## The terminal
 
 - **New Terminal** (View menu) opens a shell in the project's folder, from the profiles found on the machine: MSYS2 UCRT64, Command Prompt, Windows PowerShell, PowerShell 7, Git Bash and WSL. Installed packages can add some, and User Settings your own (`terminal_profile`). `terminal_default_profile` names the default.
@@ -151,7 +153,7 @@ RIPTIDE runs the `git` on your `PATH`, with your settings and keys.
 
 ## Packages
 
-The Packages view lists what the [index](https://github.com/chasingdaylight/riptide-pkgs) offers and what is installed: language servers, themes, fonts and terminal profiles. It installs, updates and removes them.
+The Packages view lists what the [index](https://github.com/riptide-editor/riptide-pkgs) offers and what is installed: language servers, themes, fonts and terminal profiles. It installs, updates and removes them.
 
 - **Where they are:** the index is fetched with git, or as an archive where git is not installed, and is kept with the packages in `%LOCALAPPDATA%\riptide`. `package_index` names another index.
 - **Checks:** a download's size and SHA-256 are checked before it is unpacked, and nothing of a package runs when it is installed.
@@ -179,6 +181,7 @@ New Agent Session (View menu) starts an agent of the [Agent Client Protocol](htt
 - **Set Agent Option** lists what the agent lets you choose, such as its mode and its model.
 - **What it does on your machine:** RIPTIDE asks before it runs a command, writes over changes you have not saved, or reads or writes outside the project's folder. The agent can also use RIPTIDE's tools, as in a terminal tab.
 - **Its last session** can be taken up again after RIPTIDE was closed, where the agent supports it.
+- **An older session:** Continue Agent Session (Ctrl+Shift+P) lists the sessions an agent has had in the project's folder, where the agent can list them, and opens the one chosen in an Agent tab.
 
 ### What agents changed
 
@@ -206,4 +209,17 @@ trusted_projects: { "C:/work/app/default.riptide_project": { agents_run_commands
 | `riptide rdi --dump FILE` | Writes an RDI file as text |
 | `riptide package check\|fetch\|list\|install\|remove` | Works with [packages](#packages) |
 | `riptide mcp` | The relay that a coding agent in a terminal tab starts |
+| `riptide dap dbgeng` | The debug adapter that `debug_adapter: "dbgeng"` starts |
 | `riptide version`, `riptide help` | The version, and every command with its options |
+
+## Working on RIPTIDE itself
+
+A build for work on RIPTIDE's own code takes a change of its interface while it runs, without ending it:
+
+1. `zig build -Dhot-reload` makes the program with its interface in a DLL beside it, `riptide-ui.dll`. Start `zig-out/bin/riptide.exe` as always.
+2. After a change, `zig build interface -Dhot-reload` builds that DLL alone, in about a minute.
+3. The window goes over to the new DLL by itself within a second, with the tabs, the changes not saved and all that runs as they were. The status bar says so. A build with errors changes nothing.
+
+Not every change can be taken so far. If what the interface keeps from one frame to the next got another layout (a field added, say), or if the window's own side changed, the status bar says it and the code that was running goes on: save, build with `zig build -Dhot-reload` with RIPTIDE closed, and start it again. New code that crashes takes the program with it, so save first.
+
+The copies of the DLL that were loaded are in the folder `live` beside the program; RIPTIDE deletes the older ones. A build without the option, and every release, is one program with nothing of this.

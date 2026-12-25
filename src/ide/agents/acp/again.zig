@@ -33,8 +33,14 @@ fn set(fr: *Frame, tab: *Tab, name: []const u8, value: []const u8) Allocator.Err
     try fr.tree.setTabSetting(tab, name, value);
 }
 
-/// A session a tab may take up: its ID, and its title where it had one.
-pub const Last = struct { id: []const u8, title: []const u8 };
+/// A session a tab may take up: its ID, and its title where it had one;
+/// `none` for a new one.
+pub const Last = struct {
+    id: []const u8,
+    title: []const u8 = "",
+
+    pub const none: Last = .{ .id = "" };
+};
 
 /// The last session of `tab`, where the project's folder is still its.
 pub fn last(fr: *const Frame, tab: *const Tab) ?Last {

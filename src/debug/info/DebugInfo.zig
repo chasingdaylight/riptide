@@ -78,6 +78,9 @@ gpa: Allocator,
 io: Io,
 opts: Options,
 cache: *artifact.Cache,
+/// What loads an RDI on the cache's threads: the code that made this, as an
+/// interface loaded later asks for loads too (#783).
+create: artifact.CreateFn,
 mutex: Io.Mutex = .init,
 /// Broadcast when a node loads, when an access closes, and when a
 /// conversion ends.
@@ -101,7 +104,7 @@ pub const InitError = artifact.Cache.InitError;
 pub fn init(gpa: Allocator, io: Io, opts: Options) InitError!*DebugInfo {
     const di = try gpa.create(DebugInfo);
     errdefer gpa.destroy(di);
-    di.* = .{ .gpa = gpa, .io = io, .opts = opts, .cache = undefined, .opts_arena = .init(gpa) };
+    di.* = .{ .gpa = gpa, .io = io, .opts = opts, .cache = undefined, .create = load.create, .opts_arena = .init(gpa) };
     errdefer di.opts_arena.deinit();
     const a = di.opts_arena.allocator();
     const converter = try a.alloc([]const u8, opts.converter.len);
@@ -321,7 +324,7 @@ fn request(di: *DebugInfo, key: Key, gen: u64, high_priority: bool, deadline_us:
     var access: artifact.Access = .init(di.gpa);
     defer access.close(di.io);
     _ = try di.cache.get(&access, key.bytes(), .{
-        .create = load.create,
+        .create = di.create,
         .ctx = di,
         .gen = gen,
         // the node, not the cache, says how long an RDI lives

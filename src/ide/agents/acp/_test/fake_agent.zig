@@ -2,7 +2,7 @@
 //! checks, built by `zig build test` as `fake-acp`: it starts (version 2
 //! with `--version-2`; wanting a login first with `--login`, or with
 //! `--login-terminal` one in a terminal, which `--do-login` makes; offering `session/resume` in place
-//! of `session/load` with `--resume`, and neither with `--forgetful`), makes a
+//! of `session/load` with `--resume`, and neither with `--forgetful`; listing its sessions with `--sessions`), makes a
 //! session, and for each prompt does what its first word says:
 //! `edit PATH` reads the file through the client, asks to add a line to it
 //! with the change as a diff, and writes it through the client if
@@ -120,6 +120,8 @@ const Agent = struct {
     /// Whether it loads a session, replaying it, and whether it resumes one.
     loads: bool = true,
     resumes: bool = false,
+    /// Whether it lists its sessions, two pages of them.
+    lists: bool = false,
     coding: bool = false,
     large: bool = false,
     web: bool = false,
@@ -216,7 +218,7 @@ const Agent = struct {
                 .{ .id = "fake-login", .name = "Log In", .description = "Logs the fake agent in." }};
             return self.send(try jsonrpc.response(self.gpa, id, .{
                 .protocolVersion = self.version,
-                .agentCapabilities = .{ .loadSession = self.loads, .sessionCapabilities = .{ .@"resume" = if (self.resumes) @as(?@TypeOf(jsonrpc.empty), jsonrpc.empty) else null }, .promptCapabilities = .{ .embeddedContext = true, .image = true } },
+                .agentCapabilities = .{ .loadSession = self.loads, .sessionCapabilities = .{ .@"resume" = if (self.resumes) @as(?@TypeOf(jsonrpc.empty), jsonrpc.empty) else null, .list = if (self.lists) @as(?@TypeOf(jsonrpc.empty), jsonrpc.empty) else null }, .promptCapabilities = .{ .embeddedContext = true, .image = true } },
                 .agentInfo = .{ .name = "fake-acp", .title = "Fake Agent", .version = "1.0.0" },
                 .authMethods = methods,
             }));
@@ -241,6 +243,18 @@ const Agent = struct {
                 .{ .name = "status", .description = "Says how the session stands.", .input = null },
                 .{ .name = "forget", .description = "Forgets a plan.", .input = .{ .hint = "the plan's name" } },
             } });
+        }
+        if (self.lists and std.mem.eql(u8, method, "session/list")) {
+            if (!self.logged_in) return self.send(try jsonrpc.errorResponse(self.gpa, id, -32000, "Authentication required"));
+            const cwd = types.optString(params, "cwd") orelse "";
+            if (types.optString(params, "cursor") == null) return self.send(try jsonrpc.response(self.gpa, id, .{ .nextCursor = "page 2", .sessions = .{
+                .{ .sessionId = "fake-session", .cwd = cwd, .title = "Old work", .updatedAt = "2026-03-01T10:00:00Z" },
+                .{ .sessionId = "elsewhere", .cwd = "C:\\elsewhere", .title = "Other work", .updatedAt = "2026-05-01T10:00:00Z" },
+            } }));
+            return self.send(try jsonrpc.response(self.gpa, id, .{ .sessions = .{
+                .{ .sessionId = "untitled", .cwd = cwd },
+                .{ .sessionId = "gone", .cwd = cwd, .title = "Newer\nwork", .updatedAt = "2026-04-01T10:00:00+02:00" },
+            } }));
         }
         const load = std.mem.eql(u8, method, "session/load");
         if (load or std.mem.eql(u8, method, "session/resume")) {
@@ -463,6 +477,7 @@ pub fn main(init: std.process.Init) !u8 {
         }
         if (std.mem.eql(u8, a, "--modes")) agent.modes_only = true;
         if (std.mem.eql(u8, a, "--resume") or std.mem.eql(u8, a, "--forgetful")) agent.loads = false;
+        if (std.mem.eql(u8, a, "--sessions")) agent.lists = true;
         if (std.mem.eql(u8, a, "--resume")) agent.resumes = true;
     }
     std.debug.print("fake agent: started\n", .{});

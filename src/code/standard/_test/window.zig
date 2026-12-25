@@ -1,7 +1,8 @@
 //! The standard Zig file at run time, on forms that are made and never
 //! shown: the window procedure gets the messages Windows would send, and
-//! the test reads back what the form did. No form is shown or activated,
-//! nothing calls SetFocus, and each test checks none has the foreground.
+//! the test reads back what the form did. The standard file's SetFocus activates
+//! a form that is not shown too, so they are made on a desktop of the test's
+//! own, and each test checks none has the foreground.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -105,6 +106,7 @@ const Made = struct {
 
     /// Makes it in place, since the window keeps a pointer to the instance
     fn make(self: *Made, form_desc: *const riptide_form.Form) !void {
+        try foreground.leave();
         self.* = .{ .form = .{ .desc = form_desc, .controls = undefined } };
         self.form.controls = &self.controls;
         self.form.user = &self.log;
@@ -521,11 +523,22 @@ test "Tab and the arrows go by the rows' order without a tab order" {
     const c = made.controls;
     // the group box and the label are no tab stops, the second radio button disabled
     try testing.expectEqual(c[1], f.nextTabStop(null, false));
-    try testing.expectEqual(c[3], f.nextTabStop(c[1], false));
+    // Tab stops at the first of a group's radio buttons while none is checked
+    try testing.expectEqual(c[5], f.nextTabStop(c[1], false));
     try testing.expectEqual(c[5], f.nextTabStop(c[3], false));
     try testing.expectEqual(c[1], f.nextTabStop(c[5], false));
-    try testing.expectEqual(c[3], f.nextTabStop(c[5], true));
+    try testing.expectEqual(c[1], f.nextTabStop(c[5], true));
     try testing.expectEqual(c[5], f.nextTabStop(null, true));
+    // at the checked one, both ways
+    _ = win32.SendMessageW(c[3], win32.BM_CLICK, 0, 0);
+    try testing.expectEqual(c[3], f.nextTabStop(null, false));
+    try testing.expectEqual(c[5], f.nextTabStop(c[3], false));
+    try testing.expectEqual(c[3], f.nextTabStop(c[5], true));
+    // at the first when the one checked is disabled
+    _ = win32.SendMessageW(c[3], win32.BM_SETCHECK, @backingInt(win32.BST_UNCHECKED), 0);
+    _ = win32.SendMessageW(c[2], win32.BM_SETCHECK, @backingInt(win32.BST_CHECKED), 0);
+    try testing.expectEqual(c[1], f.nextTabStop(null, false));
+    try testing.expectEqual(c[5], f.nextTabStop(c[1], false));
     // the arrows go round the group box, past the disabled one, and round the
     // rest of the form, where the group box itself takes no focus
     try testing.expectEqual(c[3], f.nextGroupItem(c[1], false));

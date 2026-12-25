@@ -127,6 +127,7 @@ test "ide debugger: a crash dump opened is shown as its program was, and neither
     try expectRefused(f, "set_next_statement", at, "Cannot write register values to dump file threads.");
     try testing.expect(!enabled(f, "break_when_value_changes") and !enabled(f, "write_crash_dump") and !enabled(f, "halt"));
     try testing.expect(enabled(f, "open_crash_dump") and enabled(f, "kill_all"));
+    try testing.expect(!enabled(f, "open_crash_dump_in_engine"));
     // nor is it a program to be asked about
     try testing.expect(exit_question.mayClose(fr));
 
