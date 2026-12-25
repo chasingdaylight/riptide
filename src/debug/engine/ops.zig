@@ -40,7 +40,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         const text = try arena.print("The standard input {s} could not be given to the program", .{m.stdin_path});
         return c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = text }});
     };
-    const pipe: ?output_pipe.Pipe = if (m.capture_output) output_pipe.Pipe.make() else null;
+    const pipe: ?output_pipe.Pipe = if (m.capture_output) output_pipe.Pipe.make(c.io) else null;
     // the program has the write end; the read end is the reader's once it starts
     defer if (pipe) |p| {
         _ = kernel32.CloseHandle(p.write);

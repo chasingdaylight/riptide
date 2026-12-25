@@ -16,7 +16,9 @@ const symbols = info.symbols;
 const artifact = rstd.artifact;
 
 const guid = [16]u8{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
-const entry = "x.pdb/0403020106050807090A0B0C0D0E0F101a/x.pdb";
+const entry_folder = "x.pdb/0403020106050807090A0B0C0D0E0F101a";
+const entry = entry_folder ++ "/x.pdb";
+const compressed_entry = entry_folder ++ "/x.pd_";
 
 test "symbols: a PDB's entry in a store, as the reference names it" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -63,33 +65,93 @@ test "symbols: a fetch tries the servers in order, writes the file whole, and is
     const p = try s.places(a, "x.pdb", guid, 0x1a);
     try testing.expect(try s.fetch(p.cache, null));
     try testing.expectEqualStrings(body, try Io.Dir.cwd().readFileAlloc(testing.io, p.cache, a, .limited(1024)));
-    try testing.expectEqual(@as(usize, 2), server.count());
+    // each server for the file, then for it compressed
+    try testing.expectEqual(@as(usize, 3), server.count());
     try testing.expectEqualStrings("/bad/" ++ entry, server.asked.items[0]);
-    try testing.expectEqualStrings("/good/" ++ entry, server.asked.items[1]);
-    // no partial file is left
-    try testing.expectError(error.FileNotFound, Io.Dir.cwd().statFile(testing.io, try std.mem.concat(a, u8, &.{ p.cache, ".download" }), .{}));
+    try testing.expectEqualStrings("/bad/" ++ compressed_entry, server.asked.items[1]);
+    try testing.expectEqualStrings("/good/" ++ entry, server.asked.items[2]);
+    try expectNoPartial(a, p.cache);
 
     // a PDB no server has: asked once
     const other = try s.places(a, "y.pdb", guid, 1);
     try testing.expect(!try s.fetch(other.cache, null));
-    try testing.expectEqual(@as(usize, 4), server.count());
+    try testing.expectEqual(@as(usize, 7), server.count());
     try testing.expect(!try s.fetch(other.cache, null));
-    try testing.expectEqual(@as(usize, 4), server.count());
+    try testing.expectEqual(@as(usize, 7), server.count());
     try testing.expectError(error.FileNotFound, Io.Dir.cwd().statFile(testing.io, other.cache, .{}));
 
     // a file outside the cache, and downloads off: never asked
     try testing.expect(!try s.fetch("C:/elsewhere/" ++ entry, null));
     try s.set(.{ .download = false, .path = &.{try server.url(a, "good")} });
     try testing.expect(!try s.fetch(try std.mem.concat(a, u8, &.{ cache, "/z.pdb/1/z.pdb" }), null));
-    try testing.expectEqual(@as(usize, 4), server.count());
+    try testing.expectEqual(@as(usize, 7), server.count());
 
     // asked for by hand (Download Debug Info): fetched once though downloads are off
     try testing.expect(try s.ask(p.cache));
     try testing.expect(try s.fetch(p.cache, null));
-    try testing.expectEqual(@as(usize, 5), server.count());
+    try testing.expectEqual(@as(usize, 8), server.count());
     try testing.expect(!try s.fetch(p.cache, null));
-    try testing.expectEqual(@as(usize, 5), server.count());
+    try testing.expectEqual(@as(usize, 8), server.count());
     try testing.expect(!try s.ask("C:/elsewhere/" ++ entry));
+}
+
+fn expectNoPartial(a: std.mem.Allocator, path: []const u8) !void {
+    for ([_][]const u8{ ".download", ".download_" }) |end| {
+        try testing.expectError(error.FileNotFound, Io.Dir.cwd().statFile(testing.io, try std.mem.concat(a, u8, &.{ path, end }), .{}));
+    }
+}
+
+test "symbols: a file kept compressed by a server or a folder, and one a folder points to" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // "debug info, debug info, debug info, debug info", as `makecab` writes it
+    const hex = "4d534346000000005c000000000000002c0000000000000003010100010000000000000042000000010001002e000000000000000000985ddab82000612e7064620003fa431912002e00434b4b494d2a4d57c8cc4bcbd75120cc0600";
+    const body = "debug info, debug info, debug info, debug info";
+    const cabinet = try std.fmt.hexToBytes(try a.alloc(u8, hex.len / 2), hex);
+    var server: fake.Server = undefined;
+    try server.start("/s/" ++ compressed_entry, cabinet);
+    defer server.deinit();
+    const base = try a.print(".zig-cache/tmp/{s}", .{tmp.sub_path});
+    var s: symbols.Symbols = try .init(testing.allocator, testing.io, try a.print("{s}/cache", .{base}));
+    defer s.deinit();
+    s.proxy = .none;
+    try s.set(.{ .path = &.{try server.url(a, "s")} });
+    const cache = (try s.places(a, "x.pdb", guid, 0x1a)).cache;
+    try testing.expect(try s.fetch(cache, null));
+    try testing.expectEqualStrings(body, try Io.Dir.cwd().readFileAlloc(testing.io, cache, a, .limited(1024)));
+    try expectNoPartial(a, cache);
+
+    // a folder's, with downloads off and no server asked
+    try Io.Dir.cwd().deleteFile(testing.io, cache);
+    try tmp.dir.createDirPath(testing.io, "store/" ++ entry_folder);
+    try s.set(.{ .download = false, .path = &.{ try a.print("{s}/store", .{base}), try server.url(a, "s") } });
+    try testing.expect(!(try s.places(a, "x.pdb", guid, 0x1a)).download);
+    try testing.expect(!try s.wants(cache));
+    try testing.expect(!try s.fetch(cache, null));
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "store/" ++ compressed_entry, .data = cabinet });
+    try testing.expect((try s.places(a, "x.pdb", guid, 0x1a)).download);
+    try testing.expect(try s.wants(cache));
+    try testing.expect(try s.fetch(cache, null));
+    try testing.expectEqualStrings(body, try Io.Dir.cwd().readFileAlloc(testing.io, cache, a, .limited(1024)));
+    try testing.expectEqual(@as(usize, 2), server.count());
+    // one that is damaged leaves nothing
+    try Io.Dir.cwd().deleteFile(testing.io, cache);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "store/" ++ compressed_entry, .data = "none" });
+    try testing.expect(!try s.fetch(cache, null));
+    try testing.expectError(error.FileNotFound, Io.Dir.cwd().statFile(testing.io, cache, .{}));
+    try expectNoPartial(a, cache);
+
+    // a pointer to the file
+    const ptr = "store/" ++ entry_folder ++ "/file.ptr";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = ptr, .data = "PATH:C:\\built\\x.pdb\r\n" });
+    const p = try s.places(a, "x.pdb", guid, 0x1a);
+    try testing.expectEqual(@as(usize, 2), p.folders.len);
+    try testing.expectEqualStrings("C:/built/x.pdb", p.folders[1]);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = ptr, .data = "MSG: ask someone" });
+    try testing.expectEqual(@as(usize, 1), (try s.places(a, "x.pdb", guid, 0x1a)).folders.len);
 }
 
 test "symbols: _NT_SYMBOL_PATH's servers and folders, Microsoft's server last" {
