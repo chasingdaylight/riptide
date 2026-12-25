@@ -113,7 +113,7 @@ static void check(BOOL ok, const char *what, int line) {
 
 // A form made from a description and never shown, with its log
 typedef struct Made {
-    HWND controls[T_COUNT];
+    HWND controls[16];
     RiptideForm form;
     Log log;
 } Made;
@@ -580,20 +580,84 @@ static void rows_order(void) {
     CHECK(riptide_next_tab_stop(f, c[5], FALSE) == c[1]);
     CHECK(riptide_next_tab_stop(f, c[5], TRUE) == c[3]);
     CHECK(riptide_next_tab_stop(f, NULL, TRUE) == c[5]);
-    // one group: the arrows take what is visible and enabled, the group box too, going round
+    // the arrows go round the group box, past the disabled one, and round the
+    // rest of the form, where the group box itself takes no focus
     CHECK(riptide_next_group_item(f, c[1], FALSE) == c[3]);
-    CHECK(riptide_next_group_item(f, c[3], FALSE) == c[5]);
-    CHECK(riptide_next_group_item(f, c[5], FALSE) == c[0]);
+    CHECK(riptide_next_group_item(f, c[3], FALSE) == c[1]);
     CHECK(riptide_next_group_item(f, c[3], TRUE) == c[1]);
-    CHECK(riptide_next_group_item(f, c[0], TRUE) == c[5]);
-    CHECK(riptide_next_group_item(f, NULL, FALSE) == c[0]);
-    // a control with WS_GROUP begins a group of its own
-    SetWindowLongW(c[3], GWL_STYLE, GetWindowLongW(c[3], GWL_STYLE) | WS_GROUP);
-    CHECK(riptide_next_group_item(f, c[1], FALSE) == c[0]);
-    CHECK(riptide_next_group_item(f, c[3], FALSE) == c[5]);
-    CHECK(riptide_next_group_item(f, c[5], FALSE) == c[3]);
-    CHECK(riptide_next_group_item(f, c[3], TRUE) == c[5]);
-    CHECK(riptide_next_group_item(f, c[0], TRUE) == c[1]);
+    CHECK(riptide_next_group_item(f, c[5], FALSE) == c[5]);
+    CHECK(riptide_next_group_item(f, NULL, FALSE) == c[5]);
+    CHECK(riptide_next_group_item(f, NULL, TRUE) == c[5]);
+    done(&made);
+}
+
+enum { R_FREE_1, R_OUTER, R_OUTER_1, R_INNER, R_INNER_1, R_TABS, R_PAGE_1, R_PAGED, R_PAGED_1, R_AROUND_TABS, R_FREE_2, R_OUTER_2, R_INNER_2, R_PAGE_2, R_COUNT };
+
+// radio buttons in a group box, in one within it, on a page, in a group box
+// on the page, and in none, their rows mixed
+static const RiptideControl radio_rows[R_COUNT] = {
+    [R_FREE_1] = {.kind = RIPTIDE_RADIO, .x = 8, .y = 170, .width = 80, .height = 20, .click = clicked},
+    [R_OUTER] = {.kind = RIPTIDE_GROUPBOX, .x = 8, .y = 8, .width = 180, .height = 150},
+    [R_OUTER_1] = {.kind = RIPTIDE_RADIO, .x = 20, .y = 30, .width = 80, .height = 20},
+    [R_INNER] = {.kind = RIPTIDE_GROUPBOX, .x = 16, .y = 80, .width = 150, .height = 70},
+    [R_INNER_1] = {.kind = RIPTIDE_RADIO, .x = 24, .y = 100, .width = 80, .height = 20},
+    [R_TABS] = {.kind = RIPTIDE_TABS, .x = 200, .y = 8, .width = 180, .height = 180, .pages = (const WCHAR *[]){L"One"}, .page_count = 1},
+    [R_PAGE_1] = {.kind = RIPTIDE_RADIO, .x = 210, .y = 40, .width = 80, .height = 20, .tab = R_TABS, .page = 1},
+    [R_PAGED] = {.kind = RIPTIDE_GROUPBOX, .x = 206, .y = 90, .width = 160, .height = 80, .tab = R_TABS, .page = 1},
+    [R_PAGED_1] = {.kind = RIPTIDE_RADIO, .x = 214, .y = 110, .width = 80, .height = 20, .tab = R_TABS, .page = 1},
+    [R_AROUND_TABS] = {.kind = RIPTIDE_GROUPBOX, .x = 196, .y = 4, .width = 190, .height = 190},
+    [R_FREE_2] = {.kind = RIPTIDE_RADIO, .x = 8, .y = 195, .width = 80, .height = 20},
+    // past its box's edge, its corner in it
+    [R_OUTER_2] = {.kind = RIPTIDE_RADIO, .x = 20, .y = 55, .width = 300, .height = 20},
+    [R_INNER_2] = {.kind = RIPTIDE_RADIO, .x = 24, .y = 122, .width = 80, .height = 20, .disabled = true},
+    [R_PAGE_2] = {.kind = RIPTIDE_RADIO, .x = 210, .y = 62, .width = 80, .height = 20, .tab = R_TABS, .page = 1},
+};
+static const RiptideFormDesc radio_desc = {
+    .title = L"radios", .width = 400, .height = 240, .controls = radio_rows, .count = R_COUNT,
+};
+
+static void radios(void) {
+    // the one clicked, then the one checked of each group after it, 0 for none:
+    // of the form, the outer box, the inner box, the page and the box on it
+    static const int clicks[][6] = {
+        {R_OUTER_1, 0, R_OUTER_1, 0, 0, 0},
+        {R_FREE_2, R_FREE_2, R_OUTER_1, 0, 0, 0},
+        {R_INNER_2, R_FREE_2, R_OUTER_1, R_INNER_2, 0, 0},
+        {R_PAGE_1, R_FREE_2, R_OUTER_1, R_INNER_2, R_PAGE_1, 0},
+        {R_PAGED_1, R_FREE_2, R_OUTER_1, R_INNER_2, R_PAGE_1, R_PAGED_1},
+        {R_OUTER_2, R_FREE_2, R_OUTER_2, R_INNER_2, R_PAGE_1, R_PAGED_1},
+        // a disabled one is unchecked too
+        {R_INNER_1, R_FREE_2, R_OUTER_2, R_INNER_1, R_PAGE_1, R_PAGED_1},
+        {R_PAGE_2, R_FREE_2, R_OUTER_2, R_INNER_1, R_PAGE_2, R_PAGED_1},
+        {R_PAGE_2, R_FREE_2, R_OUTER_2, R_INNER_1, R_PAGE_2, R_PAGED_1},
+    };
+    Made made;
+    if (!make(&made, &radio_desc)) return;
+    RiptideForm *f = &made.form;
+    HWND *c = made.controls;
+    for (size_t k = 0; k < sizeof clicks / sizeof clicks[0]; k++) {
+        HWND window = c[clicks[k][0]];
+        send_form(&made, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(window), BN_CLICKED), (LPARAM)window);
+        for (int i = 1; i < R_COUNT; i++) {
+            BOOL expected = FALSE;
+            for (int g = 1; g < 6; g++) expected = expected || clicks[k][g] == i;
+            CHECK((SendMessageW(c[i], BM_GETCHECK, 0, 0) == BST_CHECKED) == expected);
+        }
+    }
+    CHECK(made.log.click == 0);
+    send_form(&made, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(c[R_FREE_1]), BN_CLICKED), (LPARAM)c[R_FREE_1]);
+    CHECK(made.log.click == 1);
+    CHECK(SendMessageW(c[R_FREE_1], BM_GETCHECK, 0, 0) == BST_CHECKED);
+    CHECK(SendMessageW(c[R_FREE_2], BM_GETCHECK, 0, 0) == BST_UNCHECKED);
+    // the arrows go by the same groups, a tab control in the one it lies in
+    CHECK(riptide_next_group_item(f, c[R_FREE_1], FALSE) == c[R_FREE_2]);
+    CHECK(riptide_next_group_item(f, c[R_FREE_2], FALSE) == c[R_FREE_1]);
+    CHECK(riptide_next_group_item(f, c[R_OUTER_1], FALSE) == c[R_OUTER_2]);
+    CHECK(riptide_next_group_item(f, c[R_OUTER_1], TRUE) == c[R_OUTER_2]);
+    CHECK(riptide_next_group_item(f, c[R_INNER_1], FALSE) == c[R_INNER_1]);
+    CHECK(riptide_next_group_item(f, c[R_PAGE_1], FALSE) == c[R_PAGE_2]);
+    CHECK(riptide_next_group_item(f, c[R_PAGED_1], TRUE) == c[R_PAGED_1]);
+    CHECK(riptide_next_group_item(f, c[R_TABS], FALSE) == c[R_TABS]);
     done(&made);
 }
 
@@ -823,6 +887,7 @@ int main(void) {
     tab_order();
     stacking();
     rows_order();
+    radios();
     letters();
     owned();
     modal();

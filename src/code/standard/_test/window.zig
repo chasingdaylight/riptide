@@ -99,7 +99,7 @@ const desc: riptide_form.Form = .{
 
 /// A form made from `form_desc` and never shown, with its log
 const Made = struct {
-    controls: [8]?win32.HWND = @splat(null),
+    controls: [16]?win32.HWND = @splat(null),
     form: Instance,
     log: Log = .{},
 
@@ -221,7 +221,7 @@ test "a form made hidden calls load, takes no focus and is not shown" {
     try testing.expect(win32.IsWindowVisible(made.form.hwnd) == 0);
     const focus = win32.GetFocus();
     for (made.controls) |c| try testing.expect(focus == null or focus != c);
-    for (desc.controls, made.controls) |*row, c| {
+    for (desc.controls, made.controls[0..desc.controls.len]) |*row, c| {
         const window = c orelse return error.TestControlNotMade;
         const style: u32 = @bitCast(win32.GetWindowLongW(window, win32.GWL_STYLE));
         try testing.expectEqual(!row.hidden, style & @as(u32, @bitCast(win32.WS_VISIBLE)) != 0);
@@ -526,20 +526,83 @@ test "Tab and the arrows go by the rows' order without a tab order" {
     try testing.expectEqual(c[1], f.nextTabStop(c[5], false));
     try testing.expectEqual(c[3], f.nextTabStop(c[5], true));
     try testing.expectEqual(c[5], f.nextTabStop(null, true));
-    // one group: the arrows take what is visible and enabled, the group box too, going round
+    // the arrows go round the group box, past the disabled one, and round the
+    // rest of the form, where the group box itself takes no focus
     try testing.expectEqual(c[3], f.nextGroupItem(c[1], false));
-    try testing.expectEqual(c[5], f.nextGroupItem(c[3], false));
-    try testing.expectEqual(c[0], f.nextGroupItem(c[5], false));
+    try testing.expectEqual(c[1], f.nextGroupItem(c[3], false));
     try testing.expectEqual(c[1], f.nextGroupItem(c[3], true));
-    try testing.expectEqual(c[5], f.nextGroupItem(c[0], true));
-    try testing.expectEqual(c[0], f.nextGroupItem(null, false));
-    // a control with WS_GROUP begins a group of its own
-    _ = win32.SetWindowLongW(c[3], win32.GWL_STYLE, win32.GetWindowLongW(c[3], win32.GWL_STYLE) | @as(i32, @bitCast(win32.WS_GROUP)));
-    try testing.expectEqual(c[0], f.nextGroupItem(c[1], false));
-    try testing.expectEqual(c[5], f.nextGroupItem(c[3], false));
-    try testing.expectEqual(c[3], f.nextGroupItem(c[5], false));
-    try testing.expectEqual(c[5], f.nextGroupItem(c[3], true));
-    try testing.expectEqual(c[1], f.nextGroupItem(c[0], true));
+    try testing.expectEqual(c[5], f.nextGroupItem(c[5], false));
+    try testing.expectEqual(c[5], f.nextGroupItem(null, false));
+    try testing.expectEqual(c[5], f.nextGroupItem(null, true));
+    _ = try made.done();
+}
+
+const RadioControl = enum { free_1, outer, outer_1, inner, inner_1, tabs, page_1, paged, paged_1, around_tabs, free_2, outer_2, inner_2, page_2 };
+const radio_tabs = @backingInt(RadioControl.tabs);
+
+// radio buttons in a group box, in one within it, on a page, in a group box
+// on the page, and in none, their rows mixed
+const radio_desc: riptide_form.Form = .{
+    .title = "radios",
+    .width = 400,
+    .height = 240,
+    .controls = &.{
+        .{ .kind = .radio, .x = 8, .y = 170, .width = 80, .height = 20, .click = clicked },
+        .{ .kind = .groupbox, .x = 8, .y = 8, .width = 180, .height = 150 },
+        .{ .kind = .radio, .x = 20, .y = 30, .width = 80, .height = 20 },
+        .{ .kind = .groupbox, .x = 16, .y = 80, .width = 150, .height = 70 },
+        .{ .kind = .radio, .x = 24, .y = 100, .width = 80, .height = 20 },
+        .{ .kind = .tabs, .x = 200, .y = 8, .width = 180, .height = 180, .pages = &.{"One"} },
+        .{ .kind = .radio, .x = 210, .y = 40, .width = 80, .height = 20, .tab = radio_tabs, .page = 1 },
+        .{ .kind = .groupbox, .x = 206, .y = 90, .width = 160, .height = 80, .tab = radio_tabs, .page = 1 },
+        .{ .kind = .radio, .x = 214, .y = 110, .width = 80, .height = 20, .tab = radio_tabs, .page = 1 },
+        .{ .kind = .groupbox, .x = 196, .y = 4, .width = 190, .height = 190 },
+        .{ .kind = .radio, .x = 8, .y = 195, .width = 80, .height = 20 },
+        // past its box's edge, its corner in it
+        .{ .kind = .radio, .x = 20, .y = 55, .width = 300, .height = 20 },
+        .{ .kind = .radio, .x = 24, .y = 122, .width = 80, .height = 20, .disabled = true },
+        .{ .kind = .radio, .x = 210, .y = 62, .width = 80, .height = 20, .tab = radio_tabs, .page = 1 },
+    },
+};
+
+test "a click checks a radio button and unchecks the others in its group box or on its page" {
+    var made: Made = undefined;
+    try made.make(&radio_desc);
+    const f = &made.form;
+    const Click = struct { which: RadioControl, checked: []const RadioControl };
+    for ([_]Click{
+        .{ .which = .free_1, .checked = &.{.free_1} },
+        .{ .which = .outer_1, .checked = &.{ .free_1, .outer_1 } },
+        .{ .which = .inner_2, .checked = &.{ .free_1, .outer_1, .inner_2 } },
+        .{ .which = .page_1, .checked = &.{ .free_1, .outer_1, .inner_2, .page_1 } },
+        .{ .which = .paged_1, .checked = &.{ .free_1, .outer_1, .inner_2, .page_1, .paged_1 } },
+        .{ .which = .free_2, .checked = &.{ .free_2, .outer_1, .inner_2, .page_1, .paged_1 } },
+        .{ .which = .outer_2, .checked = &.{ .free_2, .outer_2, .inner_2, .page_1, .paged_1 } },
+        // a disabled one is unchecked too
+        .{ .which = .inner_1, .checked = &.{ .free_2, .outer_2, .inner_1, .page_1, .paged_1 } },
+        .{ .which = .page_2, .checked = &.{ .free_2, .outer_2, .inner_1, .page_2, .paged_1 } },
+        .{ .which = .page_2, .checked = &.{ .free_2, .outer_2, .inner_1, .page_2, .paged_1 } },
+    }) |click| {
+        const window = f.control(click.which);
+        _ = made.send(win32.WM_COMMAND, @intCast(win32.GetDlgCtrlID(window)), @bitCast(@intFromPtr(window)));
+        for (std.enums.values(RadioControl)) |which| {
+            const checked = win32.SendMessageW(f.control(which), win32.BM_GETCHECK, 0, 0) == @backingInt(win32.BST_CHECKED);
+            try testing.expectEqual(std.mem.findScalar(RadioControl, click.checked, which) != null, checked);
+        }
+    }
+    try testing.expectEqual(1, made.log.click);
+    // the arrows go by the same groups, a tab control in the one it lies in
+    const Arrow = struct { from: RadioControl, back: bool, to: RadioControl };
+    for ([_]Arrow{
+        .{ .from = .free_1, .back = false, .to = .free_2 },
+        .{ .from = .free_2, .back = false, .to = .free_1 },
+        .{ .from = .outer_1, .back = false, .to = .outer_2 },
+        .{ .from = .outer_1, .back = true, .to = .outer_2 },
+        .{ .from = .inner_1, .back = false, .to = .inner_1 },
+        .{ .from = .page_1, .back = false, .to = .page_2 },
+        .{ .from = .paged_1, .back = true, .to = .paged_1 },
+        .{ .from = .tabs, .back = false, .to = .tabs },
+    }) |a| try testing.expectEqual(f.control(a.to), f.nextGroupItem(f.control(a.from), a.back));
     _ = try made.done();
 }
 
