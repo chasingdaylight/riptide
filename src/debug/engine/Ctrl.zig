@@ -466,6 +466,14 @@ pub fn dbgiKeyFromModule(c: *Ctrl, module: *const entities.Entity) Allocator.Err
     return c.di.keyFromPathTimestamp(path.string, path.timestamp);
 }
 
+/// What the code of a process, a thread or a module is for; null for what
+/// is gone.
+pub fn archOf(c: *Ctrl, entity: Handle) rstd.arch.Arch {
+    const store = c.lockEntities();
+    defer c.unlockEntities();
+    return if (store.fromHandle(entity)) |e| e.arch else .null;
+}
+
 /// `d_ip_from_thread`.
 pub fn ipFromThread(c: *Ctrl, thread: Handle) u64 {
     var block: rstd.arch.x64.RegBlock = .{};

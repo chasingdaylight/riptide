@@ -25,6 +25,8 @@ pub const deadline_ms = 60_000;
 pub const Program = struct { exe: []const u8, src: []const u8 };
 pub const c_program: Program = .{ .exe = build_options.debuggee_c_exe, .src = build_options.debuggee_c_src };
 pub const zig_program: Program = .{ .exe = build_options.debuggee_zig_exe, .src = build_options.debuggee_zig_src };
+/// The C program of 32 bits.
+pub const x86_program: Program = .{ .exe = build_options.debuggee_x86_exe, .src = build_options.debuggee_x86_src };
 /// The same programs with DWARF in the image; the PDB beside each has the
 /// C runtime and what Zig adds, and nothing of the program.
 pub const dwarf4_program: Program = .{ .exe = build_options.debuggee_dwarf4_exe, .src = build_options.debuggee_dwarf4_src };
