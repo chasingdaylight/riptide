@@ -1072,9 +1072,10 @@ The window looks for a new DLL four times a second from its own message loop alo
 ### The written form of the state
 
 - **Each part is a plain struct made for it** (`Saved`) beside the type it stands for, with one function that makes it from the state and one that makes the state from it. It has no pointers to what is elsewhere: a tab's document is its path, a design's step is its number.
-- **The text is ZON**, by the standard library's `std.zon.stringify` and `std.zon.parse`, so there is no serializer to write. Every field has a default: a field that the old code did not have starts at it, and one the new code does not have is passed over. A field whose type or meaning changes gets a new name.
+- **The text is ZON**, by the standard library's `std.zon.stringify` and `std.zon.parse` (`src/ide/written.zig`), so there is no serializer to write. Every field has a default: a field that the old code did not have starts at it, and one the new code does not have is passed over. A field whose type or meaning changes gets a new name.
 - **Each part is a text of its own.** One that the new code cannot read (an enum's tag that is gone, say) begins again, and the status bar names it; the others are not touched.
 - **What runs is handed over by its number.** A shell, a server's process, the debugged program are the host's (#783); the written form has the number the host knows it by.
+- **The texts and forms** (#786, `src/ide/saved_texts.zig`): a document is the bytes read and those added, and the text and each step of its undo tree as pieces of them (`rstd.text.Saved`, rstd N463). A form is not written: it is in its files' texts, and is read from them again; what is written is the designer's undo tree, the selection and the pages shown (`src/designer/Saved.zig`). An editor's scroll position and closed folds are its tab's (`src/ui/editor/Saved.zig`). What is read is checked, and a document or a form that cannot be made is named while the others are.
 - **What can be made again is not written**: syntax trees, tokens, glyph runs, the boxes' cache, the evaluator's caches.
 - **The session of #772 is to be the same form.** What a reload hands to the next code, a close writes to a file; the texts and undo trees come first in both.
 
@@ -1101,7 +1102,7 @@ Each lands alone and leaves RIPTIDE working; the default build stays as it is th
 5. The threads that last, started by the host (#783): done.
 6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784): done.
 7. The split build, and the reload with the same layout; other changes are refused, and said (#785): done.
-8. The written form of the texts, the forms and their undo trees (#786).
+8. The written form of the texts, the forms and their undo trees (#786): done; nothing uses it before step 9.
 9. The written form of the rest, and the reload that changes a layout (#787).
 10. RIPTIDE's own project in the split build, in daily use (#788).
 
