@@ -416,7 +416,14 @@ test "ide debugger: a crash dump is opened through the project's debug adapter, 
     const root = try project(&f, &tmp, a, "");
     const fr = &f.frame;
     const path = try a.print("{s}/a.dmp", .{root});
-    try fr.queue.push("open", .{ .string = path });
+    // asked for in Locals, which has no table yet
+    try fr.queue.push(watch_views.locals_name, .{ .panel = fr.tree.focused.id });
+    try f.step();
+    try fr.queue.push("open_crash_dump", .{});
+    try f.step();
+    try f.step();
+    try f.typeText("a.dmp");
+    try f.key(.@"return", 0);
     try atLine(&f, 10);
     try testing.expectEqualStrings("a.dmp", fr.debugger.entities[0].name);
     try testing.expectEqualStrings("main", fr.debugger.stack.rows[0].place.procedure);
