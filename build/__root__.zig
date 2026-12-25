@@ -6,6 +6,7 @@ const CompileCommands = @import("compile_commands.zig");
 const debuggees = @import("debuggees.zig");
 const examples = @import("examples.zig");
 const fallback_fonts = @import("fallback_fonts.zig");
+const hot_reload = @import("hot_reload.zig");
 const icon_font = @import("icon_font.zig");
 const standard_tests = @import("standard_tests.zig");
 const tree_sitter = @import("tree_sitter.zig");
@@ -32,7 +33,15 @@ pub fn build(b: *std.Build) !void {
     // and what the user's fonts lack with two of its fonts (src/ide/fallback_fonts.zig)
     const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize, commands), .queries = tree_sitter.queriesModule(b), .zydis = zydis.module(b, target, optimize, commands), .icon_font = try icon_font.module(b), .fallback_fonts = fallback_fonts.module(b) };
 
-    const mod = module(b, target, optimize, imports, commonOptions(b));
+    // a host and the interface as a DLL, for work on RIPTIDE itself (#785)
+    const hot = hot_reload.enabled(b);
+    if (hot) {
+        const vt = rstd_mod.mod.import_table.get("rstd_ghostty") orelse @panic("rstd has no module of libghostty-vt");
+        hot_reload.moveLibraries(b, target, optimize, &.{ imports.tree_sitter, imports.zydis, vt });
+        hot_reload.addInterface(b, module(b, "src/__interface__.zig", target, optimize, imports, commonOptions(b, hot)));
+    }
+
+    const mod = module(b, "src/__root__.zig", target, optimize, imports, commonOptions(b, hot));
     const exe = b.addExecutable(.{ .name = "riptide", .root_module = mod, .win32_manifest = b.path("src/riptide.manifest") });
     b.installArtifact(exe);
     // Microsoft's console host, in the folder `conpty` beside the program, for
@@ -49,7 +58,7 @@ pub fn build(b: *std.Build) !void {
     const fake_mod = b.createModule(.{ .root_source_file = b.path("src/lsp/_test/fake_server.zig"), .target = target, .optimize = optimize });
     rstd_mod.addImportToModule(fake_mod);
     const fake_lsp = b.addExecutable(.{ .name = "fake-lsp", .root_module = fake_mod });
-    const test_options = commonOptions(b);
+    const test_options = commonOptions(b, false);
     test_options.addOptionPath("fake_lsp_exe", fake_lsp.getEmittedBin());
     // a shell for the tests of the terminal on rstd's console server
     const shell_mod = b.createModule(.{ .root_source_file = b.path("src/ide/terminal/_test/shell.zig"), .target = target, .optimize = optimize });
@@ -83,7 +92,7 @@ pub fn build(b: *std.Build) !void {
     test_options.addOptionPath("own_dap_exe", own_dap.getEmittedBin());
     debuggees.add(b, test_options, commands);
 
-    const test_mod = module(b, target, optimize, imports, test_options);
+    const test_mod = module(b, "src/__root__.zig", target, optimize, imports, test_options);
     // the examples' files the tests of forms read (`src/code/_test/common.zig`)
     for ([_][]const u8{ "clear.form.c", "clear.form.h", "clear.form.zig", "hello.form.c", "hello.form.h", "hello.form.zig", "resources.rc" }) |name| {
         const path = b.fmt("examples/hello/{s}", .{name});
@@ -111,9 +120,11 @@ pub fn build(b: *std.Build) !void {
     try examples.add(b, optimize, commands);
 }
 
-/// The options the program and its tests both have.
-fn commonOptions(b: *std.Build) *std.Build.Step.Options {
+/// The options the program and its tests both have; `hot` where the
+/// interface is a DLL.
+fn commonOptions(b: *std.Build, hot: bool) *std.Build.Step.Options {
     const options = b.addOptions();
+    options.addOption(bool, "hot_reload", hot);
     options.addOption([]const u8, "version", zon.version);
     // for the bench, which opens an example's form
     options.addOptionPathUntracked("examples_dir", b.path("examples"));
@@ -125,10 +136,10 @@ fn commonOptions(b: *std.Build) *std.Build.Step.Options {
 /// What RIPTIDE's module imports besides its options.
 const Imports = struct { rstd: rstdbuild.DepModule, tree_sitter: *std.Build.Module, queries: *std.Build.Module, zydis: *std.Build.Module, icon_font: *std.Build.Module, fallback_fonts: *std.Build.Module };
 
-/// RIPTIDE's module, with `options` as its `build_options`.
-fn module(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, imports: Imports, options: *std.Build.Step.Options) *std.Build.Module {
+/// RIPTIDE's module of `root`, with `options` as its `build_options`.
+fn module(b: *std.Build, root: []const u8, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, imports: Imports, options: *std.Build.Step.Options) *std.Build.Module {
     const mod = b.createModule(.{
-        .root_source_file = b.path("src/__root__.zig"),
+        .root_source_file = b.path(root),
         .target = target,
         .optimize = optimize,
     });
