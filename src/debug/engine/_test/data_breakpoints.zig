@@ -91,3 +91,17 @@ test "engine: a data breakpoint watches each thread" {
     _ = try h.run(&.{});
     try testing.expectEqual(@as(?u64, 4), h.exitCode());
 }
+
+test "engine: a data breakpoint on a variable that shares its name, set at the launch" {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    try h.launch(program);
+    const bps = [_]Breakpoint{
+        .{ .file_path = try h.absolute(program.src), .line = try harness.markedLine(program.src, "main_return"), .id = 1 },
+        .{ .vaddr_expr = "con_shade", .size = 4, .flags = .{ .break_on_write = true }, .ignore_hits = 2, .id = 2 },
+    };
+    const stop = try h.run(&bps);
+    try testing.expectEqual(2, stop.u64_code);
+    try testing.expectEqual(2, try h.globalInt(stop, "con_shade"));
+}
