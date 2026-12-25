@@ -310,3 +310,18 @@ test "frame: a tab selected past the bar's end is scrolled into view (#518)" {
     for (0..40) |_| try f.step();
     try testing.expect((try f.box("tab_{d}", .{first.id})).rect.min.x >= bar.rect.min.x);
 }
+
+test "frame: the selected tab stays in view when a split narrows its bar (#749)" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    _ = try f.tree.openTab(f.left, "c");
+    const last = f.left.tabs.items[f.left.tabs.items.len - 1];
+    f.tree.focusTab(f.left, last);
+    for (0..40) |_| try f.step();
+    try f.frame.push(.new_panel_right, .{ .panel = f.left.id });
+    for (0..60) |_| try f.step();
+    const bar = (try f.box("tab_bar_{d}", .{f.left.id})).rect;
+    const r = (try f.box("tab_{d}", .{last.id})).rect;
+    try testing.expect(r.min.x >= bar.min.x and r.max.x <= bar.max.x);
+}

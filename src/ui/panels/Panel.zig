@@ -62,9 +62,10 @@ pct_of_parent: f32 = 1,
 tab_side: Side = .min,
 tabs: std.ArrayList(*Tab) = .empty,
 selected_tab: ?*Tab = null,
-/// The selected or pulsing tab the tab bar last saw, and whether the bar still
-/// scrolls to bring it into view (`tab_bar.zig`).
+/// The selected or pulsing tab the tab bar last saw, the bar's width then, and
+/// whether the bar still scrolls to bring it into view (`tab_bar.zig`).
 bar_tab: Id = 0,
+bar_width: f32 = 0,
 bar_follow: bool = false,
 
 pub fn isLeaf(self: *const Panel) bool {
