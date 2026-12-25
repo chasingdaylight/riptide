@@ -187,7 +187,7 @@ test "ide packages: a shell package's profile once installed, kept while a termi
 test "ide packages: the package_index setting is read and written" {
     var p: Packages = .init(testing.allocator);
     defer p.deinit();
-    try testing.expectEqualStrings("https://github.com/chasingdaylight/riptide-pkgs", p.indexAddress());
+    try testing.expectEqualStrings("https://github.com/riptide-editor/riptide-pkgs", p.indexAddress());
     const none = try p.write(testing.allocator);
     defer testing.allocator.free(none);
     try testing.expectEqualStrings("", none);

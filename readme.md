@@ -19,7 +19,7 @@ The [guide](docs/guide.md) describes each of these, with the keys and the settin
 - **[Debugger](docs/guide.md#the-debugger):** breakpoints with conditions and log messages, data breakpoints, stepping by line or instruction, watch tables, memory, disassembly, attaching, and crash dumps, for programs with a PDB or DWARF; or an external debugger through the Debug Adapter Protocol.
 - **[Terminal](docs/guide.md#the-terminal):** Command Prompt, PowerShell, Git Bash, MSYS2, WSL or a profile of your own, on libghostty-vt.
 - **[Git](docs/guide.md#git):** changes, diffs, blame, staging by file or hunk, commits, branches, push and pull, stashes, and merges and rebases under way.
-- **[Packages](docs/guide.md#packages):** language servers, themes, fonts and terminal profiles from a [public index](https://github.com/chasingdaylight/riptide-pkgs), each download checked by its hash.
+- **[Packages](docs/guide.md#packages):** language servers, themes, fonts and terminal profiles from a [public index](https://github.com/riptide-editor/riptide-pkgs), each download checked by its hash.
 - **[Coding agents](docs/guide.md#coding-agents):** Claude Code, opencode and agents of the Agent Client Protocol, with your editor and debugger as their tools. RIPTIDE asks before one of them controls the debugger, and shows proposed edits as diffs to accept or reject.
 - **[The interface](docs/guide.md#the-window):** panels and tabs arranged by dragging, a command palette, key bindings you can change, themes, and drawing on the GPU.
 
@@ -28,7 +28,7 @@ The [guide](docs/guide.md) describes each of these, with the keys and the settin
 RIPTIDE needs Zig 0.17.1. Clone with the submodules, since [rstd](https://github.com/randyos-org/rstd) is one and has one of its own; the first build downloads the other dependencies, each pinned by its hash.
 
 ```sh
-git clone --recurse-submodules https://github.com/chasingdaylight/riptide.git
+git clone --recurse-submodules https://github.com/riptide-editor/riptide.git
 cd riptide
 zig build
 ```
@@ -54,7 +54,7 @@ In the window, F1 opens the palette, which finds every command, setting and file
 - [The guide](docs/guide.md): what RIPTIDE does and how to use it.
 - [Forms](docs/forms.md): the files the designer reads and writes, field by field.
 - [The design](docs/design.md): how RIPTIDE is made, why, and what is planned.
-- [Issues](https://github.com/chasingdaylight/riptide/issues): the work ahead, by milestone.
+- [Issues](https://github.com/riptide-editor/riptide/issues): the work ahead, by milestone.
 
 ## License
 

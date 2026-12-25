@@ -52,7 +52,7 @@ A form is a table in the project's own language: `NAME.form.zig`, or `NAME.form.
 - **Adding controls:** pick a kind in the Toolbox and click on the form. There are labels, buttons, check boxes, radio buttons, group boxes, text boxes, list boxes, combo boxes, progress bars, sliders, date pickers, list views, tree views, tab controls, status bars and pictures. The radio buttons in one group box, or on one page of a tab control, are a group: one of them is checked at a time, and Tab stops at one of them.
 - **Selecting and moving:** Shift or Ctrl and a click selects several controls, as does a drag from empty form. Dragging and the arrow keys move them on a grid, handles size them, and handles on the form's edges size the form. A group box takes the controls in it along, unless Shift is held during the drag; a tab control those on its pages.
 - **Arranging:** the Format menu aligns the selected controls to the one selected last, spaces them evenly, and changes the drawing order. Tab Order numbers the controls, and clicking them one after another gives the order.
-- **Copying:** cut, copy, paste and Duplicate (Ctrl+D) take what lies in a container along. The clipboard holds the text of a form, so controls paste from a C form into a Zig one, or into a text editor.
+- **Copying:** cut, copy, paste and Duplicate (Ctrl+D) take what lies in a container along, and the copy of a group box or a tab control goes clear of the original where the form has room. The clipboard holds the text of a form, so controls paste from a C form into a Zig one, or into a text editor.
 - **Properties:** the Properties view shows the selected control's or the form's own: names, texts, places, a kind's own settings, images, the form's icon and menu bar with its shortcuts, and the function that handles each event.
 - **Events:** a double click on a control goes to the handler of its first event in the code, written as an empty function when there is none. Your code handles the events and is never written over.
 - **Resizing:** anchors keep a control's distance to the form's sides, and docking sticks it to an edge or fills the room left.
@@ -153,7 +153,7 @@ RIPTIDE runs the `git` on your `PATH`, with your settings and keys.
 
 ## Packages
 
-The Packages view lists what the [index](https://github.com/chasingdaylight/riptide-pkgs) offers and what is installed: language servers, themes, fonts and terminal profiles. It installs, updates and removes them.
+The Packages view lists what the [index](https://github.com/riptide-editor/riptide-pkgs) offers and what is installed: language servers, themes, fonts and terminal profiles. It installs, updates and removes them.
 
 - **Where they are:** the index is fetched with git, or as an archive where git is not installed, and is kept with the packages in `%LOCALAPPDATA%\riptide`. `package_index` names another index.
 - **Checks:** a download's size and SHA-256 are checked before it is unpacked, and nothing of a package runs when it is installed.
