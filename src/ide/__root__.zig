@@ -60,6 +60,7 @@ test {
     _ = @import("_test/palette_items.zig");
     _ = @import("_test/building.zig");
     _ = @import("_test/output.zig");
+    _ = @import("_test/output_beside.zig");
     _ = @import("_test/history.zig");
     _ = @import("_test/format.zig");
     _ = @import("_test/code_actions.zig");

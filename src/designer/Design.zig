@@ -12,6 +12,7 @@ const Steps = @import("Steps.zig");
 const files = @import("../code/files.zig");
 const kinds = @import("../form/kinds.zig");
 const page_question = @import("page_question.zig");
+const remove_question = @import("remove_question.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -46,6 +47,9 @@ preview_asked: bool = false,
 /// What to ask about a tab control that came over controls, until it is
 /// answered (`page_question.zig`)
 pages_asked: ?page_question.Question = null,
+/// What to ask before the selected controls go, a group box with controls in
+/// it among them, until it is answered (`remove_question.zig`)
+remove_asked: ?remove_question.Question = null,
 
 pub const form_files = "NAME.form.zig, or NAME.form.c with NAME.form.h";
 
@@ -130,6 +134,19 @@ pub fn answerPages(self: *Design, yes: bool) Allocator.Error!void {
     defer q.deinit(self.gpa);
     if (yes) try page_question.accept(&self.session, &q);
     self.changed();
+}
+
+/// Before the selected controls are deleted or cut: asks what becomes of the
+/// controls in their group boxes, if any would stay. Returns whether it asks.
+pub fn askRemove(self: *Design, q: remove_question.Question) Allocator.Error!bool {
+    if (try remove_question.count(self.gpa, &self.session) == 0) return false;
+    self.remove_asked = q;
+    return true;
+}
+
+/// Whether the form waits for an answer
+pub fn asking(self: *const Design) bool {
+    return self.pages_asked != null or self.remove_asked != null;
 }
 
 /// Whether the form's files have changes not saved.

@@ -67,3 +67,20 @@ test "groups: each page is a group, and only its own group boxes divide it" {
         radio("under", 15, 222),
     });
 }
+
+test "groups: a container lies in the next one out, and the walk ends at the form" {
+    const tabs: Form.Control = .{ .kind = .tabs, .name = "tabs", .x = 20, .y = 20, .width = 200, .height = 200, .pages = &.{"One"} };
+    const bar: Form.Control = .{ .kind = .statusbar, .name = "bar", .x = 10, .y = 220, .width = 300, .height = 23 };
+    const controls = [_]Form.Control{
+        box("around", 10, 10, 220, 220),
+        tabs,
+        onPage(box("paged", 30, 100, 100, 80), "tabs", 1),
+        onPage(radio("boxed", 40, 120), "tabs", 1),
+        // at the corner of the first, and larger: the first lies in it
+        box("larger", 10, 10, 300, 300),
+        bar,
+    };
+    for ([_]?usize{ 4, 0, 1, 2, null, null }, 0..) |expected, i| {
+        try testing.expectEqual(expected, groups.container(&controls, i));
+    }
+}

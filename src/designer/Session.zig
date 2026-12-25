@@ -47,6 +47,9 @@ c_names: ?Form.CNames = null,
 /// The page shown of each tab control, by its ID, counted from 1; the first when it has none
 shown_pages: std.AutoHashMapUnmanaged(u32, u16) = .empty,
 
+/// What becomes of the controls in a group box that is moved or removed
+pub const Contents = arranging.Contents;
+
 pub const Hit = struct { index: usize, part: geometry.Part };
 
 /// What a name is given to
@@ -62,13 +65,17 @@ pub const mismatch_message = "\"{s}\" already handles an event whose handler tak
 // what the session does, by concern, in files of their own
 pub const add = adding.add;
 pub const selected = adding.selected;
+pub const copiesOf = adding.copiesOf;
 pub const paste = adding.paste;
 pub const duplicateSelected = adding.duplicateSelected;
 pub const tabOrder = ordering.tabOrder;
 pub const setTabOrder = ordering.setTabOrder;
 pub const place = arranging.place;
 pub const removeSelected = arranging.removeSelected;
+pub const doomed = arranging.doomed;
 pub const moveSelected = arranging.moveSelected;
+pub const dragSelected = arranging.dragSelected;
+pub const moveTo = arranging.moveTo;
 pub const restack = ordering.restack;
 pub const reorder = ordering.reorder;
 pub const canAlign = arranging.canAlign;

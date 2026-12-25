@@ -194,16 +194,16 @@ fn tab(frame: *Frame, ui: *State, panel: *Panel, r: leaf.Rects, t: TabTask, chan
 }
 
 /// Scrolls the bar so that a tab newly selected, or newly pulsing (`calling`),
-/// is in view while it grows, and leaves it where the user scrolled it otherwise (#518; the
+/// is in view while it grows, and the one shown when the bar gets narrower
+/// (#749), and leaves it where the user scrolled it otherwise (#518; the
 /// reference's bar does not); `view` is the bar's width.
 fn scrollToShown(calling: Panel.Id, panel: *Panel, bar: *core.Box, tasks: []const TabTask, view: f32, fs: f32) void {
     const sel = for (panel.tabs.items) |t| {
         if (t.id == calling) break t;
     } else panel.selected_tab orelse return;
-    if (panel.bar_tab != sel.id) {
-        panel.bar_tab = sel.id;
-        panel.bar_follow = true;
-    }
+    if (panel.bar_tab != sel.id or view < panel.bar_width) panel.bar_follow = true;
+    panel.bar_tab = sel.id;
+    panel.bar_width = view;
     if (!panel.bar_follow) return;
     // the spacers of `build` and `tab`
     var x = fs * 0.5;

@@ -11,7 +11,7 @@ const std = @import("std");
 const dap_types = @import("rstd").dap.types;
 const debug = @import("../../debug/__root__.zig");
 const project = @import("../../project/__root__.zig");
-const build_commands = @import("../build_commands.zig");
+const output_beside = @import("../output_beside.zig");
 const commands = @import("commands.zig");
 const dap_group = @import("dap_group.zig");
 const Debugger = @import("Debugger.zig");
@@ -214,7 +214,7 @@ fn launchTarget(fr: *Frame, arena: Allocator, root: []const u8, t: project.debug
         .extra = t.launch_arguments,
         .env = t.environment,
     } });
-    if (t.console == .output) build_commands.showOutput(fr);
+    if (t.console == .output) try output_beside.show(fr);
 }
 
 /// Starts the project's adapter to debug `what`.

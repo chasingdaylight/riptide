@@ -1,4 +1,6 @@
-//! Moving, sizing, aligning, spacing and removing the session's selected controls
+//! Moving, sizing, aligning, spacing and removing the session's selected
+//! controls. A group box and a tab control take what lies in them along when
+//! they move (`along`).
 
 const std = @import("std");
 
@@ -6,6 +8,7 @@ const Form = @import("../../form/Form.zig");
 const Session = @import("../Session.zig");
 const arrange = @import("../arrange.zig");
 const geometry = @import("../geometry.zig");
+const groups = @import("../../form/groups.zig");
 const layout = @import("../../form/layout.zig");
 const ordering = @import("ordering.zig");
 const pages = @import("pages.zig");
@@ -41,55 +44,140 @@ pub fn keepPlaced(session: *Session) void {
     }
 }
 
-/// Removes the selected controls
-pub fn removeSelected(session: *Session) error{OutOfMemory}!void {
+/// What becomes of the controls in a group box: they go where it goes, or stay
+pub const Contents = enum { with, stay };
+
+/// The indices of the controls that go when the selected ones are removed,
+/// in the rows' order: those on the pages of a tab control always go with
+/// it, those in a group box as `contents` says. Allocated with `gpa`.
+pub fn doomed(session: *const Session, gpa: std.mem.Allocator, contents: Contents) error{OutOfMemory}![]usize {
+    const holders = try along(session, session.selection.items.items, .{ .boxes = contents == .with, .docked = true });
+    defer session.gpa.free(holders);
+    var out: std.ArrayList(usize) = .empty;
+    errdefer out.deinit(gpa);
+    for (holders, 0..) |holder, i| {
+        if (holder != null or session.selection.contains(i)) try out.append(gpa, i);
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+/// Removes the selected controls, and with them what `doomed` says
+pub fn removeSelected(session: *Session, contents: Contents) error{OutOfMemory}!void {
     if (session.selection.count() == 0) return;
     try session.mark();
+    const going = try doomed(session, session.gpa, contents);
+    defer session.gpa.free(going);
     // highest first, so that each index still names its control
-    var doomed: std.ArrayList(usize) = .empty;
-    defer doomed.deinit(session.gpa);
-    try doomed.appendSlice(session.gpa, session.selection.items.items);
-    // a tab control goes with the controls on its pages
-    for (session.selection.items.items) |i| {
-        if (session.controls.items[i].kind == .tabs) try pages.onPages(session, i, &doomed);
-    }
-    std.mem.sort(usize, doomed.items, {}, std.sort.desc(usize));
-    for (doomed.items, 0..) |i, k| {
-        if (k == 0 or doomed.items[k - 1] != i) _ = session.controls.orderedRemove(i);
+    var k = going.len;
+    while (k > 0) {
+        k -= 1;
+        _ = session.controls.orderedRemove(going[k]);
     }
     session.selection.clear();
     try ordering.keepTabOrder(session);
     try session.commit();
 }
 
-/// Moves the selected controls together by `dx` and `dy` pixels
+/// Moves the selected controls together by `dx` and `dy` pixels, with what
+/// lies in them
 pub fn moveSelected(session: *Session, dx: i32, dy: i32) error{OutOfMemory}!void {
+    const holders = try along(session, session.selection.items.items, .{});
+    defer session.gpa.free(holders);
     try session.mark();
-    // a tab control takes the controls on its pages along, at any depth
-    for (0..session.controls.items.len) |k| {
-        if (session.selection.contains(k) or carried(session, k)) moveBy(session, k, dx, dy);
-    }
-    // and they stay on its pages; the others go on the page they are put on
-    for (session.selection.items.items) |i| {
-        if (!carried(session, i)) pages.follow(session, i);
-    }
+    moveAll(session, holders, dx, dy);
     try session.commit();
 }
 
-// whether the control at `index` is on a page of a selected tab control, at any depth
-fn carried(session: *const Session, index: usize) bool {
-    const controls = session.controls.items;
-    for (session.selection.items.items) |s| {
-        if (controls[s].kind == .tabs and Form.pages.within(controls, index, s)) return true;
-    }
-    return false;
+/// Within a step, puts the selected controls `dx` and `dy` pixels from where
+/// they were when it began, as a drag does; what lies in a group box goes
+/// where it goes or is where it was, as `contents` says each time.
+pub fn dragSelected(session: *Session, dx: i32, dy: i32, contents: Contents) error{OutOfMemory}!void {
+    // from the start each time: what the drag passes over is not taken along
+    const start = session.recorded_form.controls;
+    if (start.len != session.controls.items.len) @panic("Session.dragSelected: controls were added or removed in the step");
+    @memcpy(session.controls.items, start);
+    const holders = try along(session, session.selection.items.items, .{ .boxes = contents == .with });
+    defer session.gpa.free(holders);
+    moveAll(session, holders, dx, dy);
+    try session.commit();
 }
 
-fn moveBy(session: *Session, index: usize, dx: i32, dy: i32) void {
+const Along = struct {
+    /// Whether a group box takes what lies in it
+    boxes: bool = true,
+    /// Whether a docked control does, which docking keeps where it is
+    docked: bool = false,
+};
+
+// for each control, the one of `picked` that takes it along, the innermost
+// it lies in at any depth; null for none. Allocated with the session's allocator.
+fn along(session: *const Session, picked: []const usize, how: Along) error{OutOfMemory}![]?usize {
+    const controls = session.controls.items;
+    const holders = try session.gpa.alloc(?usize, controls.len);
+    for (holders, 0..) |*holder, i| {
+        holder.* = null;
+        var at = i;
+        // a loop of pages, which `Form.problem` refuses, ends the walk
+        for (controls) |_| {
+            at = (if (how.boxes) groups.container(controls, at) else Form.pages.tabOf(controls, at)) orelse break;
+            if (!how.docked and controls[at].dock != .none) break;
+            if (std.mem.findScalar(usize, picked, at) == null) continue;
+            holder.* = at;
+            break;
+        }
+    }
+    return holders;
+}
+
+// moves the selected controls, and those that go along with them
+fn moveAll(session: *Session, holders: []const ?usize, dx: i32, dy: i32) void {
+    const controls = session.controls.items;
+    for (controls, holders, 0..) |*control, holder, i| {
+        if (holder == null and !session.selection.contains(i)) continue;
+        moveBy(session, i, Session.rect(control), dx, dy);
+    }
+    // each goes on the page it is put on, and what goes along stays with it
+    for (session.selection.items.items) |i| {
+        if (holders[i] != null) continue;
+        const was = controls[i];
+        pages.followBut(session, i, holders);
+        if (was.page == controls[i].page and std.mem.eql(u8, was.tab, controls[i].tab)) continue;
+        for (controls, 0..) |*control, k| {
+            if (!pages.goesWith(holders, k, i)) continue;
+            if (control.page != was.page or !std.mem.eql(u8, control.tab, was.tab)) continue;
+            control.page = controls[i].page;
+            control.tab = controls[i].tab;
+        }
+    }
+}
+
+fn moveBy(session: *Session, index: usize, from: geometry.Rect, dx: i32, dy: i32) void {
+    _ = put(session, index, .{ .x = from.x + dx, .y = from.y + dy, .width = from.width, .height = from.height });
+}
+
+/// Moves the control at `index` to `x` and `y`, with what lies in it
+pub fn moveTo(session: *Session, index: usize, x: i32, y: i32) error{OutOfMemory}!void {
     var r = Session.rect(&session.controls.items[index]);
-    r.x += dx;
-    r.y += dy;
-    _ = put(session, index, r);
+    r.x = x;
+    r.y = y;
+    try placeAll(session, &.{index}, &.{r});
+}
+
+// puts the controls at `picked` at `rects`, as one step, each taking along
+// what lies in it and is not picked itself
+fn placeAll(session: *Session, picked: []const usize, rects: []const geometry.Rect) error{OutOfMemory}!void {
+    const holders = try along(session, picked, .{});
+    defer session.gpa.free(holders);
+    try session.mark();
+    for (picked, rects) |i, to| {
+        const from = Session.rect(&session.controls.items[i]);
+        for (holders, 0..) |holder, k| {
+            if (holder != i or std.mem.findScalar(usize, picked, k) != null) continue;
+            moveBy(session, k, Session.rect(&session.controls.items[k]), to.x - from.x, to.y - from.y);
+        }
+        _ = put(session, i, to);
+    }
+    try session.commit();
 }
 
 /// Whether enough controls are selected to align them
@@ -108,9 +196,11 @@ pub fn alignSelected(session: *Session, edge: arrange.Edge) error{OutOfMemory}!v
     if (!session.canAlign()) return;
     const lead = session.selection.primary() orelse return;
     const to = Session.rect(&session.controls.items[lead]);
-    try session.mark();
-    for (session.selection.items.items) |i| _ = put(session, i, arrange.aligned(Session.rect(&session.controls.items[i]), to, edge));
-    try session.commit();
+    const picked = session.selection.items.items;
+    const rects = try session.gpa.alloc(geometry.Rect, picked.len);
+    defer session.gpa.free(rects);
+    for (picked, rects) |i, *r| r.* = arrange.aligned(Session.rect(&session.controls.items[i]), to, edge);
+    try placeAll(session, picked, rects);
 }
 
 /// Spaces the selected controls evenly along `axis` (see `arrange.space`),
@@ -122,9 +212,7 @@ pub fn spaceSelected(session: *Session, axis: arrange.Axis) error{OutOfMemory}!v
     defer session.gpa.free(rects);
     for (picked, rects) |i, *r| r.* = Session.rect(&session.controls.items[i]);
     try arrange.space(session.gpa, rects, axis);
-    try session.mark();
-    for (picked, rects) |i, r| _ = put(session, i, r);
-    try session.commit();
+    try placeAll(session, picked, rects);
 }
 
 /// Sets the control's rectangle, kept within what a form holds. Returns

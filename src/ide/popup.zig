@@ -1,6 +1,7 @@
 //! A question asked over the whole window, answered Yes or No, inside the
 //! window rather than in a message box: the designer's question of a tab
-//! control put over controls (emanspeaks, 2026-12-22; #392), the Git
+//! control put over controls (emanspeaks, 2026-12-22; #392) and of a
+//! group box deleted with controls in it (emanspeaks, 2026-12-25; #755), the Git
 //! view's before it discards, deletes, skips or aborts (#384, #719, #742), and a text tab's of a
 //! linked step (#146), a text tab's of its file changed on disk (#443), and
 //! an agent's before it controls the debugger (#463) or saves a file with
@@ -17,11 +18,14 @@
 const std = @import("std");
 const Design = @import("../designer/Design.zig");
 const agent_changes_view = @import("agents/changes_view.zig");
+const design_commands = @import("design_commands.zig");
 const disk_changes = @import("disk_changes.zig");
 const exit_question = @import("exit_question.zig");
 const Frame = @import("Frame.zig");
 const git_actions = @import("git_actions.zig");
 const linked_undo = @import("linked_undo.zig");
+const remove_question = @import("../designer/remove_question.zig");
+const Session = @import("../designer/Session.zig");
 const trust = @import("trust.zig");
 const ui = @import("../ui/__root__.zig");
 
@@ -33,11 +37,14 @@ const widgets = ui.widgets;
 
 pub const Answer = enum { yes, no, more };
 
+/// The words on the buttons: Return's, the one no key gives, and Escape's.
+pub const Labels = struct { yes: []const u8 = "Yes", more: ?[]const u8 = null, no: []const u8 = "No" };
+
 const detail = "On a page, a control is drawn over the tab control and moves with it.";
 
 /// The form whose question is asked, if one is: the first with one.
 pub fn asking(fr: *const Frame) ?*Design {
-    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.pages_asked != null) return d;
+    for (fr.designs.list.items) |e| if (e.design()) |d| if (d.asking()) return d;
     return null;
 }
 
@@ -77,9 +84,34 @@ pub fn build(fr: *Frame, s: *State, window: Bounds) core.Error!void {
         const answer = try ask(fr, s, fr.git_writes.question, fr.git_writes.detail, window) orelse return;
         return git_actions.answer(fr, answer == .yes);
     };
+    if (d.remove_asked) |q| return askRemove(fr, s, d, q, window);
     const title = try d.pagesQuestion(s.buildArena()) orelse return d.answerPages(false);
     const answer = try ask(fr, s, title, detail, window) orelse return;
     try d.answerPages(answer == .yes);
+}
+
+/// Asks what becomes of the controls in a group box that is deleted or cut:
+/// they go with it, they stay, or nothing is done.
+fn askRemove(fr: *Frame, s: *State, d: *Design, q: remove_question.Question, window: Bounds) core.Error!void {
+    const arena = s.buildArena();
+    const title = try remove_question.words(arena, &d.session, q) orelse {
+        d.remove_asked = null;
+        return;
+    };
+    const labels: Labels = switch (q) {
+        .delete => .{ .yes = "Delete Them", .more = "Leave Them", .no = "Cancel" },
+        .cut => .{ .yes = "Cut Them", .more = "Leave Them", .no = "Cancel" },
+    };
+    const answer = try askWith(fr, s, title, "If left, they stay where they are on the form.", labels, window) orelse return;
+    d.remove_asked = null;
+    const contents: Session.Contents = switch (answer) {
+        .yes => .with,
+        .more => .stay,
+        .no => return,
+    };
+    const effect = try design_commands.remove(arena, d, q == .cut, contents);
+    if (effect.copy) |text| s.output.clipboard_text = text;
+    if (effect.why) |why| fr.setStatus(why);
 }
 
 /// `desc` as lines that fit in `max` pixels, so that all of it is seen.
@@ -104,6 +136,11 @@ pub fn ask(fr: *Frame, s: *State, title: []const u8, desc: []const u8, window: B
 /// As `ask`, with a third answer, `more`, on a button of its own, which no
 /// key gives.
 pub fn askMore(fr: *Frame, s: *State, title: []const u8, desc: []const u8, more: ?[]const u8, window: Bounds) core.Error!?Answer {
+    return askWith(fr, s, title, desc, .{ .more = more }, window);
+}
+
+/// As `ask`, with buttons of other words.
+pub fn askWith(fr: *Frame, s: *State, title: []const u8, desc: []const u8, labels: Labels, window: Bounds) core.Error!?Answer {
     const fs = s.top(.font_size);
     // a key meant for something else is eaten, not taken as the answer
     if (!fr.popup_keys.drawn(s.input.now_us)) {
@@ -173,14 +210,14 @@ pub fn askMore(fr: *Frame, s: *State, title: []const u8, desc: []const u8, more:
         try s.pushCornerRadius(fs * 0.5);
         defer s.popCornerRadius();
         _ = try s.setNextTag("pop");
-        if ((try widgets.button(s, "Yes###popup_yes")).clicked()) answer = .yes;
+        if ((try widgets.button(s, try s.buildArena().print("{s}###popup_yes", .{labels.yes}))).clicked()) answer = .yes;
         _ = try s.spacer(s.em(1, 1));
-        if (more) |label| {
+        if (labels.more) |label| {
             _ = try s.setNext(.pref_width, s.em(16, 1));
             if ((try widgets.button(s, try s.buildArena().print("{s}###popup_more", .{label}))).clicked()) answer = .more;
             _ = try s.spacer(s.em(1, 1));
         }
-        if ((try widgets.button(s, "No###popup_no")).clicked()) answer = .no;
+        if ((try widgets.button(s, try s.buildArena().print("{s}###popup_no", .{labels.no}))).clicked()) answer = .no;
         _ = try s.spacer(.pct(1, 0));
     }
     _ = s.signalFromBox(bg);

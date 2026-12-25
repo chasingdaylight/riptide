@@ -12,6 +12,7 @@ pub const marks = @import("marks.zig");
 pub const order = @import("order.zig");
 pub const preview = @import("preview.zig");
 pub const properties = @import("properties.zig");
+pub const remove_question = @import("remove_question.zig");
 pub const scroll = @import("scroll.zig");
 pub const tab_order_mode = @import("tab_order_mode.zig");
 
@@ -23,6 +24,7 @@ test {
     _ = @import("_test/docking.zig");
     _ = @import("_test/form_handles.zig");
     _ = @import("_test/group.zig");
+    _ = @import("_test/group_box.zig");
     _ = @import("_test/linked_undo.zig");
     _ = @import("_test/marks.zig");
     _ = @import("_test/menu.zig");
