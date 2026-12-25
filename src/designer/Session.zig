@@ -47,7 +47,7 @@ c_names: ?Form.CNames = null,
 /// The page shown of each tab control, by its ID, counted from 1; the first when it has none
 shown_pages: std.AutoHashMapUnmanaged(u32, u16) = .empty,
 
-/// What becomes of the controls in a group box that is moved or removed
+/// What becomes of the controls in a group box that is moved, removed or copied
 pub const Contents = arranging.Contents;
 
 pub const Hit = struct { index: usize, part: geometry.Part };
@@ -65,14 +65,13 @@ pub const mismatch_message = "\"{s}\" already handles an event whose handler tak
 // what the session does, by concern, in files of their own
 pub const add = adding.add;
 pub const selected = adding.selected;
-pub const copiesOf = adding.copiesOf;
 pub const paste = adding.paste;
 pub const duplicateSelected = adding.duplicateSelected;
 pub const tabOrder = ordering.tabOrder;
 pub const setTabOrder = ordering.setTabOrder;
 pub const place = arranging.place;
 pub const removeSelected = arranging.removeSelected;
-pub const doomed = arranging.doomed;
+pub const taken = arranging.taken;
 pub const moveSelected = arranging.moveSelected;
 pub const dragSelected = arranging.dragSelected;
 pub const moveTo = arranging.moveTo;
@@ -145,6 +144,7 @@ fn copyIn(session: *Session, form: *const Form) error{OutOfMemory}!void {
         var copy = control;
         copy.name = try arena.dupe(u8, control.name);
         copy.text = try arena.dupe(u8, control.text);
+        copy.image = try arena.dupe(u8, control.image);
         copy.tab = try arena.dupe(u8, control.tab);
         copy.pages = try dupeAll(arena, control.pages);
         for (&copy.handlers.values) |*function| function.* = try arena.dupe(u8, function.*);
