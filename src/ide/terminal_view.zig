@@ -28,7 +28,7 @@ const Terminals = @import("terminal/Terminals.zig");
 const RowDraw = @import("terminal/RowDraw.zig");
 const report = @import("terminal/report.zig");
 const select = @import("terminal/select.zig");
-const view_tabs = @import("view_tabs.zig");
+const terminal_panel = @import("terminal_panel.zig");
 const split = @import("../project/CompileCommands.zig").split;
 
 const Allocator = std.mem.Allocator;
@@ -73,15 +73,18 @@ pub fn commandTitle(arena: Allocator, tab: *const Tab, user: ?*anyopaque) Alloca
     return arena.print("Agent: {s}", .{std.Io.Dir.path.basename(argv[0])});
 }
 
-/// New Terminal: a tab of the profile `profile` beside the Output view's,
-/// or the list of profiles to choose from, opened by `opener`, without one.
+/// New Terminal: a tab of the profile `profile` in the terminals' panel
+/// (`terminal_panel.zig`), or the list of profiles to choose from, opened
+/// by `opener`, without one.
 pub fn newTerminal(fr: *Frame, profile: []const u8, opener: core.Key) Allocator.Error!void {
     if (profile.len == 0) {
         fr.lister.openItems(profiles_tag, opener);
         fr.panel_frame.menu_bar.leave();
         return;
     }
-    const t = try view_tabs.open(fr, name);
+    const panel = try terminal_panel.get(fr);
+    const t = try fr.tree.openTab(panel, name);
+    fr.tree.focusPanel(panel);
     try fr.tree.setTabExpr(t, profile);
 }
 

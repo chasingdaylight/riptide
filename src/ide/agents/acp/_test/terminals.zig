@@ -1,6 +1,6 @@
 //! Tests: an ACP agent's commands in RIPTIDE's terminals (#534), with the
 //! fake agent and a pty of the tests' own: each asked in the popup, run in
-//! a tab of its own beside the Output view as a program with its quoted
+//! a tab of its own among the terminals as a program with its quoted
 //! arguments and the agent's variables, waited for, its output read and
 //! released, the tab kept and never started again; one killed; one
 //! refused; one ended with its Agent tab. And the command line, the

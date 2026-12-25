@@ -3,7 +3,7 @@
 //! time, since the client checks the commands it runs itself, unless the
 //! user allowed them for the session (#554) or trusts the project (#588), then handed as one
 //! line to a shell (`shell.zig`) on a pseudo terminal, in a tab of its own
-//! (view `agent_command`) beside the Output view, which keeps showing its
+//! (view `agent_command`) among the terminals, which keeps showing its
 //! output after the agent releases it and never starts it again;
 //! `terminal/output` the text of its screen and the lines kept above it,
 //! `wait_for_exit` answered once it ends, `kill` and `release` ending it.
@@ -19,7 +19,7 @@ const shell = @import("shell.zig");
 const Pty = @import("../../terminal/Pty.zig");
 const Terminals = @import("../../terminal/Terminals.zig");
 const trust = @import("../../trust.zig");
-const view_tabs = @import("../../view_tabs.zig");
+const terminal_panel = @import("../../terminal_panel.zig");
 const ui = @import("../../../ui/__root__.zig");
 
 const Allocator = std.mem.Allocator;
@@ -169,14 +169,15 @@ pub fn detail(arena: Allocator, line: []const u8, by: []const u8, cwd: []const u
     return out.items;
 }
 
-/// A tab for a command beside the Output view, selected there unless that
-/// is the Agent tab's panel; the keyboard stays where it is.
+/// A tab for a command among the terminals (`terminal_panel.zig`), selected
+/// there unless it would cover the Agent tab or the tab that has the
+/// focus; the keyboard stays where it is.
 pub fn openTab(fr: *Frame, agent_tab: u64) Allocator.Error!*ui.panels.Tab {
     const home = if (fr.tree.tabFromId(agent_tab)) |t| t.panel else fr.tree.focused;
-    const panel = view_tabs.outputPanel(fr) orelse home;
-    if (panel == home) {
-        const n = panel.tabs.items.len;
-        return fr.tree.newTab(panel, if (n > 0) panel.tabs.items[n - 1] else null, view_name);
+    const panel = try terminal_panel.get(fr);
+    if ((panel == home or panel == fr.tree.focused) and panel.selected_tab != null) {
+        const tabs = panel.tabs.items;
+        return fr.tree.newTab(panel, tabs[tabs.len - 1], view_name);
     }
     return fr.tree.openTab(panel, view_name);
 }
