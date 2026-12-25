@@ -6,5 +6,6 @@ pub const Query = @import("Query.zig");
 pub const actions = @import("actions.zig");
 pub const blame = @import("blame.zig");
 pub const diff = @import("diff.zig");
+pub const failure = @import("failure.zig");
 pub const hunk = @import("hunk.zig");
 pub const status = @import("status.zig");

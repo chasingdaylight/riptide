@@ -36,6 +36,7 @@ test {
     _ = @import("_test/tests.zig");
     _ = @import("_test/test_run.zig");
     _ = @import("_test/git.zig");
+    _ = @import("_test/git_failure.zig");
     _ = @import("_test/git_hunk.zig");
     _ = @import("_test/zig_cc.zig");
 }

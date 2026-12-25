@@ -3,7 +3,8 @@
 //! as the view's reads are. One that loses work (discarding, deleting) is
 //! asked about first, in the window (`popup.zig`). When one ends, the
 //! status is read again and the folder marked stale, and a failure is said
-//! in the status bar with git's first line. The local branches are listed
+//! in the status bar with the line of git's that says why
+//! (`git/failure.zig`). The local branches are listed
 //! for Switch Branch when its list opens.
 
 const std = @import("std");
@@ -137,8 +138,15 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
             }
             fr.setStatus(std.fmt.bufPrint(&buf, "{s}: done", .{w.doing}) catch w.doing);
         },
-        // cut by the status bar's buffer
-        .failed => |e| fr.setStatus(std.fmt.bufPrint(&buf, "git failed: {s}", .{firstLine(e)}) catch "git failed"),
+        .failed => |e| {
+            const why = project_mod.git.failure.line(e, q.output.items);
+            // git says it at length, or not at all
+            if (w.running == .commit and e.len == 0 and fr.git.status.count(.staged) == 0) return fr.setStatus("Nothing is staged to commit");
+            if (why.len == 0) return fr.setStatus("git failed, and did not say why");
+            const text = try w.gpa.print("git failed: {s}", .{why});
+            defer w.gpa.free(text);
+            fr.setStatus(text);
+        },
         .no_git => fr.setStatus("git could not be started"),
     }
 }
@@ -159,10 +167,4 @@ fn lines(arena: Allocator, out: []const u8) Allocator.Error![]const []const u8 {
     var it = std.mem.tokenizeAny(u8, out, "\r\n");
     while (it.next()) |l| try list.append(arena, try arena.dupe(u8, l));
     return list.items;
-}
-
-fn firstLine(text: []const u8) []const u8 {
-    const t = std.mem.trim(u8, text, " \r\n");
-    const end = std.mem.findAny(u8, t, "\r\n") orelse t.len;
-    return t[0..end];
 }
