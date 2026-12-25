@@ -24,10 +24,9 @@ name: CI
 # signing that fails, or is not configured, stops the release before the tag.
 #
 # Drafts: until the first release main also takes drafts, so while there is
-# no v* tag a push to main releases nothing, and the first release is started
-# by hand on main (`gh workflow run CI --ref main -f release=true`), on
-# emanspeaks's word. Its tag ends the drafts: from then on each merge
-# releases. release.sh decides all of this (#822).
+# no v* tag a push to main releases nothing. Once emanspeaks says RIPTIDE is
+# ready, `ready` in release.sh becomes true on dev, and the merge of dev into
+# main makes the first release, as every merge after it does (#822, #824).
 #
 # The Windows jobs do only what needs Windows, and the rest runs on Linux.
 
@@ -157,10 +156,10 @@ jobs:
           # a canceled run saves a half-built cache, and the next run fails on its missing files
           use-cache: false
 
-      - name: A release is signed
-        if: needs.version.outputs.release == 'true' && env.SIGN != 'true'
+      - name: A release is signed and attested
+        if: needs.version.outputs.release == 'true' && (env.SIGN != 'true' || vars.RELEASE_GPG_SIGNING != 'true' || vars.RELEASE_ATTESTATIONS != 'true')
         run: |
-          echo "::error::signing is not configured (SIGN_AZURE_CLIENT_ID); nothing is released unsigned"
+          echo "::error::signing is not configured (SIGN_AZURE_CLIENT_ID, RELEASE_GPG_SIGNING, RELEASE_ATTESTATIONS); nothing is released unsigned"
           exit 1
 
       - name: Build
@@ -298,14 +297,16 @@ jobs:
           fi
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
 
-      # Skipped while the repository variable is not true (#823). Before
+      # A detached GPG signature of SHA256SUMS (the public key is
+      # SIGNING-KEY.asc) and build attestations of the files (#823). Before
       # the tag, so that a failure here leaves nothing to undo.
-      # Verify with: gh attestation verify FILE --repo riptide-editor/riptide
-      - name: Attest the release files
-        if: vars.RELEASE_ATTESTATIONS == 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - name: Sign and attest the release files
+        uses: ./.github/actions/release-integrity
         with:
-          subject-path: dist/*
+          sign: ${{ vars.RELEASE_GPG_SIGNING }}
+          attest: ${{ vars.RELEASE_ATTESTATIONS }}
+          gpg-key: ${{ secrets.RELEASE_GPG_KEY }}
+          gpg-passphrase: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
 
       # (the tag is there already when the job is run again after the
       # publishing failed)
