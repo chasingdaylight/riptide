@@ -50,6 +50,7 @@ test {
     _ = @import("_test/value_hover.zig");
     _ = @import("_test/disasm.zig");
     _ = @import("_test/exceptions.zig");
+    _ = @import("_test/gdb_target.zig");
     _ = @import("_test/stop_values.zig");
     _ = @import("_test/returned.zig");
     _ = @import("_test/step_past.zig");

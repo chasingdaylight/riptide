@@ -230,7 +230,12 @@ fn launch(fr: *Frame, arena: Allocator, into: bool) Allocator.Error!void {
     d.dap.relaunch = null;
     if (d.dap.session != null) try dap_group.goOn(d, null);
     for (list) |t| {
-        if (!any_enabled or t.enabled) try launchTarget(fr, arena, try fr.projects.absolute(arena, io, p.root), t, into);
+        if (any_enabled and !t.enabled) continue;
+        if (t.gdb.len != 0) {
+            fr.setStatus("A target with gdb is debugged by RIPTIDE's own engine: take debug_adapter out of the project's settings");
+            continue;
+        }
+        try launchTarget(fr, arena, try fr.projects.absolute(arena, io, p.root), t, into);
     }
 }
 

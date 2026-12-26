@@ -244,7 +244,9 @@ fn run(fr: *Frame, arena: Allocator, req: Request, args: *tools.Args) Allocator.
         const p = if (fr.projects.current) |*p| p else return fail("No project is open.");
         const ts = p.settings.debugging.targets.items;
         if (n == 0 or n > ts.len) return fail(try arena.print("No target {d}.", .{n}));
-        detail = try arena.print("Launch {s} and run it.", .{std.Io.Dir.path.basename(ts[@intCast(n - 1)].executable)});
+        const t = &ts[@intCast(n - 1)];
+        const name = std.Io.Dir.path.basename(t.executable);
+        detail = if (t.gdb.len != 0) try arena.print("Connect to the gdb server at {s} and run its target, {s}.", .{ t.gdb, name }) else try arena.print("Launch {s} and run it.", .{name});
     }
     if (try gate(fr, req, "Let the agent run the debugger?", detail)) |r| return r;
     if (target) |n| try fr.queue.push("select_target", .{ .string = try arena.print("{d}", .{n}) });

@@ -11,6 +11,7 @@ const rstd = @import("rstd");
 const embedded = @import("embedded.zig");
 const exception_codes = @import("exception_codes.zig");
 const types = @import("types.zig");
+const elf_names = @import("remote/elf_names.zig");
 const export_names = @import("export_names.zig");
 const output_pipe = @import("output_pipe.zig");
 const paths = @import("paths.zig");
@@ -108,7 +109,7 @@ fn translate(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event) Alloc
         .exit_process => {
             output_pipe.settle(c);
             if (c.process_counter > 0) c.process_counter -= 1;
-            try out.append(arena, .{ .kind = .end_proc, .msg_id = msg.msg_id, .entity = ev.process, .u64_code = ev.code });
+            try out.append(arena, .{ .kind = .end_proc, .msg_id = msg.msg_id, .entity = ev.process, .u64_code = ev.code, .string = ev.string });
         },
         .exit_thread => try out.append(arena, .{ .kind = .end_thread, .msg_id = msg.msg_id, .entity = ev.thread, .os_id = ev.code }),
         .unload_module => {
@@ -211,7 +212,7 @@ pub fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, 
         .dbg_age = mi.debug_info_age,
         .size = ev.size,
         // the names debug info on the disk has are better
-        .exports = if (dbg_timestamp == 0) try export_names.read(c, arena, ev.process, ev.address) else &.{},
+        .exports = if (dbg_timestamp != 0) &.{} else if (types.isRemote(ev.process)) try elf_names.read(c, arena, mi.module_path) else try export_names.read(c, arena, ev.process, ev.address),
     });
     try out.append(arena, .{
         .kind = .new_module,

@@ -29,6 +29,8 @@ pub const Thrown = @import("thrown.zig").Thrown;
 
 pub const Handle = types.Handle;
 pub const isDump = types.isDump;
+pub const isRemote = types.isRemote;
+pub const gdb_address = @import("remote/address.zig");
 pub const MsgId = types.MsgId;
 pub const EntityId = types.EntityId;
 pub const EntityKind = types.EntityKind;
@@ -49,6 +51,8 @@ pub const Store = entities.Store;
 pub const CallStack = call_stack.CallStack;
 
 test {
+    _ = gdb_address;
+    _ = @import("_test/remote.zig");
     _ = @import("_test/engine.zig");
     _ = @import("_test/embedded.zig");
     _ = @import("_test/stack.zig");

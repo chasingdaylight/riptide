@@ -391,7 +391,8 @@ fn newId(self: *Debugger) dbg_engine.MsgId {
 
 /// The launch message of a target: its program and arguments, split at
 /// spaces outside quotes as the reference splits them, in its working
-/// folder, else `folder`; with the console the target asks for.
+/// folder, else `folder`; with the console the target asks for. One with a
+/// gdb server is connected to there.
 fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Allocator.Error!Msg {
     var argv: std.ArrayList([]const u8) = .empty;
     const exe = std.mem.trim(u8, t.executable, " \t");
@@ -400,6 +401,15 @@ fn launchMsg(self: *Debugger, a: Allocator, t: Target, folder: []const u8) Alloc
     const wd = std.mem.trim(u8, t.working_directory, " \t");
     const entry = std.mem.trim(u8, t.entry_point, " \t");
     const entries: []const []const u8 = if (entry.len == 0) &.{} else try a.dupe([]const u8, &.{try a.dupe(u8, entry)});
+    const server = std.mem.trim(u8, t.gdb, " \t");
+    if (server.len != 0) return .{
+        .kind = .connect,
+        .msg_id = self.newId(),
+        .cmd_line = argv.items,
+        .entry_points = entries,
+        .gdb = try a.dupe(u8, server),
+        .load_offset = t.load_offset,
+    };
     const run_in = if (wd.len != 0) try project.debugging.absolute(a, folder, wd) else try a.dupe(u8, folder);
     const stdin = std.mem.trim(u8, t.stdin_path, " \t");
     return .{
