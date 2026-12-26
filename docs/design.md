@@ -1062,18 +1062,18 @@ Plain data in one place and functions over it is what all of this asks for, and 
 ### A reload
 
 1. The host sees that the DLL's file is new and whole, copies it with its PDB to a folder of its own (`live/N/`) and loads the copy. The old DLL stays loaded, so that nothing which still points into it goes wrong; that costs its size, about 31 MB, for each reload. The two newest folders are kept on the disk.
-2. It compares two hashes of layouts. **The shared one** (`src/gui/layouts.zig`: the tables with their data, and the types of what lasts) must be the same, or the DLL is refused. **The state's** says which way the state goes over; until #787 a DLL with another is refused too.
+2. It compares two hashes of layouts. **The shared one** (`src/gui/layouts.zig`: the tables with their data, and the types of what lasts) must be the same, or the DLL is refused. **The state's** says which way the state goes over.
 3. **The same**: the new code is given the state, sets the pointers, and draws the next frame.
-4. **Not the same**: the old code writes the state, the new makes its own and reads it. Only when that is done does the old code let go of its state, without ending what runs; if the reading fails for want of memory, the old code goes on as if nothing had been.
+4. **Not the same** (#787, `src/gui/over.zig`): the old code writes the state and the new makes its own from it. Only when that is done does the old code let go of its state, without ending what runs. If anything of it fails, a part that cannot be read or a file's text that is not the one written, the old code goes on as if nothing had been: a reload never loses a text not saved.
 5. The status bar says what was done, or why not.
 
-The window looks for a new DLL four times a second from its own message loop alone (`src/gui/live.zig`), so that a question or a menu, which have loops of their own, are over before a reload and none of the interface's functions is running; and not while the mouse is held. When the layout changed (#787), a reload also waits for the short threads.
+The window looks for a new DLL four times a second from its own message loop alone (`src/gui/live.zig`), so that a question or a menu of Windows' own, which have loops of their own, are over before a reload and none of the interface's functions is running; and not while the mouse is held. When the layout changed, a reload also waits until the interface is in the middle of nothing (`src/ide/saved/settled.zig`): a question, a menu or a list open, a command given and not run, a file being read, a package or test job, a debug adapter's session (#842). The status bar says for what. A form's preview is closed, and the design surfaces are made again.
 
 ### The written form of the state
 
 - **Each part is a plain struct made for it** (`Saved`) beside the type it stands for, with one function that makes it from the state and one that makes the state from it. It has no pointers to what is elsewhere: a tab's document is its path, a design's step is its number.
 - **The text is ZON**, by the standard library's `std.zon.stringify` and `std.zon.parse` (`src/ide/saved/written.zig`), so there is no serializer to write. Every field has a default: a field that the old code did not have starts at it, and one the new code does not have is passed over. A field whose type or meaning changes gets a new name.
-- **Each part is a text of its own.** One that the new code cannot read (an enum's tag that is gone, say) begins again, and the status bar names it; the others are not touched.
+- **Each part is a text of its own.** A reload takes all of them or none: where the new code cannot read one (an enum's tag that is gone, say) the old goes on, and the status bar names the part. A session read from a file (#772), where there is no old code to go on, may begin that part again and take the others.
 - **What runs is handed over by its number.** A shell, a server's process, the debugged program are the host's (#783); the written form has the number the host knows it by.
 - **The texts and forms** (#786, `src/ide/saved/texts.zig`): a document is the bytes read and those added, and the text and each step of its undo tree as pieces of them (`rstd.text.Saved`, rstd N463). A form is not written: it is in its files' texts, and is read from them again; what is written is the designer's undo tree, the selection and the pages shown (`src/designer/Saved.zig`). An editor's scroll position and closed folds are its tab's (`src/ui/editor/Saved.zig`). What is read is checked, and a document or a form that cannot be made is named while the others are.
 - **The panels and tabs** (#787): the panel tree with the IDs of its panels and tabs, by which the rest refers to them (`src/ui/panels/Saved.zig`), and what each tab's view keeps (`src/ide/saved/tabs.zig`): its scrolling, its cursor and what was typed into its fields. What belongs to the keyboard's focus begins again with the boxes.
@@ -1109,7 +1109,7 @@ Each lands alone and leaves RIPTIDE working; the default build stays as it is th
 6. The loading of copies, the watch for a new file and the layouts' hash in rstd (#784): done.
 7. The split build, and the reload with the same layout; other changes are refused, and said (#785): done.
 8. The written form of the texts, the forms and their undo trees (#786): done; nothing uses it before step 9.
-9. The written form of the rest, and the reload that changes a layout (#787).
+9. The written form of the rest, and the reload that changes a layout (#787): done.
 10. RIPTIDE's own project in the split build, in daily use (#788).
 
 The restart into the session (#772) comes beside these; Zig's own back end comes with the next Zig (#778).

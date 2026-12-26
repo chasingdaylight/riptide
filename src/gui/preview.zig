@@ -120,7 +120,7 @@ pub fn show(slot: *?*Open, gpa: Allocator, instance: ?win32.HINSTANCE, owner: wi
     _ = win32.ShowWindow(hwnd, win32.SW_SHOWNOACTIVATE);
 }
 
-fn close(p: *Open) void {
+pub fn close(p: *Open) void {
     if (p.hwnd) |hwnd| _ = win32.DestroyWindow(hwnd);
 }
 
