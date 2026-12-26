@@ -1132,7 +1132,7 @@ The restart into the session (#772) comes beside these (["Reopening as it was le
 
 ## Reopening as it was left
 
-RIPTIDE opens as it was closed (#772; emanspeaks, 2026-12-25: all of it, on every close): where you were with the texts not saved, the undo trees, and what runs. The first two are files, described here. The third is a process beside the window, whose design is still to come. What is kept is the written form a reload uses (["The written form of the state"](#the-written-form-of-the-state)), or as much of it as means something in another run.
+RIPTIDE opens as it was closed (#772; emanspeaks, 2026-12-25: all of it, on every close): where you were with the texts not saved, the undo trees, and what runs. The first two are files, described here. The third is a process beside the window, which is a proposal so far (["What runs: a proposal"](#what-runs-a-proposal)). What is kept is the written form a reload uses (["The written form of the state"](#the-written-form-of-the-state)), or as much of it as means something in another run.
 
 **What comes before all else: a text not saved is never lost.** Where a rule below could be read two ways, the one that keeps the text holds.
 
@@ -1187,6 +1187,68 @@ The first has the session: it holds a lock on a file beside it, which Windows le
 ### Turning it off
 
 `restore_session: 0` in the user file, or User Settings: nothing is read or written, the window's own session file is deleted, and closing asks. The files of other projects stay, as they may have texts not saved; the status bar says so when a project with one is opened. RIPTIDE deletes no session by itself.
+
+### What runs: a proposal
+
+**Not decided, and nothing of it is written** (#892). The answer on #772 is that what runs goes on in a process beside the window and is taken up again. This compares the ways to do that. What is said of Windows and of RIPTIDE's own parts is from this document and the code; nothing here was tried, and what is a guess is called one.
+
+#### What there is to keep
+
+| What runs | What holds it today | What ends it with the window |
+| --- | --- | --- |
+| A terminal's shell, and the agent program in it | rstd's console server, on a thread of RIPTIDE; the screen, shared with the view; a job | the job, and the server's end |
+| An ACP agent | pipes for its input and output, a job; the conversation's state is the window's | the same |
+| The agents' endpoint and Claude Code's `ide` server | a named pipe and a port, whose names and tokens are in the environment of the programs started | the pipe and the port close; a new window makes others, which a program that lived on does not know |
+| A language server | pipes; what it was told of the open files | the same |
+| A build, a run of the tests | a pipe for its output | the same |
+| The debugger's engine | the thread that started or attached to the program: Windows gives its debug events to that thread alone | the program ends or is let go, which closing asks about (#611) |
+
+- **The console cannot be handed over.** Windows takes `ConsoleControl`, which Ctrl+C needs, only from the process that registered as the console's server (["One executable: yes"](#one-executable-yes)). So whichever process is to have a shell after the window closes must have it from its start. This alone rules out starting the other process at the close.
+- **The debugger stays out.** Its engine could run in the other process too, but a program stopped at a breakpoint with nobody looking is no use, and closing asks already.
+- **A language server gains little.** It can be started again from what is open, as after a crash of its own; what is lost is the time it reads the project in.
+
+#### The ways
+
+**A. One keeper for each project, from the first terminal on.** `riptide keep`, the same program without a window, has the console servers, the pipes, the jobs and the agents' endpoints. The window is its client over a named pipe, always, not only after a restart. The keeper has a screen of its own for each terminal, from which the programs' questions are answered, and sends the VT text on; the window feeds it to its own `rstd.vt` screen and draws that.
+
+**B. One keeper for each terminal or agent.** As A, but each has its own process, as each console has its `conhost.exe`.
+
+**C. The program stays and only its window closes.** The process goes on without a window. Starting RIPTIDE on the project again finds it and has it open a window.
+
+**D. The processes are handed over at the close.** Ruled out for the terminals by the above; possible for what has only pipes.
+
+| | A: one keeper | B: one for each | C: the program stays |
+| --- | --- | --- | --- |
+| After RIPTIDE crashes | all goes on | all goes on | all is gone |
+| A new build of RIPTIDE | the window is the new one; the keeper stays the old one until nothing runs in it | the same | not taken until everything in it has ended |
+| A fault in a console server | ends every terminal of the project, and not the window | ends that terminal | ends RIPTIDE, as today |
+| What must be written | the keeper, a protocol of its own with versions, a stream of VT text from the console server (rstd), a screen written as VT text for a window that comes later | the same, and finding many of them | a window that can be closed and made again, and a way to find the running program |
+| Speed | text crosses a pipe and is read by two screens: more work in a flood of output, not to be felt on a key (a guess) | the same | as today |
+| Memory | one process more, and each terminal's screen twice | one process more for each terminal | all of RIPTIDE's, for as long as something runs |
+| Size on disk | the program's own file; only the code added | the same | the same |
+| Reload of the interface's code | terminals no longer need handing over; the rest as today | the same | as today |
+
+A and B also survive what C is for, a plain close. C is much the smallest, and gives the least where it was asked for: a restart into a new build.
+
+#### What holds for A and B
+
+- **Taking up again.** The keeper is found by a pipe named by a hash of the user's file and the project, open to the user's account alone, and made so that a second one of that name fails. A window that connects is given the list of what runs with its tabs' IDs, then each screen as VT text, and then what comes. One window at a time: the one with the session's lock. A tab whose program ended meanwhile shows its last screen and says so.
+- **Two versions.** The line between them starts with a version, and its messages are written forms, as a session's parts. A window that does not understand the keeper says so, leaves it alone, and offers to end what runs in it.
+- **The program's file.** Windows does not let a running program's file be written over, but lets it be renamed. A build or an update must rename the old one first, or the keeper must run from a copy in the user's folder.
+- **Jobs.** Each program stays in a job that ends with the keeper, so none is left without one. The keeper must be outside any job of the window's, which a RIPTIDE started in another program's job may not be able to do (`CREATE_BREAKAWAY_FROM_JOB` can be refused); it then says that nothing will be kept.
+- **The tokens** stay in the memory of the keeper and in the environment of the programs, as today. The session's file has at most a terminal's number. While there is no window, the endpoint answers that the window is closed, and nothing that asks the user is allowed.
+- **Defender.** A program without a window that outlives the one that started it, holds shells and listens on a pipe looks, from outside, like a remote shell. Whether Defender minds is not known, and an unsigned build is the likelier one to be stopped. What speaks for it: the same signed file, started by the window alone, no entry that starts it with Windows, nothing written into other processes, and an end of its own. It would be tried first with an empty keeper, before anything is built on it.
+
+#### What ends them
+
+Each answer has its own fault: a rule too short loses work, and one too long leaves programs running that nobody sees.
+
+1. **Until they end, or Windows does.** The keeper leaves with its last program. A shell at its prompt never ends by itself, so nearly every project keeps one for good.
+2. **Shells with nothing running in them end at the close, the others stay.** What is started again is a shell in the same folder, under the old text. That a shell has children is easily known; what it was given (variables, a virtual environment) is lost.
+3. **As 1, for a time** (a setting, a day at first) in which no window came back.
+4. **Asked at each close** where something runs: the question that this whole work took away.
+
+In each, the window needs a list of what is kept for all projects, with a way to end each.
 
 ## Dependencies and licenses
 
