@@ -45,6 +45,7 @@ pub const Kind = enum {
     open_crash_dump,
     open_crash_dump_in_engine,
     write_crash_dump,
+    return_from_frame_with_value,
 
     pub fn displayName(self: Kind) []const u8 {
         return switch (self) {
@@ -72,6 +73,7 @@ pub const Kind = enum {
             .open_crash_dump => "Open Crash Dump",
             .open_crash_dump_in_engine => "Open Crash Dump with RIPTIDE's Engine",
             .write_crash_dump => "Write Crash Dump",
+            .return_from_frame_with_value => "Return Value",
         };
     }
 
@@ -79,10 +81,15 @@ pub const Kind = enum {
         return self == .search or self == .search_backwards;
     }
 
+    /// Whether it is asked for with the project's folder there already.
+    pub fn startsInFolder(self: Kind) bool {
+        return self != .return_from_frame_with_value;
+    }
+
     pub fn isPath(self: Kind) bool {
         return switch (self) {
             .open, .open_project, .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .open_crash_dump, .open_crash_dump_in_engine, .write_crash_dump => true,
-            .search, .search_backwards, .goto_line, .replace, .rename, .find_in_files, .replace_in_files, .add_breakpoint, .goto_address, .find_in_memory => false,
+            .search, .search_backwards, .goto_line, .replace, .rename, .find_in_files, .replace_in_files, .add_breakpoint, .goto_address, .find_in_memory, .return_from_frame_with_value => false,
         };
     }
 };

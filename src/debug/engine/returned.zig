@@ -96,7 +96,7 @@ pub fn resultOf(p: *const rdi.Parsed, arch: Arch, voff: u64) ?Result {
     };
 }
 
-fn isZig(p: *const rdi.Parsed, unit: *const rdi.format.Unit) bool {
+pub fn isZig(p: *const rdi.Parsed, unit: *const rdi.format.Unit) bool {
     return std.mem.find(u8, p.stringFromIdx(unit.compiler_name_string_idx), "zig") != null;
 }
 

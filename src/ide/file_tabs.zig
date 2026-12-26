@@ -32,7 +32,7 @@ pub fn openQuery(fr: *Frame, id: panels.Panel.Id, kind: query_bar.Kind) Allocato
     };
     const q = &(try fr.panel_frame.states.get(text_view.TabState, tab.id)).query;
     var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    q.begin(kind, folder(fr, &buf));
+    q.begin(kind, if (kind.startsInFolder()) folder(fr, &buf) else "");
 }
 
 /// Shows the file `path`, a form's in a designer tab and any other in a

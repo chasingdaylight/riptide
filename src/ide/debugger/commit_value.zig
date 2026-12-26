@@ -43,12 +43,9 @@ pub fn commit(c: *eval.Ctx, a: Allocator, dst: core.Eval, string_in: []const u8)
 
     // numbers and enumerators: the text cast to the type
     if (type_kind.isBasic() or type_kind == .@"enum") {
-        const ts = try eval.types.string.fromKey(c, a, type_key);
-        const src = try bundles.valueEvalFromEval(c, try bundles.evalFromPrint(c, "({s})({s})", .{ ts, string }));
-        if (src.msgs.max_kind == .null) {
-            const size: usize = @intCast(@min(@sizeOf(core.Value), keys.byteSizeFromKey(c, type_key)));
-            data = try a.dupe(u8, std.mem.asBytes(&src.value)[0..size]);
-        } else return false;
+        const value = try castTo(c, a, type_key, string) orelse return false;
+        const size: usize = @intCast(@min(@sizeOf(core.Value), keys.byteSizeFromKey(c, type_key)));
+        data = try a.dupe(u8, std.mem.asBytes(&value)[0..size]);
     }
 
     // text into an array of characters, or behind a pointer when quoted
@@ -81,9 +78,7 @@ pub fn commit(c: *eval.Ctx, a: Allocator, dst: core.Eval, string_in: []const u8)
 
     // a pointer: the text as an address
     if (data == null and type_kind == .ptr) {
-        const src = try bundles.valueEvalFromEval(c, try bundles.evalFromString(c, string));
-        const src_kind = keys.kindFromKey(src.irtree.type_key);
-        if ((kinds.isPointerOrRef(src_kind) or kinds.isInteger(src_kind)) and src.irtree.mode == .value and src.msgs.max_kind == .null) {
+        if (try addressFrom(c, string)) |src| {
             const size = @max(keys.byteSizeFromKey(c, src.irtree.type_key), keys.byteSizeFromKey(c, type_key));
             data = try a.dupe(u8, std.mem.asBytes(&src.value)[0..@intCast(@min(size, @sizeOf(core.Value)))]);
         }
@@ -93,6 +88,22 @@ pub fn commit(c: *eval.Ctx, a: Allocator, dst: core.Eval, string_in: []const u8)
     var dst_offset = dst.value.int;
     if (at_ptr_dest) dst_offset = (try bundles.valueEvalFromEval(c, dst)).value.int;
     return c.spaceWrite(dst.space, d, .{ .min = dst_offset, .max = dst_offset +| d.len });
+}
+
+/// The value of `string` as the number or enumerator `type_key`; null where
+/// it does not evaluate.
+pub fn castTo(c: *eval.Ctx, a: Allocator, type_key: core.TypeKey, string: []const u8) core.Error!?core.Value {
+    const ts = try eval.types.string.fromKey(c, a, type_key);
+    const src = try bundles.valueEvalFromEval(c, try bundles.evalFromPrint(c, "({s})({s})", .{ ts, string }));
+    return if (src.msgs.max_kind == .null) src.value else null;
+}
+
+/// `string` as an address: what it is where it is a pointer or an integer.
+pub fn addressFrom(c: *eval.Ctx, string: []const u8) core.Error!?core.Eval {
+    const src = try bundles.valueEvalFromEval(c, try bundles.evalFromString(c, string));
+    const kind = keys.kindFromKey(src.irtree.type_key);
+    if (!kinds.isPointerOrRef(kind) and !kinds.isInteger(kind)) return null;
+    return if (src.irtree.mode == .value and src.msgs.max_kind == .null) src else null;
 }
 
 /// UTF-8 as UTF-32 code points.

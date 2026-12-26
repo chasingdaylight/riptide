@@ -250,7 +250,7 @@ fn generalReg(reg_code: u8) ?entry.Reg {
 
 /// RDI's code of a general register, which it has in the order of their
 /// numbers.
-fn rdiCode(reg: entry.Reg) u8 {
+pub fn rdiCode(reg: entry.Reg) u8 {
     return rcx - 1 + @as(u8, reg);
 }
 
@@ -305,7 +305,7 @@ fn pdataOf(c: *Ctx, module: *const core.Module) Allocator.Error!?[]const u8 {
 /// The function of `frame`, decoded, by the ranges its debug information
 /// gives it; null for one without, one too large, or one whose code is not
 /// all there. Kept in `c` for the scope.
-fn functionAt(c: *Ctx, frame: Frame) Allocator.Error!?*const entry.Function {
+pub fn functionAt(c: *Ctx, frame: Frame) Allocator.Error!?*const entry.Function {
     const vaddr = frame.codeVaddr();
     const module = moduleAt(c, vaddr) orelse return null;
     const base = module.vaddr_range.min;

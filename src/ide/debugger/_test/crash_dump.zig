@@ -122,6 +122,8 @@ test "ide debugger: a crash dump opened is shown as its program was, and neither
     // nothing of it runs
     const at = try a.print("{s}:{d}", .{ s.src, s.line });
     try expectRefused(f, "run", "", "Cannot run with only dump file threads.");
+    try expectRefused(f, "return_from_frame", "", "Cannot write register values to dump file threads.");
+    try expectRefused(f, "restart_frame", "", "Cannot write register values to dump file threads.");
     for ([_][]const u8{ "step_into", "step_over", "step_out", "step_over_inst" }) |name| try expectRefused(f, name, "", "Cannot step a thread from a dump file.");
     try expectRefused(f, "run_to_line", at, "Cannot run a thread from a dump file.");
     try expectRefused(f, "set_next_statement", at, "Cannot write register values to dump file threads.");

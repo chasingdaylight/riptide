@@ -17,13 +17,9 @@ const code_commands = @import("code_commands.zig");
 const commands = @import("commands.zig");
 const Debugger = @import("debugger/Debugger.zig");
 const debugger_commands = @import("debugger/commands.zig");
-const attach_commands = @import("debugger/attach.zig");
-const crash_dump = @import("debugger/crash_dump.zig");
-const breakpoint_commands = @import("debugger/breakpoint_commands.zig");
-const path_map_commands = @import("debugger/path_map_commands.zig");
+const debugger_modules = @import("debugger/command_modules.zig");
 const samePath = @import("../project/__root__.zig").CompileCommands.samePath;
 const memory_view = @import("debugger/memory/view.zig");
-const target_commands = @import("debugger/target_commands.zig");
 const UserPathMaps = @import("debugger/UserPathMaps.zig");
 const user_file = @import("user_file.zig");
 const default_bindings = @import("default_bindings.zig");
@@ -600,30 +596,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try build_commands.run(self, kind, c.regs, arena);
             continue;
         }
-        if (std.meta.stringToEnum(target_commands.Kind, c.name)) |kind| {
-            try target_commands.run(self, kind, c.regs, arena);
-            continue;
-        }
-        if (std.meta.stringToEnum(breakpoint_commands.Kind, c.name)) |kind| {
-            try breakpoint_commands.run(self, kind, c.regs, arena);
-            continue;
-        }
-        if (std.meta.stringToEnum(path_map_commands.Kind, c.name)) |kind| {
-            try path_map_commands.run(self, kind, c.regs, arena);
-            continue;
-        }
-        if (std.meta.stringToEnum(attach_commands.Kind, c.name)) |kind| {
-            try attach_commands.run(self, kind, c.regs, arena);
-            continue;
-        }
-        if (std.meta.stringToEnum(crash_dump.Kind, c.name)) |kind| {
-            try crash_dump.run(self, kind, c.regs, arena);
-            continue;
-        }
-        if (std.meta.stringToEnum(debugger_commands.Kind, c.name)) |kind| {
-            try debugger_commands.run(self, kind, c.regs, arena);
-            continue;
-        }
+        if (try debugger_modules.run(self, c.name, c.regs, arena)) continue;
         if (std.meta.stringToEnum(file_actions.Kind, c.name)) |kind| {
             try file_actions.run(self, kind, c.regs, arena);
             continue;
@@ -724,7 +697,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address, .find_in_memory, .open_crash_dump, .open_crash_dump_in_engine, .write_crash_dump => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address, .find_in_memory, .open_crash_dump, .open_crash_dump_in_engine, .write_crash_dump, .return_from_frame_with_value => "",
                 });
             } else if (std.mem.eql(u8, c.name, "search")) {
                 // a watch table's filter

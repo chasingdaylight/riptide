@@ -21,6 +21,8 @@ pub const trap_net = @import("trap_net.zig");
 pub const lines = @import("lines.zig");
 pub const resolve = @import("resolve.zig");
 pub const returned = @import("returned.zig");
+pub const kernel_wait = @import("kernel_wait.zig");
+pub const leaving = @import("leaving.zig");
 pub const find = @import("find.zig");
 pub const step_past = @import("step_past.zig");
 pub const eval_scope = @import("eval_scope.zig");
@@ -52,6 +54,8 @@ pub const CallStack = call_stack.CallStack;
 
 test {
     _ = gdb_address;
+    _ = kernel_wait;
+    _ = leaving;
     _ = @import("_test/remote.zig");
     _ = @import("_test/engine.zig");
     _ = @import("_test/embedded.zig");
