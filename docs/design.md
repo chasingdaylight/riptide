@@ -1247,6 +1247,15 @@ The user file has it, not the session, as one window follows another whatever pr
 
 `restore_session: 0` in the user file, or User Settings: nothing is read or written, the window's own session file is deleted, and closing asks. The files of other projects stay, as they may have texts not saved; the status bar says so when a project with one is opened. RIPTIDE deletes no session by itself.
 
+### What is kept, and deleting it
+
+The Sessions view (#896; `src/ide/sessions_view.zig`, `src/ide/session/Listing.zig`) has a row for each file in the folder, the one written last first: the project's folder and whether it is still there, how long ago it was written, and the texts not saved by name. A file kept aside (`.unread`) and one that is damaged have rows too. The folder is read when the view is first shown, when the window gets the focus, and by Refresh; not in each frame, as sessions may be large.
+
+- **Open** goes over to that project, as Open Project does. Where there is none to open (its folder is gone, a file kept aside, the window without a project), **Show File** shows the file in the Explorer: its texts can be read with any editor.
+- **Delete** reads the file again first. One with no text not saved goes at once. One that has some, or a part that cannot be read and so may be one, is asked about, with the names of the files. It goes for good, not to the Recycle Bin, as whoever deletes a file of texts wants them gone.
+- **Not deleted:** this window's own, which it goes on writing; one that another window has, since the lock is taken for it; and one that was written again after the question, as the answer was about another file.
+- The empty `.lock` file stays, as for every session that goes.
+
 ### What runs: a proposal
 
 **Not decided, and nothing of it is written** (#892). The answer on #772 is that what runs goes on in a process beside the window and is taken up again. This compares the ways to do that. What is said of Windows and of RIPTIDE's own parts is from this document and the code; nothing here was tried, and what is a guess is called one.

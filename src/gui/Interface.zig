@@ -351,6 +351,7 @@ fn activated(handle: *Handle) callconv(.c) void {
     const self = of(handle);
     self.frame.projects.markStale();
     self.frame.documents.stale = true;
+    self.frame.sessions.stale = true;
 }
 
 fn dialogMessage(handle: *Handle, msg: *win32.MSG) callconv(.c) bool {
