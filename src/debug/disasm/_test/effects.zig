@@ -78,6 +78,9 @@ test "effects: stores and the stack" {
         .{ &.{ 0x48, 0x83, 0xec, 0x28 }, -0x28 }, .{ &.{ 0x48, 0x83, 0xc4, 0x28 }, 0x28 },
         .{ &.{ 0x48, 0x29, 0xc4 }, null },        .{ &.{ 0x48, 0x89, 0xec }, null },
         .{ &.{0x90}, 0 },
+        // ret; ret 8: out of the function
+                                .{ &.{0xc3}, 0 },
+        .{ &.{ 0xc2, 8, 0 }, 0 },
     };
     for (want) |w| try testing.expectEqual(w[1], (try one(w[0])).sp_delta);
 }
