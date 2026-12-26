@@ -110,6 +110,7 @@ fn memberAccess(c: *Ctx, a: Allocator, expr: *Expr, lhs_irtree: *const IrTreeAnd
     const exprl = expr.first;
     const exprr = exprl.next;
     var l = lhs_irtree.*;
+    l.root = try build.ownNode(a, l.root);
     const l_restype = try ops.unwrap(c, l.type_key, Unwrap.all_decorative & ~Unwrap.enums);
     const l_restype_kind = keys.kindFromKey(l_restype);
     var check_type_key = l_restype;
@@ -175,7 +176,8 @@ fn memberAccess(c: *Ctx, a: Allocator, expr: *Expr, lhs_irtree: *const IrTreeAnd
 fn arrayIndex(c: *Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *Expr, lhs_irtree: *const IrTreeAndType, result: *IrTreeAndType) Error!void {
     const exprl = expr.first;
     const exprr = exprl.next;
-    const l = lhs_irtree.*;
+    var l = lhs_irtree.*;
+    l.root = try build.ownNode(a, l.root);
     var r = try gen.irtreeAndTypeFromExpr(c, a, overridden, gen.default_rule, false, true, exprr);
     result.msgs.concatInPlace(&r.msgs);
     const l_restype = try ops.unwrap(c, l.type_key, Unwrap.all_decorative);

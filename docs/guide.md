@@ -10,9 +10,9 @@ RIPTIDE draws its whole window itself, after the RAD Debugger's.
 
 - **Panels and tabs:** the window is split into panels that hold tabs. Drag a tab to another panel, or to a panel's edge to split it; drag the boundary between two panels to size them. Ctrl+P splits a panel to the right and Ctrl+- downward, Ctrl+W closes a tab, Ctrl+Tab and Ctrl+Shift+Tab go through a panel's tabs, and Ctrl+Alt with Left, Right, Page Up or Page Down moves the focus between panels. The button at the end of a panel's tab bar zooms it to the whole window. Reset To Default Panel Layout puts the first one back.
 - **The first layout:** files open in the large panel on the left. The column on the right has Files and the Toolbox, then Properties, Watch, Locals, Call Stack and Registers, then Symbols. The panel along the bottom has the views that report a result: Output, Problems, Tests and Find Results. Terminals open there too. While a terminal is focused, a build, a run of the tests or a search does not cover it: the panel is split, and its view goes to the half on the right.
-- **Views:** what a tab shows is a view: a file, a form, a watch table, a terminal. The View menu opens each. The gear on the selected tab, or Ctrl+Alt+T, opens the tab's own settings.
+- **Views:** what a tab shows is a view: a file, a form, a watch table, a terminal. The View menu opens each; those of the debugger, of terminals and agents, and of settings and logs are in its three submenus. The gear on the selected tab, or Ctrl+Alt+T, opens the tab's own settings.
 - **The palette:** F1 or Ctrl+Shift+P lists the commands, settings, recent projects, files and, once two characters are typed, the project's symbols that match what you type.
-- **Menus:** Alt focuses the menu bar and underlines its letters. A command that cannot run now is gray.
+- **Menus:** Alt focuses the menu bar and underlines its letters. A command that cannot run now is gray. A row with an arrow at its right opens a submenu: rest the mouse on it, or press its letter, Return or Right; Left or Escape closes it. A menu higher than the window scrolls: with the wheel, the arrow keys, or the mouse resting on the arrow at its top or bottom.
 - **The status bar** says what the last command did and why something could not be done.
 
 ### Keys and commands
@@ -34,7 +34,7 @@ RIPTIDE draws on the GPU through Vulkan where it can, and on the processor elsew
 ### Settings
 
 - **Yours** are in the user file, `%APPDATA%\riptide\default.riptide_user`, or the one `--user FILE` names: the layout, the keys, the theme, the fonts and what the User Settings view shows.
-- **The project's** are in `default.riptide_project` in its folder, which you can commit. Project Settings, in the File menu, opens it as text, written with every setting when there is none, and it is read again when you save it. The Project Settings view, in the View menu, has the project's theme, the checks of its analysis, and the exceptions that stop its programs.
+- **The project's** are in `default.riptide_project` in its folder, which you can commit. Project Settings, in the File menu, opens it as text, written with every setting when there is none, and it is read again when you save it. The Project Settings view, in the View menu under Settings and Logs, has the project's theme, the checks of its analysis, and the exceptions that stop its programs.
 
 Both are text you can edit. A setting that is on or off takes `1` or `true`, and `0` or `false`.
 
@@ -44,7 +44,7 @@ A save writes over the file itself, so its links, permissions and streams stay, 
 
 - **After a save that did not end,** the next start opens its text, not saved, and the status bar says so. The file may be damaged until you save it. If you do not want the text, close its tab and answer No.
 - **Where a save fails,** the status bar says why. The file is as it was, unless it says that it is damaged: then keep the text open and save it again.
-- **The copies** are in `%LOCALAPPDATA%\riptide\saving` for the length of a save, as plain text, or beside the file, with the ending `.riptide_saving`, where that folder cannot be written.
+- **The copies** are in `%LOCALAPPDATA%\riptide\saving` for the length of a save, as plain text, or beside the file, with the ending `.riptide_saving`, where that folder cannot be written. One beside its file is found when you open that file.
 
 ### Closing and opening again
 
@@ -54,7 +54,7 @@ RIPTIDE opens as you left it: the files with their cursors, scrolling and folds,
 - **After a crash** or a power cut, what was typed until a few seconds before is there.
 - **A file changed meanwhile** by another program is read as it is now. Where you had changes not saved, they are there, and RIPTIDE asks whether to read the file again.
 - **Where it is kept:** in files in the folder `default.riptide_sessions` beside the user file, one for each project. **They have the texts you have not saved as plain text**, with whatever is in them, and what you typed and took out again in the files open, as Undo can bring it back. Closing a file's tab forgets its steps. They are only made in your own profile folder; with a `--user FILE` elsewhere nothing is kept, and closing asks.
-- **To see what is kept, and delete it:** the Sessions view (View menu, or the palette) lists it by project, with the texts not saved. Delete asks first where there are such texts, as they are gone with it. RIPTIDE itself deletes none of it, but the open project's when you turn this off.
+- **To see what is kept, and delete it:** the Sessions view (View menu, Settings and Logs, or the palette) lists it by project, with the texts not saved. Delete asks first where there are such texts, as they are gone with it. RIPTIDE itself deletes none of it, but the open project's when you turn this off.
 - **The window** opens where it was, as large, and maximized if it was. If its screen is gone, it comes up on the nearest one.
 - **To turn it off:** Reopen As It Was Left in User Settings, or `restore_session: 0` in the user file. Closing then asks about changes, as it does whenever they cannot be kept, on a full disk for one.
 - **Undo has a limit:** past 16 MB of files with changes in one project, the files after that open without their steps, their texts whole. The steps are also left behind where they cannot be read.
@@ -143,7 +143,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Values:** Locals shows the selected frame's variables, and Watch the expressions you type; rest the mouse on a name in the code for its value. Values open to their members, and an edit is written to the program. Alt+W adds the expression at the cursor to Watch, and Alt+Shift+W the one under the mouse. While you type an expression, in Watch, a breakpoint's condition or an address, RIPTIDE lists the names that fit: the variables in scope, the members after a `.` or `->`, and the program's functions, types and globals. The arrows and Return, or Tab, take one.
 - **How a value is shown** can be part of an expression: `hex(x)`, `slice(s)`, `array(p, n)`, `bitmap(p, w, h)` for an image, `color(c)` for a color with pickers.
 - **Stepping past functions:** Step Into passes over the functions and source files you name, in the project's file or your own: `step_past: { function: "std::*" }`, or `step_past: { file: "**/lib/std/**" }` for Zig's standard library.
-- **Type views:** what the values of a type show is yours to say, in the project's file or your own, as an expression of its members: `type_view: { type: "point", expr: "y" }`, or `type: "list<?>"` for every `list<...>`. Yours come before the project's, and `raw(value)` shows the value as it is. The vectors, strings and unique pointers of MSVC's C++ library have views of their own, which `use_default_stl_type_views: 0` in the project's file turns off.
+- **Type views:** what the values of a type show is yours to say, in the project's file or your own, as an expression of its members: `type_view: { type: "point", expr: "y" }`, or `type: "list<?>"` for every `list<...>`. Yours come before the project's, and `raw(value)` shows the value as it is. The containers, strings and smart pointers of the C++ library that Zig builds with, LLVM's, and of GCC's show their elements, and the vectors, strings and unique pointers of MSVC's too, which `use_default_stl_type_views: 0` in the project's file turns off.
 - **Programs of 32 bits** are debugged like the others, their crash dumps too. A call stack goes through functions compiled without a frame pointer, as optimized ones often are, where their PDB or DWARF is at hand; without it they are left out.
 - **Threads and code:** Call Stack, Threads, Processes, Modules and Registers show the program's; a click on a frame or a thread selects it. Globals, Thread Locals, Types and Procedures list what the debug information has.
 - **Inferred parameters:** where the debug information no longer has a parameter's value, RIPTIDE infers what the function was given from its caller's code and shows it as `?!? 14 ?!?`; `infer_parameters` turns that off.
@@ -196,7 +196,7 @@ RIPTIDE works with coding agents in two ways, and installs none of them.
 
 ### In a terminal tab
 
-New Agent Terminal (View menu) runs the agent's own program in the project's folder: Claude Code's `claude` or opencode's `opencode`, found on `PATH` or named in the user file as a `terminal_profile` with `agent: "claude"` or `agent: "opencode"`.
+New Agent Terminal (View menu, Terminals and Agents) runs the agent's own program in the project's folder: Claude Code's `claude` or opencode's `opencode`, found on `PATH` or named in the user file as a `terminal_profile` with `agent: "claude"` or `agent: "opencode"`.
 
 - **Send Reference to Agent** (Code menu) gives the agent the file you are in and the lines you selected.
 - **RIPTIDE's tools:** the agent reaches RIPTIDE's own MCP server through `riptide mcp`, a relay over a named pipe that only you can open. Claude Code is given it when it starts; for opencode, User Settings shows the entry to add to its configuration.
@@ -206,7 +206,7 @@ New Agent Terminal (View menu) runs the agent's own program in the project's fol
 
 ### In an Agent tab
 
-New Agent Session (View menu) starts an agent of the [Agent Client Protocol](https://agentclientprotocol.com) and shows the conversation in RIPTIDE's own view, with its plan, its tool calls and its edits as diffs to accept or reject, whole or by hunk. It finds opencode (`opencode acp`) and Claude Code's adapter (`claude-agent-acp`) on `PATH`; an `agent_client` in the user file, `agent_client: {name: "opencode", command: "opencode acp"}`, names others.
+New Agent Session (View menu, Terminals and Agents) starts an agent of the [Agent Client Protocol](https://agentclientprotocol.com) and shows the conversation in RIPTIDE's own view, with its plan, its tool calls and its edits as diffs to accept or reject, whole or by hunk. It finds opencode (`opencode acp`) and Claude Code's adapter (`claude-agent-acp`) on `PATH`; an `agent_client` in the user file, `agent_client: {name: "opencode", command: "opencode acp"}`, names others.
 
 - **The prompt** takes files and their lines (Attach File to Agent, or Send Reference to Agent) and an image from the clipboard.
 - **Set Agent Option** lists what the agent lets you choose, such as its mode and its model.

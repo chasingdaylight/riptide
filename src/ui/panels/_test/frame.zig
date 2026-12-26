@@ -82,6 +82,8 @@ pub const Fixture = struct {
         const ui = try self.h.begin();
         _ = try ui.push(.font, self.main);
         _ = try ui.push(.font_size, 11);
+        // as the IDE has it, for the rows of a menu
+        _ = try ui.push(.pref_height, .px(12, 1));
         try self.frame.build(ui, .{ .min = .{ .x = 2, .y = 40 }, .max = .{ .x = 398, .y = 270 } });
         try self.h.end();
     }

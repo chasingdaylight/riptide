@@ -207,14 +207,17 @@ pub fn arrayInfo(c: *Ctx, a: Allocator, eval: Eval, filter: []const u8) Error!Ty
     const t = try cache.typeFromKey(c, eval.irtree.type_key);
     var count: u64 = 1;
     if (t.args) |args| {
-        if (t.count > 0 and args.len > 0) {
-            _ = try bundles.parentKeyPush(c, eval.key);
-            defer _ = bundles.parentKeyPop(c);
-            const count_key = try bundles.keyFromExpr(c, args[0]);
-            count = (try bundles.valueEvalFromEval(c, try bundles.evalFromKey(c, count_key))).value.int;
-        }
+        if (t.count > 0 and args.len > 0) count = try argValue(c, eval, args[0]);
     }
     return .{ .expr_count = count };
+}
+
+/// The number that a lens's argument is, in the scope of what it views.
+pub fn argValue(c: *Ctx, eval: Eval, arg: *core.Expr) Error!u64 {
+    _ = try bundles.parentKeyPush(c, eval.key);
+    defer _ = bundles.parentKeyPop(c);
+    const key = try bundles.keyFromExpr(c, arg);
+    return (try bundles.valueEvalFromEval(c, try bundles.evalFromKey(c, key))).value.int;
 }
 
 /// `E_TYPE_EXPAND_RANGE_FUNCTION_DEF(array)`, and that of `slice` and

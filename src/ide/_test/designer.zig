@@ -58,6 +58,16 @@ test "ide designer: a form opens in a designer tab, placed, undone and saved" {
     try testing.expectEqualStrings("w.form.c", try designer_view.title(a, tab, &f.frame));
     const written = try tmp.dir.readFileAlloc(io, "w.form.c", a, .limited(1 << 16));
     try testing.expect(std.mem.find(u8, written, "button1") != null);
+
+    // a press on the form, whose window takes it, closes an open menu
+    try f.click(.left, "View");
+    for (0..3) |_| try f.step();
+    try testing.expect(f.h.state.anyCtxMenuIsOpen());
+    d.pressed = true;
+    try f.step();
+    try testing.expect(f.h.state.is_animating);
+    try f.step();
+    try testing.expect(!f.h.state.anyCtxMenuIsOpen());
 }
 
 test "ide designer: a file that gives no form says why, and is read again when opened" {

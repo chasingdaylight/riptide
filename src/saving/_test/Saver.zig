@@ -201,6 +201,11 @@ test "saver: without a folder the copy is beside the file" {
         disk.heal();
         const copy = (try r.read("a.txt" ++ Saver.ending)) orelse return error.TestUnexpectedResult;
         try testing.expect(std.mem.startsWith(u8, copy, "THE NEW TEXT\n"));
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const c = (try Saver.beside(arena.allocator(), io, path)) orelse return error.TestUnexpectedResult;
+        try testing.expectEqualStrings("THE NEW TEXT", c.bytes);
+        try testing.expectEqualStrings(path, c.path);
         try saver.finish(gpa, io, path);
         try testing.expectEqualStrings("THE NEW TEXT", (try r.read("a.txt")) orelse "");
         try testing.expectEqual(@as(usize, 0), try r.copies());
