@@ -130,6 +130,15 @@ pub fn setNext(fr: *Frame, file: []const u8, line: u32) Allocator.Error!?[]const
     return null;
 }
 
+/// Restart Frame: the frame selected begun again; what the status says
+/// where it cannot be.
+pub fn restartFrame(fr: *Frame) Allocator.Error!?[]const u8 {
+    const s = live(&fr.debugger) orelse return "Nothing is stopped";
+    if (!s.isStopped()) return "Must halt before leaving a frame.";
+    if (!s.caps.restart_frame) return "The debug adapter does not restart a frame";
+    return if (try s.restartFrame()) null else "The call stack is not there yet";
+}
+
 /// Whether the adapter of the session shown says it does `what`.
 pub fn can(fr: *const Frame, comptime what: []const u8) bool {
     const s = fr.debugger.dap.session orelse return false;

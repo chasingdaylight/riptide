@@ -74,6 +74,7 @@ pub const Purpose = union(enum) {
     /// The places a thread can go to on a line.
     goto_targets: u64,
     goto,
+    restart_frame,
     /// A page of memory.
     read_memory: Memory.Ref,
     write_memory,
@@ -549,6 +550,14 @@ pub fn evaluate(self: *Session, text: []const u8) Allocator.Error!?Values.Id {
 pub fn setNext(self: *Session, file: []const u8, line: u32) Allocator.Error!void {
     if (self.state != .stopped or !self.caps.goto_targets) return;
     try self.ask(.{ .goto_targets = line }, try self.adapter.client.gotoTargets(self.gpa, file, line));
+}
+
+/// Has the selected frame begun again, whose stop the adapter says; false
+/// where there is none.
+pub fn restartFrame(self: *Session) Allocator.Error!bool {
+    if (!self.framesReady() or !self.caps.restart_frame) return false;
+    try self.ask(.restart_frame, try self.adapter.client.restartFrame(self.gpa, self.frameId() orelse return false));
+    return true;
 }
 
 /// The project's watch expressions, evaluated where they are new.

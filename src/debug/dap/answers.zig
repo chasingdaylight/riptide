@@ -50,7 +50,7 @@ fn answered(s: *Session, p: Session.Purpose, result: Client.Result) Allocator.Er
             try begin(s);
         },
         .set_breakpoints => |numbers| if (result == .breakpoints) try s.bps.answered(numbers, result.breakpoints),
-        .run, .pause, .goto, .end => {},
+        .run, .pause, .goto, .restart_frame, .end => {},
         // what else it changed is not said, so all of the frame is asked again
         .set => {
             s.memory.invalidate();
@@ -97,7 +97,7 @@ fn failed(s: *Session, arena: Allocator, p: Session.Purpose, message: []const u8
             s.pausing = false;
             try s.say(.{ .kind = .@"error", .string = message });
         },
-        .set_breakpoints, .set, .goto_targets, .goto => try s.say(.{ .kind = .@"error", .string = message }),
+        .set_breakpoints, .set, .goto_targets, .goto, .restart_frame => try s.say(.{ .kind = .@"error", .string = message }),
         .read_memory => |r| try s.memory.answered(r, &.{}),
         .write_memory => try s.say(.{ .kind = .@"error", .string = message }),
         .end => {},

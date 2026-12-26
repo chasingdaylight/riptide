@@ -78,6 +78,8 @@ fn effects(z: *const c.ZydisDecodedInstruction, ops: []const c.ZydisDecodedOpera
         i.writes = entry.volatile_regs;
         i.sp_delta = 0;
     }
+    // where a return leaves the stack pointer is not the function's
+    if (i.flow == .leave) i.sp_delta = i.sp_delta orelse 0;
     return i;
 }
 
