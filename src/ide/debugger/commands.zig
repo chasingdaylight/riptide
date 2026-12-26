@@ -532,7 +532,7 @@ fn thrownWhy(arena: Allocator, t: engine.Thrown) Allocator.Error![]const u8 {
     for (text) |*ch| if (std.ascii.isControl(ch.*)) {
         ch.* = ' ';
     };
-    return arena.print("Stopped by a C++ exception: {s}: {s}", .{ t.type_name, text });
+    return arena.print("Stopped by a C++ exception: {s} (\"{s}\")", .{ t.type_name, text });
 }
 
 /// What a data breakpoint stops after; the processor does not say which.

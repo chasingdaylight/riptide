@@ -150,7 +150,7 @@ test "ide agent debug tools: the status with nothing, running, and stopped at a 
     const thrown = try get(try call(&f, a, "debug_status", null), "stop");
     try testing.expectEqualStrings("std::runtime_error", try str(thrown, "exception_type"));
     try testing.expectEqualStrings("no such\nfile", try str(thrown, "exception_message"));
-    try testing.expectEqualStrings("Stopped by a C++ exception: std::runtime_error: no such file", try str(thrown, "explanation"));
+    try testing.expectEqualStrings("Stopped by a C++ exception: std::runtime_error (\"no such file\")", try str(thrown, "explanation"));
 }
 
 test "ide agent debug tools: threads and modules from the engine's entities" {
