@@ -3,6 +3,8 @@
 //! opened as they are set, and the user file keeps them.
 
 const std = @import("std");
+const carried = @import("carried_fonts");
+const font = @import("rstd").rgl.font.cache;
 const core = @import("../../ui/core/__root__.zig");
 const fake_files = @import("../../packages/_test/fake_files.zig");
 const font_settings = @import("../font_settings.zig");
@@ -148,16 +150,55 @@ test "ide themes: fonts named in the settings view open at the next frame" {
     try f.init();
     defer f.deinit();
     f.frame.io = testing.io;
-    const before = f.frame.fonts;
+    const consolas = f.cache.tagFromPath(testing.io, "consola.ttf") catch return error.SkipZigTest;
     try f.frame.font_settings.set(&f.frame.font_settings.main_font, "consola.ttf");
     f.frame.fonts_changed = true;
     try f.step();
-    try testing.expectEqual(before.code, f.frame.fonts.main);
+    try testing.expectEqual(consolas, f.frame.fonts.main);
+    try testing.expectEqual(try f.cache.tagFromData(carried.code), f.frame.fonts.code);
     try f.frame.font_settings.set(&f.frame.font_settings.code_font, "No Such Font Family");
     f.frame.fonts_changed = true;
     try f.step();
-    try testing.expectEqual(before.code, f.frame.fonts.code);
+    try testing.expectEqual(try f.cache.tagFromData(carried.code), f.frame.fonts.code);
     try testing.expect(std.mem.startsWith(u8, f.frame.status, "The font No Such Font Family"));
+}
+
+/// Every printable character of ASCII.
+const ascii = ascii: {
+    var s: [95]u8 = undefined;
+    for (&s, 32..) |*c, i| c.* = i;
+    break :ascii s;
+};
+
+test "ide themes: with no font named the carried ones are opened, the main one with its other faces" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    var cache: font.Cache = .init(testing.allocator);
+    defer cache.deinit();
+    var s: font_settings.Settings = .{ .gpa = testing.allocator };
+    defer s.deinit();
+    const own = try s.open(arena.allocator(), &cache, testing.io);
+    try testing.expectEqual(try cache.tagFromData(carried.main), own.main);
+    try testing.expectEqual(try cache.tagFromData(carried.code), own.code);
+    try testing.expectEqual(try cache.tagFromData(carried.main_strong), own.faces.strong);
+    try testing.expectEqual(try cache.tagFromData(carried.main_emphasis), own.faces.emphasis);
+    try testing.expectEqual(try cache.tagFromData(carried.main_strong_emphasis), own.faces.strong_emphasis);
+    try testing.expectEqual(null, own.failed);
+    // what is measured is what the window draws, at each size
+    for (6..25) |pt| for ([_]font.Tag{ own.main, own.code, own.faces.strong orelse own.main, own.faces.emphasis orelse own.main, own.faces.strong_emphasis orelse own.main }) |tag| {
+        const size: f32 = @floatFromInt(pt);
+        const drawn = try cache.runFromString(tag, size, 0, 0, .{ .smooth = true, .hinted = true }, &ascii);
+        try testing.expectEqual((try cache.dimFromString(tag, size, 0, 0, &ascii)).x, drawn.dim.x);
+    };
+    // every letter of the code's font is as wide, its icons too
+    const cell = try cache.columnSize(own.code, 11);
+    for ([_][]const u8{ "i", "W", "\u{2500}", "\u{E0B0}", "\u{F015}" }) |c| try testing.expectApproxEqAbs(cell, (try cache.dimFromString(own.code, 11, 0, 0, c)).x, 0.01);
+    // one that cannot be read leaves the carried ones
+    try s.set(&s.main_font, "no such font.ttf");
+    const kept = try s.open(arena.allocator(), &cache, testing.io);
+    try testing.expectEqualStrings("no such font.ttf", kept.failed orelse return error.TestUnexpectedResult);
+    try testing.expectEqual(own.main, kept.main);
+    try testing.expectEqual(own.faces.strong, kept.faces.strong);
 }
 
 test "ide themes: the user file keeps the theme, the user's colors and the fonts" {

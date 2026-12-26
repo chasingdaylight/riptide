@@ -39,7 +39,7 @@ pub const Fixture = struct {
         self.annotations = &.{};
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
-        self.code = try fonts.open(&self.cache, fonts.consolas);
+        self.code = try fonts.open(&self.cache, fonts.code);
         var t: std.ArrayList(u8) = .empty;
         defer t.deinit(testing.allocator);
         for (0..rows) |i| try t.print(testing.allocator, "line {d}\n", .{i});

@@ -1,12 +1,12 @@
 //! The fonts that draw what the user's fonts have no glyph for (#565), in
 //! the order emanspeaks decided: those the setting `fallback_fonts` names,
 //! the installed font packages' it does not, by name, then the two RIPTIDE
-//! carries (`build/fallback_fonts.zig`): Droid Sans Fallback for Chinese,
+//! carries (`build/carried_fonts.zig`): Droid Sans Fallback for Chinese,
 //! Japanese and Korean, and Noto Color Emoji. The system's come after them
 //! all (`rgl.font.cache.Cache.useSystemFallback`, asked for by the window).
 
 const std = @import("std");
-const carried = @import("fallback_fonts");
+const carried = @import("carried_fonts");
 const fnt = @import("rstd").rgl.font.cache;
 pub const FontFile = @import("packages.zig").Packages.FontFile;
 
@@ -41,7 +41,7 @@ pub fn open(arena: Allocator, cache: *fnt.Cache, io: std.Io, named: []const u8, 
 }
 
 fn addCarried(arena: Allocator, tags: *std.ArrayList(fnt.Tag), cache: *fnt.Cache) Allocator.Error!void {
-    for ([_][]const u8{ carried.text, carried.emoji }) |data| {
+    for ([_][]const u8{ carried.ideographs, carried.emoji }) |data| {
         const tag = cache.tagFromData(data) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             // a test opens both
