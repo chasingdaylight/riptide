@@ -84,6 +84,9 @@ test {
     _ = @import("saved/_test/tabs.zig");
     _ = @import("saved/_test/frame.zig");
     _ = @import("saved/_test/places.zig");
+    _ = @import("saved/_test/running.zig");
+    _ = @import("saved/_test/running_fields.zig");
+    _ = @import("saved/_test/programs.zig");
     _ = @import("_test/server_log.zig");
     _ = @import("_test/line_commands.zig");
     _ = @import("_test/cursor_commands.zig");

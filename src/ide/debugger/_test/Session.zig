@@ -98,6 +98,11 @@ fn begin(s: *Session, program: engine_harness.Program, mark: []const u8, conditi
 
 pub fn deinit(s: *Session) void {
     s.f.deinit();
+    s.endRest();
+}
+
+/// Ends all but the frame.
+pub fn endRest(s: *Session) void {
     s.view.deinit();
     s.dog.end();
     s.job.close();
