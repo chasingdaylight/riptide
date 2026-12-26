@@ -49,7 +49,7 @@ pub const Taken = struct {
 pub fn selection(cur: Cursor, cursor_size: u64) Range {
     const lo = @min(cur.cursor, cur.mark);
     const hi = @max(cur.cursor, cur.mark);
-    return .{ .min = lo, .max = hi + cursor_size };
+    return .{ .min = lo, .max = hi +| cursor_size };
 }
 
 /// `bytes` as the reference copies them: two digits each, a space between
@@ -92,7 +92,7 @@ pub fn take(a: Allocator, c: *eval.Ctx, space: eval.core.Space, view_min: u64, c
     const sel = selection(cur.*, p.cursor_size);
 
     if (ev.flags & ef.copy != 0) {
-        const range: Range = .{ .min = sel.min, .max = @min(sel.max, sel.min + max_bytes) };
+        const range: Range = .{ .min = sel.min, .max = @min(sel.max, sel.min +| max_bytes) };
         const data = try a.alloc(u8, @intCast(range.len()));
         if (!c.spaceRead(space, data, null, range)) {
             t.failure = "Could not successfully read memory.";
@@ -103,7 +103,7 @@ pub fn take(a: Allocator, c: *eval.Ctx, space: eval.core.Space, view_min: u64, c
     }
     if (p.allow_edits and ev.flags & ef.paste != 0) {
         const data = try parseBytes(a, ev.string);
-        if (!c.spaceWrite(space, data, .{ .min = sel.min, .max = sel.min + data.len })) writeFailed(&t);
+        if (!c.spaceWrite(space, data, .{ .min = sel.min, .max = sel.min +| data.len })) writeFailed(&t);
         t.taken = true;
         dx = @intCast(data.len);
     }
@@ -111,7 +111,7 @@ pub fn take(a: Allocator, c: *eval.Ctx, space: eval.core.Space, view_min: u64, c
         if (!cur.editing) {
             const zeros = try a.alloc(u8, @intCast(@min(sel.len(), max_bytes)));
             @memset(zeros, 0);
-            if (!c.spaceWrite(space, zeros, .{ .min = sel.min, .max = sel.min + zeros.len })) writeFailed(&t);
+            if (!c.spaceWrite(space, zeros, .{ .min = sel.min, .max = sel.min +| zeros.len })) writeFailed(&t);
             if (cur.cursor != cur.mark) allow_move = false;
         } else {
             // a half-typed byte is let go
@@ -129,7 +129,7 @@ pub fn take(a: Allocator, c: *eval.Ctx, space: eval.core.Space, view_min: u64, c
                 cur.first_digit = digit;
             } else {
                 const byte = std.fmt.parseInt(u8, &.{ cur.first_digit, digit }, 16) catch 0;
-                if (!c.spaceWrite(space, &.{byte}, .{ .min = cur.cursor, .max = cur.cursor + 1 })) writeFailed(&t);
+                if (!c.spaceWrite(space, &.{byte}, .{ .min = cur.cursor, .max = cur.cursor +| 1 })) writeFailed(&t);
                 dx = 1;
                 cur.editing = false;
             }

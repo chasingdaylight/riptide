@@ -64,7 +64,7 @@ analysis: analysis_mod.Enabled = .full,
 /// The step a check build makes: empty for `check`.
 check_step: []const u8 = "",
 /// The clang-tidy that runs C's checks: a path, or empty for `clang-tidy`
-/// on `PATH`.
+/// on `PATH`, else an installed package's.
 clang_tidy_program: []const u8 = "",
 /// The build's configurations, in `gpa`, and the name of the one current.
 configurations: []Configuration = &.{},

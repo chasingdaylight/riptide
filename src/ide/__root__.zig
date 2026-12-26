@@ -12,6 +12,7 @@ pub const font_settings = @import("font_settings.zig");
 pub const language_servers = @import("language_servers.zig");
 pub const Frame = @import("Frame.zig");
 pub const popup = @import("popup.zig");
+pub const saved = @import("saved/__root__.zig");
 pub const project_commands = @import("project_commands.zig");
 pub const problems = @import("problems.zig");
 pub const projects = @import("projects.zig");
@@ -73,6 +74,7 @@ test {
     _ = @import("_test/tests_view.zig");
     _ = @import("_test/language_servers.zig");
     _ = @import("_test/server_setup.zig");
+    _ = @import("_test/clang_tidy_package.zig");
     _ = @import("_test/clangd_database.zig");
     _ = @import("_test/analysis.zig");
     _ = @import("_test/assist.zig");

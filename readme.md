@@ -19,7 +19,7 @@ The [guide](docs/guide.md) describes each of these, with the keys and the settin
 - **[Debugger](docs/guide.md#the-debugger):** breakpoints with conditions and log messages, data breakpoints, stepping by line or instruction, watch tables, memory, disassembly, attaching, and crash dumps, for programs with a PDB or DWARF; or an external debugger through the Debug Adapter Protocol.
 - **[Terminal](docs/guide.md#the-terminal):** Command Prompt, PowerShell, Git Bash, MSYS2, WSL or a profile of your own, on libghostty-vt.
 - **[Git](docs/guide.md#git):** changes, diffs, blame, staging by file or hunk, commits, branches, push and pull, stashes, and merges and rebases under way.
-- **[Packages](docs/guide.md#packages):** language servers, themes, fonts and terminal profiles from a [public index](https://github.com/riptide-editor/riptide-pkgs), each download checked by its hash.
+- **[Packages](docs/guide.md#packages):** language servers, themes, fonts, terminal profiles and clang-tidy from a [public index](https://github.com/riptide-editor/riptide-pkgs), each download checked by its hash.
 - **[Coding agents](docs/guide.md#coding-agents):** Claude Code, opencode and agents of the Agent Client Protocol, with your editor and debugger as their tools. RIPTIDE asks before one of them controls the debugger, and shows proposed edits as diffs to accept or reject.
 - **[The interface](docs/guide.md#the-window):** panels and tabs arranged by dragging, a command palette, key bindings you can change, themes, and drawing on the GPU.
 

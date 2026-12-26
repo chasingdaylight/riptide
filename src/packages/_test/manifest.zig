@@ -99,6 +99,21 @@ test "a terminal profile's manifest" {
     try testing.expectEqualStrings("terminal_profile has no name", try readBad(a, nameless));
 }
 
+test "a clang-tidy's manifest" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const text = @embedFile("manifests/tidy.riptide_package");
+    const m = try readOk(a, text);
+    const t = m.clang_tidy orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("bin/clang-tidy.exe", t.command);
+    try testing.expectEqualStrings("static analysis", m.kindName());
+    const outside = try std.mem.replaceOwned(u8, a, text, "\"bin/", "\"../");
+    try testing.expect(std.mem.find(u8, try readBad(a, outside), "not a path inside") != null);
+    const none = try std.mem.replaceOwned(u8, a, text, "command:", "program:");
+    try testing.expectEqualStrings("clang_tidy has no command", try readBad(a, none));
+}
+
 /// The language server's manifest with `from` replaced by `to`.
 fn changed(arena: std.mem.Allocator, from: []const u8, to: []const u8) ![]const u8 {
     const text = @embedFile("manifests/zls.riptide_package");

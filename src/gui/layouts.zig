@@ -19,6 +19,7 @@ pub fn shared(gpa: Allocator) Allocator.Error!u64 {
         layout.of(line.Table),
         layout.of(line.Start),
         layout.of(line.Made),
+        layout.of(line.Written),
         layout.of(line.Debugger),
         layout.of(Process),
         layout.of(Pty),

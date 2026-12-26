@@ -81,7 +81,7 @@ These come from a language server: [ZLS](https://github.com/zigtools/zls) for Zi
 - **Going places:** definition (F12), declaration (Ctrl+F12), every reference (Shift+F12), and any symbol of the project (Ctrl+T). The Symbols view is the outline of the file. Alt+Left and Alt+Right go back and forward among the places you went to.
 - **Changing code:** Rename (F2) works across files, Ctrl+. lists fixes and refactorings, and Format Document and Format Selection format; `format_on_save` in the project formats on saving.
 - **Problems** the server finds are underlined and join the build's in the Problems view, and its knowledge of names refines the colors.
-- **Static analysis** runs in the background, each check on unless the project turns it off: `zig ast-check` as you type (`ast_check`), a check build where the build has the step `check_step` names, by default `check` (`check_build`), and clang-tidy (`clang_tidy`) and Clang's static analyzer (`clang_analyzer`) where clang-tidy is found, on `PATH` or by `clang_tidy_program`.
+- **Static analysis** runs in the background, each check on unless the project turns it off: `zig ast-check` as you type (`ast_check`), a check build where the build has the step `check_step` names, by default `check` (`check_build`), and clang-tidy (`clang_tidy`) and Clang's static analyzer (`clang_analyzer`) where clang-tidy is found: the project's `clang_tidy_program`, else the one on `PATH`, else the installed package `clang-tidy`. While clangd runs, it does clang-tidy's own checks, and the program is run for the analyzer alone.
 - **When a server misbehaves:** the Zig Server Log and C Server Log views show what it says, and Restart Language Servers, in the Code menu, starts it again.
 
 ## Build and tests
@@ -154,7 +154,7 @@ RIPTIDE runs the `git` on your `PATH`, with your settings and keys.
 
 ## Packages
 
-The Packages view lists what the [index](https://github.com/riptide-editor/riptide-pkgs) offers and what is installed: language servers, themes, fonts and terminal profiles. It installs, updates and removes them.
+The Packages view lists what the [index](https://github.com/riptide-editor/riptide-pkgs) offers and what is installed: language servers, themes, fonts, terminal profiles and clang-tidy, for Clang's static analyzer. It installs, updates and removes them.
 
 - **Where they are:** the index is fetched with git, or as an archive where git is not installed, and is kept with the packages in `%LOCALAPPDATA%\riptide`. `package_index` names another index.
 - **Checks:** a download's size and SHA-256 are checked before it is unpacked, and nothing of a package runs when it is installed.
@@ -221,6 +221,8 @@ A build for work on RIPTIDE's own code takes a change of its interface while it 
 2. After a change, `zig build interface -Dhot-reload` builds that DLL alone, in about a minute.
 3. The window goes over to the new DLL by itself within a second, with the tabs, the changes not saved and all that runs as they were. The status bar says so. A build with errors changes nothing.
 
-Not every change can be taken so far. If what the interface keeps from one frame to the next got another layout (a field added, say), or if the window's own side changed, the status bar says it and the code that was running goes on: save, build with `zig build -Dhot-reload` with RIPTIDE closed, and start it again. New code that crashes takes the program with it, so save first.
+A change of what the interface keeps from one frame to the next (a field added, say) is taken too: the running interface writes what it keeps as text and the new one is made from that, with the changes not saved, the undo steps, and the shells, servers, agents and debugged programs that run. It waits, and the status bar says for what, while a question, a menu or a list is open, a file is being read or a debug adapter's session runs. A form's preview is closed. If the new code cannot read a part, nothing is taken: the status bar names the part and the interface that ran goes on.
+
+If the window's own side changed, the status bar says it and the code that was running goes on: save, build with `zig build -Dhot-reload` with RIPTIDE closed, and start it again. New code that crashes takes the program with it, so save first.
 
 The copies of the DLL that were loaded are in the folder `live` beside the program; RIPTIDE deletes the older ones. A build without the option, and every release, is one program with nothing of this.
