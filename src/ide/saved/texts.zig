@@ -26,9 +26,13 @@ pub const Document = struct {
     indent: ?text.whitespace.Indent = null,
 };
 
+/// The cursors of a file not read yet (`documents.Place`).
+pub const Place = struct { path: []const u8 = "", selections: []const text.Selection = &.{}, primary: usize = 0 };
+
 pub const Documents = struct {
     list: []const Document = &.{},
     made: u64 = 0,
+    places: []const Place = &.{},
 };
 
 /// `designs.Entry`, of a form that is open.
@@ -53,7 +57,9 @@ pub fn takeDocuments(arena: Allocator, docs: *const documents.Documents) Allocat
         .stamp = d.stamp,
         .indent = d.indent,
     };
-    return .{ .list = list, .made = docs.made };
+    const places = try arena.alloc(Place, docs.places.count());
+    for (places, docs.places.keys(), docs.places.values()) |*to, path, p| to.* = .{ .path = path, .selections = p.selections, .primary = p.primary };
+    return .{ .list = list, .made = docs.made, .places = places };
 }
 
 /// Opens the documents of `saved` in `docs`, which has none. Returns the
@@ -67,6 +73,7 @@ pub fn makeDocuments(arena: Allocator, saved: *const Documents, docs: *documents
         };
     }
     docs.made = @max(docs.made, saved.made);
+    for (saved.places) |p| try docs.addPlace(p.path, p.selections, p.primary);
     return lost.items;
 }
 

@@ -72,5 +72,11 @@ test "ide saved running: every field of the debugger is written or begun again" 
         "deferred", "step_retries", "user_error",
         "dap",      "gpa",          "stop_arena",
     });
-    try expectFields(running.Handles, &.{ "processes", "terminals", "endpoints", "engine", "exe", "symbols_dir" }, &.{});
+    try expectFields(running.Handles, &.{ "processes", "terminals", "endpoints", "engine", "exe", "symbols_dir", "session_lock" }, &.{});
+    try expectFields(@import("../../session/Session.zig"), &.{ "store", "failed" }, &.{
+        // the window's, the user's file's, and written anew
+        "gpa",        "on",            "folder",  "job",    "written_key", "seen_key", "seen_us",
+        "changed_us", "not_before_us", "good_in", "closed",
+    });
+    try expectFields(@import("../../session/Store.zig"), &.{ "root", "path", "lock", "blocked" }, &.{"gpa"});
 }

@@ -80,6 +80,7 @@ const theme_commands = @import("theme_commands.zig");
 const top_bar_mod = @import("top_bar.zig");
 const trust_mod = @import("trust.zig");
 const ExitQuestion = @import("exit_question.zig");
+const Session = @import("session/Session.zig");
 const trust_button = @import("trust_button.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const undo_tree_view = @import("undo_tree_view.zig");
@@ -252,6 +253,8 @@ unusual_marking: unusual_setting.Marking = .relaxed,
 infer_parameters: bool = true,
 /// A crash dump written has all the program's memory.
 full_memory_crash_dumps: bool = false,
+/// What is kept on the disk to open again as it was left (#772).
+session: Session,
 /// Built from `theme_settings` in one of `theme_arenas`; the other holds
 /// the one before, which the last build used.
 theme: core.Theme = .{},
@@ -290,6 +293,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     const unusual_marking: unusual_setting.Marking = if (user) |text| try unusual_setting.read(gpa, text) else .relaxed;
     const infer_parameters = if (user) |text| try infer_setting.read(gpa, text) else true;
     const full_memory_crash_dumps = if (user) |text| try dump_setting.read(gpa, text) else false;
+    const session: Session = try .init(gpa, user);
     var theme_arenas: [2]std.heap.ArenaAllocator = .{ .init(gpa), .init(gpa) };
     errdefer for (&theme_arenas) |*a| a.deinit();
     const theme = try theme_settings.build(theme_arenas[0].allocator(), null);
@@ -305,6 +309,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .unusual_marking = unusual_marking,
         .infer_parameters = infer_parameters,
         .full_memory_crash_dumps = full_memory_crash_dumps,
+        .session = session,
         .theme = theme,
         .theme_arenas = theme_arenas,
         .fonts = fonts,
@@ -383,6 +388,7 @@ pub fn deinit(self: *Frame) void {
     const gpa = self.panel_frame.gpa;
     // first, as it kills what it debugs
     self.debugger.deinit();
+    self.session.deinit(self.io);
     for (&self.theme_arenas) |*a| a.deinit();
     self.font_settings.deinit();
     self.symbols.deinit();
@@ -495,6 +501,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     // for the next frame's events
     self.window_focused = s.input.window_focused;
     self.menu_open = s.anyCtxMenuIsOpen();
+    try Session.follow(self, s.input.now_us);
 }
 
 /// Asks for a frame after `us` microseconds, or sooner if another asked.
@@ -875,7 +882,8 @@ pub fn endStatus(self: *Frame, how: []const u8) void {
 /// The user file's config text: the layout, the key bindings, the theme,
 /// the fonts, the symbol settings, the recent projects, the package index,
 /// the terminal's settings, the agents', the trusted projects, the file
-/// path maps, the renderer and which unusual characters are marked.
+/// path maps, the renderer, which unusual characters are marked and whether
+/// the session is kept.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -907,7 +915,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(infer);
     const full_dumps = try dump_setting.write(gpa, self.full_memory_crash_dumps);
     defer gpa.free(full_dumps);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, renderer, unusual, infer, full_dumps });
+    const session = try self.session.write(gpa);
+    defer gpa.free(session);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, renderer, unusual, infer, full_dumps, session });
 }
 
 /// Writes the user's file for a change that is not to wait for the window

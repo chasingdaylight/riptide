@@ -48,6 +48,26 @@ pub const Focus = struct {
     undo_tree_design: bool = false,
     /// The tab that pulses until it is gone to.
     attention: Id = 0,
+
+    pub fn take(fr: *const Frame) Focus {
+        return .{
+            .text_panel = fr.last_text_panel,
+            .text_tab = fr.last_text_tab,
+            .design_tab = fr.last_design_tab,
+            .agent_tab = fr.last_agent_tab,
+            .undo_tree_design = fr.undo_tree_design,
+            .attention = fr.panel_frame.attention.tab,
+        };
+    }
+
+    pub fn put(self: *const Focus, fr: *Frame) void {
+        fr.last_text_panel = self.text_panel;
+        fr.last_text_tab = self.text_tab;
+        fr.last_design_tab = self.design_tab;
+        fr.last_agent_tab = self.agent_tab;
+        fr.undo_tree_design = self.undo_tree_design;
+        fr.panel_frame.attention.tab = self.attention;
+    }
 };
 
 /// What the Git view's fields are emptied by (`git_actions.Writes`).
@@ -92,14 +112,7 @@ pub fn take(arena: Allocator, fr: *const Frame) Allocator.Error!Saved {
         .font_size = fr.font_size,
         .last_dpi = fr.last_dpi,
         .frames_alive = fr.panel_frame.frames_alive,
-        .focus = .{
-            .text_panel = fr.last_text_panel,
-            .text_tab = fr.last_text_tab,
-            .design_tab = fr.last_design_tab,
-            .agent_tab = fr.last_agent_tab,
-            .undo_tree_design = fr.undo_tree_design,
-            .attention = fr.panel_frame.attention.tab,
-        },
+        .focus = .take(fr),
         .project = try project_form.take(arena, &fr.projects),
         .output = try .take(arena, &fr.output),
         .problem = if (fr.problem_cursor.generation == fr.problem_list.generation) fr.problem_cursor.index else null,
@@ -123,12 +136,7 @@ pub fn put(self: *const Saved, fr: *Frame, io: std.Io) rstd.text.Saved.Error!voi
     fr.font_size = self.font_size;
     fr.last_dpi = self.last_dpi;
     fr.panel_frame.frames_alive = self.frames_alive;
-    fr.panel_frame.attention.tab = self.focus.attention;
-    fr.last_text_panel = self.focus.text_panel;
-    fr.last_text_tab = self.focus.text_tab;
-    fr.last_design_tab = self.focus.design_tab;
-    fr.last_agent_tab = self.focus.agent_tab;
-    fr.undo_tree_design = self.focus.undo_tree_design;
+    self.focus.put(fr);
     if (self.project) |*p| try project_form.make(p, io, &fr.projects);
     try self.output.put(&fr.output);
     try self.places.put(&fr.history);
