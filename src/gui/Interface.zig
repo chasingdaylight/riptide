@@ -19,6 +19,7 @@ const marks = @import("marks.zig");
 const package_fetch = @import("package_fetch.zig");
 const own_io = @import("own_io.zig");
 const page_color = @import("page_color.zig");
+const placement = @import("placement.zig");
 const preview = @import("preview.zig");
 const surface = @import("surface.zig");
 const messages = @import("ui_messages.zig");
@@ -61,6 +62,8 @@ keys: messages.Keys = .{},
 frame_arena: std.heap.ArenaAllocator,
 /// What the frame draws, in `frame_arena`.
 bucket: rgl.drawlist.Bucket = .empty,
+/// The window, while there is one.
+hwnd: ?win32.HWND = null,
 /// The forms' design surfaces, while there is a window.
 surfaces: ?Surfaces = null,
 procedures: *const line.Procedures,
@@ -224,6 +227,7 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
         if (start.open) |path| try fr.openFile(path);
         try ide.unfinished.open(fr);
     }
+    made.place = fr.window_place;
     self.state = .init(gpa, start.cache);
     self.input = .init(gpa);
 }
@@ -292,6 +296,7 @@ fn end(handle: *Handle) callconv(.c) void {
 
 fn windowMade(handle: *Handle, hwnd: win32.HWND) callconv(.c) Result {
     const self = of(handle);
+    self.hwnd = hwnd;
     self.surfaces = .init(self.gpa, win32.GetModuleHandleW(null), hwnd, self.procedures, &self.shown);
     if (self.taken) return .ok;
     const debugger = &self.frame.debugger;
@@ -317,8 +322,15 @@ fn windowMade(handle: *Handle, hwnd: win32.HWND) callconv(.c) Result {
 /// The surfaces go before the designs they show.
 fn windowGoing(handle: *Handle) callconv(.c) void {
     const self = of(handle);
+    self.takePlace();
+    self.hwnd = null;
     if (self.surfaces) |*s| s.deinit();
     self.surfaces = null;
+}
+
+/// Notes where the window is, for the user's file.
+fn takePlace(self: *Interface) void {
+    if (placement.of(self.hwnd orelse return)) |p| self.frame.window_place = p;
 }
 
 /// Lets go of the surface of a form that goes.
@@ -512,6 +524,7 @@ fn save(handle: *Handle, unsaved: *?[]const u8) callconv(.c) Result {
     unsaved.* = null;
     if (!self.frame.session.closed) _ = ide.Session.keep(&self.frame) catch |err| return self.failed(err);
     if (self.frame.session.closed) ide.unfinished.forget(&self.frame) catch |err| return self.failed(err);
+    self.takePlace();
     const path = self.frame.user_path orelse return .ok;
     const text = self.userText() catch |err| return self.failed(err);
     defer self.gpa.free(text);

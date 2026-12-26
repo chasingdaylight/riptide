@@ -61,6 +61,7 @@ const linked_undo = @import("linked_undo.zig");
 const disk_changes = @import("disk_changes.zig");
 const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
+const window_place_setting = @import("window_place.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
 const popup = @import("popup.zig");
@@ -252,6 +253,8 @@ unusual_marking: unusual_setting.Marking = .relaxed,
 infer_parameters: bool = true,
 /// A crash dump written has all the program's memory.
 full_memory_crash_dumps: bool = false,
+/// Where the window was when it closed last; the window sets it as it closes.
+window_place: ?window_place_setting.Place = null,
 /// What is kept on the disk to open again as it was left (#772).
 session: Session,
 /// Built from `theme_settings` in one of `theme_arenas`; the other holds
@@ -346,6 +349,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.panel_frame.user = self;
     if (user) |text| try self.projects.readRecent(text);
     if (user) |text| try self.packages.read(text);
+    if (user) |text| self.window_place = try window_place_setting.read(gpa, text);
     if (user) |text| try self.terminals.profiles.read(text);
     if (user) |text| try self.acp.profiles.read(text);
     if (user) |text| {
@@ -887,7 +891,7 @@ pub fn endStatus(self: *Frame, how: []const u8) void {
 /// the fonts, the symbol settings, the recent projects, the package index,
 /// the terminal's settings, the agents', the trusted projects, the file
 /// path maps, the type views, the renderer, which unusual characters are
-/// marked and whether the session is kept.
+/// marked, whether the session is kept and where the window was.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -923,7 +927,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(full_dumps);
     const session = try self.session.write(gpa);
     defer gpa.free(session);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, type_views, renderer, unusual, infer, full_dumps, session });
+    const place = try window_place_setting.write(gpa, self.window_place);
+    defer gpa.free(place);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, type_views, renderer, unusual, infer, full_dumps, session, place });
 }
 
 /// Writes the user's file for a change that is not to wait for the window

@@ -1232,6 +1232,16 @@ The first has the session: it holds a lock on a file beside it, which Windows le
 - **With changes not saved**, the text comes back and the question asked is the same as in a running window: read the file again, or keep the changes.
 - **A file that is gone, or cannot be read**, whose text was not saved, opens with that text. Without changes, its tab says that the file is not there.
 
+### Where the window is
+
+The user file has it, not the session, as one window follows another whatever project is open (#895; `src/ide/window_place.zig`, `src/gui/placement.zig`): `window_place: { left, top, width, height, dpi, maximized }`, in pixels of the screen, written when the window closes and when Windows ends the session. A window closed while maximized or minimized has the place it goes back to. It is kept with `restore_session: 0` too, as it says nothing of the user's work.
+
+- **It opens where it was** while enough of its title bar to take hold of is on a display, also across two. Else, as where its display is gone, it goes to the nearest one, whole, and no larger than that one's room beside the taskbar.
+- **On a display with another DPI** than it was on, its size is scaled, so that it is as large to the eye.
+- **A second window** that would cover the first exactly goes a step to the right and down.
+- **What the program is started with goes first:** a place or a size in `STARTUPINFO` has Windows place the window as before, and a shortcut that says minimized is not overruled by a window that was maximized.
+- **Not kept:** that a window was minimized, or full screen, which it cannot be.
+
 ### Turning it off
 
 `restore_session: 0` in the user file, or User Settings: nothing is read or written, the window's own session file is deleted, and closing asks. The files of other projects stay, as they may have texts not saved; the status bar says so when a project with one is opened. RIPTIDE deletes no session by itself.

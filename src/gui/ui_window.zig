@@ -18,6 +18,7 @@ const current = @import("current.zig");
 const Lasting = @import("Lasting.zig");
 const Live = @import("live.zig");
 const line = @import("table.zig");
+const window_placement = @import("placement.zig");
 const procedures = @import("procedures.zig");
 
 const Profile = @import("../ide/terminal/Profiles.zig").Profile;
@@ -157,11 +158,12 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         .hCursor = win32.LoadCursorW(null, win32.IDC_ARROW),
         .lpszClassName = class,
     }));
-    window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), @bitCast(@as(u32, @bitCast(win32.WS_OVERLAPPEDWINDOW)) | @as(u32, @bitCast(win32.WS_CLIPCHILDREN))), win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, 1280, 800, null, null, instance, null) orelse return 1;
+    const opening = window_placement.opening(class, made.place);
+    window.hwnd = win32.CreateWindowExW(.{}, class, L("RIPTIDE"), @bitCast(@as(u32, @bitCast(win32.WS_OVERLAPPEDWINDOW)) | @as(u32, @bitCast(win32.WS_CLIPCHILDREN))), opening.x, opening.y, opening.width, opening.height, null, null, instance, null) orelse return 1;
     if (made.renderer != .software) openGpu(instance, made.renderer);
     // once the window is there for the debugger's threads to wake
     try check(current.table.windowMade(handle, window.hwnd));
-    _ = win32.ShowWindow(window.hwnd, win32.SW_SHOWDEFAULT);
+    _ = win32.ShowWindow(window.hwnd, opening.show);
 
     if (current.hot_reload) _ = win32.SetTimer(window.hwnd, live_timer, live_ms, null);
 

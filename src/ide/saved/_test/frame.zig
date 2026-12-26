@@ -123,10 +123,10 @@ test "ide saved frame: every field of what the frame keeps is written or begun a
         "undo_tree_design",        "disk_checked",   "projects",       "terminal_watch",  "status",        "status_buf",      "packages",
         // the user's file's text (`Frame.userText`), and the parts named
         "key_map",                 "theme_settings", "font_settings",  "symbols",         "renderer",      "unusual_marking", "infer_parameters",
-        "full_memory_crash_dumps", "trust",          "user_path_maps", "user_type_views", "session",
+        "full_memory_crash_dumps", "trust",          "user_path_maps", "user_type_views", "session",       "window_place",
         // forms of their own: `ui/panels/Saved.zig`, `tabs.zig`, `texts.zig`
-              "tree",            "panel_frame",
-        "documents",               "designs",
+           "tree",
+        "panel_frame",             "documents",      "designs",
     }, &.{
         // given again by the window
         "fonts",               "io",         "user_path",      "shell",         "clipboard_has_text", "clipboard_has_image", "clipboard_image",
