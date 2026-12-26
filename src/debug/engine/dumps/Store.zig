@@ -10,6 +10,8 @@ const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("../types.zig");
 const info = @import("../../info/__root__.zig");
+const places = @import("places.zig");
+const Dump = @import("Dump.zig");
 const Image = @import("Image.zig");
 const ImageFetcher = @import("ImageFetcher.zig");
 const Mapped = @import("Mapped.zig");
@@ -17,7 +19,6 @@ const Mapped = @import("Mapped.zig");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const Handle = types.Handle;
-const Dump = rstd.minidump.Dump;
 const Symbols = info.symbols.Symbols;
 const RegBlock = rstd.arch.x64.RegBlock;
 const Store = @This();
@@ -29,6 +30,9 @@ pub const ModuleFile = struct {
     tls_index: u64 = 0,
     /// It was asked for where it is nowhere on the machine.
     wanted: std.atomic.Value(bool) = .init(false),
+    /// Its PDB was: a kernel dump's driver has it fetched when a call
+    /// stack goes through it.
+    debug_info_wanted: std.atomic.Value(bool) = .init(false),
 };
 
 /// One dump. Its process, then its threads and its modules, have the handles
@@ -55,21 +59,21 @@ pub const Open = struct {
     }
 
     pub fn module(o: *const Open, i: usize) Handle {
-        return types.dumpHandle(o.first + 1 + @as(u32, @intCast(o.dump.threads.len + i)));
+        return types.dumpHandle(o.first + 1 + @as(u32, @intCast(o.dump.threads + i)));
     }
 
     /// How many handles it has.
     fn count(o: *const Open) u32 {
-        return @intCast(1 + o.dump.threads.len + o.dump.modules.len);
+        return @intCast(1 + o.dump.threads + o.dump.modules.len);
     }
 
     fn threadIndex(o: *const Open, h: Handle) ?usize {
         const i = types.dumpNumber(h) -% o.first -% 1;
-        return if (i < o.dump.threads.len) i else null;
+        return if (i < o.dump.threads) i else null;
     }
 
     pub fn moduleIndex(o: *const Open, h: Handle) ?usize {
-        const i = types.dumpNumber(h) -% o.first -% 1 -% @as(u32, @intCast(o.dump.threads.len));
+        const i = types.dumpNumber(h) -% o.first -% 1 -% @as(u32, @intCast(o.dump.threads));
         return if (i < o.dump.modules.len) i else null;
     }
 
@@ -82,7 +86,7 @@ pub const Open = struct {
             var n = o.dump.read(at, rest);
             if (n == 0) {
                 // up to the next byte the dump has, which may be patched
-                const next = o.dump.nextReadable(at) orelse std.math.maxInt(u64);
+                const next = o.dump.nextToTry(at);
                 n = o.readImage(at, rest[0..@intCast(@min(rest.len, next - at))]);
             }
             if (n == 0) break;
@@ -94,7 +98,7 @@ pub const Open = struct {
     /// The first bytes at or past `vaddr` that the dump or a module's
     /// image may have.
     fn nextReadable(o: *const Open, vaddr: u64) ?rstd.demon.Range {
-        var out: ?rstd.demon.Range = if (o.dump.nextRange(vaddr)) |r| .{ .min = r.min, .max = r.max } else null;
+        var out: ?rstd.demon.Range = o.dump.nextRange(vaddr);
         for (o.dump.modules) |m| {
             if (m.range.max <= vaddr) continue;
             const min = @max(vaddr, m.range.min);
@@ -105,6 +109,19 @@ pub const Open = struct {
             if (min < r.min) out = .{ .min = min, .max = @min(m.range.max, r.min) };
         }
         return out;
+    }
+
+    /// The first address past `vaddr`, which does not read, that may.
+    fn nextToTry(o: *const Open, vaddr: u64) u64 {
+        // no part of an image starts off a multiple of eight
+        const step = std.mem.alignForward(u64, vaddr +| 1, 8);
+        var next = @max(o.dump.nextToTry(vaddr), vaddr +| 1);
+        for (o.dump.modules, o.modules) |m, *f| {
+            if (m.range.contains(vaddr)) {
+                next = @min(next, if (f.image != null) step else m.range.max);
+            } else if (m.range.min > vaddr) next = @min(next, m.range.min);
+        }
+        return next;
     }
 
     fn readImage(o: *const Open, vaddr: u64, dst: []u8) u64 {
@@ -122,28 +139,31 @@ pub const Open = struct {
     /// Asks for module `i`'s image, once.
     fn want(o: *const Open, i: usize) void {
         const f = o.fetcher orelse return;
-        if (o.modules[i].image == null and !o.modules[i].wanted.swap(true, .acq_rel)) f.want(o.module(i));
+        if (o.modules[i].image == null and !o.modules[i].wanted.swap(true, .acq_rel)) f.want(.{ .module = o.module(i), .what = .image });
+    }
+
+    /// Asks for module `i`'s PDB, once, where opening the dump did not.
+    fn wantDebugInfo(o: *const Open, i: usize) void {
+        const f = o.fetcher orelse return;
+        if (o.dump.isKernel() and !o.modules[i].debug_info_wanted.swap(true, .acq_rel)) f.want(.{ .module = o.module(i), .what = .debug_info });
     }
 
     /// The registers the thread has in the dump: for the one an exception
     /// stopped, those the exception found.
     pub fn regs(o: *const Open, i: usize) ?RegBlock {
-        return o.dump.threadRegisters(&o.dump.threads[i]);
+        return o.dump.regs(i);
     }
 
     /// The pointer to the thread's TLS slots, where its information block has
     /// it.
     pub fn tlsRoot(o: *const Open, i: usize) u64 {
-        const at = o.dump.threadBlock(&o.dump.threads[i]);
+        const at = o.dump.threadBlock(i);
         return if (at == 0) 0 else at +% @as(u64, if (o.arch == .x86) 0x2c else 0x58);
     }
 
     /// The end of the thread's stack.
     pub fn stackBase(o: *const Open, i: usize) u64 {
-        const t = &o.dump.threads[i];
-        const at = o.dump.threadBlock(t);
-        // a stack in use is of the 64-bit code around a 32-bit program
-        return if (at == t.teb) t.stack.max else o.pointer(at +% 4) orelse 0;
+        return o.dump.stackEnd(i) orelse o.pointer(o.dump.threadBlock(i) +% 4) orelse 0;
     }
 
     /// The address at `vaddr`, of the program's size.
@@ -198,23 +218,10 @@ pub fn add(s: *Store, file: Mapped, folder: []const u8, symbols: ?*Symbols) Dump
     }
     const a = o.arena.allocator();
     const modules = try a.alloc(ModuleFile, dump.modules.len);
-    for (modules, dump.modules) |*d, *m| d.* = .{ .path = m.path };
+    for (modules, dump.modules) |*d, *m| d.* = .{ .path = try places.localPath(a, m.path) };
     o.modules = modules;
     for (modules, dump.modules) |*d, *m| {
-        const name = Io.Dir.path.basenameWindows(m.path);
-        var paths: std.ArrayList([]const u8) = .empty;
-        try paths.appendSlice(a, &.{ try a.print("{s}/{s}", .{ folder, name }), m.path });
-        // a 32-bit program finds its system folder under the other one's name
-        const system = Io.Dir.path.dirnameWindows(m.path) orelse "";
-        if (o.arch == .x86 and std.ascii.eqlIgnoreCase(Io.Dir.path.basenameWindows(system), "system32")) {
-            try paths.append(a, try a.print("{s}\\SysWOW64\\{s}", .{ Io.Dir.path.dirnameWindows(system) orelse "", name }));
-        }
-        if (symbols) |x| {
-            const places = try x.imagePlaces(a, name, m.time_date_stamp, m.range.len());
-            try paths.appendSlice(a, places.folders);
-            if (places.cache.len != 0) try paths.append(a, places.cache);
-        }
-        for (paths.items) |p| if (try Image.open(s.gpa, s.io, p, m)) |image| {
+        for (try places.images(a, &dump, m, d.path, folder, symbols)) |p| if (try Image.open(s.gpa, s.io, p, m)) |image| {
             d.* = .{ .path = p, .image = image };
             break;
         };
@@ -233,12 +240,15 @@ pub fn fetchImages(s: *Store, o: *Open) void {
     o.fetcher = s.fetcher;
 }
 
-/// Asks for the image of `module`, where it is not here; from any thread.
-pub fn wantImage(s: *Store, module: Handle) void {
+/// A call stack goes through `module`: asks for its image where it is not
+/// here and its unwind data is `missing`, and for its PDB; from any thread.
+pub fn walked(s: *Store, module: Handle, missing: bool) void {
     s.lock.lockSharedUncancelable(s.io);
     defer s.lock.unlockShared(s.io);
     const o = s.of(module) orelse return;
-    o.want(o.moduleIndex(module) orelse return);
+    const i = o.moduleIndex(module) orelse return;
+    if (missing) o.want(i);
+    o.wantDebugInfo(i);
 }
 
 /// What a symbol store knows an image by.
@@ -292,6 +302,13 @@ pub fn of(s: *const Store, h: Handle) ?*Open {
     return null;
 }
 
+/// Whether `process` is the kernel of a machine.
+pub fn isKernel(s: *Store, process: Handle) bool {
+    s.lock.lockSharedUncancelable(s.io);
+    defer s.lock.unlockShared(s.io);
+    return (s.of(process) orelse return false).dump.isKernel();
+}
+
 /// `d_process_read`: the count read from `vaddr` on.
 pub fn read(s: *Store, process: Handle, vaddr: u64, dst: []u8) u64 {
     s.lock.lockSharedUncancelable(s.io);
@@ -319,9 +336,7 @@ pub fn readSparse(s: *Store, process: Handle, vaddr: u64, dst: []u8, bad: []u64)
         const n: usize = if (o) |x| @intCast(x.read(at, dst[i..])) else 0;
         i += n;
         if (n != 0 or i == dst.len) continue;
-        // no part of an image starts off a multiple of eight
-        var next = std.mem.alignForward(u64, at + 1, 8);
-        if (o) |x| next = @min(next, x.dump.nextReadable(at) orelse next) else next = vaddr + dst.len;
+        const next = if (o) |x| x.nextToTry(at) else vaddr + dst.len;
         const end: usize = @intCast(@min(next - vaddr, dst.len));
         while (i < end) : (i += 1) bad[i / 64] |= @as(u64, 1) << @intCast(i % 64);
     }

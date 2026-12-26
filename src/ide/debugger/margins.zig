@@ -64,11 +64,11 @@ pub fn handleOf(id: u64) Handle {
     return .{ .gen = @intCast(id >> 32), .index = @intCast(id & 0xffff_ffff) };
 }
 
-/// Whether the last stop was a halt, a trap or an exception, which colors
-/// the selected thread's mark.
+/// Whether the last stop was a halt, a trap, an exception or a bug check,
+/// which colors the selected thread's mark.
 pub fn badStop(d: *const Debugger) bool {
     const why = if (d.last_stop) |e| e.cause else .null;
-    return why == .interrupted_by_exception or why == .interrupted_by_trap or why == .interrupted_by_halt;
+    return why == .interrupted_by_exception or why == .interrupted_by_trap or why == .interrupted_by_halt or why == .interrupted_by_bug_check;
 }
 
 /// The row of the line of `pl`, where it is now, if it is in the file

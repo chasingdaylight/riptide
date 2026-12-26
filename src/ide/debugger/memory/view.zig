@@ -43,8 +43,15 @@ pub const name = "memory";
 
 /// The most a process's memory goes to (`rd_whole_range_from_eval_space`).
 pub const whole: Range = .{ .min = 0, .max = 0x7FFFFFFFFFFF };
+/// The kernel's half, with 57-bit addresses.
+const kernel: Range = .{ .min = 0xff00_0000_0000_0000, .max = 0xffff_ffff_ffff_f000 };
 /// A 32-bit process's.
 const whole32: Range = .{ .min = 0, .max = 1 << 32 };
+
+/// The half of a kernel's address space that `at` is in.
+fn halfOf(at: u64) Range {
+    return if (at >= kernel.min) kernel else whole;
+}
 
 fn wholeOf(c: *const eval.Ctx) Range {
     return if (c.interp.reg_arch == .x86) whole32 else whole;
@@ -147,7 +154,10 @@ pub fn build(ctx: Context) core.Error!void {
     if (ev.pending) s.is_animating = true;
     const space = Evaluator.spaceOf(Evaluator.space_kind.memory, stopped.process);
     const set = settings.of(ctx.tab);
-    const view = try viewRange(c, ctx.tab.expr, set.size);
+    var view = try viewRange(c, ctx.tab.expr, set.size);
+    // the half of the address space the cursor is in: no count of rows goes over both
+    const has_kernel = std.meta.eql(view, whole) and if (fr.debugger.engine) |*e| e.ctrl.machines.hasKernel(stopped.process) else false;
+    if (has_kernel) view = halfOf(set.cursor orelse 0);
     const st = try ctx.state(TabState);
     st.edit.buffer = &st.buf;
     const cursor0 = set.cursor orelse view.min;
@@ -262,6 +272,7 @@ pub fn build(ctx: Context) core.Error!void {
         s.killAction();
     }
     var answer: ?ask_address.Answer = null;
+    var reach = view;
     if (commit_addr) {
         st.addr_editing = false;
         const at = if (st.go_expr) try go_to.addressOf(c, st.edit.text()) else try valueOf(c, st.edit.text());
@@ -279,6 +290,8 @@ pub fn build(ctx: Context) core.Error!void {
                 st.cur.cursor = v;
                 st.cur.mark = v;
                 st.center = true;
+                // the rows go over to the address's half at the next frame
+                if (has_kernel) reach = halfOf(v);
             },
             .failed => |why| failure = why,
         }
@@ -365,7 +378,7 @@ pub fn build(ctx: Context) core.Error!void {
     try bars.footer(s, d, &marks, st.cur.cursor, sel.len());
 
     if (failure orelse found.say) |f| fr.setStatus(f);
-    clampCursor(&st.cur, view, cursor0, mark0);
+    clampCursor(&st.cur, reach, cursor0, mark0);
     if (st.cur.cursor != cursor0) try ctx.setSetting("cursor", try a.print("0x{x}", .{st.cur.cursor}));
     if (st.cur.mark != mark0 or set.mark == null) try ctx.setSetting("mark", try a.print("0x{x}", .{st.cur.mark}));
     st.last_cursor = st.cur.cursor;

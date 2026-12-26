@@ -150,8 +150,8 @@ fn fits(c: *Ctrl, d: FromDump, mi: *const demon.ModuleInfo, path: []const u8) Al
 }
 
 /// What is known of a module of a crash dump besides: the dump's folder,
-/// and whether its image's file is there.
-pub const FromDump = struct { folder: []const u8, has_image: bool };
+/// whether its image's file is there, and whether its PDB is fetched now.
+pub const FromDump = struct { folder: []const u8, has_image: bool, fetch: bool };
 
 /// A loaded module: its info stored, its first debug-info path picked and
 /// opened, and the events saying so.
@@ -202,7 +202,7 @@ pub fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, 
         }
     }
     // none found: the cache's, which the debug-info cache fetches as it loads
-    if (initial.len == 0) if (places) |p| if (p.download) {
+    if (initial.len == 0 and (if (from_dump) |d| d.fetch else true)) if (places) |p| if (p.download) {
         initial = try paths.normalized(arena, p.cache);
     };
 

@@ -154,6 +154,8 @@ const Stop = struct {
     file: ?[]const u8 = null,
     line: ?u32 = null,
     exception_code: ?[]const u8 = null,
+    /// The number of the bug check that a kernel dump is of.
+    bug_check: ?[]const u8 = null,
     /// The type a C++ exception threw, and the text of a `std::exception`;
     /// `debug_evaluate` has the object as `$exception`.
     exception_type: ?[]const u8 = null,
@@ -191,6 +193,7 @@ fn state(fr: *Frame, arena: Allocator) Allocator.Error!Status {
     const ev = d.last_stop orelse return out;
     var stop: Stop = .{ .reason = reasonOf(ev.cause), .explanation = try utf8(arena, try commands.stopWhy(arena, ev)) };
     if (ev.cause == .interrupted_by_exception and ev.exception_code != 0) stop.exception_code = try arena.print("0x{x}", .{ev.exception_code});
+    if (ev.cause == .interrupted_by_bug_check) stop.bug_check = try arena.print("0x{x}", .{ev.exception_code});
     if (ev.thrown.type_name.len != 0) stop.exception_type = try utf8(arena, ev.thrown.type_name);
     if (ev.thrown.message.len != 0) stop.exception_message = try utf8(arena, ev.thrown.message);
     if (ev.cause == .user_breakpoint) stop.breakpoint = ev.u64_code;
@@ -218,6 +221,7 @@ fn reasonOf(cause: debug.engine.EventCause) []const u8 {
         .user_breakpoint => "breakpoint",
         .entry_point => "entry_point",
         .interrupted_by_exception => "exception",
+        .interrupted_by_bug_check => "bug_check",
         .interrupted_by_trap => "trap",
         .interrupted_by_halt => "halt",
         .@"error" => "error",

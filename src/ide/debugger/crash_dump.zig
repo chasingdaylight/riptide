@@ -24,8 +24,8 @@ const Status = ui.commands.Availability.Status;
 pub const Kind = enum { open_crash_dump, open_crash_dump_in_engine, write_crash_dump };
 
 pub const specs = [_]Spec{
-    .{ .name = "open_crash_dump", .display_name = "Open Crash Dump", .icon = .file_outline, .description = "Opens a crash dump file and recreates debuggee state at the time of the crash.", .search_tags = "minidump,dmp,postmortem" },
-    .{ .name = "open_crash_dump_in_engine", .display_name = "Open Crash Dump with RIPTIDE's Engine", .icon = .file_outline, .description = "Opens a crash dump file with RIPTIDE's own engine, not the project's debug adapter.", .search_tags = "minidump,dmp,postmortem" },
+    .{ .name = "open_crash_dump", .display_name = "Open Crash Dump", .icon = .file_outline, .description = "Opens a crash dump file and recreates debuggee state at the time of the crash.", .search_tags = "minidump,dmp,postmortem,kernel,bug check" },
+    .{ .name = "open_crash_dump_in_engine", .display_name = "Open Crash Dump with RIPTIDE's Engine", .icon = .file_outline, .description = "Opens a crash dump file with RIPTIDE's own engine, not the project's debug adapter.", .search_tags = "minidump,dmp,postmortem,kernel,bug check" },
     .{ .name = "write_crash_dump", .display_name = "Write Crash Dump", .icon = .save, .description = "Writes a crash dump file of the stopped program, to be opened later.", .search_tags = "minidump,dmp,save,postmortem" },
 };
 
@@ -109,6 +109,6 @@ fn isOpen(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error!bool {
 pub fn opened(d: *const Debugger, arena: Allocator, why: []const u8, ev: debug.engine.Event) Allocator.Error!?[]const u8 {
     if (ev.parent.isZero()) return null;
     const name = std.Io.Dir.path.basename(d.dump_path.items);
-    if (ev.cause != .interrupted_by_exception) return try arena.print("Opened the crash dump {s}", .{name});
+    if (ev.cause != .interrupted_by_exception and ev.cause != .interrupted_by_bug_check) return try arena.print("Opened the crash dump {s}", .{name});
     return try arena.print("Opened the crash dump {s}: {s}", .{ name, why });
 }
