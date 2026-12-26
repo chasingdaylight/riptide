@@ -21,6 +21,7 @@ pub const trap_net = @import("trap_net.zig");
 pub const lines = @import("lines.zig");
 pub const resolve = @import("resolve.zig");
 pub const returned = @import("returned.zig");
+pub const step_past = @import("step_past.zig");
 pub const eval_scope = @import("eval_scope.zig");
 pub const exception_codes = @import("exception_codes.zig");
 pub const Thrown = @import("thrown.zig").Thrown;

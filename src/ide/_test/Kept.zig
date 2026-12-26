@@ -135,6 +135,8 @@ const Image = struct {
         var at = std.mem.alignForward(usize, start, 8);
         while (at + 8 <= start + len) : (at += 8) {
             const value = @as(*const usize, @ptrFromInt(at)).*;
+            // flags that are off, with what was in memory before in the padding after them
+            if (value % 0x10000 == 0) continue;
             const kind = self.kindOf(value) orelse continue;
             if (std.mem.findScalar(usize, known, value) != null) continue;
             try out.append(arena, .{ .at = at, .value = value, .kind = kind, .in = in });

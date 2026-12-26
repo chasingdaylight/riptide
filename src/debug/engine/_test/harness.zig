@@ -187,7 +187,7 @@ pub const Harness = struct {
     pub fn step(h: *Harness, kind: engine.trap_net.Kind, thread: engine.Handle, process: engine.Handle, bps: []const engine.Breakpoint) !Event {
         var tries: usize = 0;
         const net = while (true) : (tries += 1) {
-            const n = try engine.trap_net.fromThread(h.ctrl, h.arena(), kind, thread);
+            const n = try engine.trap_net.fromThread(h.ctrl, h.arena(), kind, thread, &.{});
             if (n.good_read or !n.good_line_info) break n;
             if (tries >= 100) return error.CouldNotStep;
         };

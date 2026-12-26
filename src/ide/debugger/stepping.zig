@@ -7,13 +7,18 @@
 
 const std = @import("std");
 const path_maps = @import("../../project/path_maps.zig");
+const rstd = @import("rstd");
 const debug = @import("../../debug/__root__.zig");
+const place = @import("place.zig");
+const Engine = @import("Engine.zig");
 const Debugger = @import("Debugger.zig");
 
 const Allocator = std.mem.Allocator;
+const artifact = rstd.artifact;
 const dbg_engine = debug.engine;
 const trap_net = dbg_engine.trap_net;
 const Cmd = Debugger.Cmd;
+const StepPast = dbg_engine.step_past.StepPast;
 
 /// The run a command asks for: `D_RunKind`, its flags and its traps.
 pub const Run = struct {
@@ -22,6 +27,16 @@ pub const Run = struct {
     traps: []const dbg_engine.Trap = &.{},
     returns: ?dbg_engine.returned.Expected = null,
 };
+
+/// The line a Step Into goes on from.
+pub const Into = struct {
+    thread: dbg_engine.Handle,
+    line: LineAt,
+    /// It is in a function to go past, on its way out.
+    leaving: bool = false,
+};
+
+const LineAt = struct { module: u64, file_idx: u32, line_num: u32 };
 
 pub const Plan = union(enum) {
     /// Nothing to do: a step while a step runs.
@@ -41,7 +56,7 @@ pub fn lineOrInst(cmd: Cmd, prefer_disasm: bool) Cmd {
 }
 
 /// What the step command `cmd` does now, its traps in `arena`.
-pub fn plan(d: *Debugger, arena: Allocator, cmd: Cmd) Allocator.Error!Plan {
+pub fn plan(d: *Debugger, arena: Allocator, cmd: Cmd, past: []const StepPast) Allocator.Error!Plan {
     const s = d.stopped orelse return if (d.running) stepWhileRunning(d) else .{ .fail = "Must have a selected thread to step." };
     if (dbg_engine.isDump(s.thread)) return .{ .fail = "Cannot step a thread from a dump file." };
     if (d.running) return stepWhileRunning(d);
@@ -54,7 +69,7 @@ pub fn plan(d: *Debugger, arena: Allocator, cmd: Cmd) Allocator.Error!Plan {
     } orelse return .{ .fail = "Must have a selected thread to step." };
     if (frozen) return .{ .fail = "Must thaw selected thread before stepping." };
 
-    const net = try trap_net.fromThread(e.ctrl, arena, kindOf(cmd), s.thread);
+    const net = try trap_net.fromThread(e.ctrl, arena, kindOf(cmd), s.thread, past);
     const good = net.good_read or !net.good_line_info;
     if (!good) {
         if (d.step_retries < 100) {
@@ -66,6 +81,61 @@ pub fn plan(d: *Debugger, arena: Allocator, cmd: Cmd) Allocator.Error!Plan {
     }
     d.step_retries = 0;
     return .{ .run = .{ .kind = if (net.traps.len == 0) .single_step else .step, .traps = net.traps, .returns = net.returns } };
+}
+
+/// Keeps where a Step Into begins, as `cmd` is run.
+pub fn beginInto(d: *Debugger, arena: Allocator, cmd: Cmd, past: []const StepPast) Allocator.Error!void {
+    if (cmd == .step_out) if (d.into) |i| if (i.leaving) return;
+    d.into = null;
+    if (cmd != .step_into_line or past.len == 0) return;
+    const s = d.stopped orelse return;
+    const e = &(d.engine orelse return);
+    var access: artifact.Access = .init(e.ctrl.gpa);
+    defer access.close(e.ctrl.io);
+    const at = try infoAt(e, arena, &access, s.process, s.vaddr) orelse return;
+    d.into = .{ .thread = s.thread, .line = at.line orelse return };
+}
+
+/// The step that takes a Step Into past the function it has just come into,
+/// or on from the line it is back at, where `past` has the function: a call
+/// whose function is known only once it is made.
+pub fn goPast(d: *Debugger, arena: Allocator, past: []const StepPast) Allocator.Error!?Cmd {
+    const i = &(d.into orelse return null);
+    const s = d.stopped orelse return null;
+    if (d.running) return null;
+    const ls = d.last_stop orelse return null;
+    if (ls.cause != .finished) return null;
+    const e = &(d.engine orelse return null);
+    var access: artifact.Access = .init(e.ctrl.gpa);
+    defer access.close(e.ctrl.io);
+    const go = s.thread.eql(i.thread) and blk: {
+        const at = try infoAt(e, arena, &access, s.process, s.vaddr) orelse break :blk false;
+        if (i.leaving) break :blk if (at.line) |l| std.meta.eql(l, i.line) else false;
+        if (at.rdi.firstVoffFromProcedure(at.rdi.procedureFromVoff(at.voff)) != at.voff) break :blk false;
+        break :blk try dbg_engine.step_past.has(arena, at.rdi, at.voff, past);
+    };
+    if (!go) {
+        d.into = null;
+        return null;
+    }
+    // not a stop to go to
+    d.place_new = false;
+    d.place_pending = false;
+    d.place_none = false;
+    i.leaving = !i.leaving;
+    return if (i.leaving) .step_out else .step_into_line;
+}
+
+const InfoAt = struct { rdi: *const rstd.rdi.Parsed, voff: u64, line: ?LineAt };
+
+/// The debug information at `vaddr`, kept until `access` closes.
+fn infoAt(e: *Engine, arena: Allocator, access: *artifact.Access, process: dbg_engine.Handle, vaddr: u64) Allocator.Error!?InfoAt {
+    const m = try place.moduleOf(e, arena, process, vaddr) orelse return null;
+    if (m.key.isZero()) return null;
+    const p = try e.di.rdiFromKey(access, m.key, true, 0) orelse return null;
+    const voff = vaddr - m.base;
+    const l = dbg_engine.lines.lineFromVoff(p, voff);
+    return .{ .rdi = p, .voff = voff, .line = if (l) |x| .{ .module = m.base, .file_idx = x.file_idx, .line_num = x.line_num } else null };
 }
 
 /// Once a step out has stopped, what the function it left returned.
