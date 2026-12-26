@@ -41,6 +41,7 @@ test {
     _ = @import("_test/menu_bar.zig");
     _ = @import("_test/focus_panel.zig");
     _ = @import("_test/user_file.zig");
+    _ = @import("_test/window_place.zig");
     _ = @import("_test/unfinished.zig");
     _ = @import("_test/trust.zig");
     _ = @import("_test/exit_question.zig");
