@@ -25,6 +25,7 @@ pub const kernel_wait = @import("kernel_wait.zig");
 pub const leaving = @import("leaving.zig");
 pub const find = @import("find.zig");
 pub const step_past = @import("step_past.zig");
+pub const step_targets = @import("step_targets.zig");
 pub const eval_scope = @import("eval_scope.zig");
 pub const exception_codes = @import("exception_codes.zig");
 pub const Thrown = @import("thrown.zig").Thrown;
@@ -56,6 +57,7 @@ test {
     _ = gdb_address;
     _ = kernel_wait;
     _ = leaving;
+    _ = step_targets;
     _ = @import("_test/remote.zig");
     _ = @import("_test/engine.zig");
     _ = @import("_test/embedded.zig");
