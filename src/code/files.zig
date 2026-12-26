@@ -48,14 +48,15 @@ pub fn isFormFile(path: []const u8) bool {
 /// The form's files whose one is at `path`: the language and the files
 /// come from its ending. Allocated in `arena`.
 pub fn paths(arena: std.mem.Allocator, path: []const u8) error{ NotAFormFile, OutOfMemory }!Paths {
-    const base, const ext = stemOf(path) orelse return error.NotAFormFile;
+    const own = try arena.dupe(u8, path);
+    const base, const ext = stemOf(own) orelse return error.NotAFormFile;
     const stem = std.Io.Dir.path.basename(base);
     const name = try arena.dupe(u8, stem);
     for (name) |*c| {
         if (!std.ascii.isAlphanumeric(c.*)) c.* = '_';
     }
     const ident = if (std.ascii.isDigit(name[0])) try arena.print("_{s}", .{name}) else name;
-    if (std.mem.eql(u8, ext, ".form.zig")) return .{ .language = .zig, .paths = .{ path, "" }, .stem = stem, .name = ident };
+    if (std.mem.eql(u8, ext, ".form.zig")) return .{ .language = .zig, .paths = .{ own, "" }, .stem = stem, .name = ident };
     return .{
         .language = .c,
         .paths = .{ try arena.print("{s}.form.c", .{base}), try arena.print("{s}.form.h", .{base}) },
