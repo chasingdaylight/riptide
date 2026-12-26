@@ -36,7 +36,7 @@ const depth_arg =
 ;
 
 pub const list = [_]Tool{
-    .{ .name = "debug_status", .description = "Whether RIPTIDE's debugger has a program: nothing, running, or stopped and why (a breakpoint, the end of a step, an exception with its code and address, and what a C++ one threw, a halt), the thread that stopped and where, and the frame selected." },
+    .{ .name = "debug_status", .description = "Whether RIPTIDE's debugger has a program: nothing, running, or stopped and why (a breakpoint, the end of a step, an exception with its code and address, and what a C++ one threw, a halt), what a function returned after a step out of it, the thread that stopped and where, and the frame selected." },
     .{ .name = "threads", .description = "The debugged programs' threads: each one's ID, name and process, whether it is frozen, and which is selected." },
     .{
         .name = "call_stack",
@@ -96,7 +96,7 @@ pub fn answer(fr: *Frame, arena: Allocator, req: Request) Allocator.Error!?Outco
     const name = req.call.name;
     var args: tools.Args = .{ .v = req.call.arguments };
     const out: Outcome = if (std.mem.eql(u8, name, "debug_status"))
-        try json(arena, try status(fr, arena))
+        try status(fr, arena, req.last)
     else if (std.mem.eql(u8, name, "threads"))
         try json(arena, try threads(fr, arena))
     else if (std.mem.eql(u8, name, "modules"))
@@ -158,6 +158,9 @@ const Stop = struct {
     /// `debug_evaluate` has the object as `$exception`.
     exception_type: ?[]const u8 = null,
     exception_message: ?[]const u8 = null,
+    /// What the function that was stepped out of returned; `evaluate` has it
+    /// as `$returned`.
+    returned: ?debug_values.Node = null,
     /// The breakpoint stopped at, by its number from 1 in `breakpoints`.
     breakpoint: ?u64 = null,
 };
@@ -170,7 +173,16 @@ const Status = struct {
     launch_error: ?[]const u8 = null,
 };
 
-fn status(fr: *Frame, arena: Allocator) Allocator.Error!Status {
+fn status(fr: *Frame, arena: Allocator, last: bool) Allocator.Error!Outcome {
+    var out = try state(fr, arena);
+    if (out.stop) |*stop| if (fr.debugger.returned != null) switch (try debug_values.returned(fr, arena, last)) {
+        .later => return .later,
+        .node => |n| stop.returned = n,
+    };
+    return json(arena, out);
+}
+
+fn state(fr: *Frame, arena: Allocator) Allocator.Error!Status {
     const d = &fr.debugger;
     const err: ?[]const u8 = if (d.launch_error.items.len != 0) try utf8(arena, d.launch_error.items) else null;
     if (d.running) return .{ .state = "running", .processes = d.processes, .launch_error = err };
@@ -303,6 +315,7 @@ pub fn inputAt(fr: *Frame, frame: ?u64) ?Evaluator.Input {
     in.regs = rows[@intCast(i)].regs;
     in.cfa = rows[@intCast(i)].cfa;
     in.callers = rows[@intCast(i)..];
+    in.returned = watch_views.returnedAt(fr, &rows[@intCast(i)]);
     return in;
 }
 

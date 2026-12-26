@@ -11,6 +11,7 @@ pub const ctrl_flow = @import("ctrl_flow.zig");
 pub const effects = @import("effects.zig");
 pub const text = @import("text.zig");
 pub const regs = @import("regs.zig");
+pub const uses = @import("uses.zig");
 pub const Cache = @import("Cache.zig");
 
 pub const Syntax = inst.Syntax;
@@ -29,4 +30,5 @@ test {
     _ = @import("_test/effects.zig");
     _ = @import("_test/inst.zig");
     _ = @import("_test/program.zig");
+    _ = @import("_test/uses.zig");
 }
