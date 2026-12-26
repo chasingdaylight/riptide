@@ -154,6 +154,9 @@ test "ide saved running: a question, an open list and a command given are waited
     fr.lister.open = true;
     try testing.expect(settled.waitsUntil(fr) != null);
     fr.lister.open = false;
+    fr.menu_open = true;
+    try testing.expect(settled.waitsUntil(fr) != null);
+    fr.menu_open = false;
     fr.exit_requested = true;
     try testing.expect(settled.waitsUntil(fr) != null);
 }

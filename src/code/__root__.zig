@@ -21,6 +21,7 @@ test {
     _ = @import("_test/anchors.zig");
     _ = @import("_test/settings.zig");
     _ = @import("_test/events.zig");
+    _ = @import("_test/files.zig");
     _ = @import("_test/menu.zig");
     _ = @import("_test/menu_in_place.zig");
     _ = @import("_test/pages.zig");
