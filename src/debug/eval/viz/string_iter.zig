@@ -109,6 +109,11 @@ fn stepTask(c: *Ctx, a: Allocator, task: *Task, step: *Step) Error!void {
         step.out = try type_string.fromKey(c, a, type_key);
         return;
     }
+    // a part of a record that is in no place; not the reference's
+    if (eval.code == .unknown_value) {
+        step.out = "?";
+        return;
+    }
     switch (kind) {
         .@"enum" => try enumStep(c, a, task, step),
         .lens => {

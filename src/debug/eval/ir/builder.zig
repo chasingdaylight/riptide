@@ -233,6 +233,15 @@ pub fn convertHi(c: *Ctx, a: Allocator, child: *IrNode, out: TypeKey, in: TypeKe
     return result;
 }
 
+/// The `size` bytes at `offset` of the value `from`, which has no place.
+pub fn valueRead(a: Allocator, from: *IrNode, offset: *IrNode, size: u64) Allocator.Error!*IrNode {
+    const out = try node(a, .value_read);
+    out.value.int = size;
+    pushChild(out, offset);
+    pushChild(out, from);
+    return out;
+}
+
 /// `e_irtree_resolve_to_value`: an offset read from its space (registers
 /// leave the process's space selected), and a bitfield shifted and masked.
 pub fn resolveToValue(c: *Ctx, a: Allocator, from_mode: core.Mode, tree: *IrNode, type_key: TypeKey) core.Error!*IrNode {
