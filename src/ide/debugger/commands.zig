@@ -508,8 +508,9 @@ pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
             .memory_read => arena.print("Stopped by an exception: Access violation reading from address 0x{x}", .{e.vaddr_rng.min}),
             .memory_write => arena.print("Stopped by an exception: Access violation writing to address 0x{x}", .{e.vaddr_rng.min}),
             .memory_execute => arena.print("Stopped by an exception: Access violation executing at address 0x{x}", .{e.vaddr_rng.min}),
-            .cpp_throw => arena.print("Stopped by a C++ exception: 0x{x}", .{e.exception_code}),
-            .null => blk: {
+            .cpp_throw, .null => blk: {
+                if (e.thrown.type_name.len != 0) break :blk thrownWhy(arena, e.thrown);
+                if (e.exception_kind == .cpp_throw) break :blk arena.print("Stopped by a C++ exception: 0x{x}", .{e.exception_code});
                 // a debug adapter's words for it
                 if (e.exception_code == 0 and e.string.len != 0) break :blk arena.print("Stopped by an exception: {s}", .{e.string});
                 const name = engine.exception_codes.display(e.exception_code);
@@ -522,6 +523,16 @@ pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
         .@"error" => "Stopped by an error",
         .null, .finished => "Stopped",
     };
+}
+
+/// The type thrown and its text, on one line.
+fn thrownWhy(arena: Allocator, t: engine.Thrown) Allocator.Error![]const u8 {
+    if (t.message.len == 0) return arena.print("Stopped by a C++ exception: {s}", .{t.type_name});
+    const text = try arena.dupe(u8, t.message);
+    for (text) |*ch| if (std.ascii.isControl(ch.*)) {
+        ch.* = ' ';
+    };
+    return arena.print("Stopped by a C++ exception: {s}: {s}", .{ t.type_name, text });
 }
 
 /// What a data breakpoint stops after; the processor does not say which.

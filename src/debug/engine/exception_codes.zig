@@ -18,9 +18,10 @@ pub const Kind = struct {
     display: []const u8,
 };
 
-/// MSVC's `throw`, and that of GCC and Clang on MinGW (`STATUS_GCC_THROW`).
-const cpp_throw: u32 = 0xe06d7363;
-const gnu_throw: u32 = 0x20474343;
+const thrown = @import("thrown.zig");
+
+const cpp_throw = thrown.msvc_throw;
+const gnu_throw = thrown.gnu_throw;
 
 /// Whether `code` is a C++ exception's, whose `throw` cannot go on where
 /// the program is not given it.

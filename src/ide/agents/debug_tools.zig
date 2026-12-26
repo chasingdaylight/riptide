@@ -36,7 +36,7 @@ const depth_arg =
 ;
 
 pub const list = [_]Tool{
-    .{ .name = "debug_status", .description = "Whether RIPTIDE's debugger has a program: nothing, running, or stopped and why (a breakpoint, the end of a step, an exception with its code and address, a halt), the thread that stopped and where, and the frame selected." },
+    .{ .name = "debug_status", .description = "Whether RIPTIDE's debugger has a program: nothing, running, or stopped and why (a breakpoint, the end of a step, an exception with its code and address, and what a C++ one threw, a halt), the thread that stopped and where, and the frame selected." },
     .{ .name = "threads", .description = "The debugged programs' threads: each one's ID, name and process, whether it is frozen, and which is selected." },
     .{
         .name = "call_stack",
@@ -154,6 +154,10 @@ const Stop = struct {
     file: ?[]const u8 = null,
     line: ?u32 = null,
     exception_code: ?[]const u8 = null,
+    /// The type a C++ exception threw, and the text of a `std::exception`;
+    /// `debug_evaluate` has the object as `$exception`.
+    exception_type: ?[]const u8 = null,
+    exception_message: ?[]const u8 = null,
     /// The breakpoint stopped at, by its number from 1 in `breakpoints`.
     breakpoint: ?u64 = null,
 };
@@ -173,8 +177,10 @@ fn status(fr: *Frame, arena: Allocator) Allocator.Error!Status {
     if (d.processes == 0) return .{ .state = "none", .processes = 0, .launch_error = err };
     var out: Status = .{ .state = "stopped", .processes = d.processes, .launch_error = err };
     const ev = d.last_stop orelse return out;
-    var stop: Stop = .{ .reason = reasonOf(ev.cause), .explanation = try commands.stopWhy(arena, ev) };
+    var stop: Stop = .{ .reason = reasonOf(ev.cause), .explanation = try utf8(arena, try commands.stopWhy(arena, ev)) };
     if (ev.cause == .interrupted_by_exception and ev.exception_code != 0) stop.exception_code = try arena.print("0x{x}", .{ev.exception_code});
+    if (ev.thrown.type_name.len != 0) stop.exception_type = try utf8(arena, ev.thrown.type_name);
+    if (ev.thrown.message.len != 0) stop.exception_message = try utf8(arena, ev.thrown.message);
     if (ev.cause == .user_breakpoint) stop.breakpoint = ev.u64_code;
     if (d.stopped) |s| {
         for (try entities(fr)) |e| if (e.handle.eql(s.thread)) {

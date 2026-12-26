@@ -245,6 +245,7 @@ fn takeEventsLocked(c: *Ctrl, arena: Allocator) Allocator.Error![]Event {
     for (out, c.events.items) |*d, s| {
         d.* = s;
         d.string = try arena.dupe(u8, s.string);
+        d.thrown = try s.thrown.dupe(arena);
     }
     c.events.clearRetainingCapacity();
     _ = c.event_arena.reset(.retain_capacity);
@@ -302,6 +303,7 @@ pub fn pushEvents(c: *Ctrl, evs: []const Event) Allocator.Error!void {
         for (evs) |e| {
             var copy = e;
             copy.string = try c.event_arena.allocator().dupe(u8, e.string);
+            copy.thrown = try e.thrown.dupe(c.event_arena.allocator());
             c.events.appendAssumeCapacity(copy);
         }
         c.event_cv.broadcast(c.io);
