@@ -331,6 +331,9 @@ pub const EventCause = enum(u8) {
     interrupted_by_trap,
     interrupted_by_exception,
     interrupted_by_halt,
+    /// RIPTIDE's (#767): a machine, whose kernel's dump it is; `string` says
+    /// which, `exception_code` is its number.
+    interrupted_by_bug_check,
 
     /// `d_event_cause_from_dmn_event_kind`.
     pub fn fromDemon(kind: demon.EventKind) EventCause {

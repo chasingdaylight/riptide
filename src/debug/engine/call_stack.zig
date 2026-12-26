@@ -105,7 +105,7 @@ fn build(c: *Ctrl, thread: Handle) (unwind.SnapshotError || error{ Retry, Failed
     const pre_mem_gen = c.memGen();
     const u = try unwind.fromThread(c, a, snap, std.math.maxInt(usize));
     if (u.stale) return error.Retry;
-    if (u.failed) return error.Failed;
+    if (u.failed and !(u.partial and u.frames.len != 0)) return error.Failed;
     owned.call_stack = try fromUnwind(c, a, snap, u);
     if (c.regGen() != pre_reg_gen or c.memGen() != pre_mem_gen) return error.Retry;
     return owned;

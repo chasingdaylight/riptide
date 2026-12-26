@@ -76,6 +76,7 @@ test {
     _ = @import("_test/output_order.zig");
     _ = @import("_test/crash_dump.zig");
     _ = @import("_test/crash_dump_wow64.zig");
+    _ = @import("_test/kernel_dump.zig");
     _ = @import("_test/wow64.zig");
     _ = @import("_test/find.zig");
     _ = @import("_test/frames.zig");

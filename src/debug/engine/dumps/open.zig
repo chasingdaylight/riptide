@@ -13,6 +13,8 @@ const thrown = @import("../thrown.zig");
 const next_event = @import("../next_event.zig");
 const info_mod = @import("../../info/__root__.zig");
 const export_names = @import("../export_names.zig");
+const module_info = @import("../module_info.zig");
+const ops = @import("../ops.zig");
 const paths = @import("../paths.zig");
 const Ctrl = @import("../Ctrl.zig");
 const Mapped = @import("Mapped.zig");
@@ -57,8 +59,12 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
         file.close(c.io);
         return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
-            error.NotAMinidump => "it is not a Windows minidump",
+            error.NotAMinidump => "it is no crash dump of Windows",
             error.TruncatedHeader => "it is cut short",
+            error.UnsupportedMachine => "only kernel dumps of x64 machines can be debugged currently",
+            error.UnsupportedKind => "a kernel dump of its kind cannot be read",
+            error.Encrypted => "it is encrypted",
+            error.BadPageList, error.NotAKernelDump => "it does not say which memory it has",
         };
     };
     if (o.arch != .x64 and o.arch != .x86) {
@@ -69,7 +75,7 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
     const process = o.process();
     var out: std.ArrayList(Event) = .empty;
     try out.append(arena, .{ .kind = .new_proc, .msg_id = m.msg_id, .entity = process, .arch = o.arch, .string = path });
-    for (o.dump.threads, 0..) |t, i| {
+    for (0..o.dump.threads) |i| {
         const regs = o.regs(i);
         try out.append(arena, .{
             .kind = .new_thread,
@@ -77,20 +83,24 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
             .entity = o.thread(i),
             .parent = process,
             .arch = o.arch,
-            .os_id = t.id,
+            .os_id = o.dump.threadId(i),
             .stack_base = o.stackBase(i),
             .tls_root = o.tlsRoot(i),
             .rip_vaddr = if (regs) |r| r.rip else 0,
         });
-        if (t.name.len != 0) try out.append(arena, .{ .kind = .thread_name, .msg_id = m.msg_id, .entity = o.thread(i), .parent = process, .string = t.name });
+        const name = try o.dump.threadName(arena, i);
+        if (name.len != 0) try out.append(arena, .{ .kind = .thread_name, .msg_id = m.msg_id, .entity = o.thread(i), .parent = process, .string = name });
     }
     try c.pushEvents(out.items);
     out.clearRetainingCapacity();
     for (0..o.dump.modules.len) |i| try addModule(c, arena, m, o, i, paths.folder(path), &out);
     try c.pushEvents(out.items);
     if (c.di.symbols != null) if (c.images.start()) |_| c.machines.dumps.fetchImages(o) else |_| {};
-    var stop = stopOf(o, m.msg_id);
-    if (stop.cause == .interrupted_by_exception) if (o.dump.exception) |e| {
+    var stop = switch (o.dump.of) {
+        .program => |*p| stopOf(o, p, m.msg_id),
+        .kernel => |*k| try bugCheckStop(o, k, arena, m.msg_id),
+    };
+    if (stop.cause == .interrupted_by_exception) if (o.dump.of.program.exception) |e| {
         stop.thrown = try thrown.read(c, arena, process, e.code, e.params());
     };
     try c.pushEvents(&.{stop});
@@ -99,14 +109,14 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
 
 /// Why and where the process was stopped when the dump was written; its
 /// first thread where the dump does not say.
-fn stopOf(o: *const Store.Open, msg_id: types.MsgId) Event {
+fn stopOf(o: *const Store.Open, dump: *const rstd.minidump.Dump, msg_id: types.MsgId) Event {
     var ev: Event = .{ .kind = .stopped, .cause = .finished, .msg_id = msg_id, .parent = o.process() };
-    if (o.dump.threads.len != 0) {
+    if (o.dump.threads != 0) {
         ev.entity = o.thread(0);
         if (o.regs(0)) |r| ev.rip_vaddr = r.rip;
     }
-    const e = o.dump.exception orelse return ev;
-    const i = for (o.dump.threads, 0..) |t, i| {
+    const e = dump.exception orelse return ev;
+    const i = for (dump.threads, 0..) |t, i| {
         if (t.id == e.thread_id) break i;
     } else return ev;
     ev.entity = o.thread(i);
@@ -131,20 +141,37 @@ fn stopOf(o: *const Store.Open, msg_id: types.MsgId) Event {
     return ev;
 }
 
+/// The stop of a machine, at the processor that made the bug check.
+fn bugCheckStop(o: *const Store.Open, dump: *const rstd.kerneldump.Dump, arena: Allocator, msg_id: types.MsgId) Allocator.Error!Event {
+    const text = try o.dump.bugCheck(arena);
+    return .{
+        .kind = .stopped,
+        .cause = if (text.len != 0) .interrupted_by_bug_check else .finished,
+        .msg_id = msg_id,
+        .parent = o.process(),
+        .entity = o.thread(dump.stopped),
+        .rip_vaddr = if (o.regs(dump.stopped)) |r| r.rip else 0,
+        .exception_code = dump.bug_check.code,
+        .string = text,
+    };
+}
+
 /// Adds module `i`, once: the program itself is twice in the dump of a 32-bit
 /// one, whose 64-bit side knows it too.
 fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize, folder: []const u8, out: *std.ArrayList(Event)) Allocator.Error!void {
     const module = &o.dump.modules[i];
     const file = &o.modules[i];
     const base = module.range.min;
+    const kernel = o.dump.isKernel();
+    const cv = if (kernel and module.codeview.magic == 0) try namedByImage(file, arena) orelse module.codeview else module.codeview;
     for (o.dump.modules[0..i]) |before| if (before.range.min == base) return;
     var mi: demon.ModuleInfo = .{
         .arch = o.arch,
         .vsize = module.range.len(),
         .module_path = file.path,
-        .debug_info_path = module.codeview.path,
-        .debug_info_guid = @bitCast(std.mem.toBytes(module.codeview.guid)),
-        .debug_info_age = module.codeview.age,
+        .debug_info_path = cv.path,
+        .debug_info_guid = @bitCast(std.mem.toBytes(cv.guid)),
+        .debug_info_age = cv.age,
     };
     var headers: [header_size]u8 = undefined;
     const from_memory: ?pe.BinInfo = if (file.image != null) null else pe.BinInfo.init(arena, headers[0..@intCast(c.machines.dumps.read(o.process(), base, &headers))]) catch |err| switch (err) {
@@ -155,7 +182,7 @@ fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize
         mi.entry_point_voff = info.entry_point;
         if (pdataOf(info, base)) |r| mi.pe_intel_pdatas_vaddr_range = r;
         // DWARF is in the image itself
-        if (file.image != null and module.codeview.magic == 0) mi.debug_info_path = file.path;
+        if (file.image != null and cv.magic == 0) mi.debug_info_path = file.path;
         if (tlsIndexOf(c, o, info, base)) |index| {
             mi.tls_index = index;
             file.tls_index = index;
@@ -170,7 +197,7 @@ fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize
         .size = module.range.len(),
         .string = file.path,
         .module_info = &mi,
-    }, .{ .folder = folder, .has_image = file.image != null }, out);
+    }, .{ .folder = folder, .has_image = file.image != null, .fetch = !kernel or i == 0 }, out);
 }
 
 /// `set_dump_image`: what is read of a module's image as it loads, now that
@@ -190,7 +217,29 @@ pub fn setImage(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         known.pdatas = pdatas[0..@intCast(c.read(o.process(), r.min, pdatas))];
     }
     if (paths.props(c.io, known.local_debug_info_path).modified == 0) known.exports = try export_names.read(c, arena, o.process(), base);
+    // a small kernel dump does not have the headers, which name the PDB
+    const named = if (known.dbg_name.len == 0) try namedByImage(file, arena) else null;
+    if (named) |cv| {
+        known.dbg_name = paths.fileName(cv.path);
+        known.dbg_guid = @bitCast(std.mem.toBytes(cv.guid));
+        known.dbg_age = cv.age;
+    }
     try c.modules.store(m.entity, known);
+    if (named != null) try openNamed(c, arena, m, &known);
+}
+
+/// The PDB that the image of `file` names, where it is there and names one.
+fn namedByImage(file: *const Store.ModuleFile, arena: Allocator) Allocator.Error!?pe.CodeView {
+    return (&(file.image orelse return null)).codeView(arena);
+}
+
+/// Opens the PDB `known` names, in the symbol stores or fetched.
+fn openNamed(c: *Ctrl, arena: Allocator, m: *const Msg, known: *const module_info.Info) !void {
+    const p = if (c.di.symbols) |*s| try s.places(arena, known.dbg_name, known.dbg_guid, known.dbg_age) else return;
+    const here = for (p.folders) |x| {
+        if (paths.props(c.io, x).size != 0) break x;
+    } else if (p.download or paths.props(c.io, p.cache).size != 0) p.cache else return;
+    try ops.setModuleDebugInfoPath(c, arena, &.{ .msg_id = m.msg_id, .entity = m.entity, .path = here });
 }
 
 /// Where a module's x64 unwind data is; null for none.

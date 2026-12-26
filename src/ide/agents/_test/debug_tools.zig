@@ -145,6 +145,13 @@ test "ide agent debug tools: the status with nothing, running, and stopped at a 
     try testing.expectEqualStrings("0xc0000005", try str(ex, "exception_code"));
     try testing.expect(std.mem.find(u8, try str(ex, "explanation"), "reading from address 0x10") != null);
 
+    // a kernel dump says its bug check
+    d.last_stop = .{ .kind = .stopped, .cause = .interrupted_by_bug_check, .exception_code = 0xd1, .string = "Stopped by bug check 0xd1" };
+    const check = try get(try call(&f, a, "debug_status", null), "stop");
+    try testing.expectEqualStrings("bug_check", try str(check, "reason"));
+    try testing.expectEqualStrings("0xd1", try str(check, "bug_check"));
+    try testing.expectEqualStrings("Stopped by bug check 0xd1", try str(check, "explanation"));
+
     // and a C++ one what it threw, its text on the explanation's one line
     d.last_stop = .{ .kind = .stopped, .cause = .interrupted_by_exception, .exception_kind = .cpp_throw, .exception_code = 0xe06d7363, .thrown = .{ .object = 0x10, .type_name = "std::runtime_error", .message = "no such\nfile" } };
     const thrown = try get(try call(&f, a, "debug_status", null), "stop");

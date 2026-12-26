@@ -10,7 +10,7 @@ const Mapped = @import("Mapped.zig");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const pe = rstd.pe;
-const Module = rstd.minidump.Dump.Module;
+const Module = @import("Dump.zig").Module;
 const Image = @This();
 
 file: Mapped,
@@ -42,6 +42,11 @@ pub fn close(i: *Image, gpa: Allocator, io: Io) void {
 /// The bytes the image has in memory at `voff`, loaded at `base`.
 pub fn read(i: *const Image, base: u64, voff: u64, dst: []u8) u64 {
     return pe.loaded.read(&i.info, i.file.bytes, base, voff, dst);
+}
+
+/// The PDB the image names, its path in the image; null for none.
+pub fn codeView(i: *const Image, gpa: Allocator) Allocator.Error!?pe.CodeView {
+    return codeViewOf(gpa, &i.info, i.file.bytes);
 }
 
 fn codeViewOf(gpa: Allocator, info: *const pe.BinInfo, data: []const u8) Allocator.Error!?pe.CodeView {

@@ -69,6 +69,9 @@ pub const Unwind = struct {
     frames: []Frame = &.{},
     /// The unwind stopped at a frame it could not step out of.
     failed: bool = false,
+    /// The frames found are shown though it failed: of a kernel dump, which
+    /// may lack a part of a stack or the program a driver was called by.
+    partial: bool = false,
     /// It failed while the debuggees ran, so it is worth trying again.
     stale: bool = false,
 };
@@ -90,7 +93,7 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
     const scratch = scratch_state.allocator();
     const mem_gen = c.memGen();
     const reg_gen = c.regGen();
-    var out: Unwind = .{ .failed = true };
+    var out: Unwind = .{ .failed = true, .partial = types.isDump(snap.process) and c.machines.hasKernel(snap.process) };
     var frames: std.ArrayList(Frame) = .empty;
 
     if (snap.arch == .x64 or snap.arch == .x86) {
@@ -114,8 +117,14 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
             var tls_vaddr: u64 = 0;
             if (snap.moduleFromVaddr(start_ip)) |m| {
                 const mi = try c.modules.get(scratch, m.handle);
-                // a dump's module whose image is still to come
-                if (snap.arch == .x64 and mi.pdatas.len == 0 and types.isDump(m.handle)) c.machines.dumps.wantImage(m.handle);
+                // of a dump's module the image, and the debug info, may be still to come
+                const missing = snap.arch == .x64 and mi.pdatas.len == 0;
+                if (types.isDump(m.handle)) c.machines.dumps.walked(m.handle, missing);
+                // every driver has unwind data: without it the next frame would be a guess
+                if (missing and out.partial) {
+                    out.failed = true;
+                    break;
+                }
                 const elf = types.isRemote(m.handle);
                 if (snap.arch == .x64) unwinder = if (elf) .elf_x64 else .pe_x64;
                 module_info.base_vaddr = m.vaddr_range.min;

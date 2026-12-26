@@ -115,6 +115,15 @@ pub fn nextReadable(m: *Machines, process: Handle, vaddr: u64) ?demon.Range {
     };
 }
 
+/// Whether the kernel's half of the address space may read.
+pub fn hasKernel(m: *Machines, process: Handle) bool {
+    return switch (types.sideOf(process)) {
+        .local => false,
+        .remote => true,
+        .dump => m.dumps.isKernel(process),
+    };
+}
+
 /// Whether all of `src` was written.
 pub fn write(m: *Machines, process: Handle, vaddr: u64, src: []const u8) bool {
     return switch (types.sideOf(process)) {
