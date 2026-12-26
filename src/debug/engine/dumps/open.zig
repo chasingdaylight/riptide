@@ -15,7 +15,7 @@ const info_mod = @import("../../info/__root__.zig");
 const export_names = @import("../export_names.zig");
 const paths = @import("../paths.zig");
 const Ctrl = @import("../Ctrl.zig");
-const Mapped = @import("Mapped.zig");
+const Mapped = @import("../../Mapped.zig");
 const Store = @import("Store.zig");
 
 const Allocator = std.mem.Allocator;

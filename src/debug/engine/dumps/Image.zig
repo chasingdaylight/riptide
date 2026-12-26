@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const rstd = @import("rstd");
-const Mapped = @import("Mapped.zig");
+const Mapped = @import("../../Mapped.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;

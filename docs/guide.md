@@ -120,7 +120,7 @@ These come from a language server: [ZLS](https://github.com/zigtools/zls) for Zi
 
 ## The debugger
 
-RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86 programs whose debug information is a PDB, or DWARF 4 or 5 in the program (as MSYS2's GCC writes it) or in `.dwo` files beside it.
+RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86 programs whose debug information is a PDB, or DWARF 4 or 5 in the program (as MSYS2's GCC writes it), in `.dwo` files beside it, or in the file its section `.gnu_debuglink` names (`objcopy --only-keep-debug`), beside it or in `.debug`.
 
 ### Starting and stopping
 

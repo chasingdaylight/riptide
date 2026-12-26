@@ -12,7 +12,7 @@ const types = @import("../types.zig");
 const info = @import("../../info/__root__.zig");
 const Image = @import("Image.zig");
 const ImageFetcher = @import("ImageFetcher.zig");
-const Mapped = @import("Mapped.zig");
+const Mapped = @import("../../Mapped.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;

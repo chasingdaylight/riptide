@@ -61,6 +61,7 @@ test {
     _ = @import("_test/remote.zig");
     _ = @import("_test/engine.zig");
     _ = @import("_test/embedded.zig");
+    _ = @import("_test/debug_link.zig");
     _ = @import("_test/stack.zig");
     _ = @import("_test/paths.zig");
     _ = @import("_test/step.zig");
