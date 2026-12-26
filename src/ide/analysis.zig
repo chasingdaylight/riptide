@@ -80,6 +80,14 @@ pub const Analysis = struct {
     version: u64 = 0,
     /// Whether the status bar said clang-tidy could not be started.
     told: bool = false,
+    /// The program run where the project names none; the tests name one that
+    /// `PATH` has not.
+    tidy_name: []const u8 = analysis.default_clang_tidy,
+    /// Whether `tidy_name` could not be started, so that an installed
+    /// package's clang-tidy is run (#819).
+    tidy_missing: bool = false,
+    /// Whether a package had one in the last frame.
+    tidy_packaged: bool = false,
     /// When a frame is wanted for a check waiting to start, in microseconds
     /// from now (`Frame.build` asks for it).
     redraw_in_us: ?u64 = null,
@@ -111,6 +119,7 @@ pub const Analysis = struct {
         self.root = &.{};
         self.build_wanted = false;
         self.told = false;
+        self.tidy_missing = false;
         self.version += 1;
     }
 
@@ -122,6 +131,13 @@ pub const Analysis = struct {
         j.texts.deinit(self.gpa);
         self.gpa.free(j.path);
         slot.* = null;
+    }
+
+    /// Stops clang-tidy, whose file is checked again.
+    pub fn stopTidy(self: *Analysis) Allocator.Error!void {
+        const j = self.jobs.get(.tidy) orelse return;
+        try wanted(self, .c, j.path);
+        self.stopJob(.tidy);
     }
 
     /// Keeps the problems `j`'s output reports as the result of `kind`, in
@@ -196,7 +212,8 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
         self.root = try self.gpa.dupe(u8, root);
     }
     const on = p.settings.analysis;
-    try takeJobs(fr, self);
+    try takeJobs(fr, self, arena, p);
+    try seePackage(fr, self, arena, io);
     // what was turned off goes
     for (std.enums.values(Kind)) |k| if (!kindOn(k, on)) {
         self.stopJob(k);
@@ -225,13 +242,23 @@ fn kindOn(kind: Kind, on: analysis.Enabled) bool {
 }
 
 /// Takes the output of the jobs, and the results of those that ended.
-fn takeJobs(fr: *Frame, self: *Analysis) Allocator.Error!void {
+fn takeJobs(fr: *Frame, self: *Analysis, arena: Allocator, p: *const Project) Allocator.Error!void {
     for (std.enums.values(Kind)) |k| {
         const j = if (self.jobs.getPtr(k).*) |*j| j else continue;
         const end = try j.process.take(self.gpa, &j.output) orelse continue;
-        if (end == .failed and k == .tidy and !self.told) {
-            self.told = true;
-            fr.setStatus("clang-tidy could not be started: set clang_tidy_program in default.riptide_project, or turn clang_tidy and clang_analyzer off there");
+        if (end == .failed and k == .tidy) {
+            if (p.settings.clang_tidy_program.len == 0 and !self.tidy_missing) {
+                self.tidy_missing = true;
+                // a package's is tried next, once no job changes them
+                if (fr.packages.job != null or try fr.packages.clangTidy(arena) != null) {
+                    try self.stopTidy();
+                    continue;
+                }
+            }
+            if (!self.told) {
+                self.told = true;
+                fr.setStatus("clang-tidy could not be started: install its package in the Packages view, set clang_tidy_program in default.riptide_project, or turn clang_tidy and clang_analyzer off there");
+            }
         }
         // one that could not start is not tried again until its file changes
         switch (end) {
@@ -243,6 +270,17 @@ fn takeJobs(fr: *Frame, self: *Analysis) Allocator.Error!void {
             .stopped => {},
         }
         self.stopJob(k);
+    }
+}
+
+/// Checks the open C files when a package's clang-tidy came and is what runs.
+fn seePackage(fr: *Frame, self: *Analysis, arena: Allocator, io: Io) Allocator.Error!void {
+    const was = self.tidy_packaged;
+    self.tidy_packaged = try fr.packages.clangTidy(arena) != null;
+    if (was or !self.tidy_packaged or !self.tidy_missing) return;
+    self.told = false;
+    for (fr.documents.list.items) |d| {
+        if (language_servers.languageOf(d.path) == .c) try wanted(self, .c, try fr.projects.absolute(arena, io, d.path));
     }
 }
 
@@ -363,14 +401,18 @@ fn startBuild(fr: *Frame, self: *Analysis, arena: Allocator, p: *const Project) 
     }
 }
 
-/// Checks the first C file waiting.
+/// Checks the first C file waiting, with the project's clang-tidy, else the
+/// one on `PATH`, else an installed package's.
 fn startTidy(fr: *Frame, self: *Analysis, arena: Allocator, io: Io, p: *const Project) Allocator.Error!void {
+    const own = p.settings.clang_tidy_program;
+    const use_package = own.len == 0 and self.tidy_missing;
+    if (use_package and fr.packages.job != null) return;
     // clangd's, which waits for Zig to say where its headers are
     const db_dir = if (p.compile_commands != null) try clangd_database.poll(fr, arena, io, p, self.root) orelse return else "";
     const path = self.tidy_wanted.orderedRemove(0);
     defer self.gpa.free(path);
-    const setting = if (p.settings.clang_tidy_program.len != 0) p.settings.clang_tidy_program else analysis.default_clang_tidy;
-    const program = try server_setup.programPath(arena, setting, self.root);
+    const packaged = if (use_package) try fr.packages.clangTidy(arena) else null;
+    const program = packaged orelse try server_setup.programPath(arena, if (own.len != 0) own else self.tidy_name, self.root);
     // clangd runs clang-tidy itself, but not the analyzer (#489)
     var on = p.settings.analysis;
     if (fr.servers.runs(.c)) on.remove(.clang_tidy);

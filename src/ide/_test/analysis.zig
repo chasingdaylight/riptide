@@ -14,7 +14,7 @@ const Fixture = frame_test.Fixture;
 const Problem = problems.Problem;
 
 /// Steps until a problem's message holds `text`, for `seconds` at most.
-fn waitFor(f: *Fixture, text: []const u8, seconds: u32) !Problem {
+pub fn waitFor(f: *Fixture, text: []const u8, seconds: u32) !Problem {
     for (0..seconds * 100) |_| {
         try f.step();
         for (try problems.list(&f.frame)) |p| if (std.mem.find(u8, p.message, text) != null) return p;

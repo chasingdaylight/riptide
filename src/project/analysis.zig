@@ -42,19 +42,19 @@ pub fn checkBuildArgs(arena: Allocator, zig: []const u8, step: []const u8) Alloc
 }
 
 /// clang-tidy of `file` with the C checks `enabled` asks for: its own
-/// checks (the project's `.clang-tidy`, or clang-tidy's default) without
-/// the analyzer's when the analyzer is off, the analyzer's alone when
-/// clang-tidy is, and never the compiler's warnings (`clang-diagnostic-*`),
-/// which the build and the server report. `db_dir` is the folder of the
-/// compilation database, or empty for none, when the file is checked with
-/// no flags. Null when neither is on.
+/// checks (the project's `.clang-tidy`, or clang-tidy's default) with the
+/// analyzer's, which its default no longer has, or without them when the
+/// analyzer is off, the analyzer's alone when clang-tidy is, and never the
+/// compiler's warnings (`clang-diagnostic-*`), which the build and the server
+/// report. `db_dir` is the folder of the compilation database, or empty for
+/// none, when the file is checked with no flags. Null when neither is on.
 pub fn tidyArgs(arena: Allocator, program: []const u8, file: []const u8, db_dir: []const u8, enabled: Enabled) Allocator.Error!?[]const []const u8 {
     const tidy = enabled.contains(.clang_tidy);
     const analyzer = enabled.contains(.clang_analyzer);
     if (!tidy and !analyzer) return null;
     var args: std.ArrayList([]const u8) = .empty;
     try args.appendSlice(arena, &.{ program, "--quiet" });
-    const checks = if (!tidy) "-*,clang-analyzer-*" else if (!analyzer) "-clang-diagnostic-*,-clang-analyzer-*" else "-clang-diagnostic-*";
+    const checks = if (!tidy) "-*,clang-analyzer-*" else if (!analyzer) "-clang-diagnostic-*,-clang-analyzer-*" else "clang-analyzer-*,-clang-diagnostic-*";
     try args.append(arena, try arena.print("--checks={s}", .{checks}));
     if (db_dir.len != 0) try args.append(arena, try arena.print("-p={s}", .{db_dir}));
     try args.append(arena, file);

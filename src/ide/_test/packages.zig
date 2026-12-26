@@ -23,7 +23,7 @@ const Fixture = frame_test.Fixture;
 const Allocator = std.mem.Allocator;
 
 /// Steps until no package job runs, for five seconds at most.
-fn waitJob(f: *Fixture) !void {
+pub fn waitJob(f: *Fixture) !void {
     for (0..500) |_| {
         try f.step();
         if (f.frame.packages.job == null) return;

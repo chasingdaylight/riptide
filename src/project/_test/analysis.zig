@@ -12,7 +12,7 @@ test "project analysis: clang-tidy runs the checks that are on" {
     const a = arena.allocator();
     var on: analysis.Enabled = .full;
     const both = (try analysis.tidyArgs(a, "clang-tidy", "C:/p/a.c", "C:/p", on)) orelse return error.TestUnexpectedResult;
-    try testing.expectEqualDeep(@as([]const []const u8, &.{ "clang-tidy", "--quiet", "--checks=-clang-diagnostic-*", "-p=C:/p", "C:/p/a.c" }), both);
+    try testing.expectEqualDeep(@as([]const []const u8, &.{ "clang-tidy", "--quiet", "--checks=clang-analyzer-*,-clang-diagnostic-*", "-p=C:/p", "C:/p/a.c" }), both);
     on.remove(.clang_analyzer);
     const tidy = (try analysis.tidyArgs(a, "clang-tidy", "a.c", "", on)) orelse return error.TestUnexpectedResult;
     try testing.expectEqualDeep(@as([]const []const u8, &.{ "clang-tidy", "--quiet", "--checks=-clang-diagnostic-*,-clang-analyzer-*", "a.c", "--" }), tidy);
