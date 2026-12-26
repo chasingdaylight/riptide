@@ -48,6 +48,7 @@ test {
     _ = @import("_test/exceptions.zig");
     _ = @import("_test/stop_values.zig");
     _ = @import("_test/returned.zig");
+    _ = @import("_test/step_past.zig");
     _ = @import("_test/type_views.zig");
     _ = @import("_test/zig_types.zig");
     _ = @import("_test/entry_values.zig");

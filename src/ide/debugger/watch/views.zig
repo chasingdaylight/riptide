@@ -72,7 +72,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
         in.stl_type_views = d.stl_type_views;
         in.entries = .{ .breakpoints = d.breakpoints.items, .targets = d.targets.items, .project_path_maps = d.path_maps.items };
     }
-    in.type_views[0] = fr.user_type_views.list;
+    in.type_views[0] = fr.user_debugging.type_views;
     in.entries.user_path_maps = fr.user_path_maps.list.items;
     if (dbg.last_stop) |ls| if (ls.cause == .user_breakpoint) {
         in.stop_breakpoint = ls.u64_code;

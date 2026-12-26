@@ -321,7 +321,8 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
             .size = b.address_range_size,
         });
     }
-    return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters, .path_maps = maps };
+    const past = try std.mem.concat(arena, engine.step_past.StepPast, &.{ fr.user_debugging.steps_past, dbg.steps_past.items });
+    return .{ .targets = try targetsOf(fr, arena, dbg.targets.items), .breakpoints = bps.items, .folder = p.root, .exception_filters = dbg.exception_filters, .path_maps = maps, .steps_past = past };
 }
 
 /// The targets a launch is of: `list`, or the one asked for alone.

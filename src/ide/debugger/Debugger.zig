@@ -65,6 +65,8 @@ pub const Inputs = struct {
     exception_filters: dbg_engine.exception_codes.Filters = dbg_engine.exception_codes.defaults(),
     /// The user's and the project's.
     path_maps: []const project.path_maps.PathMap = &.{},
+    /// What Step Into goes past, the user's and the project's.
+    steps_past: []const dbg_engine.step_past.StepPast = &.{},
 };
 
 /// The thread the stop is about, and where it is.
@@ -155,6 +157,8 @@ last_run_traps: std.ArrayList(dbg_engine.Trap) = .empty,
 /// Steps whose trap net was not read well, tried again at the next tick.
 deferred: std.ArrayList(Cmd) = .empty,
 step_retries: u8 = 0,
+/// The line a Step Into began at, while it may go past a function (#867).
+into: ?stepping.Into = null,
 /// What the function that a step out leaves is to return, and once it has,
 /// what it returned, until the next run (#866).
 returns: ?dbg_engine.returned.Expected = null,
@@ -257,6 +261,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
     // the commands wait for the process attached to, or the dump
     if (self.waiting()) return;
     var no_target = false;
+    if (try stepping.goPast(self, self.msg_arena.allocator(), in.steps_past)) |cmd| try self.push(cmd);
     if (self.running and hashBreakpoints(in.breakpoints) != self.run_hash) try self.push(.soft_halt_refresh);
     // the steps put off at the last tick, after this tick's commands
     try self.cmds.appendSlice(self.gpa, self.deferred.items);
@@ -308,7 +313,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
             .step_into, .step_over => if (self.processes != 0) {
                 try self.push(stepping.lineOrInst(cmd, self.prefer_disasm));
             } else if (!self.running) try self.push(.launch_and_step_into),
-            .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_out, .step_to_exit => switch (try stepping.plan(self, a, cmd)) {
+            .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_out, .step_to_exit => switch (try stepping.plan(self, a, cmd, in.steps_past)) {
                 .none => {},
                 .run => |r| {
                     need_run = true;
@@ -350,7 +355,10 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 .traps = traps,
                 .exception_filters = in.exception_filters,
             });
-            if (cmd != .soft_halt_refresh) self.returns = run.returns;
+            if (cmd != .soft_halt_refresh) {
+                self.returns = run.returns;
+                try stepping.beginInto(self, a, cmd, in.steps_past);
+            }
             self.last_run_kind = run.kind;
             self.last_run_traps.clearRetainingCapacity();
             try self.last_run_traps.appendSlice(self.gpa, traps);
@@ -591,7 +599,10 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             copy.thrown = try ev.thrown.dupe(self.stop_arena.allocator());
             self.last_stop = copy;
             self.returned = null;
-            if (!soft and ev.cause != .finished) self.returns = null;
+            if (!soft and ev.cause != .finished) {
+                self.returns = null;
+                self.into = null;
+            }
             self.stopped = null;
             self.place_pending = false;
             self.place_none = false;

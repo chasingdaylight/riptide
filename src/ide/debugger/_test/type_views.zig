@@ -24,7 +24,7 @@ test "ide debugger type views: MSVC's library's, and the user's before the proje
     // the project's, then the user's in front of it
     try d.type_views.append(d.arena.allocator(), .{ .pattern = "point", .expr = "y" });
     try expectValues(&s, &.{.{ "spot", "9" }});
-    try s.f.frame.user_type_views.readAll("type_view: { type: point, expr: \"x + 1\" }");
+    try s.f.frame.user_debugging.readAll("type_view: { type: point, expr: \"x + 1\" }");
     try expectValues(&s, &.{.{ "spot", "5" }});
     // without the library's, the members as they are
     d.stl_type_views = false;
