@@ -1084,7 +1084,7 @@ The window looks for a new DLL four times a second from its own message loop alo
 - **All of it together** is `src/ide/saved/whole.zig`, which reads it whole or not at all: where a part cannot be read, a text is not the one written (its length, hash and unsaved state are compared), or something that runs was not taken, the new frame is given up and the old goes on. `src/ide/saved/settled.zig` says what a reload waits for: a question, an open list, a file being read, a command given and not run.
 - **No field is forgotten**: a test names every field of what is written, each as written or as begun again (`src/ide/saved/_test/fields.zig`), and fails for a new one until it is in one of the two.
 - **What can be made again is not written**: syntax trees, tokens, glyph runs, the boxes' cache, the evaluator's caches.
-- **The session of #772 is to be the same form.** What a reload hands to the next code, a close writes to a file; the texts and undo trees come first in both.
+- **A session kept in a file (#772) is the same form**, as much of it as means something in another run: ["Reopening as it was left"](#reopening-as-it-was-left).
 
 ### One source, both builds
 
@@ -1113,7 +1113,7 @@ Each lands alone and leaves RIPTIDE working; the default build stays as it is th
 9. The written form of the rest, and the reload that changes a layout (#787): done.
 10. RIPTIDE's own project in the split build, in daily use (#788): done. The repository's `default.riptide_project` has a configuration that builds the DLL alone.
 
-The restart into the session (#772) comes beside these; Zig's own back end comes with the next Zig (#778).
+The restart into the session (#772) comes beside these (["Reopening as it was left"](#reopening-as-it-was-left)); Zig's own back end comes with the next Zig (#778).
 
 ### What may go wrong
 
@@ -1122,6 +1122,63 @@ The restart into the session (#772) comes beside these; Zig's own back end comes
 - **Defender**: new unsigned files are what it looks at. Nothing was found during the trial (its log was read before and after).
 - **Disk**: about 31 MB and the PDB for each copy kept, and more in the build's cache, which the build system does not clean.
 - **Not tried yet**: a reload of RIPTIDE itself, a debugger attached during one, and an edit while a build runs.
+
+## Reopening as it was left
+
+RIPTIDE opens as it was closed (#772; emanspeaks, 2026-12-25: all of it, on every close): where you were with the texts not saved, the undo trees, and what runs. The first two are files, described here. The third is a process beside the window, whose design is still to come. What is kept is the written form a reload uses (["The written form of the state"](#the-written-form-of-the-state)), or as much of it as means something in another run.
+
+**What comes before all else: a text not saved is never lost.** Where a rule below could be read two ways, the one that keeps the text holds.
+
+### What is kept on disk
+
+| Part | From | Notes |
+| --- | --- | --- |
+| Each text not saved | the document's buffer | its bytes as they are, with its path: nothing to parse, so any build reads it |
+| The open files | `saved/texts.zig` | path, cursors, encoding, line endings, and the size and time the file had |
+| The panels and tabs | `ui/panels/Saved.zig` | with their IDs, which the rest refers to |
+| The tabs' views | `saved/tabs.zig` | scrolling, folds, what is typed in a field; not those of the debugger, the output and the results |
+| Where the focus was, the places gone to | `saved/frame.zig` | |
+| The folders open in the Files view | `saved/project.zig` | |
+| The undo trees | `saved/texts.zig`, `designer/Saved.zig` | of the files that have steps, and of the designer |
+
+Not kept: what the project's and the user's files have already (settings, breakpoints), what is found again (problems, Git, search results), the Output view's text, and what runs. **The part about what runs has the agents' tokens and is never written to disk**, nor anything taken from it: the session's code takes its parts by name from the list above and does not call `saved/running.zig`. A test starts an endpoint and looks for its token in the file.
+
+### Where
+
+- In the folder `default.riptide_sessions` beside the user file `default.riptide_user` (its name with another ending, so that two user files do not share one), so in `%APPDATA%\riptide`. One file for each project, named by its folder's name and a hash of its path, and one for the window without a project.
+- **Only under the user's own profile folder**, as a text not saved may hold anything. With a user file elsewhere (`--user D:\shared\x`) nothing is kept, and closing asks as it did.
+- `riptide FOLDER` opens that project's; `riptide` alone opens the one used last, as VS Code does.
+- **Opening another project in a running window** writes the session of the one it leaves, closes its files, and opens those kept for the other. Where the first could not be written, its tabs stay as they are.
+- Files are named by whole paths: one opened by a path relative to the folder RIPTIDE was started in is written with that folder.
+
+### The file
+
+A line with the format's number, a line with the project's folder, then the parts, each with a head of its own: its kind, its length, its hash and, for a text, its path. The texts not saved come first. A last line says how many parts there are, so that a file cut short is known.
+
+- **A part is ZON of a plain struct**, as for a reload, except for texts, which are bytes. A field an older build did not write is at its default, a field a newer one added is passed over, and one whose meaning changes gets a new name.
+- **Each part is read by itself.** One that is damaged (its hash is another), or that this build cannot read, is left out and the others are taken. An undo tree that cannot be read, or that does not give the text kept beside it, leaves the text, as one step over the file.
+- **What was left out is kept aside**: the whole file is copied beside itself with the ending `.unread`, and the status bar names the part and the file. This is also what an older build does with a part it does not know. Until that copy is there the file is not written over; where it cannot be made, the window keeps nothing, and asks when it closes.
+- **RIPTIDE always starts.** While a session is being opened, a note beside the file says so; it goes once some frames were drawn. A start that finds the note takes the texts not saved alone and keeps the file aside, and one that finds it a second time takes nothing.
+
+### When it is written, and how
+
+- **At a close**, before the window goes, and read back once: only if all is there does RIPTIDE close without asking about changes not saved. Where it cannot be written (a full disk, a refused rename), it asks as before. Closing a tab always asks.
+- **While it runs**, two seconds after the last change of a text or of the tabs, and every ten seconds while typing goes on, on a thread of its own; less often where writing takes long. A crash loses that much. When Windows ends the session, it is written too.
+- **Never in place**: a new file is written whole beside the old one, flushed to the disk, and renamed over it. Whenever the program ends, there is the old file or the new one. A failure leaves the old one, and the status bar says it.
+
+### Two windows on one project
+
+The first has the session: it holds a lock on a file beside it, which Windows lets go of however the program ends. The second opens without one, says so, and asks when it closes. It does not take over when the first closes, as it would write over what that one left. In a reload the lock goes to the new code with what runs.
+
+### A file that changed meanwhile
+
+- **With no changes here**, the file is read as it is now. Its undo tree, if it has one, is made first and what changed is one more step on it, as when a file changes on disk under an open tab.
+- **With changes not saved**, the text comes back and the question asked is the same as in a running window: read the file again, or keep the changes.
+- **A file that is gone, or cannot be read**, whose text was not saved, opens with that text. Without changes, its tab says that the file is not there.
+
+### Turning it off
+
+`restore_session: 0` in the user file, or User Settings: nothing is read or written, the window's own session file is deleted, and closing asks. The files of other projects stay, as they may have texts not saved; the status bar says so when a project with one is opened. RIPTIDE deletes no session by itself.
 
 ## Dependencies and licenses
 
