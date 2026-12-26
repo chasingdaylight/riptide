@@ -75,7 +75,7 @@ fn next(f: *ImageFetcher) ?Handle {
 fn fetch(f: *ImageFetcher, arena: Allocator, module: Handle) Allocator.Error!void {
     const di = f.ctrl.di;
     const symbols = if (di.symbols) |*s| s else return;
-    const id = try f.ctrl.dumps.imageId(arena, module) orelse return;
+    const id = try f.ctrl.machines.dumps.imageId(arena, module) orelse return;
     const places = try symbols.imagePlaces(arena, id.name, id.time_date_stamp, id.size);
     if (!places.download or !try symbols.wants(places.cache)) return;
     di.pushEvent(.download_started, places.cache);

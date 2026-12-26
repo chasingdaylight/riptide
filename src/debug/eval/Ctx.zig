@@ -13,6 +13,7 @@ const core = @import("core.zig");
 const match_ = @import("match.zig");
 const maps = @import("maps.zig");
 const interpret_ = @import("interpret.zig");
+const lens_links = @import("types/lens_links.zig");
 
 const Allocator = std.mem.Allocator;
 const Ctx = @This();
@@ -135,7 +136,7 @@ functions: std.AutoHashMapUnmanaged(u64, *const rstd.unwind.entry.Function) = .e
 unwind_tables: std.AutoHashMapUnmanaged(u64, ?[]const u8) = .empty,
 /// [linked nodes] where the elements of a container are (`lens_links.zig`),
 /// kept so that each element shown does not walk it again
-walks: std.AutoHashMapUnmanaged(WalkKey, []const u64) = .empty,
+walks: std.AutoHashMapUnmanaged(WalkKey, lens_links.Found) = .empty,
 
 /// What a walk over linked nodes gave, while the memory is the same.
 pub const WalkKey = struct {

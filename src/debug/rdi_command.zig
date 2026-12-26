@@ -1,4 +1,4 @@
-//! riptide rdi: a PDB, or an image with DWARF in it, converted to an RDI
+//! riptide rdi: a PDB, or an image (PE or ELF) with DWARF in it, converted to an RDI
 //! file, and an RDI file's text dump. The converting half of the RAD
 //! Debugger's `radbin/radbin.c` at d33d0a49 (MIT; Epic Games Tools), the
 //! options `dbg_info` runs it with, on rstd's converters
@@ -16,7 +16,7 @@ pub const usage =
     \\Usage: riptide rdi --out:FILE [--threads:N] FILE
     \\       riptide rdi --dump FILE
     \\
-    \\FILE to convert is a PDB, or a program or DLL with DWARF in it.
+    \\FILE to convert is a PDB, or a program, DLL or ELF file with DWARF in it.
     \\
 ;
 
@@ -103,7 +103,7 @@ fn convert(gpa: Allocator, io: std.Io, path: []const u8, out_path: []const u8, t
 }
 
 fn toFile(gpa: Allocator, path: []const u8, data: []const u8, dwo_files: []const []const u8, threads: usize) (rdi.frompdb.FileError || rdi.fromdwarf.FileError)![]u8 {
-    if (rstd.pe.BinInfo.checkMagic(data)) {
+    if (rstd.pe.BinInfo.checkMagic(data) or rstd.elf.checkMagic(data)) {
         return rdi.fromdwarf.toFile(gpa, .{ .exe_name = path, .exe_data = data, .dwo_files = dwo_files, .producer_name = producer.name, .thread_count = threads });
     }
     return rdi.frompdb.toFile(gpa, .{ .pdb_data = data, .producer_name = producer.name, .thread_count = threads });

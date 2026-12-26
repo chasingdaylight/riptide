@@ -128,6 +128,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Targets**, in the view of that name, each have a program, its arguments, working directory and variables, where its console goes (`console`: `output`, `new` or `none`), the file it reads as its input, and whether the programs it starts are debugged too.
 - **Halt** is Pause, **Kill All** Shift+F5 and **Restart** Ctrl+Shift+F5.
 - **Attach** (Shift+F6) debugs a program that already runs, and Detach lets one go on by itself. Closing the window while a program is debugged asks first.
+- **A guest of QEMU:** a target with `gdb: "127.0.0.1:1234"` is connected to instead of started, and Run goes on from there. Start QEMU yourself with `-S -gdb tcp:127.0.0.1:1234`; the target's `executable` is the guest's x86-64 ELF file with its DWARF, and `load_offset` says how far from its own addresses it is loaded, if it is. Breakpoints, stepping, the call stack and the values work as in a program. A breakpoint's condition is evaluated by RIPTIDE, so one that is passed often slows the guest. Kill All ends the guest and Detach lets it go. This is new and has not been tried with a real QEMU yet.
 - **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. A module of the dump that is not on the machine is downloaded from the symbol servers when its code is needed. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
 
 ### Breakpoints and stepping
@@ -143,7 +144,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Values:** Locals shows the selected frame's variables, and Watch the expressions you type; rest the mouse on a name in the code for its value. Values open to their members, and an edit is written to the program. Alt+W adds the expression at the cursor to Watch, and Alt+Shift+W the one under the mouse. While you type an expression, in Watch, a breakpoint's condition or an address, RIPTIDE lists the names that fit: the variables in scope, the members after a `.` or `->`, and the program's functions, types and globals. The arrows and Return, or Tab, take one.
 - **How a value is shown** can be part of an expression: `hex(x)`, `slice(s)`, `array(p, n)`, `bitmap(p, w, h)` for an image, `color(c)` for a color with pickers.
 - **Stepping past functions:** Step Into passes over the functions and source files you name, in the project's file or your own: `step_past: { function: "std::*" }`, or `step_past: { file: "**/lib/std/**" }` for Zig's standard library.
-- **Type views:** what the values of a type show is yours to say, in the project's file or your own, as an expression of its members: `type_view: { type: "point", expr: "y" }`, or `type: "list<?>"` for every `list<...>`. Yours come before the project's, and `raw(value)` shows the value as it is. The containers, strings and smart pointers of the C++ library that Zig builds with, LLVM's, and of GCC's show their elements, and the vectors, strings and unique pointers of MSVC's too, which `use_default_stl_type_views: 0` in the project's file turns off.
+- **Type views:** what the values of a type show is yours to say, in the project's file or your own, as an expression of its members: `type_view: { type: "point", expr: "y" }`, or `type: "list<?>"` for every `list<...>`. Yours come before the project's, and `raw(value)` shows the value as it is. The containers, strings and smart pointers of the C++ library that Zig builds with, LLVM's, and of GCC's show their elements (of a list, map or set the first 16,384, with a last row that says how many there are), and the vectors, strings and unique pointers of MSVC's too, which `use_default_stl_type_views: 0` in the project's file turns off.
 - **Programs of 32 bits** are debugged like the others, their crash dumps too. A call stack goes through functions compiled without a frame pointer, as optimized ones often are, where their PDB or DWARF is at hand; without it they are left out.
 - **Threads and code:** Call Stack, Threads, Processes, Modules and Registers show the program's; a click on a frame or a thread selects it. Globals, Thread Locals, Types and Procedures list what the debug information has.
 - **Inferred parameters:** where the debug information no longer has a parameter's value, RIPTIDE infers what the function was given from its caller's code and shows it as `?!? 14 ?!?`; `infer_parameters` turns that off.
@@ -157,7 +158,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Symbol servers:** the PDBs of Windows's own DLLs are downloaded from Microsoft's symbol server when a program needs them. `symbol_path` in the user file lists the servers and folders to look in (else `_NT_SYMBOL_PATH` does), and `auto_download_debug_info: false` turns downloading off; Download Debug Info then fetches one module's.
 - **Another file:** a module's debug info can be chosen by hand while the program is stopped: open the module in the Modules view and edit its `dbg`.
 - **Sources elsewhere:** the File Path Maps view says which folder here is the one a program was built in, and Map Source Folder makes such a map for a breakpoint whose file is not found.
-- **`riptide rdi`** converts a PDB, or the DWARF of a program, to the RDI file that the debugger reads, and dumps one as text.
+- **`riptide rdi`** converts a PDB, or the DWARF of a program or an x86-64 ELF file, to the RDI file that the debugger reads, and dumps one as text.
 
 ### Another debugger
 
@@ -236,7 +237,7 @@ trusted_projects: { "C:/work/app/default.riptide_project": { agents_run_commands
 | `riptide init --lang c\|zig [DIR]` | Writes the standard files that forms use |
 | `riptide check FORM...` | Reads forms as the designer does, and says what keeps one from being read |
 | `riptide resources [DIR]` | Writes the project's `resources.rc` from its forms' icons and images |
-| `riptide rdi --out:FILE [--threads:N] FILE` | Converts a PDB, or a program with DWARF in it, to an RDI file |
+| `riptide rdi --out:FILE [--threads:N] FILE` | Converts a PDB, or a program or ELF file with DWARF in it, to an RDI file |
 | `riptide rdi --dump FILE` | Writes an RDI file as text |
 | `riptide package check\|fetch\|list\|install\|remove` | Works with [packages](#packages) |
 | `riptide mcp` | The relay that a coding agent in a terminal tab starts |

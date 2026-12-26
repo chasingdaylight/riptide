@@ -45,6 +45,11 @@ pub const Target = struct {
     /// The programs it starts are debugged too, but those of 32 bits, as the
     /// reference's (#700).
     debug_subprocesses: bool = false,
+    /// RIPTIDE's (#820): the gdb server, `HOST:PORT`, whose target runs
+    /// `executable`, an ELF image: it is connected to, and nothing started.
+    gdb: []const u8 = "",
+    /// How far from its own addresses the image is loaded there.
+    load_offset: u64 = 0,
     /// Launched by `run` with the other enabled ones; with none enabled, the
     /// only target is.
     enabled: bool = false,
@@ -142,6 +147,8 @@ pub const Debugging = struct {
                     .launch_arguments = try field(a, n, "launch_arguments"),
                     .environment = try environment.read(a, n),
                     .debug_subprocesses = settings_text.flag(try field(a, n, "debug_subprocesses")) orelse false,
+                    .gdb = try field(a, n, "gdb"),
+                    .load_offset = wide(try field(a, n, "load_offset")) orelse 0,
                     .enabled = settings_text.flag(try field(a, n, "enabled")) orelse false,
                 });
             } else if (std.mem.eql(u8, n.string, "breakpoint")) {
@@ -194,6 +201,8 @@ pub const Debugging = struct {
             try put(arena, n, "launch_arguments", t.launch_arguments);
             for (t.environment) |v| try put(arena, n, "environment", v);
             if (t.debug_subprocesses) try put(arena, n, "debug_subprocesses", "1");
+            try put(arena, n, "gdb", t.gdb);
+            if (t.load_offset != 0) try put(arena, n, "load_offset", try arena.print("0x{x}", .{t.load_offset}));
             try put(arena, n, "enabled", if (t.enabled) "1" else "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -354,7 +363,12 @@ pub const Debugging = struct {
                     &t.stdin_path
                 else if (eql(u8, name, "launch_arguments"))
                     &t.launch_arguments
-                else if (eql(u8, name, "console")) {
+                else if (eql(u8, name, "gdb"))
+                    &t.gdb
+                else if (eql(u8, name, "load_offset")) {
+                    t.load_offset = wide(text) orelse return false;
+                    return true;
+                } else if (eql(u8, name, "console")) {
                     t.console = std.meta.stringToEnum(Console, std.mem.trim(u8, text, " \t")) orelse return false;
                     return true;
                 } else if (eql(u8, name, "debug_subprocesses")) {
@@ -455,6 +469,12 @@ fn rangeSize(s: []const u8) ?u32 {
         0, 1, 2, 4, 8 => n,
         else => null,
     };
+}
+
+/// A number of 64 bits, in decimal or as `0x...`; 0 for none.
+fn wide(s: []const u8) ?u64 {
+    const t = std.mem.trim(u8, s, " \t");
+    return if (t.len == 0) 0 else std.fmt.parseInt(u64, t, 0) catch null;
 }
 
 fn parse(s: []const u8) u32 {

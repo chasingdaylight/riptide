@@ -218,9 +218,10 @@ pub const Slice = struct {
 };
 
 /// `d_process_memory_slice_from_vaddr_range`: empty for a range over
-/// 256 MiB or past the user address space.
+/// 256 MiB or past the user address space, but of a guest, whose kernel is
+/// at the top.
 pub fn slice(c: *Ctrl, arena: Allocator, process: Handle, min: u64, max: u64, wait_for_fresh: bool, deadline_us: u64) Allocator.Error!Slice {
-    const limit: u64 = 0x000F_FFFF_FFFF_FFFF;
+    const limit: u64 = if (types.isRemote(process)) std.math.maxInt(u64) - page_size else 0x000F_FFFF_FFFF_FFFF;
     if (!(max > min and max - min <= 256 << 20 and min <= limit and max <= limit)) return .{};
     var access: artifact.Access = .init(c.gpa);
     defer access.close(c.io);
@@ -235,7 +236,7 @@ pub fn slice(c: *Ctrl, arena: Allocator, process: Handle, min: u64, max: u64, wa
     var result: Slice = .{};
     // a crash dump's bytes do not change, nor end at pages
     if (types.isDump(process)) {
-        c.dumps.readSparse(process, min, out, bad);
+        c.machines.dumps.readSparse(process, min, out, bad);
         for (bad) |w| result.any_byte_bad = result.any_byte_bad or w != 0;
         result.data = out;
         result.byte_bad_flags = bad;

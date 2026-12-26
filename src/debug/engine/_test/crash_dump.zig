@@ -25,7 +25,7 @@ fn deadline(h: *Harness) u64 {
 pub fn write(h: *Harness, stop: Event, name: []const u8, options: Demon.DumpOptions) ![]const u8 {
     const file = try h.tmp.dir.createFile(testing.io, name, .{});
     defer file.close(testing.io);
-    try h.ctrl.dmn.writeDump(stop.parent, file.handle, options);
+    try h.ctrl.machines.writeDump(stop.parent, file.handle, options);
     return h.absolute(try h.arena().print(".zig-cache/tmp/{s}/{s}", .{ h.tmp.sub_path, name }));
 }
 

@@ -96,7 +96,7 @@ pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, 
         .rip_vaddr = ev.instruction_pointer,
         .u64_code = hit.id,
         .bp_flags = hit.flags,
-        .string = hit.why,
+        .string = if (cause == .interrupted_by_exception) ev.string else hit.why,
         .thrown = if (cause == .interrupted_by_exception) try thrown.read(c, scratch.allocator(), ev.process, ev.code, ev.exception_params[0..ev.exception_param_count]) else .{},
     }});
 }

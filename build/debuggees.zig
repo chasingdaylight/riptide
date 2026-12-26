@@ -96,6 +96,23 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
         options.addOptionPath(b.fmt("{s}_exe", .{p.name}), exe.getEmittedBin());
         options.addOptionPath(b.fmt("{s}_src", .{p.name}), b.path(p.src));
     }
+    // the guest that `guest.zig` runs behind a gdb server, where a kernel is
+    const guest = b.createModule(.{
+        .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .freestanding, .abi = .none }),
+        .optimize = .debug,
+        .strip = false,
+        .unwind_tables = .none,
+        .omit_frame_pointer = false,
+        .red_zone = false,
+        .sanitize_c = .off,
+        .code_model = .kernel,
+    });
+    guest.addCSourceFile(.{ .file = b.path("src/debug/engine/_test/guest.c"), .flags = &.{ "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-gdwarf-5" } });
+    commands.addModule(guest);
+    const kernel = b.addExecutable(.{ .name = "guest", .root_module = guest, .use_llvm = true, .use_lld = true });
+    kernel.image_base = 0xffff_ffff_8010_0000;
+    options.addOptionPath("guest_elf", kernel.getEmittedBin());
+    options.addOptionPath("guest_src", b.path("src/debug/engine/_test/guest.c"));
     // the DLL `exports.c` loads, stripped so that it has no PDB
     const mod = b.createModule(.{ .target = target, .optimize = .debug, .strip = true, .link_libc = true });
     mod.addCSourceFile(.{ .file = b.path("src/debug/engine/_test/exports_dll.c"), .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" } });

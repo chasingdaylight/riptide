@@ -115,12 +115,13 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
             if (snap.moduleFromVaddr(start_ip)) |m| {
                 const mi = try c.modules.get(scratch, m.handle);
                 // a dump's module whose image is still to come
-                if (snap.arch == .x64 and mi.pdatas.len == 0 and types.isDump(m.handle)) c.dumps.wantImage(m.handle);
-                if (snap.arch == .x64) unwinder = .pe_x64;
+                if (snap.arch == .x64 and mi.pdatas.len == 0 and types.isDump(m.handle)) c.machines.dumps.wantImage(m.handle);
+                const elf = types.isRemote(m.handle);
+                if (snap.arch == .x64) unwinder = if (elf) .elf_x64 else .pe_x64;
                 module_info.base_vaddr = m.vaddr_range.min;
                 module_info.pdata = if (mi.pdatas.len != 0) mi.pdatas else null;
                 tls_vaddr = c.moduleTlsVaddr(snap.thread, m.handle) orelse 0;
-                if (snap.arch == .x86 and !m.dbgi_key.isZero()) {
+                if ((snap.arch == .x86 or elf) and !m.dbgi_key.isZero()) {
                     if (try c.di.rdiFromKey(&access, m.dbgi_key, true, 0)) |p| module_info.frames = rstd.rdi.frames.table(p);
                 }
             }
@@ -158,7 +159,8 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
             // keep a step that went somewhere: a new ip or sp, not ip 0
             const progress = regs.rip != start_ip or regs.rsp != start_sp;
             if (step_good and progress and regs.rip != 0) try frames.append(arena, .{ .regs = regs });
-            if (!progress) break;
+            // nothing called it; the reference goes on after a first frame, and fails
+            if (!progress or (regs.rip == 0 and start_ip != 0)) break;
         }
     }
 

@@ -4,7 +4,7 @@
 //! (`d_ctrl_thread__launch`, `__attach`, `__kill`, `__kill_all`,
 //! `__detach`, and `D_MsgKind_SetModuleDebugInfoPath` in
 //! `d_ctrl_thread__entry_point`) at d33d0a49 (MIT; Epic Games Tools), on
-//! the local demon only.
+//! this machine only.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -13,6 +13,7 @@ const paths = @import("paths.zig");
 const dumps = @import("dumps/open.zig");
 const next_event = @import("next_event.zig");
 const Ctrl = @import("Ctrl.zig");
+const Remote = @import("remote/Remote.zig");
 const output_pipe = @import("output_pipe.zig");
 
 const Allocator = std.mem.Allocator;
@@ -32,6 +33,7 @@ const EventCause = types.EventCause;
 /// (`ds_ctrl_launch`); one that cannot be opened is an error event. It is
 /// in a job of its own, which ends it with the engine (`LaunchJobs.zig`).
 pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    if (c.machines.remote.has()) return c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "There was an error starting the program: " ++ beside_remote }});
     const stdin: ?std.Io.File = if (m.stdin_path.len == 0) null else std.Io.Dir.cwd().openFile(c.io, m.stdin_path, .{}) catch {
         const text = try arena.print("The standard input {s} could not be opened", .{m.stdin_path});
         return c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = text }});
@@ -57,7 +59,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     };
     var held = false;
     defer if (!held) job.close();
-    const pid = c.dmn.launch(.{
+    const pid = c.machines.launch(.{
         .cmd_line = m.cmd_line,
         .path = m.path,
         .env = m.env,
@@ -103,6 +105,40 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     id.src_msg_id = m.msg_id;
 }
 
+/// RIPTIDE's (#820): connects to the gdb server at `m.gdb`, whose target runs
+/// the image `m.cmd_line` names; it comes with the next run, as a launched
+/// program does. One that cannot be connected to is an error event with the
+/// message's ID.
+pub fn connect(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
+    const image = if (m.cmd_line.len != 0) m.cmd_line[0] else "";
+    var why: []const u8 = "a target of its own is debugged alone";
+    try c.attached.ensureUnusedCapacity(c.gpa, 1);
+    const process = if (debugsLocal(c)) null else try c.machines.connect(arena, .{ .address = m.gdb, .image = image, .load_offset = m.load_offset }, &why);
+    if (process == null) return c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = try arena.print("There was an error connecting to {s}: {s}", .{ m.gdb, why }) }});
+    // RIPTIDE did not start it, so its end lets it go
+    if (process) |p| c.attached.appendAssumeCapacity(p);
+    startCounts(c);
+    c.launch_or_attach_counter += 1;
+    const store = c.storeWriteBegin();
+    defer c.storeWriteEnd();
+    for (m.entry_points) |name| {
+        const e = try store.alloc(store.root, .entry_point, .null, .zero, Remote.pid);
+        try store.equipString(e, name);
+    }
+    const id = try store.alloc(store.root, .launch_msg_id, .null, .zero, Remote.pid);
+    id.src_msg_id = m.msg_id;
+}
+
+/// Whether a program on this machine is debugged or was just started.
+fn debugsLocal(c: *Ctrl) bool {
+    if (c.launch_or_attach_counter != 0) return !c.machines.remote.has();
+    var it = c.store.root.first;
+    while (it) |e| : (it = e.next) if (e.kind == .process and types.sideOf(e.handle) == .local) return true;
+    return false;
+}
+
+const beside_remote = "a target behind a gdb server is debugged, which is debugged alone";
+
 /// The breakpoints' hits are counted anew where nothing is debugged yet.
 fn startCounts(c: *Ctrl) void {
     var it = c.store.root.first;
@@ -116,7 +152,9 @@ fn startCounts(c: *Ctrl) void {
 /// event after that, which the reference does not say.
 pub fn attach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     var why: []const u8 = "";
-    if (c.dmn.attach(m.os_id)) {} else |err| why = switch (err) {
+    if (c.machines.remote.has()) {
+        why = beside_remote;
+    } else if (c.machines.attach(m.os_id)) {} else |err| why = switch (err) {
         error.NotRunning => "it does not run, or a debugger has it already",
         error.AccessDenied => "Windows does not allow it",
         error.AttachFailed => "Windows could not attach to it",
@@ -172,7 +210,7 @@ fn closeDump(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 pub fn kill(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     if (types.isDump(m.entity)) return closeDump(c, arena, m);
     var cause: EventCause = .finished;
-    const worked = c.dmn.kill(m.entity, m.exit_code);
+    const worked = c.machines.kill(m.entity, m.exit_code);
     if (worked) cause = try waitForExit(c, arena, m, m.entity);
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
 }
@@ -187,7 +225,7 @@ pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     if (tasks.items.len != 0) while (true) {
         var i: usize = 0;
         while (i < tasks.items.len) {
-            if (c.dmn.kill(tasks.items[i], m.exit_code)) {
+            if (c.machines.kill(tasks.items[i], m.exit_code)) {
                 _ = tasks.swapRemove(i);
             } else i += 1;
         }
@@ -216,11 +254,11 @@ pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     if (types.isDump(m.entity)) return closeDump(c, arena, m);
     const pid = if (c.store.fromHandle(m.entity)) |p| p.os_id else 0;
     // before it runs on, and may start another
-    const free = if (c.jobs.letGo(c.gpa, pid)) true else |err| switch (err) {
+    const free = if (types.isRemote(m.entity)) true else if (c.jobs.letGo(c.gpa, pid)) true else |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotLetGo => false,
     };
-    const worked = try c.dmn.detach(m.entity);
+    const worked = try c.machines.detach(m.entity);
     const cause: EventCause = if (worked) try waitForExit(c, arena, m, m.entity) else .finished;
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
     if (!worked) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "The process could not be detached from" }});
@@ -232,7 +270,7 @@ pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 pub fn end(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     c.ending = true;
     for (c.attached.items) |p| {
-        if (try c.dmn.detach(p)) _ = try waitForExit(c, arena, m, p);
+        if (try c.machines.detach(p)) _ = try waitForExit(c, arena, m, p);
     }
     try killAll(c, arena, m);
 }

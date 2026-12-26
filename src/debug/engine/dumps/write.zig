@@ -52,6 +52,7 @@ pub fn write(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 /// Writes it, or says why not, and leaves no file then.
 fn tryWrite(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
     if (types.isDump(m.parent)) return "it would be of a crash dump";
+    if (types.isRemote(m.parent)) return "it would be of a target behind a gdb server";
     const path = try paths.normalized(arena, m.path);
     const cwd = std.Io.Dir.cwd();
     const file = cwd.createFile(c.io, path, .{ .exclusive = true }) catch |err| return switch (err) {
@@ -64,7 +65,7 @@ fn tryWrite(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
         thread = e.thread;
         exception = .{ .code = e.code, .address = e.address, .parameters = if (e.params) |*p| p else &.{} };
     };
-    const written = c.dmn.writeDump(m.parent, file.handle, .{ .thread = thread, .exception = exception, .full_memory = m.full_memory });
+    const written = c.machines.writeDump(m.parent, file.handle, .{ .thread = thread, .exception = exception, .full_memory = m.full_memory });
     file.close(c.io);
     if (written) return null else |err| {
         cwd.deleteFile(c.io, path) catch {};

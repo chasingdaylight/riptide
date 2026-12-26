@@ -325,6 +325,9 @@ pub const Eval = struct {
     /// As `Interpretation.inferred`: shown as a guess, and not edited.
     inferred: bool = false,
     msgs: MsgList = .{},
+    /// Not the reference's: a row of an expansion that is no value but says
+    /// this of the rows before it.
+    note: []const u8 = "",
 
     /// `e_eval_nil`.
     pub const nil: Eval = .{};

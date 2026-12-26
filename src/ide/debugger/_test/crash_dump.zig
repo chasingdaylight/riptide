@@ -85,7 +85,7 @@ test "ide debugger: a crash dump opened is shown as its program was, and neither
         const file = try s.tmp.dir.createFile(testing.io, "program.dmp", .{});
         defer file.close(testing.io);
         const e = &(fr.debugger.engine orelse return error.TestUnexpectedResult);
-        try e.ctrl.dmn.writeDump(live.process, file.handle, .{ .thread = live.thread, .exception = .{ .code = 0xc0000094, .address = live.vaddr } });
+        try e.ctrl.machines.writeDump(live.process, file.handle, .{ .thread = live.thread, .exception = .{ .code = 0xc0000094, .address = live.vaddr } });
     }
     try s.kill();
     try s.stepUntil(closed);

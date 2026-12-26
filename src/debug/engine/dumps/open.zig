@@ -53,7 +53,7 @@ pub fn open(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
     const path = try paths.normalized(arena, m.path);
     var file = Mapped.open(c.io, path) orelse return "it cannot be read";
-    const o = c.dumps.add(file, paths.folder(path), if (c.di.symbols) |*s| s else null) catch |err| {
+    const o = c.machines.dumps.add(file, paths.folder(path), if (c.di.symbols) |*s| s else null) catch |err| {
         file.close(c.io);
         return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
@@ -62,7 +62,7 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
         };
     };
     if (o.arch != .x64 and o.arch != .x86) {
-        c.dumps.close(o.process());
+        c.machines.dumps.close(o.process());
         return "only dumps of x64 and x86 programs can be debugged currently";
     }
 
@@ -88,7 +88,7 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
     out.clearRetainingCapacity();
     for (0..o.dump.modules.len) |i| try addModule(c, arena, m, o, i, paths.folder(path), &out);
     try c.pushEvents(out.items);
-    if (c.di.symbols != null) if (c.images.start()) |_| c.dumps.fetchImages(o) else |_| {};
+    if (c.di.symbols != null) if (c.images.start()) |_| c.machines.dumps.fetchImages(o) else |_| {};
     var stop = stopOf(o, m.msg_id);
     if (stop.cause == .interrupted_by_exception) if (o.dump.exception) |e| {
         stop.thrown = try thrown.read(c, arena, process, e.code, e.params());
@@ -147,7 +147,7 @@ fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize
         .debug_info_age = module.codeview.age,
     };
     var headers: [header_size]u8 = undefined;
-    const from_memory: ?pe.BinInfo = if (file.image != null) null else pe.BinInfo.init(arena, headers[0..@intCast(c.dumps.read(o.process(), base, &headers))]) catch |err| switch (err) {
+    const from_memory: ?pe.BinInfo = if (file.image != null) null else pe.BinInfo.init(arena, headers[0..@intCast(c.machines.dumps.read(o.process(), base, &headers))]) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NotPe, error.TruncatedHeader, error.UnknownOptionalHeader => null,
     };
@@ -176,13 +176,13 @@ fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize
 /// `set_dump_image`: what is read of a module's image as it loads, now that
 /// there is one.
 pub fn setImage(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
-    const o = c.dumps.of(m.entity) orelse return;
+    const o = c.machines.dumps.of(m.entity) orelse return;
     const i = o.moduleIndex(m.entity) orelse return;
-    if (!try c.dumps.setImage(o, i, m.path)) return;
+    if (!try c.machines.dumps.setImage(o, i, m.path)) return;
     const file = &o.modules[i];
     const info = &(file.image orelse return).info;
     const base = o.dump.modules[i].range.min;
-    if (tlsIndexOf(c, o, info, base)) |index| c.dumps.setTlsIndex(file, index);
+    if (tlsIndexOf(c, o, info, base)) |index| c.machines.dumps.setTlsIndex(file, index);
     var known = try c.modules.get(arena, m.entity);
     known.entry_point_voff = info.entry_point;
     if (pdataOf(info, base)) |r| {
@@ -212,7 +212,7 @@ fn tlsIndexOf(c: *Ctrl, o: *const Store.Open, info: *const pe.BinInfo, base: u64
 fn value(comptime T: type, c: *Ctrl, o: *const Store.Open, vaddr: u64) ?T {
     var out: T = undefined;
     const bytes = std.mem.asBytes(&out);
-    return if (c.dumps.read(o.process(), vaddr, bytes) == bytes.len) out else null;
+    return if (c.machines.dumps.read(o.process(), vaddr, bytes) == bytes.len) out else null;
 }
 
 /// `d_ctrl_thread__close_dump_process`: its modules and then the process
@@ -229,7 +229,7 @@ pub fn close(c: *Ctrl, arena: Allocator, m: *const Msg, process: Handle) !void {
     try out.append(arena, .{ .kind = .end_proc, .msg_id = m.msg_id, .entity = process });
     try c.pushEvents(out.items);
     for (keys.items) |k| if (!k.isZero()) c.di.close(k, false);
-    c.dumps.close(process);
+    c.machines.dumps.close(process);
 }
 
 /// Closes every dump open.
