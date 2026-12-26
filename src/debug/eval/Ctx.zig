@@ -133,6 +133,18 @@ member_maps: std.AutoHashMapUnmanaged(MapsKey, *const maps.NumMap) = .empty,
 functions: std.AutoHashMapUnmanaged(u64, *const rstd.unwind.entry.Function) = .empty,
 /// and modules' function tables, by the module's address
 unwind_tables: std.AutoHashMapUnmanaged(u64, ?[]const u8) = .empty,
+/// [linked nodes] where the elements of a container are (`lens_links.zig`),
+/// kept so that each element shown does not walk it again
+walks: std.AutoHashMapUnmanaged(WalkKey, []const u64) = .empty,
+
+/// What a walk over linked nodes gave, while the memory is the same.
+pub const WalkKey = struct {
+    space: Space,
+    gen: u64,
+    first: u64,
+    links: [2]?u64,
+    value: u64,
+};
 
 /// `E_IRCtx`: the names an expression's identifiers resolve to.
 pub const IrCtx = struct {
@@ -230,6 +242,7 @@ pub fn selectBase(c: *Ctx, base: Base) void {
     c.member_maps = .empty;
     c.functions = .empty;
     c.unwind_tables = .empty;
+    c.walks = .empty;
 }
 
 /// `e_select_ir_ctx`: an empty macro map where there is none.

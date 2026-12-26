@@ -17,6 +17,8 @@ pub const scope_maps = @import("scope_maps.zig");
 pub const scope = @import("scope.zig");
 pub const lenses = @import("lenses.zig");
 pub const cpp_types = @import("cpp_types.zig");
+pub const libcxx_types = @import("libcxx_types.zig");
+pub const gnu_cxx_types = @import("gnu_cxx_types.zig");
 pub const zig_types = @import("zig_types.zig");
 pub const debug_log = @import("debug_log.zig");
 pub const strings = @import("strings.zig");
@@ -38,6 +40,7 @@ pub const types = struct {
     pub const string = @import("types/string.zig");
     pub const expand = @import("types/expand.zig");
     pub const lens_slice = @import("types/lens_slice.zig");
+    pub const lens_links = @import("types/lens_links.zig");
     pub const lens_list = @import("types/lens_list.zig");
 };
 pub const viz = struct {
@@ -97,6 +100,7 @@ test {
     _ = @import("_test/parse.zig");
     _ = @import("_test/types.zig");
     _ = @import("_test/eval.zig");
+    _ = @import("template_name.zig");
     _ = complete;
     _ = @import("_test/interpret.zig");
     _ = @import("_test/pieces.zig");
