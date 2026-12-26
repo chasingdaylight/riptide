@@ -47,6 +47,10 @@ pub const Document = struct {
     /// Whether its text is that of a save that did not end (`unfinished.zig`),
     /// whose copy is kept until this one is saved or given up.
     unfinished: bool = false,
+    /// Whether a copy of such a save was looked for beside its file.
+    looked: bool = false,
+    /// What that gave, for the status bar (`unfinished.tell`).
+    beside: enum { nothing, came_back, unreadable } = .nothing,
 };
 
 /// A file's size and time of its last write.
@@ -130,6 +134,10 @@ pub const Documents = struct {
     /// Set when files may have been written by another program (the window
     /// activated), for `disk_changes.zig` to look at them.
     stale: bool = false,
+    /// Whether the copy of a save that did not end is looked for beside each
+    /// file opened; not while a session gives the texts it kept, which may
+    /// be later (`unfinished.zig`).
+    look_beside: bool = false,
     /// Where the cursors go in files not read yet, by path (#772).
     places: std.StringArrayHashMapUnmanaged(Place) = .empty,
 
@@ -225,6 +233,7 @@ pub const Documents = struct {
         if (self.loadIndex(path)) |i| return self.take(io, self.loads.orderedRemove(i));
         const d = try self.adoptBuffer(path, try Load.read(self.gpa, io, path));
         d.stamp = .of(io, path);
+        try self.lookBeside(io, d);
         return d;
     }
 
@@ -280,7 +289,10 @@ pub const Documents = struct {
             },
         };
         const d = try self.adoptBuffer(done.path, buf);
-        if (io) |v| d.stamp = .of(v, d.path);
+        if (io) |v| {
+            d.stamp = .of(v, d.path);
+            try self.lookBeside(v, d);
+        }
         return d;
     }
 
@@ -301,7 +313,7 @@ pub const Documents = struct {
         errdefer opened.deinit(self.gpa);
         const own_path = try self.gpa.dupe(u8, path);
         self.made += 1;
-        d.* = .{ .path = own_path, .id = self.made, .buf = b, .queries = &self.queries, .layers = .init(self.gpa), .opened = opened };
+        d.* = .{ .path = own_path, .id = self.made, .buf = b, .queries = &self.queries, .layers = .init(self.gpa), .opened = opened, .looked = self.look_beside };
         d.indent = text.whitespace.detectIndent(&d.buf);
         if (syntax.Language.fromPath(path)) |lang| {
             // a parser that cannot be made leaves the text plain
@@ -340,12 +352,55 @@ pub const Documents = struct {
     /// its file's as one step, or over nothing where there is no file or it
     /// cannot be read.
     pub fn restore(self: *Documents, io: ?Io, path: []const u8, now: []const u8) Allocator.Error!*Document {
-        const d = self.find(path) orelse d: {
-            if (io) |v| if (self.open(v, path)) |d| break :d d else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
-            break :d try self.adoptBuffer(path, try .init(self.gpa));
-        };
+        const d = try self.openOrEmpty(io, path);
         try self.putText(d, now);
         return d;
+    }
+
+    /// The document of `path`, an empty one where it cannot be read.
+    pub fn openOrEmpty(self: *Documents, io: ?Io, path: []const u8) Allocator.Error!*Document {
+        if (self.find(path)) |d| return d;
+        if (io) |v| if (self.open(v, path)) |d| return d else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
+        return self.adoptBuffer(path, try .init(self.gpa));
+    }
+
+    /// Gives `d`, just read, the text of the copy beside its file, if a save
+    /// of it did not end (#899).
+    fn lookBeside(self: *Documents, io: Io, d: *Document) Allocator.Error!void {
+        if (!self.look_beside) return;
+        var arena: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena.deinit();
+        const c = try Saver.beside(arena.allocator(), io, d.path) orelse return;
+        // the write was done, only the copy was left
+        if (try Saver.holds(arena.allocator(), io, d.path, c.bytes)) return self.saver.forget(self.gpa, io, d.path);
+        const back = self.bring(io, d, &c) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.InvalidUtf16 => {
+                d.beside = .unreadable;
+                return;
+            },
+        };
+        if (back) d.beside = .came_back;
+    }
+
+    /// Makes the text of the copy `c` `d`'s, not saved; false where it is
+    /// what the file has.
+    pub fn bring(self: *Documents, io: Io, d: *Document, c: *const Saver.Found) error{ OutOfMemory, InvalidUtf16 }!bool {
+        var fresh = try text.Buffer.initFile(self.gpa, try self.gpa.dupe(u8, c.bytes));
+        defer fresh.deinit();
+        const now = try fresh.slice(self.gpa, .{ .max = fresh.len() });
+        defer self.gpa.free(now);
+        try self.putText(d, now);
+        d.buf.format = fresh.format;
+        d.stamp = .of(io, d.path);
+        d.unfinished = true;
+        if (d.buf.isModified()) return true;
+        // only the encoding or the line ends differ, which no tab would show
+        self.save(io, d) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return true,
+        };
+        return false;
     }
 
     /// Whether `d`'s text is `now`.

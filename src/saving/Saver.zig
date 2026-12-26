@@ -212,6 +212,25 @@ fn parse(all: []const u8) ?struct { path: []const u8, bytes: []const u8 } {
     return .{ .path = words.rest(), .bytes = all[0..len] };
 }
 
+/// The latest whole copy beside the file `path`, in `arena`; the folder is not
+/// looked in. It is `path`'s by its name, as the file may have been moved.
+pub fn beside(arena: Allocator, io: Io, path: []const u8) Allocator.Error!?Found {
+    const whole = try absolute(arena, io, path);
+    var c = try latest(arena, io, &.{whole}) orelse return null;
+    c.path = whole;
+    return c;
+}
+
+fn latest(arena: Allocator, io: Io, names: []const []const u8) Allocator.Error!?Found {
+    var last: ?Found = null;
+    for (names) |stem| for (1..most + 1) |n| {
+        const c = try read(arena, io, try nameOf(arena, stem, n)) orelse continue;
+        if (last) |l| if (l.mtime.nanoseconds >= c.mtime.nanoseconds) continue;
+        last = c;
+    };
+    return last;
+}
+
 /// How much later than its copy a file is written by its save alone.
 const same_save_ns = 10 * std.time.ns_per_s;
 
@@ -222,13 +241,7 @@ pub fn finish(self: Saver, gpa: Allocator, io: Io, path: []const u8) Allocator.E
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const whole = try absolute(arena, io, path);
-    var last: ?Found = null;
-    for (try self.stems(arena, whole)) |stem| for (1..most + 1) |n| {
-        const c = try read(arena, io, try nameOf(arena, stem, n)) orelse continue;
-        if (last) |l| if (l.mtime.nanoseconds >= c.mtime.nanoseconds) continue;
-        last = c;
-    };
-    const c = last orelse return;
+    const c = try latest(arena, io, try self.stems(arena, whole)) orelse return;
     if (!try holds(arena, io, whole, c.bytes)) {
         const since = if (Io.Dir.cwd().statFile(io, whole, .{})) |st| st.mtime.nanoseconds - c.mtime.nanoseconds else |_| 0;
         if (since < same_save_ns) self.save(gpa, io, whole, c.bytes) catch |err| switch (err) {

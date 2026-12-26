@@ -157,5 +157,5 @@ test "ide saved frame: every field of what the frame keeps is written or begun a
     try expectFields(@FieldType(Frame, "user_path_maps"), &.{ "list", "listed" }, &.{"arena"});
     try expectFields(@FieldType(Frame, "user_debugging"), &.{ "type_views", "steps_past" }, &.{"arena"});
     try expectFields(@FieldType(Frame, "packages"), &.{ "address", "fetched", "offered", "suggested" }, &.{ "gpa", "local", "carried", "fetcher", "wake", "job", "doing", "arena", "index", "installed", "carried_installed", "stale", "wanted" });
-    try expectFields(documents.Documents, &.{ "list", "made", "places" }, &.{ "gpa", "queries", "loads", "failed", "async_min_bytes", "stale", "saver" });
+    try expectFields(documents.Documents, &.{ "list", "made", "places" }, &.{ "gpa", "queries", "loads", "failed", "async_min_bytes", "stale", "saver", "look_beside" });
 }
