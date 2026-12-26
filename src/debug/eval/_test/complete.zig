@@ -63,7 +63,7 @@ test "complete: locals, members, then the program's names" {
     try expectFirst(&f, "(*p).y", "y", .member, "int32");
     try expectFirst(&f, "k * prog_cou", "prog_counter", .global, "");
     try expectFirst(&f, "prog_sc", "prog_scale", .function, "");
-    try expectFirst(&f, "poin", "point", .type, "");
+    try expectFirst(&f, "poi", "point", .type, "");
     // a letter alone is not looked for in the whole program
     const place = try complete.placeAt(f.a(), "k", 1) orelse return error.TestUnexpectedResult;
     const got = try complete.names(&f.c, f.a(), "k", place);
