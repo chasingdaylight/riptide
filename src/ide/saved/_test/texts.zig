@@ -8,8 +8,10 @@ const text = @import("rstd").text;
 const design_commands_test = @import("../../_test/design_commands.zig");
 const designs_mod = @import("../../designs.zig");
 const documents = @import("../../documents.zig");
+const over = @import("over.zig").over;
 const saved_texts = @import("../texts.zig");
 const written = @import("../written.zig");
+const Fixture = @import("../../_test/frame.zig").Fixture;
 
 const testing = std.testing;
 const gpa = testing.allocator;
@@ -68,6 +70,27 @@ test "ide saved texts: the documents and the form of a frame, in new ones" {
     // a document made later has a number of its own
     const more = try docs.adopt("more.txt", try gpa.dupe(u8, "x"));
     for (docs.list.items[0..2]) |x| try testing.expect(x.id != more.id);
+}
+
+test "ide saved texts: a form of one file goes over, and over again" {
+    var o: Opened = undefined;
+    try o.init("s.form.zig");
+    defer o.tmp.cleanup();
+    defer o.arena.deinit();
+    var more: [2]Fixture = undefined;
+    over(&o.f, &more[0], null) catch |err| {
+        o.f.deinit();
+        return err;
+    };
+    for (0..2) |_| try more[0].step();
+    over(&more[0], &more[1], null) catch |err| {
+        more[0].deinit();
+        return err;
+    };
+    defer more[1].deinit();
+    for (0..2) |_| try more[1].step();
+    const design = more[1].frame.targetDesign() orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(o.path, design.sourcePath());
 }
 
 test "ide saved texts: one that cannot be made is named, and the others are made" {

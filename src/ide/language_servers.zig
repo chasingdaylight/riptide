@@ -75,11 +75,25 @@ pub const Servers = struct {
         const slot = self.running.getPtr(lang);
         const r = slot.* orelse return;
         r.server.finish();
+        self.free(r);
+        slot.* = null;
+        self.version += 1;
+    }
+
+    fn free(self: *Servers, r: Running) void {
         self.gpa.free(r.command);
         self.gpa.free(r.root);
         self.gpa.free(r.setup);
-        slot.* = null;
-        self.version += 1;
+    }
+
+    /// Forgets the servers, whose processes another interface has now (#787).
+    pub fn letGo(self: *Servers) void {
+        for (&self.running.values) |*slot| {
+            const r = slot.* orelse continue;
+            r.server.letGo();
+            self.free(r);
+            slot.* = null;
+        }
     }
 
     /// Starts `exe` with `arguments` for `lang`, as the setting `command`

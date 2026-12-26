@@ -58,7 +58,7 @@ pub fn dragScroll(session: *Terminals.Session, sig: core.Signal, mouse_y: f32, t
 /// A press, a drag and a release on the view (`sig`), at the cells
 /// `press` (where the press was) and `mouse` (where the mouse is).
 pub fn mouse(session: *Terminals.Session, sig: core.Signal, press: Selection.Point, here: Selection.Point) void {
-    const screen = &session.screen;
+    const screen = session.screen;
     if (sig.f & sf.left_pressed != 0) {
         session.unit = if (sig.f & sf.left_triple_clicked != 0) .line else if (sig.f & sf.left_double_clicked != 0) .word else .cell;
         const shift = sig.event_flags & core.wm.modifier.shift != 0;

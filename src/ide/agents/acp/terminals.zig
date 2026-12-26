@@ -195,7 +195,7 @@ pub fn exitOf(s: ?*const Terminals.Session) ?Client.Exit {
 /// `limit` bytes of its end; truncated also where lines left the history.
 pub fn output(arena: Allocator, s: ?*Terminals.Session, limit: ?u64) Allocator.Error!struct { text: []const u8, truncated: bool } {
     const x = s orelse return .{ .text = "", .truncated = false };
-    const screen = &x.screen;
+    const screen = x.screen;
     x.hold();
     defer x.letGo();
     const all: vt.Selection = .{ .anchor = .{ .line = 0, .column = 0 }, .head = .{ .line = screen.lineCount() -| 1, .column = screen.columns -| 1 } };
@@ -207,7 +207,7 @@ pub fn output(arena: Allocator, s: ?*Terminals.Session, limit: ?u64) Allocator.E
 
 /// The last `shown_lines` lines of the output of `s` that are not blank.
 pub fn lastLines(arena: Allocator, s: *Terminals.Session) Allocator.Error![]const []const u8 {
-    const screen = &s.screen;
+    const screen = s.screen;
     s.hold();
     defer s.letGo();
     const n = screen.lineCount();

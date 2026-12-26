@@ -6,6 +6,7 @@ const layout = @import("rstd").layout;
 const line = @import("table.zig");
 const Endpoint = @import("../ide/agents/Endpoint.zig");
 const Process = @import("../project/Process.zig");
+const running = @import("../ide/saved/running.zig");
 const Pty = @import("../ide/terminal/Pty.zig");
 
 const Allocator = std.mem.Allocator;
@@ -22,5 +23,6 @@ pub fn shared(gpa: Allocator) Allocator.Error!u64 {
         layout.of(Process),
         layout.of(Pty),
         layout.of(Endpoint),
+        layout.of(running.Handles),
     });
 }
