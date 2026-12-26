@@ -55,7 +55,7 @@ pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, p
     const p = try rdiForModule(c, access, module, bps) orelse {
         // only an exported name is known of it
         for (bps, 0..) |bp, idx| {
-            if (bp.file_path.len != 0 or bp.vaddr_expr.len == 0) continue;
+            if (bp.file_path.len != 0 or bp.vaddr_expr.len == 0 or bp.module.len != 0) continue;
             const voff = c.modules.exportVoff(module.handle, bp.vaddr_expr) orelse continue;
             try out.append(arena, addressTrap(process, voff + base, idx, bp));
         }
@@ -64,6 +64,7 @@ pub fn appendModuleTraps(c: *Ctrl, arena: Allocator, access: *artifact.Access, p
     var exprs: Exprs = .{ .c = c, .arena = arena, .process = process, .thread = thread, .bps = bps };
     defer exprs.end();
     for (bps, 0..) |bp, idx| {
+        if (bp.module.len != 0) continue;
         if (bp.file_path.len != 0) {
             const voffs = try lineVoffs(arena, p, module, bp.file_path, bp.line);
             for (0..@intCast(voffs.len)) |i| {
@@ -192,7 +193,7 @@ pub fn appendProcessTraps(c: *Ctrl, arena: Allocator, process: *const Entity, th
     var exprs: Exprs = .{ .c = c, .arena = arena, .process = process.handle, .thread = thread, .bps = bps };
     defer exprs.end();
     for (bps, 0..) |bp, idx| {
-        if (bp.file_path.len != 0 or bp.vaddr_expr.len == 0) continue;
+        if (bp.file_path.len != 0 or bp.vaddr_expr.len == 0 or bp.module.len != 0) continue;
         const vaddr = parseNumber(bp.vaddr_expr) orelse blk: {
             const at = try exprs.address(bp.vaddr_expr) orelse continue;
             if (process.moduleFromVaddr(at) != null) continue;

@@ -259,6 +259,7 @@ fn hashBreakpoints(bps: []const dbg_engine.Breakpoint) u64 {
         h.update(b.file_path);
         h.update(std.mem.asBytes(&b.line));
         h.update(b.vaddr_expr);
+        h.update(b.module);
         h.update(b.condition);
         h.update(std.mem.asBytes(&b.ignore_hits));
         h.update(b.log_message);
@@ -348,6 +349,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 d.* = b;
                 d.file_path = try a.dupe(u8, b.file_path);
                 d.vaddr_expr = try a.dupe(u8, b.vaddr_expr);
+                d.module = try a.dupe(u8, b.module);
                 d.condition = try a.dupe(u8, b.condition);
                 d.log_message = try a.dupe(u8, b.log_message);
             }

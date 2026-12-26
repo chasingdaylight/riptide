@@ -107,7 +107,10 @@ pub const BreakpointFlags = packed struct(u32) {
     break_on_read: bool = false,
     break_on_execute: bool = false,
     break_selected_thread_only: bool = false,
-    _: u28 = 0,
+    /// RIPTIDE's (#871): of a breakpoint on a module, whether it stops as
+    /// one is unloaded, not loaded.
+    module_unload: bool = false,
+    _: u27 = 0,
 
     pub fn any(f: BreakpointFlags) bool {
         return @as(u32, @bitCast(f)) != 0;
@@ -133,13 +136,17 @@ pub const BreakpointFlags = packed struct(u32) {
 };
 
 /// `D_Breakpoint`: a file and line, or an address expression; one with a
-/// condition stops where it is not 0 or has no value.
+/// condition stops where it is not 0 or has no value; or, RIPTIDE's (#871),
+/// a module's name, at whose load or unload it stops.
 pub const Breakpoint = struct {
     flags: BreakpointFlags = .{},
     id: u64 = 0,
     file_path: []const u8 = "",
     line: u32 = 0,
     vaddr_expr: []const u8 = "",
+    /// `*` and `?` for any text, without regard to case; its path where it
+    /// has a `/`. It is on no code then.
+    module: []const u8 = "",
     condition: []const u8 = "",
     /// RIPTIDE's (#701): the hits it lets go by before it stops.
     ignore_hits: u64 = 0,
@@ -271,6 +278,7 @@ pub const Msg = struct {
             d.* = s;
             d.file_path = try arena.dupe(u8, s.file_path);
             d.vaddr_expr = try arena.dupe(u8, s.vaddr_expr);
+            d.module = try arena.dupe(u8, s.module);
             d.condition = try arena.dupe(u8, s.condition);
             d.log_message = try arena.dupe(u8, s.log_message);
         }
@@ -368,6 +376,8 @@ pub const Event = struct {
     exception_code: u32 = 0,
     rgba: u32 = 0,
     bp_flags: BreakpointFlags = .{},
+    /// The breakpoint it stopped at is on a module, which `string` names.
+    of_module: bool = false,
     hits: u64 = 0,
     string: []const u8 = "",
     /// What a C++ exception it stopped at threw.

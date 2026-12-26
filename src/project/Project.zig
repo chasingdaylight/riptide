@@ -168,6 +168,14 @@ pub fn addWriteBreakpoint(self: *Project, io: Io, address: []const u8, size: u32
     try self.saveSettings(io);
 }
 
+/// Puts a breakpoint on the loads of the modules `pattern` names, unless one
+/// is there, and writes the settings; whether it did.
+pub fn addModuleBreakpoint(self: *Project, io: Io, pattern: []const u8) SaveError!bool {
+    if (!try self.settings.debugging.addModuleBreakpoint(pattern)) return false;
+    try self.saveSettings(io);
+    return true;
+}
+
 /// Takes every breakpoint out and writes the settings.
 pub fn clearBreakpoints(self: *Project, io: Io) SaveError!void {
     self.settings.debugging.breakpoints.clearRetainingCapacity();

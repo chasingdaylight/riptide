@@ -109,6 +109,8 @@ pub fn cfgsOf(a: Allocator, entries: Entries) Allocator.Error![]const Cfg {
             .{ "break_on_write", if (b.break_on_write) "1" else "" },
             .{ "break_on_read", if (b.break_on_read) "1" else "" },
             .{ "break_on_execute", if (b.break_on_execute) "1" else "" },
+            .{ "module", b.module },
+            .{ "module_unload", if (b.module_unload) "1" else "" },
         }) });
     }
     for (entries.targets, 0..) |t, i| {

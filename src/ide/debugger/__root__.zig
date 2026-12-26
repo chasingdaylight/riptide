@@ -68,4 +68,5 @@ test {
     _ = @import("_test/attach.zig");
     _ = @import("_test/crash_dump.zig");
     _ = @import("_test/conditions.zig");
+    _ = @import("_test/module_stops.zig");
 }
