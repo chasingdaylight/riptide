@@ -19,7 +19,7 @@ const debugging = project_mod.debugging;
 pub const Kind = enum { add_breakpoint, clear_breakpoints };
 
 pub const specs = [_]Spec{
-    .{ .name = "add_breakpoint", .display_name = "Add Breakpoint", .icon = .circle_filled, .description = "Places a breakpoint at a given location (file path and line number, address, or symbol name)." },
+    .{ .name = "add_breakpoint", .display_name = "Add Breakpoint", .icon = .circle_filled, .description = "Places a breakpoint at a given location (file path and line number, address, or symbol name), or, as module:NAME, where a module is loaded." },
     .{ .name = "clear_breakpoints", .display_name = "Clear Breakpoints", .icon = .trash, .description = "Removes all breakpoints.", .search_tags = "delete,remove" },
 };
 
@@ -33,8 +33,8 @@ pub fn status(fr: *const Frame, kind: Kind) Status {
     return .{ .enabled = p.settings.debugging.breakpoints.items.len != 0 };
 }
 
-/// Runs `kind`: Add Breakpoint at `regs.string`, a `PATH:LINE`, an address
-/// or a function's name, or asks for one.
+/// Runs `kind`: Add Breakpoint at `regs.string`, a `PATH:LINE`, an address,
+/// a function's name or `module:` and a module's (#871), or asks for one.
 pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) Allocator.Error!void {
     const io = fr.io orelse return;
     const where = std.mem.trim(u8, regs.string, " \t\"");
@@ -42,6 +42,13 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
     const p = try fr.projects.get(io);
     const kept = switch (kind) {
         .add_breakpoint => blk: {
+            if (std.mem.startsWith(u8, where, "module:")) {
+                const name = std.mem.trim(u8, where["module:".len..], " \t\"");
+                if (name.len == 0) return fr.setStatus("module: and the name of a DLL is needed, as module:name*.dll");
+                const put = p.addModuleBreakpoint(io, name) catch |err| break :blk @as(SaveError!void, err);
+                fr.setStatus(if (put) try arena.print("Breakpoint at the load of {s}", .{name}) else "A breakpoint is there already");
+                break :blk @as(SaveError!void, {});
+            }
             const loc = debugging.parseLocation(where);
             const at_line = loc.file.len != 0 and loc.line != 0;
             const file = if (at_line) try fr.projects.absolute(arena, io, loc.file) else "";

@@ -88,6 +88,10 @@ pub const Breakpoint = struct {
     break_on_write: bool = false,
     break_on_read: bool = false,
     break_on_execute: bool = false,
+    /// RIPTIDE's (#871): it stops as a module of this name (`*` and `?` for
+    /// any text) is loaded, or unloaded, and is on no code.
+    module: []const u8 = "",
+    module_unload: bool = false,
     /// Its hits since the launch; not kept in the file.
     hit_count: u64 = 0,
     /// Whether the last run found code for it; not kept in the file.
@@ -167,6 +171,8 @@ pub const Debugging = struct {
                     .break_on_write = settings_text.flag(try field(a, n, "break_on_write")) orelse false,
                     .break_on_read = settings_text.flag(try field(a, n, "break_on_read")) orelse false,
                     .break_on_execute = settings_text.flag(try field(a, n, "break_on_execute")) orelse false,
+                    .module = try field(a, n, "module"),
+                    .module_unload = settings_text.flag(try field(a, n, "module_unload")) orelse false,
                     .enabled = settings_text.flag(try field(a, n, "enabled")) orelse true,
                 });
             } else if (std.mem.eql(u8, n.string, path_maps.setting)) {
@@ -220,6 +226,8 @@ pub const Debugging = struct {
             if (b.break_on_write) try put(arena, n, "break_on_write", "1");
             if (b.break_on_read) try put(arena, n, "break_on_read", "1");
             if (b.break_on_execute) try put(arena, n, "break_on_execute", "1");
+            try put(arena, n, "module", b.module);
+            if (b.module_unload) try put(arena, n, "module_unload", "1");
             if (!b.enabled) try put(arena, n, "enabled", "0");
             try parts.append(arena, try metadesk.text(arena, n));
         }
@@ -285,6 +293,15 @@ pub const Debugging = struct {
         const a = self.arena.allocator();
         const b: Breakpoint = .{ .label = try a.dupe(u8, label), .address = try a.dupe(u8, address), .address_range_size = size, .break_on_write = true };
         try self.breakpoints.append(a, b);
+    }
+
+    /// A breakpoint on the loads of the modules `pattern` names; false where
+    /// one is there.
+    pub fn addModuleBreakpoint(self: *Debugging, pattern: []const u8) Allocator.Error!bool {
+        for (self.breakpoints.items) |b| if (!b.module_unload and std.mem.eql(u8, b.module, pattern)) return false;
+        const a = self.arena.allocator();
+        try self.breakpoints.append(a, .{ .module = try a.dupe(u8, pattern) });
+        return true;
     }
 
     /// A watch's expression edited: watch `i` given `text`, or a new one
@@ -403,7 +420,7 @@ pub const Debugging = struct {
                     b.address_range_size = rangeSize(text) orelse return false;
                     return true;
                 }
-                inline for (.{ "break_on_write", "break_on_read", "break_on_execute" }) |f| if (eql(u8, name, f)) {
+                inline for (.{ "break_on_write", "break_on_read", "break_on_execute", "module_unload" }) |f| if (eql(u8, name, f)) {
                     @field(b, f) = settings_text.flag(text) orelse return false;
                     return true;
                 };
@@ -413,6 +430,8 @@ pub const Debugging = struct {
                     &b.address
                 else if (eql(u8, name, "condition"))
                     &b.condition
+                else if (eql(u8, name, "module"))
+                    &b.module
                 else if (eql(u8, name, "log_message"))
                     &b.log_message
                 else

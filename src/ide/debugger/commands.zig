@@ -315,10 +315,11 @@ fn inputs(fr: *Frame, arena: Allocator) Allocator.Error!Debugger.Inputs {
             .file_path = f,
             .line = try fr.debugger.lines.toBuilt(fr, file, b.line),
             .vaddr_expr = b.address,
+            .module = std.mem.trim(u8, b.module, " \t"),
             .condition = b.condition,
             .ignore_hits = b.ignore_hits,
             .log_message = b.log_message,
-            .flags = .{ .break_on_write = b.break_on_write, .break_on_read = b.break_on_read, .break_on_execute = b.break_on_execute },
+            .flags = .{ .break_on_write = b.break_on_write, .break_on_read = b.break_on_read, .break_on_execute = b.break_on_execute, .module_unload = b.module_unload },
             .size = b.address_range_size,
         });
     }
@@ -399,7 +400,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     };
     // those a run is given for the first time have no code until it says so
     if (!adapter) for (d.msgs.items) |m| if (m.kind == .run) for (m.user_bps) |x| if (breakpointOf(fr, x.id)) |b| {
-        if (b.bound == .unknown) b.bound = .no;
+        if (b.bound == .unknown and x.module.len == 0) b.bound = .no;
     };
     if (!adapter) try path_map_commands.poll(fr, arena);
     // the view its output goes to, as a build's (#650)
@@ -503,6 +504,7 @@ pub fn stopWhy(arena: Allocator, ev: ?engine.Event) Allocator.Error![]const u8 {
     const e = ev orelse return "Stopped";
     return switch (e.cause) {
         .user_breakpoint => {
+            if (e.of_module) return arena.print("Stopped as a module was {s}: {s}", .{ if (e.bp_flags.module_unload) "unloaded" else "loaded", e.string });
             const at = if (e.bp_flags.trapFlags() == 0) "a breakpoint" else try arena.print("data breakpoint {d}, {s}", .{ e.u64_code, accessed(e.bp_flags) });
             return if (e.string.len == 0) arena.print("Stopped at {s}", .{at}) else arena.print("Stopped at {s} whose condition could not be evaluated ({s})", .{ at, e.string });
         },
