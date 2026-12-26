@@ -63,6 +63,7 @@ fn answered(s: *Session, p: Session.Purpose, result: Client.Result) Allocator.Er
             if (s.state == .stopped and s.frames_done) try askFrame(s);
         },
         .goto_targets => |line| if (result == .goto_targets) try gotTargets(s, line, result.goto_targets),
+        .step_in_targets => |stop| if (result == .step_in_targets and s.state == .stopped and s.stops == stop) try gotStepTargets(s, result.step_in_targets),
         .threads => if (result == .threads) try gotThreads(s, result.threads),
         .stack => |thread| if (result == .stack) try gotStack(s, thread, result.stack.frames),
         .scopes => |r| if (result == .scopes and r.gen == s.values.gen) try scopes.got(s, result.scopes),
@@ -97,7 +98,7 @@ fn failed(s: *Session, arena: Allocator, p: Session.Purpose, message: []const u8
             s.pausing = false;
             try s.say(.{ .kind = .@"error", .string = message });
         },
-        .set_breakpoints, .set, .goto_targets, .goto, .restart_frame => try s.say(.{ .kind = .@"error", .string = message }),
+        .set_breakpoints, .set, .goto_targets, .goto, .restart_frame, .step_in_targets => try s.say(.{ .kind = .@"error", .string = message }),
         .read_memory => |r| try s.memory.answered(r, &.{}),
         .write_memory => try s.say(.{ .kind = .@"error", .string = message }),
         .end => {},
@@ -161,6 +162,14 @@ fn gotTargets(s: *Session, line: u64, targets: []const dap.types.GotoTarget) All
         if (t.line == line) break t;
     } else targets[0];
     try s.ask(.goto, try s.adapter.client.goto(s.gpa, thread, to.id));
+}
+
+fn gotStepTargets(s: *Session, list: []const dap.types.StepInTarget) Allocator.Error!void {
+    const a = s.stop_arena.allocator();
+    const own = try a.dupe(dap.types.StepInTarget, list);
+    for (own) |*t| t.label = try a.dupe(u8, t.label);
+    s.step_targets = own;
+    s.step_targets_new = true;
 }
 
 /// The debuggee is there once launched and configured: said once, and
@@ -244,6 +253,8 @@ fn stopped(s: *Session, st: dap.events.Stopped) Allocator.Error!void {
     s.stop = copy;
     s.threads = &.{};
     s.frames = &.{};
+    s.step_targets = &.{};
+    s.step_targets_new = false;
     s.frames_thread = null;
     s.frames_done = false;
     s.selected = 0;

@@ -75,6 +75,8 @@ pub const Purpose = union(enum) {
     goto_targets: u64,
     goto,
     restart_frame,
+    /// The calls of a frame's line, as of the stop.
+    step_in_targets: u64,
     /// A page of memory.
     read_memory: Memory.Ref,
     write_memory,
@@ -148,6 +150,10 @@ entry_waits: bool = false,
 disconnect_asked: bool = false,
 values: Values,
 memory: Memory,
+/// The calls of the frame's line that can be stepped into, once asked for,
+/// in `stop_arena`; new until they are taken.
+step_targets: []const dap.types.StepInTarget = &.{},
+step_targets_new: bool = false,
 /// Counts the stops.
 stops: u64 = 0,
 /// The watch expressions as last given.
@@ -398,6 +404,21 @@ pub fn step(self: *Session, kind: Step, by_instruction: bool) Allocator.Error!vo
         .out => c.stepOut(self.gpa, t, g),
     });
     try self.ran();
+}
+
+/// A step into the call `target` of `step_targets`.
+pub fn stepInTarget(self: *Session, target: i64) Allocator.Error!void {
+    if (self.state != .stopped) return;
+    const t = self.runThread() orelse return;
+    try self.ask(.run, try self.adapter.client.stepInTarget(self.gpa, t, target));
+    try self.ran();
+}
+
+/// Asks for the selected frame's `step_targets`; false where there is none.
+pub fn askStepInTargets(self: *Session) Allocator.Error!bool {
+    if (!self.framesReady() or !self.caps.step_in_targets) return false;
+    try self.ask(.{ .step_in_targets = self.stops }, try self.adapter.client.stepInTargets(self.gpa, self.frameId() orelse return false));
+    return true;
 }
 
 fn ran(self: *Session) Allocator.Error!void {
