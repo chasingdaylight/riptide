@@ -286,3 +286,4 @@ hresult
 vtable
 wchar
 dbgeng
+KDDEBUGGER
