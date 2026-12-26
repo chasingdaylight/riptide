@@ -46,6 +46,32 @@ const kinds = [_]struct { map: rdi.format.NameMapKind, section: SectionKind, fla
     .{ .map = .types, .section = .type_nodes, .flag = Flag.types },
 };
 
+/// Where the leaf of a qualified name starts, past the last `.` or `::`
+/// outside a template's arguments; the reference looks within them too.
+fn leafStart(name: []const u8) usize {
+    var start: usize = 0;
+    var depth: usize = 0;
+    for (name, 0..) |ch, i| switch (ch) {
+        '<' => depth += 1,
+        '>' => depth -|= 1,
+        '.' => if (depth == 0) {
+            start = i + 1;
+        },
+        ':' => if (depth == 0 and i != 0 and name[i - 1] == ':') {
+            start = i + 1;
+        },
+        else => {},
+    };
+    return start;
+}
+
+test "eval: the leaf of a qualified name" {
+    try std.testing.expectEqual(5, leafStart("std::vector<std::string>"));
+    try std.testing.expectEqual(26, leafStart("std::vector<std::string>::iterator"));
+    try std.testing.expectEqual(2, leafStart("a.b"));
+    try std.testing.expectEqual(0, leafStart("main"));
+}
+
 /// `di_match_from_string`: the `match_index`th match from the last of
 /// `name`. As the reference's one lane does, a later table or debug
 /// information's match replaces an earlier one's.
@@ -58,21 +84,8 @@ pub fn fromString(c: *Ctx, name: []const u8, match_index: u32, unit_idx: u32, fl
 }
 
 fn fromStringIn(scratch: std.mem.Allocator, c: *Ctx, name: []const u8, match_index: u32, unit_idx: u32, flags: Flags, target: *const core.DbgInfo) !Match {
-    // the split between the container part of the name and its leaf
-    var container_opl: usize = 0;
-    var leaf_first: usize = 0;
-    var off: usize = 0;
-    while (off + 1 < name.len) : (off += 1) {
-        if (name[off] == '.') {
-            container_opl = off;
-            leaf_first = off + 1;
-        } else if (name[off] == ':' and name[off + 1] == ':') {
-            container_opl = off;
-            leaf_first = off + 2;
-        }
-    }
-    const container = name[0..container_opl];
-    const leaf = name[leaf_first..];
+    const leaf = name[leafStart(name)..];
+    const container = std.mem.trimEnd(u8, name[0 .. name.len - leaf.len], ".:");
     const qualified = if (container.len != 0) try qualifiedName(scratch, container, leaf) else name;
 
     var result: Match = .{};

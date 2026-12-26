@@ -40,6 +40,11 @@ const programs = [_]Program{
     .{ .name = "frames_dwarf", .src = "src/debug/engine/_test/frames.c", .dwarf = .v5, .optimize = .fast, .arch = .x86, .frame_pointer = false },
     .{ .name = "interleaved", .src = "src/debug/engine/_test/interleaved.c" },
     .{ .name = "library", .src = "src/debug/engine/_test/library.cpp" },
+    .{ .name = "libcxx", .src = "src/debug/engine/_test/libcxx.cpp", .cpp_library = true },
+    .{ .name = "libcxx_dwarf", .src = "src/debug/engine/_test/libcxx.cpp", .cpp_library = true, .dwarf = .v5 },
+    .{ .name = "libcxx_x86", .src = "src/debug/engine/_test/libcxx.cpp", .cpp_library = true, .arch = .x86 },
+    .{ .name = "gnu_cxx", .src = "src/debug/engine/_test/gnu_cxx.cpp" },
+    .{ .name = "gnu_cxx_dwarf", .src = "src/debug/engine/_test/gnu_cxx.cpp", .dwarf = .v5 },
     .{ .name = "parts", .src = "src/debug/engine/_test/parts.c", .optimize = .fast },
     .{ .name = "parts_dwarf", .src = "src/debug/engine/_test/parts.c", .dwarf = .v5, .optimize = .fast },
     .{ .name = "parts_x86", .src = "src/debug/engine/_test/parts.c", .optimize = .fast, .arch = .x86 },
@@ -77,11 +82,12 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
             .link_libcpp = if (p.cpp_library) true else null,
             .dwarf_format = if (p.dwarf != null) .@"32" else null,
         });
-        const warn = [_][]const u8{ "-std=c11", "-Wall", "-Wextra", "-Werror" };
+        const is_cpp = std.mem.endsWith(u8, p.src, ".cpp");
+        const warn = [_][]const u8{ if (is_cpp) "-std=c++20" else "-std=c11", "-Wall", "-Wextra", "-Werror" };
         const flags: []const []const u8 = if (p.dwarf) |v| switch (v) {
             .v4 => &(warn ++ .{"-gdwarf-4"}),
             .v5 => &(warn ++ .{"-gdwarf-5"}),
-        } else if (std.mem.endsWith(u8, p.src, ".cpp")) &.{ "-std=c++20", "-Wall", "-Wextra", "-Werror" } else &warn;
+        } else &warn;
         if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = flags });
         if (p.other) |other| mod.addCSourceFile(.{ .file = b.path(other), .flags = flags });
         // the same source again says nothing more to clangd
