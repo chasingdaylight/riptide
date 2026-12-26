@@ -160,13 +160,10 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
     const user = if (start.user_path) |p| try ide.user_file.load(arena, io, p) else null;
     self.fonts = if (user) |text| try ide.font_settings.read(gpa, text) else .{ .gpa = gpa };
     errdefer self.fonts.deinit();
-    const opened = self.fonts.open(start.cache, io, .{ ide.Frame.main_font_path, ide.Frame.code_font_path }) catch |err| {
-        if (err == error.FontNotFound) made.no_font = .{ .main = ide.Frame.main_font_path, .code = ide.Frame.code_font_path };
-        return err;
-    };
+    const opened = try self.fonts.open(arena, start.cache, io);
     made.bad_font = opened.failed;
     const icon_font = try ui.icons.open(start.cache);
-    const faces = try ide.font_settings.faces(arena, start.cache, io, opened.main);
+    const faces = opened.faces;
     const fr = &self.frame;
     try fr.init(gpa, .{ .main = opened.main, .code = opened.code, .icons = icon_font, .strong = faces.strong, .emphasis = faces.emphasis, .strong_emphasis = faces.strong_emphasis }, user);
     errdefer fr.deinit();

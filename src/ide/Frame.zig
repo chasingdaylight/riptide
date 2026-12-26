@@ -99,9 +99,6 @@ const widgets = ui.widgets;
 
 const Frame = @This();
 
-pub const main_font_path = "C:\\Windows\\Fonts\\segoeui.ttf";
-pub const code_font_path = "C:\\Windows\\Fonts\\consola.ttf";
-
 /// `icons` is the icon font of `ui.icons`, null where none was opened (tests).
 /// The faces beside the main font are for Markdown (#524).
 pub const Fonts = struct { main: font.Tag, code: font.Tag, icons: ?font.Tag = null, strong: ?font.Tag = null, emphasis: ?font.Tag = null, strong_emphasis: ?font.Tag = null };
@@ -825,19 +822,16 @@ fn openFonts(self: *Frame, s: *State) Allocator.Error!void {
     const cache = s.font_cache orelse return;
     const io = self.io orelse return;
     self.fonts_changed = false;
-    const opened = self.font_settings.open(cache, io, .{ main_font_path, code_font_path }) catch |err| switch (err) {
+    const opened = self.font_settings.open(s.buildArena(), cache, io) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            self.status = "The default fonts could not be read";
-            return;
-        },
+        // a carried font; a test opens them all
+        error.FontInvalid => return,
     };
     self.fonts.main = opened.main;
     self.fonts.code = opened.code;
-    const faces = try font_settings_mod.faces(s.buildArena(), cache, io, opened.main);
-    self.fonts.strong = faces.strong;
-    self.fonts.emphasis = faces.emphasis;
-    self.fonts.strong_emphasis = faces.strong_emphasis;
+    self.fonts.strong = opened.faces.strong;
+    self.fonts.emphasis = opened.faces.emphasis;
+    self.fonts.strong_emphasis = opened.faces.strong_emphasis;
     if (opened.failed) |p| self.setStatus(try s.buildArena().print("The font {s} could not be read; the default is used", .{p}));
     const others = try fallback_fonts.open(s.buildArena(), cache, io, self.font_settings.fallback_fonts, try self.packages.fonts(s.buildArena()));
     // setting them drops every glyph and run

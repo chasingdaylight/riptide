@@ -126,12 +126,8 @@ pub const Made = struct {
     renderer: Renderer = .auto,
     /// The error's name when the result is `failed`.
     failure: []const u8 = "",
-    /// Which default font there is not; the interface is not made.
-    no_font: ?NoFont = null,
     /// The user's font that could not be read, if one could not.
     bad_font: ?[]const u8 = null,
-
-    pub const NoFont = struct { main: []const u8, code: []const u8 };
 };
 
 /// How the user's file asks for the frames to be drawn.

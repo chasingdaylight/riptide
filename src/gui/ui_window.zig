@@ -69,7 +69,8 @@ const Window = struct {
 var window: Window = undefined;
 
 /// Opens the window and returns the program's exit code when it is
-/// closed; says on `out` which font is missing, if one is. The layout and
+/// closed; says on `out` which font of the user's cannot be read, if one
+/// cannot. The layout and
 /// the key bindings are read from the user's file at `user_path` and
 /// written back to it at the end, with the theme and the fonts, which are
 /// read from it too. The folder `project` is opened as the project, and
@@ -117,10 +118,6 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         .ok => {},
         .out_of_memory => return error.OutOfMemory,
         .failed => {
-            if (made.no_font) |f| {
-                try out.print("riptide: a font is missing; the window needs Segoe UI ({s}) and Consolas ({s})\n", .{ f.main, f.code });
-                return 1;
-            }
             try out.print("riptide: the window could not be made: {s}\n", .{made.failure});
             return error.InterfaceFailed;
         },

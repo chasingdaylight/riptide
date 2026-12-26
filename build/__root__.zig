@@ -5,7 +5,7 @@ pub const rstd = @import("rstd");
 const CompileCommands = @import("compile_commands.zig");
 const debuggees = @import("debuggees.zig");
 const examples = @import("examples.zig");
-const fallback_fonts = @import("fallback_fonts.zig");
+const carried_fonts = @import("carried_fonts.zig");
 const hot_reload = @import("hot_reload.zig");
 const icon_font = @import("icon_font.zig");
 const standard_tests = @import("standard_tests.zig");
@@ -30,8 +30,8 @@ pub fn build(b: *std.Build) !void {
     // reads forms (src/code) and the editor's files (src/syntax), with the grammars' queries
     // and disassembles the debuggees' code (src/debug/disasm)
     // and draws its icons with a font it makes from chasingdaylight/fonts (src/ui/icons),
-    // and what the user's fonts lack with two of its fonts (src/ide/fallback_fonts.zig)
-    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize, commands), .queries = tree_sitter.queriesModule(b), .zydis = zydis.module(b, target, optimize, commands), .icon_font = try icon_font.module(b), .fallback_fonts = fallback_fonts.module(b) };
+    // and its text, and what the user's fonts lack, with fonts from there (src/ide/font_settings.zig, src/ide/fallback_fonts.zig)
+    const imports: Imports = .{ .rstd = rstd_mod, .tree_sitter = tree_sitter.module(b, target, optimize, commands), .queries = tree_sitter.queriesModule(b), .zydis = zydis.module(b, target, optimize, commands), .icon_font = try icon_font.module(b), .carried_fonts = carried_fonts.module(b) };
 
     // a host and the interface as a DLL, for work on RIPTIDE itself (#785)
     const hot = hot_reload.enabled(b);
@@ -130,7 +130,7 @@ fn commonOptions(b: *std.Build, hot: bool) *std.Build.Step.Options {
 }
 
 /// What RIPTIDE's module imports besides its options.
-const Imports = struct { rstd: rstdbuild.DepModule, tree_sitter: *std.Build.Module, queries: *std.Build.Module, zydis: *std.Build.Module, icon_font: *std.Build.Module, fallback_fonts: *std.Build.Module };
+const Imports = struct { rstd: rstdbuild.DepModule, tree_sitter: *std.Build.Module, queries: *std.Build.Module, zydis: *std.Build.Module, icon_font: *std.Build.Module, carried_fonts: *std.Build.Module };
 
 /// RIPTIDE's module of `root`, with `options` as its `build_options`.
 fn module(b: *std.Build, root: []const u8, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, imports: Imports, options: *std.Build.Step.Options) *std.Build.Module {
@@ -145,6 +145,6 @@ fn module(b: *std.Build, root: []const u8, target: std.Build.ResolvedTarget, opt
     mod.addImport("tree_sitter_queries", imports.queries);
     mod.addImport("zydis", imports.zydis);
     mod.addImport("icon_font", imports.icon_font);
-    mod.addImport("fallback_fonts", imports.fallback_fonts);
+    mod.addImport("carried_fonts", imports.carried_fonts);
     return mod;
 }

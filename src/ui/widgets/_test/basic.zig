@@ -151,12 +151,14 @@ test "widgets: a pane is where it is put, its children as wide as it" {
 test "widgets: a long string is broken into labels that fit" {
     var cache: font.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const sans = try fonts.open(&cache, fonts.segoe);
+    const sans = try fonts.open(&cache, fonts.main);
     var h: Harness = .init(&cache);
     defer h.deinit();
     const ui = try h.begin();
     _ = try ui.push(.font, sans);
     _ = try ui.push(.font_size, 14);
+    // as the window draws text
+    _ = try ui.push(.text_raster_flags, .{ .smooth = true, .hinted = true });
     const parent = ui.top(.parent) orelse return error.TestUnexpectedResult;
     const before = parent.child_count;
     try w.labelMultiline(ui, 80, "one two three four five six");
@@ -168,6 +170,7 @@ test "widgets: a long string is broken into labels that fit" {
         if (box.child_count != 0 or box.display_fruns.dim.x == 0) break;
         try testing.expect(box.display_fruns.dim.x <= 80);
     }
+    _ = ui.pop(.text_raster_flags);
     _ = ui.pop(.font_size);
     _ = ui.pop(.font);
     try h.end();

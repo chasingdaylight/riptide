@@ -20,14 +20,16 @@ test "ide cursors: Alt and a drag selects a column in a text tab" {
     for (0..3) |_| try f.step();
     const doc = f.frame.documents.find("lines.zig") orelse return error.TestUnexpectedResult;
     const at = try f.center("text_container");
+    // the text is wider than its panel
+    const x = 200;
     const tabs = f.frame.tree.focused.tabs.items.len;
     try f.h.push(.{ .kind = .press, .key = .alt });
     try f.step();
-    try f.h.moveMouse(at.x, at.y);
+    try f.h.moveMouse(x, at.y);
     f.h.buttons[core.MouseButton.left.index()] = true;
     try f.h.push(.{ .kind = .press, .key = core.MouseButton.left.key(), .modifiers = m.alt });
     try f.step();
-    try f.h.moveMouse(at.x + 30, at.y + 40);
+    try f.h.moveMouse(x + 30, at.y + 40);
     try f.step();
     try f.h.release(.left);
     try f.step();
