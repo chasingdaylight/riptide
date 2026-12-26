@@ -1153,7 +1153,7 @@ Tried on NTFS on 2026-12-25, but for the folder, the watcher and the crash, whic
 What others do, by their sources on that day:
 
 - **VS Code** empties the file and writes it, then flushes. A new file renamed over it (`atomic`) is what a caller has to ask for, and it does not do so for a symbolic link (`diskFileSystemProvider.ts`).
-- **Vim** (`backupcopy=auto`, its default on Windows) renames the old file away and writes a new one; for a link, or where it can make no file in the folder, it copies the old one and writes over the file (`bufwrite.c`).
+- **Vim** (`backupcopy=auto`, its default on Windows) renames the old file away and writes a new one; for a link, or where it can make no file in the folder, it copies the old one and writes over the file.
 - **Notepad++** empties the file and writes it, taking care of its streams, attributes and creation time, and flushes; it looks at the disk's free room first (`FileInterface.cpp`, `Buffer.cpp`).
 - **IntelliJ** copies the old file beside it as `NAME~`, writes over the file, deletes the copy, and puts the old text back from it where the write failed (`SafeFileOutputStream.java`).
 - **The RAD Debugger** writes only its settings: a new file, the old one renamed away, the new one renamed to its name (`RD_CmdKind_WriteUserData`).
