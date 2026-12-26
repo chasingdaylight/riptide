@@ -79,9 +79,12 @@ pub fn build(ctx: Context) core.Error!void {
     if (ctx.preview) return text_view.message(ctx, d.session.current().title);
     if (focused and !query_focused) try takeEvents(s, fr, d);
     // a press on the surface focuses the panel, as one on a view does, and
-    // gives the surface the keyboard
+    // gives the surface the keyboard; an open menu closes, as by
+    // any press beside it
     if (d.pressed) {
         d.pressed = false;
+        s.ctxMenuClose();
+        s.is_animating = true;
         q.contents_focused = true;
         try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
     }
