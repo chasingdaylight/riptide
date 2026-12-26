@@ -1,7 +1,7 @@
 //! Tests: type views read from settings and written back.
 
 const std = @import("std");
-const type_views = @import("../type_views.zig");
+const Users = @import("../user_debugging.zig").Users;
 const Settings = @import("../Settings.zig");
 
 const testing = std.testing;
@@ -9,15 +9,15 @@ const testing = std.testing;
 const text = "type_view: { type: \"list<?>\", expr: \"first ? \\\"some\\\" : \\\"none\\\"\" }\n";
 
 test "type views: the user's, read and written back" {
-    var u: type_views.Users = .init(testing.allocator);
+    var u: Users = .init(testing.allocator);
     defer u.deinit();
     try u.readAll("infer_parameters: 0\n" ++ text);
     const out = try u.writeAll(testing.allocator);
     defer testing.allocator.free(out);
     try u.readAll(out);
-    try testing.expectEqual(@as(usize, 1), u.list.len);
-    try testing.expectEqualStrings("list<?>", u.list[0].pattern);
-    try testing.expectEqualStrings("first ? \"some\" : \"none\"", u.list[0].expr);
+    try testing.expectEqual(@as(usize, 1), u.type_views.len);
+    try testing.expectEqualStrings("list<?>", u.type_views[0].pattern);
+    try testing.expectEqualStrings("first ? \"some\" : \"none\"", u.type_views[0].expr);
 }
 
 test "type views: the project's, and those of MSVC's library, read and written back" {

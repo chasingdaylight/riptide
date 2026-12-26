@@ -52,6 +52,8 @@ const programs = [_]Program{
     .{ .name = "returned_x86_dwarf", .src = "src/debug/engine/_test/returned.c", .dwarf = .v4, .arch = .x86 },
     .{ .name = "returned_x86_fast", .src = "src/debug/engine/_test/returned.c", .optimize = .fast, .arch = .x86 },
     .{ .name = "returned_zig", .src = "src/debug/engine/_test/returned_program.zig" },
+    .{ .name = "step_past", .src = "src/debug/engine/_test/step_past.c" },
+    .{ .name = "step_past_cpp", .src = "src/debug/engine/_test/step_past.cpp" },
     .{ .name = "thrown", .src = "src/debug/engine/_test/thrown.cpp", .cpp_library = true },
     .{ .name = "thrown_x86", .src = "src/debug/engine/_test/thrown.cpp", .cpp_library = true, .arch = .x86 },
     .{ .name = "throws", .src = "src/debug/engine/_test/throws.c" },
