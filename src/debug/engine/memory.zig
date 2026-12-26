@@ -235,7 +235,7 @@ pub fn slice(c: *Ctrl, arena: Allocator, process: Handle, min: u64, max: u64, wa
     var result: Slice = .{};
     // a crash dump's bytes do not change, nor end at pages
     if (types.isDump(process)) {
-        c.dumps.readSparse(process, min, out, bad);
+        c.machines.dumps.readSparse(process, min, out, bad);
         for (bad) |w| result.any_byte_bad = result.any_byte_bad or w != 0;
         result.data = out;
         result.byte_bad_flags = bad;

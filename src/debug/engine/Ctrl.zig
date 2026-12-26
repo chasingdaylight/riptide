@@ -23,7 +23,7 @@ const tls = @import("tls.zig");
 const hits = @import("hits.zig");
 const output_pipe = @import("output_pipe.zig");
 const LaunchJobs = @import("LaunchJobs.zig");
-const Dumps = @import("dumps/Store.zig");
+const Machines = @import("Machines.zig");
 const ImageFetcher = @import("dumps/ImageFetcher.zig");
 const open_dump = @import("dumps/open.zig");
 const write_dump = @import("dumps/write.zig");
@@ -63,10 +63,9 @@ gpa: Allocator,
 io: Io,
 di: *DebugInfo,
 opts: Options,
-dmn: demon.Demon,
-/// The crash dumps open.
-dumps: Dumps,
-/// What their modules' images are fetched by.
+/// The debugged processes and the crash dumps.
+machines: Machines,
+/// What the dumps' modules' images are fetched by.
 images: ImageFetcher,
 /// The exception the debuggees are stopped at, for a crash dump of them.
 exception: ?write_dump.Exception = null,
@@ -144,8 +143,7 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
         .io = io,
         .di = di,
         .opts = opts,
-        .dmn = try .init(gpa),
-        .dumps = .init(gpa, io),
+        .machines = try .init(gpa, io),
         .images = .{ .ctrl = c },
         .modules = .init(gpa, io),
         .reg_cache = .init(gpa, io),
@@ -157,7 +155,7 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
         .dmn_arena = .init(gpa),
         .user_entry_points_arena = .init(gpa),
     };
-    c.dumps.fetcher = &c.images;
+    c.machines.dumps.fetcher = &c.images;
     c.wakeup_hook = opts.wakeup_hook;
     c.wakeup_ctx = opts.wakeup_ctx;
     errdefer c.freeState();
@@ -181,7 +179,7 @@ pub fn deinit(c: *Ctrl) void {
         // a run going on is halted, for the thread to take the message
         while (c.msgs.items.len != 0) {
             c.msg_cv.waitTimeout(c.io, &c.msg_mutex, .{ .duration = .{ .raw = .fromMilliseconds(20), .clock = .awake } }) catch {};
-            if (c.busy and c.msgs.items.len != 0) _ = c.dmn.halt(0, 0);
+            if (c.busy and c.msgs.items.len != 0) _ = c.machines.halt();
         }
     }
     c.thread.join();
@@ -195,8 +193,7 @@ pub fn deinit(c: *Ctrl) void {
 }
 
 fn freeState(c: *Ctrl) void {
-    c.dmn.deinit();
-    c.dumps.deinit();
+    c.machines.deinit();
     c.images.deinit();
     c.modules.deinit();
     c.reg_cache.deinit();
@@ -331,33 +328,38 @@ fn evictRegs(c: *Ctrl, e: Event) void {
 pub fn regBlock(c: *Ctrl, thread: Handle) Allocator.Error!RegBlock {
     if (types.isDump(thread)) {
         var block: RegBlock = .{};
-        _ = c.dumps.readRegs(thread, &block);
+        _ = c.machines.readRegs(thread, &block) catch {};
         return block;
     }
-    return c.reg_cache.get(&c.dmn, thread, c.regGen());
+    return c.reg_cache.get(&c.machines, thread, c.regGen());
 }
 
 /// `d_process_read`: the bytes from `vaddr` on, of a debuggee or a crash
 /// dump, stopping at the first that does not read; the count read.
 pub fn read(c: *Ctrl, process: Handle, vaddr: u64, dst: []u8) u64 {
-    return if (types.isDump(process)) c.dumps.read(process, vaddr, dst) else c.dmn.read(process, vaddr, dst);
+    return c.machines.read(process, vaddr, dst);
 }
 
 /// The first memory of a process at or past `vaddr` that can be read, or
 /// its part from there on; null past the last, and while it runs.
 pub fn nextReadable(c: *Ctrl, process: Handle, vaddr: u64) ?rstd.demon.Range {
-    return if (types.isDump(process)) c.dumps.nextReadable(process, vaddr) else c.dmn.nextReadable(process, vaddr);
+    return c.machines.nextReadable(process, vaddr);
 }
 
 /// `d_thread_read_reg_block`: false where they cannot be read now.
 pub fn readRegs(c: *Ctrl, thread: Handle, dst: *RegBlock) Allocator.Error!bool {
-    return if (types.isDump(thread)) c.dumps.readRegs(thread, dst) else c.dmn.readRegs(thread, dst);
+    return c.machines.readRegs(thread, dst);
 }
 
 /// Where a module's thread-local storage is for a thread; null where that
 /// cannot be read now.
 pub fn moduleTlsVaddr(c: *Ctrl, thread: Handle, module: Handle) ?u64 {
-    return if (types.isDump(thread)) c.dumps.moduleTlsVaddr(thread, module) else c.dmn.moduleTlsVaddr(thread, module);
+    return c.machines.moduleTlsVaddr(thread, module);
+}
+
+/// `d_halt`: asks what runs to stop, from any thread.
+pub fn halt(c: *Ctrl) void {
+    _ = c.machines.halt();
 }
 
 /// Whether the control thread has handled every message pushed so far.
@@ -410,7 +412,7 @@ fn popMsgs(c: *Ctrl, arena: Allocator) Allocator.Error!?[]Msg {
 
 /// `d_ctrl_thread__entry_point`.
 fn entryPoint(c: *Ctrl) void {
-    c.dmn.ctrlBegin();
+    c.machines.controlBegin();
     var scratch_state = std.heap.ArenaAllocator.init(c.gpa);
     defer scratch_state.deinit();
     while (true) {
@@ -420,13 +422,13 @@ fn entryPoint(c: *Ctrl) void {
             c.reportError(err);
             continue;
         }) orelse break;
-        c.dmn.exclusiveAccessBegin();
+        c.machines.accessBegin();
         c.run_state.store(true, .release);
         for (msgs) |*m| {
             c.handleMsg(scratch, m) catch |err| c.reportError(err);
         }
         c.run_state.store(false, .release);
-        c.dmn.exclusiveAccessEnd();
+        c.machines.accessEnd();
         c.bumpGens();
         c.msg_mutex.lockUncancelable(c.io);
         c.busy = false;
@@ -502,7 +504,7 @@ pub fn spFromThread(c: *Ctrl, thread: Handle) u64 {
 /// memory's generation moves on where it was. Nothing is written to a crash
 /// dump.
 pub fn processWrite(c: *Ctrl, process: Handle, vaddr: u64, src: []const u8) bool {
-    const ok = !types.isDump(process) and c.dmn.write(process, vaddr, src);
+    const ok = c.machines.write(process, vaddr, src);
     if (ok) _ = c.mem_gen.fetchAdd(1, .acq_rel);
     return ok;
 }
@@ -510,7 +512,7 @@ pub fn processWrite(c: *Ctrl, process: Handle, vaddr: u64, src: []const u8) bool
 /// `d_thread_write_reg_block`: the registers' generation moves on where
 /// they were written; never those of a crash dump.
 pub fn threadWriteRegs(c: *Ctrl, thread: Handle, block: *const RegBlock) Allocator.Error!bool {
-    const ok = !types.isDump(thread) and try c.dmn.writeRegs(thread, block);
+    const ok = try c.machines.writeRegs(thread, block);
     if (ok) _ = c.reg_gen.fetchAdd(1, .acq_rel);
     return ok;
 }

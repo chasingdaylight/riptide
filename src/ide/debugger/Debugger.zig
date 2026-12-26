@@ -468,7 +468,7 @@ pub fn endRunTo(self: *Debugger) void {
 /// `d_halt`: the debuggees stop where they are; nothing without an engine.
 fn halt(self: *Debugger) void {
     const e = self.engine orelse return;
-    _ = e.ctrl.dmn.halt(0, 0);
+    e.ctrl.halt();
 }
 
 /// `select_thread`, while stopped: the views follow `thread` of `process`,
