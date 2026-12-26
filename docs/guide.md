@@ -44,7 +44,7 @@ A save writes over the file itself, so its links, permissions and streams stay, 
 
 - **After a save that did not end,** the next start opens its text, not saved, and the status bar says so. The file may be damaged until you save it. If you do not want the text, close its tab and answer No.
 - **Where a save fails,** the status bar says why. The file is as it was, unless it says that it is damaged: then keep the text open and save it again.
-- **The copies** are in `%LOCALAPPDATA%\riptide\saving` for the length of a save, as plain text, or beside the file, with the ending `.riptide_saving`, where that folder cannot be written.
+- **The copies** are in `%LOCALAPPDATA%\riptide\saving` for the length of a save, as plain text, or beside the file, with the ending `.riptide_saving`, where that folder cannot be written. One beside its file is found when you open that file.
 
 ### Closing and opening again
 

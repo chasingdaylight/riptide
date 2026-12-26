@@ -3,9 +3,10 @@
 //! back at the next start as a text not saved, over what is left of its
 //! file. Nothing is written without the user. RIPTIDE's own settings are
 //! not among them: they are finished before they are read (`Saver.finish`).
+//! A copy that lies beside its file, as the folder of the copies could not
+//! be written, is found once that file is opened (#899).
 
 const std = @import("std");
-const text = @import("rstd").text;
 const documents = @import("documents.zig");
 const file_tabs = @import("file_tabs.zig");
 const project_mod = @import("../project/__root__.zig");
@@ -17,30 +18,73 @@ const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const samePath = project_mod.CompileCommands.samePath;
 
-/// Opens the texts of the copies found, after the session.
+/// Opens the texts of the copies found, after the session; from then on
+/// each file opened is looked beside.
 pub fn open(fr: *Frame) Allocator.Error!void {
     const io = fr.io orelse return;
     const docs = &fr.documents;
     var arena_state: std.heap.ArenaAllocator = .init(docs.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    for (try docs.saver.found(arena, io)) |c| {
-        if (isSettings(c.path)) continue;
-        // the write was done, only the copy was left
-        if (try Saver.holds(arena, io, c.path, c.bytes)) {
-            try docs.saver.forget(arena, io, c.path);
-            continue;
-        }
-        const d = put(fr, io, &c) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            error.InvalidUtf16 => {
-                fr.setStatus(try arena.print("A save of {s} did not end; what it wrote is in {s}", .{ c.path, c.copy }));
-                continue;
-            },
-        } orelse continue;
-        if (shown.textTabs(fr, d) == 0) try file_tabs.openFile(fr, d.path);
-        fr.setStatus(try arena.print("The last save of {s} did not end: its text is here, not saved", .{c.path}));
+    for (try docs.saver.found(arena, io)) |c| if (!isSettings(c.path)) try take(fr, arena, io, &c);
+    try besideSession(fr);
+    docs.look_beside = true;
+}
+
+/// Goes on with the documents of the interface before, which were looked
+/// beside in it.
+pub fn goOn(fr: *Frame) void {
+    for (fr.documents.list.items) |d| d.looked = true;
+    fr.documents.look_beside = true;
+}
+
+/// Looks beside the files of the documents a session gave.
+pub fn besideSession(fr: *Frame) Allocator.Error!void {
+    const io = fr.io orelse return;
+    var arena_state: std.heap.ArenaAllocator = .init(fr.documents.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for (fr.documents.list.items) |d| {
+        if (d.looked) continue;
+        d.looked = true;
+        if (documents.Stamp.of(io, d.path) == null) continue;
+        if (try Saver.beside(arena, io, d.path)) |c| try take(fr, arena, io, &c);
     }
+}
+
+/// Says in the status bar what was found beside the files opened since the
+/// last call; whether there was something.
+pub fn tell(fr: *Frame) Allocator.Error!bool {
+    var some = false;
+    for (fr.documents.list.items) |d| {
+        const what = d.beside;
+        if (what == .nothing) continue;
+        d.beside = .nothing;
+        some = true;
+        var arena: std.heap.ArenaAllocator = .init(fr.documents.gpa);
+        defer arena.deinit();
+        fr.setStatus(switch (what) {
+            .nothing => unreachable,
+            .came_back => try arena.allocator().print(came_back, .{d.path}),
+            .unreadable => try arena.allocator().print("A save of {s} did not end; what it wrote is beside it, with the ending " ++ Saver.ending, .{d.path}),
+        });
+    }
+    return some;
+}
+
+const came_back = "The last save of {s} did not end: its text is here, not saved";
+
+/// Opens the text of the copy `c`.
+fn take(fr: *Frame, arena: Allocator, io: Io, c: *const Saver.Found) Allocator.Error!void {
+    const docs = &fr.documents;
+    // the write was done, only the copy was left
+    if (try Saver.holds(arena, io, c.path, c.bytes)) return docs.saver.forget(arena, io, c.path);
+    const d = put(fr, io, c) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.InvalidUtf16 => return fr.setStatus(try arena.print("A save of {s} did not end; what it wrote is in {s}", .{ c.path, c.copy })),
+    } orelse return;
+    if (shown.textTabs(fr, d) == 0) try file_tabs.openFile(fr, d.path);
+    fr.setStatus(try arena.print(came_back, .{c.path}));
 }
 
 /// The document with the text of `c`; null where the session's is later,
@@ -56,22 +100,8 @@ fn put(fr: *Frame, io: Io, c: *const Saver.Found) error{ OutOfMemory, InvalidUtf
         d.unfinished = true;
         return null;
     };
-    var fresh = try text.Buffer.initFile(docs.gpa, try docs.gpa.dupe(u8, c.bytes));
-    defer fresh.deinit();
-    const now = try fresh.slice(docs.gpa, .{ .max = fresh.len() });
-    defer docs.gpa.free(now);
-    const d = there orelse try docs.restore(io, c.path, now);
-    try docs.putText(d, now);
-    d.buf.format = fresh.format;
-    d.stamp = .of(io, d.path);
-    d.unfinished = true;
-    if (d.buf.isModified()) return d;
-    // only the encoding or the line ends differ, which no tab would show
-    docs.save(io, d) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return d,
-    };
-    return null;
+    const d = there orelse try docs.openOrEmpty(io, c.path);
+    return if (try docs.bring(io, d, c)) d else null;
 }
 
 /// Whether the session taken was written after `t`.
