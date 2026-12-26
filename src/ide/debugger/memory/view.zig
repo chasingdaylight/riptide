@@ -26,6 +26,7 @@ const marks_mod = @import("marks.zig");
 const rows = @import("rows.zig");
 const settings = @import("settings.zig");
 const Evaluator = @import("../Evaluator.zig");
+const Offers = @import("../Offers.zig");
 const Frame = @import("../../Frame.zig");
 const watch_views = @import("../watch/views.zig");
 
@@ -237,6 +238,7 @@ pub fn build(ctx: Context) core.Error!void {
         if (s.slotPress(.cancel)) st.addr_editing = false;
     }
     const addr_sig = try bars.address(s, d, &st.edit, st.addr_editing, cursor_text);
+    if (st.addr_editing) try fr.debugger.tables.offers.field(s, c, Offers.idOf(ctx.tab.id, "address"), &st.edit, addr_sig.box.rect);
     if (!st.addr_editing and addr_sig.pressed()) {
         const n = @min(st.buf.len, cursor_text.len);
         @memcpy(st.buf[0..n], cursor_text[0..n]);

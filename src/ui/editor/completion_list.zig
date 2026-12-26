@@ -39,6 +39,8 @@ pub const List = struct {
     /// The selected row is `cursor[1]`, from 1.
     cursor: widgets.ScrollListPoint = .{ 0, 1 },
     reset_open: bool = true,
+    /// No row is selected until one is gone to, `cursor[1]` 0 meanwhile.
+    optional: bool = false,
 };
 
 pub const Outcome = union(enum) {
@@ -61,6 +63,8 @@ pub fn keys(ui: *State, list: *const List, count: usize) Outcome {
         const tab = ev.kind == .navigate and ev.flags & ef.secondary != 0 and ev.flags & ef.explicit_directional == 0 and ev.delta_unit == .char and ev.delta_2s32.y > 0;
         const newline = ev.kind == .text and std.mem.eql(u8, ev.string, "\n");
         const accept = ev.kind == .press and ev.slot == .accept;
+        // typed text is entered as it is where no row was gone to
+        if ((newline or accept) and list.optional and list.cursor[1] == 0) return .none;
         if (tab or newline or accept) {
             if (count == 0) return .canceled;
             ui.eatEvent(n);
@@ -87,7 +91,8 @@ pub fn build(ui: *State, list: *List, rows: []const Row, needle: []const u8, at:
     if (rows.len == 0) return .none;
     const fs = ui.top(.font_size);
     const n: i64 = @intCast(rows.len);
-    list.cursor[1] = std.math.clamp(list.cursor[1], 1, n);
+    const first = @intFromBool(!list.optional);
+    list.cursor[1] = std.math.clamp(list.cursor[1], first, n);
     _ = try ui.push(.font, fonts.code orelse ui.top(.font));
     defer _ = ui.pop(.font);
     const row_h = ui.topPxHeight();
@@ -121,8 +126,9 @@ pub fn build(ui: *State, list: *List, rows: []const Row, needle: []const u8, at:
             .flags = .{ .nav = true, .snap = true },
             .dim_px = rect.size(),
             .row_height_px = row_h,
-            .cursor_range = .{ .{}, .{ .min = 1, .max = n } },
+            .cursor_range = .{ .{}, .{ .min = first, .max = n } },
             .item_range = .{ .max = n },
+            .cursor_min_is_empty_selection = .{ false, list.optional },
         };
         const sl = try widgets.scrollListBegin(ui, &params, &list.scroll_pt, &list.cursor, null);
         var i = sl.visible_row_range.min;

@@ -99,7 +99,7 @@ test "ide saved tabs: every field of a view's state is written or begun again" {
     const rows = [_][]const u8{ "scroll_pt", "cursor" };
     try expectFields(ui.editor.State, &.{ "scroll", "center_cursor", "contain_cursor", "initial_center", "goto_line", "goto_column", "closed" }, &.{ "widest_px", "column_from" });
     try expectFields(@FieldType(ui.editor.State, "closed"), &.{ "rows", "len", "version", "lines" }, &.{});
-    try expectFields(query_bar.Query, &.{ "open", "kind", "contents_focused", "input", "edit", "needle_buf", "needle_len", "with_buf", "with_len" }, &.{});
+    try expectFields(query_bar.Query, &.{ "open", "kind", "contents_focused", "input", "edit", "needle_buf", "needle_len", "with_buf", "with_len" }, &.{"edit_rect"});
     try expectFields(ui.widgets.Edit, &.{ "buffer", "len", "cursor", "mark" }, &.{});
     try expectFields(@import("../../text_view.zig").TabState, &.{ "ed", "query", "column" }, &.{});
     try expectFields(@import("../../designer_view.zig").TabState, &.{"query"}, &.{});

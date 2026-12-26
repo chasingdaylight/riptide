@@ -8,6 +8,7 @@
 
 const ui = @import("../../../ui/__root__.zig");
 const query_bar = @import("../../query_bar.zig");
+const Offers = @import("../Offers.zig");
 const Frame = @import("../../Frame.zig");
 
 const core = ui.core;
@@ -50,6 +51,7 @@ pub fn build(ctx: Context, fr: *Frame, st: *State) core.Error!f32 {
             q.close();
         },
     }
+    try Offers.query(fr, s, ctx.tab.id, q);
     _ = try s.spacer(.px(h, 1));
     return h;
 }
