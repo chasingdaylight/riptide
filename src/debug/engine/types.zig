@@ -2,8 +2,8 @@
 //! entity kinds, user breakpoints, messages and events. Ported from the
 //! RAD Debugger's `dbg_engine/dbg_engine_core.h`, `dbg_engine_user.h` and
 //! the entity table of `dbg_engine.mdesk` at d33d0a49 (MIT; Epic Games
-//! Tools), without remote servers, so a handle is the demon's, or one of a
-//! crash dump.
+//! Tools), without its remote servers: a handle is the demon's, one of a
+//! crash dump, or one of a target behind a gdb server.
 
 const std = @import("std");
 const returned = @import("returned.zig");
@@ -28,11 +28,28 @@ pub fn isDump(h: Handle) bool {
     return h.index & dump_bit != 0;
 }
 
+/// Set in the index of the handles of a target behind a gdb server.
+const remote_bit: u32 = 1 << 30;
+
+/// Whether `h` is of a target behind a gdb server (#820).
+pub fn isRemote(h: Handle) bool {
+    return !isDump(h) and h.index & remote_bit != 0;
+}
+
 /// Which of the engine's machines a handle is of (`Machines.zig`).
-pub const Side = enum { local, dump };
+pub const Side = enum { local, dump, remote };
 
 pub fn sideOf(h: Handle) Side {
-    return if (isDump(h)) .dump else .local;
+    return if (isDump(h)) .dump else if (isRemote(h)) .remote else .local;
+}
+
+/// The handle `n` of the connection `gen`, and the number of one.
+pub fn remoteHandle(n: u32, gen: u32) Handle {
+    return .{ .index = n | remote_bit, .gen = gen };
+}
+
+pub fn remoteNumber(h: Handle) u32 {
+    return h.index & ~remote_bit;
 }
 
 /// The handle `n` of the crash dumps', and the number of one.
@@ -168,6 +185,9 @@ pub const TrapNet = struct {
 pub const MsgKind = enum(u8) {
     null,
     launch,
+    /// RIPTIDE's (#820): the image `cmd_line` names is debugged through the
+    /// gdb server at `gdb`.
+    connect,
     attach,
     open_crash_dump,
     kill,
@@ -225,6 +245,10 @@ pub const Msg = struct {
     no_window: bool = false,
     new_console: bool = false,
     capture_output: bool = false,
+    /// Where a gdb server is, `HOST:PORT`, and how far from its own addresses
+    /// the image is loaded there.
+    gdb: []const u8 = "",
+    load_offset: u64 = 0,
     /// A crash dump has all the process's memory.
     full_memory: bool = false,
     /// `stdin_path`: the file a launched program reads as its standard
@@ -238,6 +262,7 @@ pub const Msg = struct {
         var r = m;
         r.path = try arena.dupe(u8, m.path);
         r.stdin_path = try arena.dupe(u8, m.stdin_path);
+        r.gdb = try arena.dupe(u8, m.gdb);
         r.cmd_line = try cloneStrings(arena, m.cmd_line);
         r.env = try cloneStrings(arena, m.env);
         r.entry_points = try cloneStrings(arena, m.entry_points);
