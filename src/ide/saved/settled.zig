@@ -25,6 +25,7 @@ pub fn waitsUntil(fr: *const Frame) ?[]const u8 {
     if (a.format.pending != null or a.nav.pending != null or a.actions.pending != null or a.actions.command != null) return "the language server has answered";
     for (fr.servers.running.values) |r| if (r) |x| if (x.server.asked.items.len != 0) return "the language server's edits are made";
     const d = &fr.debugger;
+    if (d.memory_search) |j| if (!j.finished()) return "the search of the program's memory has ended";
     if (d.cmds.items.len != 0 or d.deferred.items.len != 0 or d.msgs.items.len != 0) return "the debugger has its commands";
     // its sessions have no written form yet (#842)
     if (d.dap.members.items.len != 0) return "the debug adapter's session has ended";

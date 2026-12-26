@@ -41,6 +41,7 @@ test {
     _ = @import("_test/margins.zig");
     _ = @import("_test/commit_value.zig");
     _ = @import("_test/memory.zig");
+    _ = @import("_test/memory_find.zig");
     _ = @import("_test/go_to_memory.zig");
     _ = @import("_test/rich_hover.zig");
     _ = @import("_test/info_tables.zig");

@@ -91,6 +91,22 @@ pub const Open = struct {
         return done;
     }
 
+    /// The first bytes at or past `vaddr` that the dump or a module's
+    /// image may have.
+    fn nextReadable(o: *const Open, vaddr: u64) ?rstd.demon.Range {
+        var out: ?rstd.demon.Range = if (o.dump.nextRange(vaddr)) |r| .{ .min = r.min, .max = r.max } else null;
+        for (o.dump.modules) |m| {
+            if (m.range.max <= vaddr) continue;
+            const min = @max(vaddr, m.range.min);
+            const r = out orelse {
+                out = .{ .min = min, .max = m.range.max };
+                continue;
+            };
+            if (min < r.min) out = .{ .min = min, .max = @min(m.range.max, r.min) };
+        }
+        return out;
+    }
+
     fn readImage(o: *const Open, vaddr: u64, dst: []u8) u64 {
         for (o.dump.modules, o.modules, 0..) |m, *f, i| {
             if (!m.range.contains(vaddr)) continue;
@@ -282,6 +298,13 @@ pub fn read(s: *Store, process: Handle, vaddr: u64, dst: []u8) u64 {
     defer s.lock.unlockShared(s.io);
     const o = s.of(process) orelse return 0;
     return o.read(vaddr, dst);
+}
+
+/// The first bytes at or past `vaddr` that may be read.
+pub fn nextReadable(s: *Store, process: Handle, vaddr: u64) ?rstd.demon.Range {
+    s.lock.lockSharedUncancelable(s.io);
+    defer s.lock.unlockShared(s.io);
+    return (s.of(process) orelse return null).nextReadable(vaddr);
 }
 
 /// Reads what there is between `vaddr` and the end of `dst`, a bit set in

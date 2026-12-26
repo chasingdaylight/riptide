@@ -22,6 +22,7 @@ const crash_dump = @import("debugger/crash_dump.zig");
 const breakpoint_commands = @import("debugger/breakpoint_commands.zig");
 const path_map_commands = @import("debugger/path_map_commands.zig");
 const samePath = @import("../project/__root__.zig").CompileCommands.samePath;
+const memory_view = @import("debugger/memory/view.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const UserPathMaps = @import("debugger/UserPathMaps.zig");
 const user_file = @import("user_file.zig");
@@ -707,6 +708,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try self.runDesignCommand(kind, c.regs.tab, c.regs.string, arena);
             continue;
         }
+        if (try memory_view.findOf(self, c.regs.tab)) |st| if (st.run(c.name)) continue;
         switch (std.meta.stringToEnum(commands.Kind, c.name) orelse continue) {
             .exit => self.exit_requested = true,
             .open => if (c.regs.string.len != 0) try file_tabs.openFile(self, c.regs.string) else try file_tabs.openQuery(self, c.regs.tab, .open),
@@ -722,7 +724,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address, .open_crash_dump, .open_crash_dump_in_engine, .write_crash_dump => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address, .find_in_memory, .open_crash_dump, .open_crash_dump_in_engine, .write_crash_dump => "",
                 });
             } else if (std.mem.eql(u8, c.name, "search")) {
                 // a watch table's filter

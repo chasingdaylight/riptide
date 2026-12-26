@@ -246,7 +246,7 @@ fn takeTab(arena: Allocator, states: *const States, t: *const ui.panels.Tab) All
         },
         .memory => {
             const st = states.find(memory_view.TabState, id) orelse return null;
-            return .{ .id = id, .edit = .take(&st.edit, &st.buf), .memory = .take(st) };
+            return .{ .id = id, .edit = .take(&st.edit, &st.buf), .query = .take(&st.find.query), .memory = .take(st) };
         },
         .disasm => {
             const st = states.find(disasm_view.TabState, id) orelse return null;
@@ -361,6 +361,7 @@ fn makeTab(s: *const Tab, states: *States, t: *const ui.panels.Tab) Allocator.Er
         .memory => {
             const st = try states.get(memory_view.TabState, id);
             st.edit = edit.make(&st.buf);
+            if (s.query) |*q| q.put(&st.find.query);
             if (s.memory) |x| x.put(st);
         },
         .disasm => {
