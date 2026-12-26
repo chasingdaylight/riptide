@@ -128,6 +128,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Targets**, in the view of that name, each have a program, its arguments, working directory and variables, where its console goes (`console`: `output`, `new` or `none`), the file it reads as its input, and whether the programs it starts are debugged too.
 - **Halt** is Pause, **Kill All** Shift+F5 and **Restart** Ctrl+Shift+F5.
 - **Attach** (Shift+F6) debugs a program that already runs, and Detach lets one go on by itself. Closing the window while a program is debugged asks first.
+- **A guest of QEMU:** a target with `gdb: "127.0.0.1:1234"` is connected to instead of started, and Run goes on from there. Start QEMU yourself with `-S -gdb tcp:127.0.0.1:1234`; the target's `executable` is the guest's x86-64 ELF file with its DWARF, and `load_offset` says how far from its own addresses it is loaded, if it is. Breakpoints, stepping, the call stack and the values work as in a program. A breakpoint's condition is evaluated by RIPTIDE, so one that is passed often slows the guest. Kill All ends the guest and Detach lets it go. This is new and has not been tried with a real QEMU yet.
 - **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. A module of the dump that is not on the machine is downloaded from the symbol servers when its code is needed. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
 
 ### Breakpoints and stepping
@@ -157,7 +158,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Symbol servers:** the PDBs of Windows's own DLLs are downloaded from Microsoft's symbol server when a program needs them. `symbol_path` in the user file lists the servers and folders to look in (else `_NT_SYMBOL_PATH` does), and `auto_download_debug_info: false` turns downloading off; Download Debug Info then fetches one module's.
 - **Another file:** a module's debug info can be chosen by hand while the program is stopped: open the module in the Modules view and edit its `dbg`.
 - **Sources elsewhere:** the File Path Maps view says which folder here is the one a program was built in, and Map Source Folder makes such a map for a breakpoint whose file is not found.
-- **`riptide rdi`** converts a PDB, or the DWARF of a program, to the RDI file that the debugger reads, and dumps one as text.
+- **`riptide rdi`** converts a PDB, or the DWARF of a program or an x86-64 ELF file, to the RDI file that the debugger reads, and dumps one as text.
 
 ### Another debugger
 
@@ -236,7 +237,7 @@ trusted_projects: { "C:/work/app/default.riptide_project": { agents_run_commands
 | `riptide init --lang c\|zig [DIR]` | Writes the standard files that forms use |
 | `riptide check FORM...` | Reads forms as the designer does, and says what keeps one from being read |
 | `riptide resources [DIR]` | Writes the project's `resources.rc` from its forms' icons and images |
-| `riptide rdi --out:FILE [--threads:N] FILE` | Converts a PDB, or a program with DWARF in it, to an RDI file |
+| `riptide rdi --out:FILE [--threads:N] FILE` | Converts a PDB, or a program or ELF file with DWARF in it, to an RDI file |
 | `riptide rdi --dump FILE` | Writes an RDI file as text |
 | `riptide package check\|fetch\|list\|install\|remove` | Works with [packages](#packages) |
 | `riptide mcp` | The relay that a coding agent in a terminal tab starts |
