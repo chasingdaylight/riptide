@@ -23,12 +23,14 @@ const frame = @import("frame.zig");
 const interact = @import("interact.zig");
 const key_mod = @import("key.zig");
 const layout = @import("layout.zig");
+const menu_items = @import("menu_items.zig");
 const popup = @import("popup.zig");
 const stack_api = @import("stack_api.zig");
 const stacks_mod = @import("stacks.zig");
 const tags = @import("tags.zig");
 const theme_mod = @import("theme.zig");
 const wm = @import("wm.zig");
+const submenu_mod = @import("submenu.zig");
 const Box = @import("Box.zig");
 
 const Allocator = std.mem.Allocator;
@@ -120,6 +122,8 @@ next_ctx_menu_open: bool = false,
 ctx_menu_open_t: f32 = 0,
 ctx_menu_key: Key = .zero,
 ctx_menu_changed: bool = false,
+ctx_menu_items: menu_items.Items = .{},
+submenu: submenu_mod.Submenu = .{},
 
 stacks: stacks_mod.Stacks = .{},
 
@@ -193,6 +197,10 @@ pub const beginCtxMenu = popup.beginCtxMenu;
 pub const endCtxMenu = popup.endCtxMenu;
 pub const ctxMenuIsOpen = popup.ctxMenuIsOpen;
 pub const anyCtxMenuIsOpen = popup.anyCtxMenuIsOpen;
+pub const submenuRow = submenu_mod.submenuRow;
+pub const submenuIsOpen = submenu_mod.submenuIsOpen;
+pub const beginSubmenu = submenu_mod.beginSubmenu;
+pub const endSubmenu = submenu_mod.endSubmenu;
 pub const rowBegin = popup.rowBegin;
 pub const rowEnd = popup.rowEnd;
 pub const columnBegin = popup.columnBegin;

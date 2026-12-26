@@ -91,6 +91,7 @@ test {
     _ = @import("session/_test/forms.zig");
     _ = @import("session/_test/trees.zig");
     _ = @import("_test/sessions_view.zig");
+    _ = @import("_test/tall_menus.zig");
     _ = @import("saved/_test/texts.zig");
     _ = @import("saved/_test/tabs.zig");
     _ = @import("saved/_test/frame.zig");

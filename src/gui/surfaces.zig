@@ -52,10 +52,11 @@ pub fn deinit(self: *Surfaces) void {
 /// shows what the forms' designs changed, and hides the others.
 pub fn place(self: *Surfaces, frame: *const ide.Frame, s: *const ui.core.State) Allocator.Error!void {
     const covered = frame.lister.open or frame.panel_frame.drag.isActive() or ide.popup.open(frame);
-    var cuts: [2]win32.RECT = undefined;
+    var cuts: [3]win32.RECT = undefined;
     var n: usize = 0;
     const floating = [_]struct { open: bool, box: ?*ui.core.Box }{
         .{ .open = s.ctx_menu_open, .box = s.ctx_menu_root },
+        .{ .open = s.ctx_menu_open and !s.submenu.key.isZero(), .box = s.submenu.root },
         .{ .open = s.tooltip_open, .box = s.tooltip_root },
     };
     for (floating) |f| if (f.open) if (f.box) |b| if (b.first != null) {
@@ -123,7 +124,7 @@ fn show(h: *Host, rect: win32.RECT, cuts: []const win32.RECT) void {
         _ = win32.SetWindowPos(sw, null, rect.left, rect.top, w, ht, .{ .NOZORDER = 1, .NOACTIVATE = 1, .SHOWWINDOW = 1, .NOCOPYBITS = 1 });
         h.placed = rect;
     }
-    var over: [2]win32.RECT = undefined;
+    var over: [3]win32.RECT = undefined;
     var n: usize = 0;
     for (cuts) |c| if (c.left < rect.right and rect.left < c.right and c.top < rect.bottom and rect.top < c.bottom) {
         over[n] = c;

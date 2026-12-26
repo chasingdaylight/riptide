@@ -21,6 +21,25 @@ const flag = core.box_flag;
 
 const tab_menu_key = "###tab_menu";
 
+/// A menu's row that opens a menu beside it, of the commands `items`, whose
+/// letters are `codepoints`.
+pub const Submenu = struct {
+    /// What the menu's list of commands has for it.
+    name: []const u8,
+    title: []const u8,
+    items: []const []const u8,
+    codepoints: []const u21,
+
+    fn fromName(list: []const Submenu, name: []const u8) ?*const Submenu {
+        for (list) |*m| if (std.mem.eql(u8, m.name, name)) return m;
+        return null;
+    }
+
+    fn key(self: *const Submenu) core.Key {
+        return .fromString(.zero, self.name);
+    }
+};
+
 /// A command's button: its display name, from `frame`'s table, or else a
 /// view's title or the name, and its bindings at the right when `frame`
 /// has them (`rd_cmd_spec_button`). The bindings take their own clicks.
@@ -97,11 +116,12 @@ pub fn slotIcon(frame: *const Frame, name: []const u8, status: cmds.Availability
 /// is not. When one of them has an icon or can be checked, each has room
 /// for one.
 /// `codepoints`, empty or one per name, are the letters that pick them (0 for
-/// none); choosing one leaves the menu bar.
-pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8, codepoints: []const u21) core.Error!void {
+/// none); choosing one leaves the menu bar. A name in `submenus` is a row
+/// that opens that one (`submenu`).
+pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8, codepoints: []const u21, submenus: []const Submenu) core.Error!void {
     var icon_slot = false;
     for (names) |name| {
-        if (name.len == 0) continue;
+        if (name.len == 0 or Submenu.fromName(submenus, name) != null) continue;
         const status = cmds.Availability.of(frame.availability, name);
         if (status.checked != null or slotIcon(frame, name, status) != null) icon_slot = true;
     }
@@ -112,14 +132,61 @@ pub fn cmdListButtons(frame: *Frame, ui: *State, names: []const []const u8, code
             try widgets.divider(ui, ui.em(1, 1));
             continue;
         }
-        const status = cmds.Availability.of(frame.availability, name);
         if (i < codepoints.len and codepoints[i] != 0) _ = try ui.setNext(.fastpath_codepoint, codepoints[i]);
-        if ((try cmdButton(frame, ui, name, status, icon_slot)).clicked() and status.enabled) {
+        if (Submenu.fromName(submenus, name)) |m| {
+            ui.submenuRow(try submenuButton(ui, m, icon_slot), m.key());
+            continue;
+        }
+        const status = cmds.Availability.of(frame.availability, name);
+        const sig = try cmdButton(frame, ui, name, status, icon_slot);
+        if (submenus.len != 0) ui.submenuRow(sig, null);
+        if (sig.clicked() and status.enabled) {
             try frame.pushRun(name);
             ui.ctxMenuClose();
             frame.menu_bar.leave();
         }
     }
+}
+
+/// The row that opens `m`, with an arrow at its right.
+fn submenuButton(ui: *State, m: *const Submenu, icon_slot: bool) core.Error!core.Signal {
+    // the row of the one open is marked, as the mouse has left it
+    const open = ui.submenuIsOpen(m.key());
+    if (open) _ = try ui.pushTag("pop");
+    defer if (open) {
+        _ = ui.popTag();
+    };
+    _ = try ui.setNext(.child_layout_axis, .x);
+    const box = try ui.buildBoxFromPrint(flag.draw_border | flag.draw_background | flag.draw_hot_effects |
+        flag.draw_active_effects | flag.clickable, "###sub_{s}", .{m.name});
+    _ = try ui.push(.parent, box);
+    _ = try ui.push(.pref_height, .pct(1, 0));
+    _ = try ui.push(.pref_width, .textDim(10, 1));
+    _ = try ui.spacer(ui.em(1, 1));
+    if (icon_slot) _ = try ui.spacer(ui.em(2, 1));
+    _ = try ui.setNext(.flags, flag.draw_text_fastpath_codepoint);
+    _ = try ui.setNext(.fastpath_codepoint, box.fastpath_codepoint);
+    _ = try widgets.label(ui, m.title);
+    _ = try ui.spacer(.pct(1, 0));
+    _ = try icons.label(ui, .right_caret);
+    _ = try ui.spacer(ui.em(1, 1));
+    _ = ui.pop(.pref_width);
+    _ = ui.pop(.pref_height);
+    _ = ui.pop(.parent);
+    return ui.signalFromBox(box);
+}
+
+/// The one of `submenus` that is open, after the menu's `endCtxMenu`.
+pub fn submenu(frame: *Frame, ui: *State, submenus: []const Submenu) core.Error!void {
+    for (submenus) |*m| if (try ui.beginSubmenu(m.key())) {
+        // narrower than its menu, so that both fit side by side at first
+        _ = try ui.push(.pref_width, ui.em(40, 1));
+        _ = try ui.pushTag("implicit");
+        try cmdListButtons(frame, ui, m.items, m.codepoints, &.{});
+        _ = ui.popTag();
+        _ = ui.pop(.pref_width);
+        return ui.endSubmenu();
+    };
 }
 
 /// Opens the tab menu under the mouse; its commands are for the focused
@@ -138,7 +205,7 @@ pub fn tabMenu(frame: *Frame, ui: *State) core.Error!void {
             _ = ui.pop(.pref_width);
         }
         // the Tab menu's letters alone, as the Panel menu's would repeat them
-        try cmdListButtons(frame, ui, &(commands.tab_menu ++ .{""} ++ commands.panel_menu), &commands.tab_menu_codepoints);
+        try cmdListButtons(frame, ui, &(commands.tab_menu ++ .{""} ++ commands.panel_menu), &commands.tab_menu_codepoints, &.{});
     }
     try ui.endCtxMenu();
 }
