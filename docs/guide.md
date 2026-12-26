@@ -81,7 +81,7 @@ These come from a language server: [ZLS](https://github.com/zigtools/zls) for Zi
 - **Going places:** definition (F12), declaration (Ctrl+F12), every reference (Shift+F12), and any symbol of the project (Ctrl+T). The Symbols view is the outline of the file. Alt+Left and Alt+Right go back and forward among the places you went to.
 - **Changing code:** Rename (F2) works across files, Ctrl+. lists fixes and refactorings, and Format Document and Format Selection format; `format_on_save` in the project formats on saving.
 - **Problems** the server finds are underlined and join the build's in the Problems view, and its knowledge of names refines the colors.
-- **Static analysis** runs in the background, each check on unless the project turns it off: `zig ast-check` as you type (`ast_check`), a check build where the build has the step `check_step` names, by default `check` (`check_build`), and clang-tidy (`clang_tidy`) and Clang's static analyzer (`clang_analyzer`) where clang-tidy is found, on `PATH` or by `clang_tidy_program`.
+- **Static analysis** runs in the background, each check on unless the project turns it off: `zig ast-check` as you type (`ast_check`), a check build where the build has the step `check_step` names, by default `check` (`check_build`), and clang-tidy (`clang_tidy`) and Clang's static analyzer (`clang_analyzer`) where clang-tidy is found: the project's `clang_tidy_program`, else the one on `PATH`, else the installed package `clang-tidy`. While clangd runs, it does clang-tidy's own checks, and the program is run for the analyzer alone.
 - **When a server misbehaves:** the Zig Server Log and C Server Log views show what it says, and Restart Language Servers, in the Code menu, starts it again.
 
 ## Build and tests
@@ -154,7 +154,7 @@ RIPTIDE runs the `git` on your `PATH`, with your settings and keys.
 
 ## Packages
 
-The Packages view lists what the [index](https://github.com/riptide-editor/riptide-pkgs) offers and what is installed: language servers, themes, fonts and terminal profiles. It installs, updates and removes them.
+The Packages view lists what the [index](https://github.com/riptide-editor/riptide-pkgs) offers and what is installed: language servers, themes, fonts, terminal profiles and clang-tidy, for Clang's static analyzer. It installs, updates and removes them.
 
 - **Where they are:** the index is fetched with git, or as an archive where git is not installed, and is kept with the packages in `%LOCALAPPDATA%\riptide`. `package_index` names another index.
 - **Checks:** a download's size and SHA-256 are checked before it is unpacked, and nothing of a package runs when it is installed.
