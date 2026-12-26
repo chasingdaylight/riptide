@@ -220,6 +220,7 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
     if (start.before) |b| {
         errdefer ide.saved.running.letGo(fr);
         try ide.saved.whole.put(b, io, fr, &made.lost);
+        ide.unfinished.goOn(fr);
         // the project's, which is there now
         try fr.applyTheme();
     } else {

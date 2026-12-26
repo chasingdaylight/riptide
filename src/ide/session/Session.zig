@@ -17,6 +17,7 @@ const panels = @import("../../ui/__root__.zig").panels;
 const Frame = @import("../Frame.zig");
 const Job = @import("Job.zig");
 const Store = @import("Store.zig");
+const unfinished = @import("../unfinished.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -154,6 +155,10 @@ fn take(fr: *Frame, arena: Allocator, store: *Store, bytes: []const u8, how: kep
     const tried = try store.opening(arena, io);
     fr.session.good_in = good_frames;
     const got = try file.read(arena, bytes);
+    // its texts first, then what cut saves of them left
+    const docs = &fr.documents;
+    const looks = docs.look_beside;
+    docs.look_beside = false;
     var lost: std.ArrayList([]const u8) = .empty;
     try lost.appendSlice(arena, got.bad);
     switch (tried) {
@@ -164,6 +169,8 @@ fn take(fr: *Frame, arena: Allocator, store: *Store, bytes: []const u8, how: kep
         },
         else => try lost.append(arena, "all of it, as two starts did not get far with it"),
     }
+    docs.look_beside = looks;
+    if (looks) try unfinished.besideSession(fr);
     if (lost.items.len == 0) return;
     const what = try std.mem.join(arena, ", ", lost.items);
     if (store.aside(arena, io, bytes)) |path| {
@@ -288,6 +295,7 @@ pub fn keep(fr: *Frame) Allocator.Error!bool {
 /// and now and then while they change.
 pub fn follow(fr: *Frame, now_us: u64) Allocator.Error!void {
     const self = &fr.session;
+    if (try unfinished.tell(fr)) fr.redrawIn(std.time.us_per_ms);
     const io = fr.io orelse return;
     if (self.good_in != 0) {
         self.good_in -= 1;
