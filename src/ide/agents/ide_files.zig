@@ -55,8 +55,7 @@ fn save(fr: *Frame, arena: Allocator, serial: u64, p: []const u8) Allocator.Erro
     const io = fr.io orelse return tools.fail("RIPTIDE cannot write files here");
     fr.documents.save(io, d) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.InvalidUtf8 => return tools.json(arena, .{ .success = false, .filePath = d.path, .saved = false, .message = "The text is not valid UTF-8 for a UTF-16 file" }),
-        error.CannotWrite => return tools.json(arena, .{ .success = false, .filePath = d.path, .saved = false, .message = "The file could not be written" }),
+        else => |e| return tools.json(arena, .{ .success = false, .filePath = d.path, .saved = false, .message = try arena.print("Not saved: {s}", .{documents.notSaved(e)}) }),
     };
     fr.projects.markStale();
     fr.setStatus(try arena.print("Saved {s} for the agent", .{path.basename(d.path)}));

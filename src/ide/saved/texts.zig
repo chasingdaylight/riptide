@@ -23,6 +23,7 @@ pub const Document = struct {
     saved: ?[]const text.Saved.Piece = null,
     saves: u64 = 0,
     stamp: ?documents.Stamp = null,
+    unfinished: bool = false,
     indent: ?text.whitespace.Indent = null,
 };
 
@@ -63,6 +64,7 @@ pub fn takeDocument(arena: Allocator, d: *const documents.Document) Allocator.Er
         .saved = if (d.saved) |*s| try text.Saved.takeSnapshot(arena, s) else null,
         .saves = d.saves,
         .stamp = d.stamp,
+        .unfinished = d.unfinished,
         .indent = d.indent,
     };
 }
@@ -104,6 +106,7 @@ pub fn makeDocument(s: *const Document, docs: *documents.Documents) text.Saved.E
     d.id = s.id;
     d.saves = s.saves;
     d.stamp = s.stamp;
+    d.unfinished = s.unfinished;
     d.indent = s.indent;
     // later ones never get this one's
     docs.made = @max(docs.made, s.id);

@@ -141,8 +141,8 @@ test "ide saved frame: every field of what the frame keeps is written or begun a
         "debugger",            "servers",    "new_project",    "terminals",     "mcp",                "claude_ide",          "acp",
     });
     try expectFields(ui.panels.Frame, &.{ "states", "frames_alive", "attention" }, &.{ "gpa", "tree", "rules", "user", "queue", "specs", "bindings", "availability", "layout_reset", "last_content", "drag", "query_open", "tab_settings", "menu_bar", "split_new", "hoist" });
-    try expectFields(@FieldType(Frame, "projects"), &.{ "current", "named", "recent" }, &.{ "gpa", "process_options", "cwd" });
-    try expectFields(project_mod.Project, &.{ "root", "settings", "tree", "steps", "listing_output", "build", "stales", "commands_read_at" }, &.{ "gpa", "name", "compile_commands", "steps_arena", "listing", "files_arena", "all_files" });
+    try expectFields(@FieldType(Frame, "projects"), &.{ "current", "named", "recent" }, &.{ "gpa", "process_options", "cwd", "saver" });
+    try expectFields(project_mod.Project, &.{ "root", "settings", "tree", "steps", "listing_output", "build", "stales", "commands_read_at" }, &.{ "gpa", "name", "compile_commands", "steps_arena", "listing", "files_arena", "all_files", "saver" });
     try expectFields(project_mod.Tree, &.{ "root_path", "root" }, &.{ "arena", "stale" });
     try expectFields(project_mod.Build, &.{ "kind", "argv", "output", "parsed", "end", "root", "found", "runs", "tests", "tests_seen", "tests_ended" }, &.{ "gpa", "process", "run_arena", "arena", "test_run", "tests_running", "tests_arena", "fallback" });
     try expectFields(@FieldType(Frame, "output"), &.{ "buf", "runs", "shown", "ended" }, &.{});
@@ -155,5 +155,5 @@ test "ide saved frame: every field of what the frame keeps is written or begun a
     try expectFields(@FieldType(Frame, "user_path_maps"), &.{ "list", "listed" }, &.{"arena"});
     try expectFields(@FieldType(Frame, "user_debugging"), &.{ "type_views", "steps_past" }, &.{"arena"});
     try expectFields(@FieldType(Frame, "packages"), &.{ "address", "fetched", "offered", "suggested" }, &.{ "gpa", "local", "carried", "fetcher", "wake", "job", "doing", "arena", "index", "installed", "carried_installed", "stale", "wanted" });
-    try expectFields(documents.Documents, &.{ "list", "made", "places" }, &.{ "gpa", "queries", "loads", "failed", "async_min_bytes", "stale" });
+    try expectFields(documents.Documents, &.{ "list", "made", "places" }, &.{ "gpa", "queries", "loads", "failed", "async_min_bytes", "stale", "saver" });
 }

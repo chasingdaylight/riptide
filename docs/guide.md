@@ -38,6 +38,14 @@ RIPTIDE draws on the GPU through Vulkan where it can, and on the processor elsew
 
 Both are text you can edit. A setting that is on or off takes `1` or `true`, and `0` or `false`.
 
+### Saving
+
+A save writes over the file itself, so its links, permissions and streams stay, and only after the new text is whole in a copy on the disk. So a crash, a power cut or a full disk during a save does not lose the text.
+
+- **After a save that did not end,** the next start opens its text, not saved, and the status bar says so. The file may be damaged until you save it. If you do not want the text, close its tab and answer No.
+- **Where a save fails,** the status bar says why. The file is as it was, unless it says that it is damaged: then keep the text open and save it again.
+- **The copies** are in `%LOCALAPPDATA%\riptide\saving` for the length of a save, as plain text, or beside the file, with the ending `.riptide_saving`, where that folder cannot be written.
+
 ### Closing and opening again
 
 RIPTIDE opens as you left it: the files with their cursors, scrolling and folds, the panels, the changes you have not saved, and what Undo goes back to, in texts and in the designer. So closing the window does not ask about them. Closing a tab still does.

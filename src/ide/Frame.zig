@@ -356,6 +356,12 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     self.bind(null);
 }
 
+/// Has the files the user's saves write copied to `folder` first (`Saver`).
+pub fn keepCopiesIn(self: *Frame, folder: ?[]const u8) void {
+    self.documents.saver = .{ .folder = folder };
+    self.projects.saver = self.documents.saver;
+}
+
 /// Sets what the frame keeps that points into the program: its functions
 /// and tables. After a reload of this code (#760) the frame is as the old
 /// code left it, and this alone makes it use the new. What points there
@@ -733,8 +739,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 try whitespace.beforeSave(self, d, t);
                 self.documents.save(io, d) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
-                    error.InvalidUtf8 => self.status = "Not saved: the text is not valid UTF-8 for a UTF-16 file",
-                    error.CannotWrite => self.status = "Not saved: the file could not be written",
+                    else => |e| self.setStatus(try arena.print("Not saved: {s}", .{documents_mod.notSaved(e)})),
                 };
                 if (try self.projects.saved(io, d.path)) try self.applyTheme();
                 if (samePath(d.path, self.user_path orelse "")) _ = try self.rereadUserFile();
@@ -927,7 +932,7 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
 pub fn saveUserFile(self: *Frame, arena: Allocator) Allocator.Error!bool {
     self.user_unsaved = true;
     if (self.io) |io| if (self.user_path) |path| {
-        if (user_file.save(io, path, try self.userText(arena))) self.user_unsaved = false else |_| {}
+        if (user_file.save(arena, io, self.documents.saver, path, try self.userText(arena))) self.user_unsaved = false else |_| {}
     };
     if (self.user_unsaved) self.setStatus("The change holds, but your settings file could not be written");
     return !self.user_unsaved;

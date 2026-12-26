@@ -119,7 +119,7 @@ fn save(fr: *Frame, target: Target, name: []const u8, and_set: bool, arena: Allo
     };
     const settings = try settingsOf(fr, target);
     const text = try settings.colorsText(arena);
-    theme_files.save(arena, io, dir, name, text) catch |err| switch (err) {
+    theme_files.save(arena, io, fr.documents.saver, dir, name, text) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadName => {
             fr.status = "Not saved: a theme's name is a file's, with no folder in it";
