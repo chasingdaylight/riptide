@@ -17,6 +17,8 @@ const Program = struct {
     optimize: std.builtin.Optimize = .debug,
     arch: std.Target.Cpu.Arch = .x86_64,
     frame_pointer: bool = true,
+    /// Links C++'s library.
+    cpp_library: bool = false,
 };
 
 const programs = [_]Program{
@@ -42,6 +44,8 @@ const programs = [_]Program{
     .{ .name = "parts_dwarf", .src = "src/debug/engine/_test/parts.c", .dwarf = .v5, .optimize = .fast },
     .{ .name = "parts_x86", .src = "src/debug/engine/_test/parts.c", .optimize = .fast, .arch = .x86 },
     .{ .name = "parts_x86_dwarf", .src = "src/debug/engine/_test/parts.c", .dwarf = .v5, .optimize = .fast, .arch = .x86 },
+    .{ .name = "thrown", .src = "src/debug/engine/_test/thrown.cpp", .cpp_library = true },
+    .{ .name = "thrown_x86", .src = "src/debug/engine/_test/thrown.cpp", .cpp_library = true, .arch = .x86 },
     .{ .name = "throws", .src = "src/debug/engine/_test/throws.c" },
     .{ .name = "two_writers", .src = "src/debug/engine/_test/two_writers.c" },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
@@ -59,6 +63,8 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
             .strip = false,
             .omit_frame_pointer = if (p.frame_pointer) null else true,
             .link_libc = if (is_zig) null else true,
+            // cspell:ignore libcpp
+            .link_libcpp = if (p.cpp_library) true else null,
             .dwarf_format = if (p.dwarf != null) .@"32" else null,
         });
         const warn = [_][]const u8{ "-std=c11", "-Wall", "-Wextra", "-Werror" };

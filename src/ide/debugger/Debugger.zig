@@ -581,6 +581,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             _ = self.stop_arena.reset(.retain_capacity);
             var copy = ev;
             copy.string = try self.stop_arena.allocator().dupe(u8, ev.string);
+            copy.thrown = try ev.thrown.dupe(self.stop_arena.allocator());
             self.last_stop = copy;
             self.stopped = null;
             self.place_pending = false;

@@ -9,6 +9,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("../types.zig");
+const thrown = @import("../thrown.zig");
 const next_event = @import("../next_event.zig");
 const info_mod = @import("../../info/__root__.zig");
 const export_names = @import("../export_names.zig");
@@ -35,7 +36,7 @@ const single_step: u32 = 0x80000004;
 // what 32-bit code raises instead of the two in a 64-bit Windows
 const wx86_breakpoint: u32 = 0x4000001f;
 const wx86_single_step: u32 = 0x4000001e;
-const cpp_throw: u32 = 0xe06d7363;
+const cpp_throw = thrown.msvc_throw;
 
 /// `D_MsgKind_OpenCrashDump`: the events of the process and its stop, or an
 /// error after a stop that names nothing.
@@ -88,7 +89,11 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
     for (0..o.dump.modules.len) |i| try addModule(c, arena, m, o, i, paths.folder(path), &out);
     try c.pushEvents(out.items);
     if (c.di.symbols != null) if (c.images.start()) |_| c.dumps.fetchImages(o) else |_| {};
-    try c.pushEvents(&.{stopOf(o, m.msg_id)});
+    var stop = stopOf(o, m.msg_id);
+    if (stop.cause == .interrupted_by_exception) if (o.dump.exception) |e| {
+        stop.thrown = try thrown.read(c, arena, process, e.code, e.params());
+    };
+    try c.pushEvents(&.{stop});
     return null;
 }
 

@@ -62,8 +62,10 @@ fn localsInfo(c: *eval.Ctx, a: Allocator, e: core.Eval, filter: []const u8) Erro
     _ = e;
     const nodes = try a.dupe(eval.maps.NumMap.Node, c.ir.locals_map.nodes());
     eval.maps.NumMap.sortByNum(nodes);
-    const names = try a.alloc([]const u8, nodes.len);
-    for (nodes, names) |n, *s| s.* = n.string;
+    const first = if (Evaluator.fromCtx(c)) |ev| ev.stop_names else &.{};
+    const names = try a.alloc([]const u8, first.len + nodes.len);
+    @memcpy(names[0..first.len], first);
+    for (nodes, names[first.len..]) |n, *s| s.* = n.string;
     const accel = try filtered(a, filter, names);
     return .{ .user_data = accel, .expr_count = accel.names.len };
 }

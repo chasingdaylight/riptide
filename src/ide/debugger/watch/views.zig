@@ -94,6 +94,9 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     in.engine = if (dbg.engine) |*e| e else null;
     in.process = st.process;
     in.thread = st.thread;
+    if (dbg.last_stop) |ls| if (ls.entity.eql(st.thread)) {
+        in.thrown = ls.thrown;
+    };
     in.regs = row.regs;
     in.cfa = row.cfa;
     in.infer = fr.infer_parameters;

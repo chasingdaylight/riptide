@@ -26,6 +26,7 @@ const entity_sets = @import("entity_sets.zig");
 const frames = @import("frames.zig");
 const info_tables = @import("info_tables.zig");
 const snapshot = @import("snapshot.zig");
+const stop_values = @import("stop_values.zig");
 const spaces = @import("spaces.zig");
 const viz_views = @import("viz_views/__root__.zig");
 
@@ -93,6 +94,8 @@ pub const Input = struct {
     entries: snapshot.Entries = .{},
     /// The breakpoint the last stop was at, by its number from 1; 0 for none.
     stop_breakpoint: u64 = 0,
+    /// What the C++ exception the thread is stopped at threw.
+    thrown: debug.engine.Thrown = .{},
     /// A debug adapter's values, where one debugs: the collections are
     /// of them (`dap_sets.zig`).
     dap: ?*debug.dap.Values = null,
@@ -114,6 +117,8 @@ input: Input = .{},
 frame_regs: []const RegBlock = &.{},
 /// The call stack of `input`, as the `call_stack` collection reads it.
 call_stack: []const Frame = &.{},
+/// The names of what the stop left, before the locals.
+stop_names: []const []const u8 = &.{},
 /// Other threads' call stacks, found for their titles in this scope.
 thread_stacks: std.ArrayList(ThreadStack) = .empty,
 /// The entities and settings entries the collections list.
@@ -194,6 +199,8 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     const watches = try a.alloc([]const u8, in.watches.len);
     for (watches, in.watches) |*d, w| d.* = try a.dupe(u8, w);
     self.input.watches = watches;
+    self.input.thrown = .{};
+    self.stop_names = &.{};
     self.input.type_views = .{ &.{}, &.{} };
     // the first that fits a type is its view
     const views = try std.mem.concat(a, eval.lenses.TypeView, &.{ in.type_views[0], in.type_views[1], &eval.zig_types.type_views });
@@ -256,6 +263,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     try cfg_sets.insert(&self.ctx, a, macro_map);
     try cmd_sets.insert(&self.ctx, a, macro_map);
     try info_tables.insert(&self.ctx, a, macro_map);
+    if (in.dap == null) self.stop_names = try stop_values.insert(&self.ctx, a, macro_map, in.thrown);
 }
 
 /// `in.callers` for the evaluator, their registers in `frame_regs`.

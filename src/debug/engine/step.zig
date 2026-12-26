@@ -8,6 +8,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");
 const hits = @import("hits.zig");
+const thrown = @import("thrown.zig");
 const next_event = @import("next_event.zig");
 const output_pipe = @import("output_pipe.zig");
 const Ctrl = @import("Ctrl.zig");
@@ -81,6 +82,8 @@ pub fn singleStep(c: *Ctrl, arena: Allocator, m: *const Msg) Allocator.Error!voi
 pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, hit: hits.Hit) Allocator.Error!void {
     output_pipe.settle(c);
     c.exception = if (cause == .interrupted_by_exception) .of(ev) else null;
+    var scratch: std.heap.ArenaAllocator = .init(c.gpa);
+    defer scratch.deinit();
     try c.pushEvents(&.{.{
         .kind = .stopped,
         .cause = cause,
@@ -94,5 +97,6 @@ pub fn pushStopped(c: *Ctrl, m: *const Msg, ev: demon.Event, cause: EventCause, 
         .u64_code = hit.id,
         .bp_flags = hit.flags,
         .string = hit.why,
+        .thrown = if (cause == .interrupted_by_exception) try thrown.read(c, scratch.allocator(), ev.process, ev.code, ev.exception_params[0..ev.exception_param_count]) else .{},
     }});
 }
