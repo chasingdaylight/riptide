@@ -122,13 +122,14 @@ pub fn destroy(ctx: ?*anyopaque, a: artifact.Artifact) void {
 }
 
 /// `d_call_stack_from_thread`: the thread's call stack, alive until
-/// `access` closes; empty and stale where none is known by `deadline_us`.
+/// `access` closes, computed anew as debug info loads, which tells of
+/// frames and inline ones; empty and stale where none is known by `deadline_us`.
 pub fn fromThread(c: *Ctrl, access: *artifact.Access, thread: Handle, high_priority: bool, wait_for_fresh: bool, deadline_us: u64) Allocator.Error!CallStack {
     const got = try c.cache.get(access, std.mem.asBytes(&thread), .{
         .create = c.makers.call_stack.create,
         .destroy = c.makers.call_stack.destroy,
         .ctx = c,
-        .gen = c.memGen() + c.regGen(),
+        .gen = c.memGen() + c.regGen() + c.di.loadGen(),
         .evict_threshold_us = 10_000_000,
         .flags = .{ .high_priority = high_priority, .wait_for_fresh = wait_for_fresh },
     }, deadline_us);

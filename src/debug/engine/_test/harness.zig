@@ -30,6 +30,9 @@ pub const x86_program: Program = .{ .exe = build_options.debuggee_x86_exe, .src 
 /// The same programs with DWARF in the image; the PDB beside each has the
 /// C runtime and what Zig adds, and nothing of the program.
 pub const x86_dwarf_program: Program = .{ .exe = build_options.debuggee_x86_dwarf_exe, .src = build_options.debuggee_x86_dwarf_src };
+/// Of 32 bits, optimized and without frame pointers, with a PDB and with DWARF.
+pub const frames_program: Program = .{ .exe = build_options.frames_exe, .src = build_options.frames_src };
+pub const frames_dwarf_program: Program = .{ .exe = build_options.frames_dwarf_exe, .src = build_options.frames_dwarf_src };
 pub const dwarf4_program: Program = .{ .exe = build_options.debuggee_dwarf4_exe, .src = build_options.debuggee_dwarf4_src };
 pub const dwarf5_program: Program = .{ .exe = build_options.debuggee_dwarf5_exe, .src = build_options.debuggee_dwarf5_src };
 pub const zig_dwarf_program: Program = .{ .exe = build_options.debuggee_zig_dwarf_exe, .src = build_options.debuggee_zig_dwarf_src };
