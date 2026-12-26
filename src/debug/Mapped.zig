@@ -1,5 +1,5 @@
-//! A file mapped for reading while a crash dump is open: the dump itself or
-//! the image of one of its modules.
+//! A file mapped for reading: a crash dump or the image of a module, while
+//! the dump is open, or a file with debug information.
 
 const std = @import("std");
 

@@ -184,6 +184,8 @@ pub fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, 
     const exe_no_ext = paths.chopLastDot(exe);
     try candidates.append(arena, try arena.print("{s}.pdb", .{exe_no_ext}));
     try candidates.append(arena, try arena.print("{s}.pdb", .{exe}));
+    // converted with the image, which names it, before an RDI left of that
+    if (try embedded.namesDwarf(c.gpa, c.io, exe)) try candidates.append(arena, exe);
     try candidates.append(arena, try arena.print("{s}.rdi", .{exe_no_ext}));
     try candidates.append(arena, try arena.print("{s}.rdi", .{exe}));
     // the symbol path's folders, then the symbol cache (#387)

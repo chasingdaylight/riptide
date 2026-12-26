@@ -7,6 +7,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const producer = @import("info/producer.zig");
+const debug_link = @import("info/debug_link.zig");
 const split_dwarf = @import("info/split_dwarf.zig");
 
 const rdi = rstd.rdi;
@@ -16,7 +17,8 @@ pub const usage =
     \\Usage: riptide rdi --out:FILE [--threads:N] FILE
     \\       riptide rdi --dump FILE
     \\
-    \\FILE to convert is a PDB, or a program, DLL or ELF file with DWARF in it.
+    \\FILE to convert is a PDB, or a program, DLL or ELF file with DWARF in it
+    \\or in the file its section .gnu_debuglink names.
     \\
 ;
 
@@ -83,11 +85,16 @@ fn convert(gpa: Allocator, io: std.Io, path: []const u8, out_path: []const u8, t
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
+    // the image's DWARF may be in a file of its own
+    var linked = if (try rdi.fromdwarf.hasDwarf(arena, data)) null else try debug_link.find(arena, io, path, data);
+    defer if (linked) |*l| l.mapped.close(io);
+    const debug_data: []const u8 = if (linked) |l| l.mapped.bytes else "";
+    const named_by = if (linked) |l| l.path else path;
     var dwo_files: std.ArrayList([]const u8) = .empty;
-    for (try rdi.fromdwarf.splitFiles(arena, data)) |f| {
-        if (try split_dwarf.read(arena, io, path, f, null)) |d| try dwo_files.append(arena, d) else try out.print("{s}: not found, or of another build; what it has is left out\n", .{f.path});
+    for (try rdi.fromdwarf.splitFiles(arena, if (linked != null) debug_data else data)) |f| {
+        if (try split_dwarf.read(arena, io, named_by, f, null)) |d| try dwo_files.append(arena, d) else try out.print("{s}: not found, or of another build; what it has is left out\n", .{f.path});
     }
-    const file = toFile(gpa, path, data, dwo_files.items, threads) catch |err| switch (err) {
+    const file = toFile(gpa, path, data, debug_data, dwo_files.items, threads) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
             try out.print("{s}: does not convert: {s}\n", .{ path, @errorName(err) });
@@ -102,9 +109,9 @@ fn convert(gpa: Allocator, io: std.Io, path: []const u8, out_path: []const u8, t
     return 0;
 }
 
-fn toFile(gpa: Allocator, path: []const u8, data: []const u8, dwo_files: []const []const u8, threads: usize) (rdi.frompdb.FileError || rdi.fromdwarf.FileError)![]u8 {
+fn toFile(gpa: Allocator, path: []const u8, data: []const u8, debug_data: []const u8, dwo_files: []const []const u8, threads: usize) (rdi.frompdb.FileError || rdi.fromdwarf.FileError)![]u8 {
     if (rstd.pe.BinInfo.checkMagic(data) or rstd.elf.checkMagic(data)) {
-        return rdi.fromdwarf.toFile(gpa, .{ .exe_name = path, .exe_data = data, .dwo_files = dwo_files, .producer_name = producer.name, .thread_count = threads });
+        return rdi.fromdwarf.toFile(gpa, .{ .exe_name = path, .exe_data = data, .debug_data = debug_data, .dwo_files = dwo_files, .producer_name = producer.name, .thread_count = threads });
     }
     return rdi.frompdb.toFile(gpa, .{ .pdb_data = data, .producer_name = producer.name, .thread_count = threads });
 }

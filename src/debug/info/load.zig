@@ -11,6 +11,7 @@ const types = @import("types.zig");
 const DebugInfo = @import("DebugInfo.zig");
 const converter = @import("converter.zig");
 const producer = @import("producer.zig");
+const debug_link = @import("debug_link.zig");
 const split_dwarf = @import("split_dwarf.zig");
 
 const artifact = rstd.artifact;
@@ -114,7 +115,7 @@ fn folderIsWritable(io: Io, arena: Allocator, path: []const u8) bool {
     return true;
 }
 
-/// Older than `min_timestamp` or than a `.dwo` file the original names,
+/// Older than `min_timestamp` or than a file with DWARF the original names,
 /// missing, of another encoding version, or by an older converter of
 /// RIPTIDE's.
 fn isStale(io: Io, arena: Allocator, path: []const u8, og_path: []const u8, min_timestamp: u64) Allocator.Error!bool {
@@ -125,7 +126,7 @@ fn isStale(io: Io, arena: Allocator, path: []const u8, og_path: []const u8, min_
     var header: rdi.format.Header = .{};
     const got = file.readPositionalAll(io, std.mem.asBytes(&header), 0) catch return true;
     if (got != @sizeOf(rdi.format.Header) or header.encoding_version != rdi.format.encoding_version) return true;
-    return byOlderConverter(io, file, st.size) or try split_dwarf.changedAfter(arena, io, og_path, st.mtime);
+    return byOlderConverter(io, file, st.size) or try split_dwarf.changedAfter(arena, io, og_path, st.mtime) or try debug_link.changedAfter(arena, io, og_path, st.mtime);
 }
 
 fn byOlderConverter(io: Io, file: Io.File, size: u64) bool {
