@@ -61,9 +61,9 @@ test "ide saved running: every field of the debugger is written or begun again" 
         "engine",      "next_msg_id", "running",       "run_state",      "soft_halt_issued", "processes",    "dumps",       "last_stop",     "stopped",      "thread_wait",
         "attach_id",   "attaching",   "detach_id",     "detaching",      "dump_id",          "opening_dump", "dump_path",   "place_pending", "place_new",    "place_quiet",
         "place_frame", "place_none",  "stack",         "tables",         "run_hash",         "launch_error", "run_to_file", "run_to_line",   "run_to_vaddr", "launch_after_build",
-        "launch_into", "launch_only", "last_run_kind", "last_run_traps", "prefer_disasm",    "output",
+        "launch_into", "launch_only", "last_run_kind", "last_run_traps", "prefer_disasm",    "output",       "returns",     "returned",
         // `places.zig`
-              "lines",
+             "lines",
     }, &.{
         // read from the engine again
         "disasm",   "entities",     "rich_hover",

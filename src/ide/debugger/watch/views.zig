@@ -27,6 +27,7 @@ const collections = @import("../collections.zig");
 const cells = @import("cells.zig");
 const commit_value = @import("../commit_value.zig");
 const filter = @import("filter.zig");
+const frames = @import("../frames.zig");
 const go_to = @import("../memory/go_to.zig");
 const path_map_commands = @import("../path_map_commands.zig");
 const schemas = @import("../schemas.zig");
@@ -97,12 +98,22 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (dbg.last_stop) |ls| if (ls.entity.eql(st.thread)) {
         in.thrown = ls.thrown;
     };
+    in.returned = returnedAt(fr, row);
     in.regs = row.regs;
     in.cfa = row.cfa;
     in.infer = fr.infer_parameters;
     in.callers = dbg.stack.rows[dbg.stack.selected..];
     in.frames = dbg.stack.rows;
     return in;
+}
+
+/// What the function the stopped thread was stepped out of returned, for its
+/// own frame `row` or one inlined there: the registers of the others are not
+/// those it left.
+pub fn returnedAt(fr: *const Frame, row: *const frames.Row) ?debug.engine.returned.Returned {
+    const r = fr.debugger.returned orelse return null;
+    const st = fr.debugger.stopped orelse return null;
+    return if (r.thread.eql(st.thread) and row.unwind_count == 0) r else null;
 }
 
 /// Whether the tabs of the view `view` keep a table.

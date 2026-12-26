@@ -155,6 +155,10 @@ last_run_traps: std.ArrayList(dbg_engine.Trap) = .empty,
 /// Steps whose trap net was not read well, tried again at the next tick.
 deferred: std.ArrayList(Cmd) = .empty,
 step_retries: u8 = 0,
+/// What the function that a step out leaves is to return, and once it has,
+/// what it returned, until the next run (#866).
+returns: ?dbg_engine.returned.Expected = null,
+returned: ?dbg_engine.returned.Returned = null,
 /// Step Into and Step Over go by instructions (`prefer_disasm`).
 prefer_disasm: bool = false,
 /// What the last command that could not run says, for the window to show.
@@ -346,6 +350,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 .traps = traps,
                 .exception_filters = in.exception_filters,
             });
+            if (cmd != .soft_halt_refresh) self.returns = run.returns;
             self.last_run_kind = run.kind;
             self.last_run_traps.clearRetainingCapacity();
             try self.last_run_traps.appendSlice(self.gpa, traps);
@@ -542,6 +547,7 @@ pub fn poll(self: *Debugger, arena: Allocator) Allocator.Error![]const Event {
     try self.apply(evs);
     try selection.resolve(self);
     try self.resolvePlace();
+    try stepping.takeReturned(self, arena);
     if (self.stopped) |s| if (self.engine) |*eng| if (!self.running) try self.stack.resolve(eng, s.process, s.thread);
     return evs;
 }
@@ -564,6 +570,7 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
         .started => {
             self.running = true;
             self.run_state = true;
+            self.returned = null;
             self.stack.clear();
             // a run to refresh keeps the thread it was sent for
             if (self.thread_wait) |w| self.stopped = w.prev;
@@ -583,6 +590,8 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             copy.string = try self.stop_arena.allocator().dupe(u8, ev.string);
             copy.thrown = try ev.thrown.dupe(self.stop_arena.allocator());
             self.last_stop = copy;
+            self.returned = null;
+            if (!soft and ev.cause != .finished) self.returns = null;
             self.stopped = null;
             self.place_pending = false;
             self.place_none = false;

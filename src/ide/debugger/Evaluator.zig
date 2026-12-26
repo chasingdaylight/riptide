@@ -96,6 +96,8 @@ pub const Input = struct {
     stop_breakpoint: u64 = 0,
     /// What the C++ exception the thread is stopped at threw.
     thrown: debug.engine.Thrown = .{},
+    /// What the function the thread has stepped out of returned.
+    returned: ?debug.engine.returned.Returned = null,
     /// A debug adapter's values, where one debugs: the collections are
     /// of them (`dap_sets.zig`).
     dap: ?*debug.dap.Values = null,
@@ -263,7 +265,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     try cfg_sets.insert(&self.ctx, a, macro_map);
     try cmd_sets.insert(&self.ctx, a, macro_map);
     try info_tables.insert(&self.ctx, a, macro_map);
-    if (in.dap == null) self.stop_names = try stop_values.insert(&self.ctx, a, macro_map, in.thrown);
+    if (in.dap == null) self.stop_names = try stop_values.insert(&self.ctx, a, macro_map, in);
 }
 
 /// `in.callers` for the evaluator, their registers in `frame_regs`.
