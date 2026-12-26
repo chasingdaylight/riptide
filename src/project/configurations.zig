@@ -17,6 +17,8 @@ pub const Configuration = struct {
     optimize: []const u8 = "",
     /// `-Dtarget`, as `x86_64-windows-gnu`; empty for the machine's.
     target: []const u8 = "",
+    /// The step `build` runs with it; empty for the project's `build_step`.
+    build_step: []const u8 = "",
     /// More arguments of `zig build`, as a command line: `-Dlog=true`.
     options: []const u8 = "",
     /// The program's arguments, after `--` for the run step.
@@ -25,7 +27,7 @@ pub const Configuration = struct {
 
 /// The node of the settings file each is, and its fields, by name.
 pub const node_name = "configuration";
-const fields = [_][]const u8{ "name", "optimize", "target", "options", "arguments" };
+const fields = [_][]const u8{ "name", "optimize", "target", "build_step", "options", "arguments" };
 
 /// Every top-level configuration of `root`, in order, its strings in
 /// `gpa`; one with no name is passed over.
