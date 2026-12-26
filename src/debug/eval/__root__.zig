@@ -26,6 +26,7 @@ pub const parse = @import("parse.zig");
 pub const interpret = @import("interpret.zig");
 pub const entry_values = @import("entry_values.zig");
 pub const bundles = @import("bundles.zig");
+pub const complete = @import("complete.zig");
 pub const hooks = @import("hooks.zig");
 pub const types = struct {
     pub const kinds = @import("types/kinds.zig");
@@ -96,6 +97,7 @@ test {
     _ = @import("_test/parse.zig");
     _ = @import("_test/types.zig");
     _ = @import("_test/eval.zig");
+    _ = complete;
     _ = @import("_test/interpret.zig");
     _ = @import("_test/pieces.zig");
     _ = @import("_test/entry_values.zig");

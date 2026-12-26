@@ -23,6 +23,7 @@ pub const hover = struct {
     pub const follow = @import("hover/follow.zig");
     pub const tokens = @import("hover/tokens.zig");
 };
+pub const Offers = @import("Offers.zig");
 pub const Debugger = @import("Debugger.zig");
 pub const Engine = @import("Engine.zig");
 
@@ -30,6 +31,7 @@ test {
     _ = @import("_test/debugger.zig");
     _ = @import("_test/call_stack.zig");
     _ = @import("_test/watch.zig");
+    _ = Offers;
     _ = @import("_test/lists.zig");
     _ = @import("_test/launch.zig");
     _ = @import("_test/stepping.zig");

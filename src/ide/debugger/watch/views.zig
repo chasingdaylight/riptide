@@ -152,7 +152,7 @@ fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
     const fs = &(try ctx.state(table.TabState)).filter;
     var below = ctx;
     below.rect.min.y += try filter.build(ctx, fr, fs);
-    const out = try table.build(below, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .rich_hover = &fr.debugger.rich_hover, .selected_frame = fr.debugger.stack.selected, .filter = fs.text() });
+    const out = try table.build(below, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .rich_hover = &fr.debugger.rich_hover, .offers = &tables.offers, .selected_frame = fr.debugger.stack.selected, .filter = fs.text() });
     if (out.text_input) fr.text_edit_mode = true;
     askWanted(fr, s);
     if (out.pressed) {
