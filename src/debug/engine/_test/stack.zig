@@ -118,7 +118,7 @@ test "engine: memory read through the cache equals a direct read" {
     const ranges = [_][2]u64{ .{ base + 100, base + 100 + 3 * memory.page_size }, .{ regs.rsp, regs.rsp + 64 } };
     for (ranges) |r| {
         const direct = try h.arena().alloc(u8, @intCast(r[1] - r[0]));
-        try testing.expectEqual(@as(u64, direct.len), h.ctrl.dmn.read(stop.parent, r[0], direct));
+        try testing.expectEqual(@as(u64, direct.len), h.ctrl.machines.read(stop.parent, r[0], direct));
         const s = try memory.slice(h.ctrl, h.arena(), stop.parent, r[0], r[1], true, deadline(&h));
         try testing.expect(!s.any_byte_bad and !s.stale);
         try testing.expectEqualSlices(u8, direct, s.data);

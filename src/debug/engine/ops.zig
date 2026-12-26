@@ -4,7 +4,7 @@
 //! (`d_ctrl_thread__launch`, `__attach`, `__kill`, `__kill_all`,
 //! `__detach`, and `D_MsgKind_SetModuleDebugInfoPath` in
 //! `d_ctrl_thread__entry_point`) at d33d0a49 (MIT; Epic Games Tools), on
-//! the local demon only.
+//! this machine only.
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -57,7 +57,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     };
     var held = false;
     defer if (!held) job.close();
-    const pid = c.dmn.launch(.{
+    const pid = c.machines.launch(.{
         .cmd_line = m.cmd_line,
         .path = m.path,
         .env = m.env,
@@ -116,7 +116,7 @@ fn startCounts(c: *Ctrl) void {
 /// event after that, which the reference does not say.
 pub fn attach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     var why: []const u8 = "";
-    if (c.dmn.attach(m.os_id)) {} else |err| why = switch (err) {
+    if (c.machines.attach(m.os_id)) {} else |err| why = switch (err) {
         error.NotRunning => "it does not run, or a debugger has it already",
         error.AccessDenied => "Windows does not allow it",
         error.AttachFailed => "Windows could not attach to it",
@@ -172,7 +172,7 @@ fn closeDump(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 pub fn kill(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     if (types.isDump(m.entity)) return closeDump(c, arena, m);
     var cause: EventCause = .finished;
-    const worked = c.dmn.kill(m.entity, m.exit_code);
+    const worked = c.machines.kill(m.entity, m.exit_code);
     if (worked) cause = try waitForExit(c, arena, m, m.entity);
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
 }
@@ -187,7 +187,7 @@ pub fn killAll(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     if (tasks.items.len != 0) while (true) {
         var i: usize = 0;
         while (i < tasks.items.len) {
-            if (c.dmn.kill(tasks.items[i], m.exit_code)) {
+            if (c.machines.kill(tasks.items[i], m.exit_code)) {
                 _ = tasks.swapRemove(i);
             } else i += 1;
         }
@@ -220,7 +220,7 @@ pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotLetGo => false,
     };
-    const worked = try c.dmn.detach(m.entity);
+    const worked = try c.machines.detach(m.entity);
     const cause: EventCause = if (worked) try waitForExit(c, arena, m, m.entity) else .finished;
     try c.pushEvents(&.{.{ .kind = .stopped, .cause = cause, .msg_id = m.msg_id, .entity = if (worked) m.entity else .zero }});
     if (!worked) try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = "The process could not be detached from" }});
@@ -232,7 +232,7 @@ pub fn detach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
 pub fn end(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     c.ending = true;
     for (c.attached.items) |p| {
-        if (try c.dmn.detach(p)) _ = try waitForExit(c, arena, m, p);
+        if (try c.machines.detach(p)) _ = try waitForExit(c, arena, m, p);
     }
     try killAll(c, arena, m);
 }

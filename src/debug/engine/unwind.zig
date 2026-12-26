@@ -115,7 +115,7 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
             if (snap.moduleFromVaddr(start_ip)) |m| {
                 const mi = try c.modules.get(scratch, m.handle);
                 // a dump's module whose image is still to come
-                if (snap.arch == .x64 and mi.pdatas.len == 0 and types.isDump(m.handle)) c.dumps.wantImage(m.handle);
+                if (snap.arch == .x64 and mi.pdatas.len == 0 and types.isDump(m.handle)) c.machines.dumps.wantImage(m.handle);
                 if (snap.arch == .x64) unwinder = .pe_x64;
                 module_info.base_vaddr = m.vaddr_range.min;
                 module_info.pdata = if (mi.pdatas.len != 0) mi.pdatas else null;

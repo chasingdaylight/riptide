@@ -64,7 +64,7 @@ fn tryWrite(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
         thread = e.thread;
         exception = .{ .code = e.code, .address = e.address, .parameters = if (e.params) |*p| p else &.{} };
     };
-    const written = c.dmn.writeDump(m.parent, file.handle, .{ .thread = thread, .exception = exception, .full_memory = m.full_memory });
+    const written = c.machines.writeDump(m.parent, file.handle, .{ .thread = thread, .exception = exception, .full_memory = m.full_memory });
     file.close(c.io);
     if (written) return null else |err| {
         cwd.deleteFile(c.io, path) catch {};

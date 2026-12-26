@@ -28,6 +28,13 @@ pub fn isDump(h: Handle) bool {
     return h.index & dump_bit != 0;
 }
 
+/// Which of the engine's machines a handle is of (`Machines.zig`).
+pub const Side = enum { local, dump };
+
+pub fn sideOf(h: Handle) Side {
+    return if (isDump(h)) .dump else .local;
+}
+
 /// The handle `n` of the crash dumps', and the number of one.
 pub fn dumpHandle(n: u32) Handle {
     return .{ .index = n | dump_bit, .gen = 1 };

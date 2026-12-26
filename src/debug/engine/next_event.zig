@@ -51,7 +51,7 @@ pub fn next(c: *Ctrl, arena: Allocator, msg: *const Msg, ctrls: *demon.RunCtrls)
             var now = ctrls.*;
             if (c.give_exception) now.ignore_previous_exception = false;
             c.give_exception = false;
-            const evs = try c.dmn.run(scratch_state.allocator(), now);
+            const evs = try c.machines.run(scratch_state.allocator(), now);
             try c.dmn_events.ensureUnusedCapacity(c.gpa, evs.len);
             for (evs) |e| c.dmn_events.appendAssumeCapacity(try e.clone(c.dmn_arena.allocator()));
             new_events = evs.len != 0;
