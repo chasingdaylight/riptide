@@ -10,7 +10,8 @@ const own = "RIPTIDE";
 /// 1: a lone location keeps its range (rstd N425); the table of calls.
 /// 2: `.dwo` files.
 /// 3: a local at an address at a register's offset (rstd N441).
-const version = "3";
+/// 4: PDBs of 32-bit programs (rstd N473).
+const version = "4";
 
 pub const name = own ++ " " ++ version;
 

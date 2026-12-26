@@ -85,7 +85,7 @@ pub fn regsMapFromArch(a: Allocator, arch: core.Arch) Allocator.Error!*maps.NumM
     m.* = .{};
     const info = rstd.arch.infoFromArch(arch);
     for (info.names, 0..) |name, code| {
-        if (code == 0) continue;
+        if (code == 0 or name.len == 0) continue;
         try m.insert(a, name, code);
     }
     return m;

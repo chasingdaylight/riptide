@@ -24,7 +24,7 @@ test "ide agent reference: the file and its selected lines typed into the agent'
     try f.init();
     defer f.deinit();
     f.frame.terminals.starter = .{ .ctx = &fake, .start = Fake.start };
-    f.frame.terminals.profiles.setHost("packaged");
+    f.frame.terminals.profiles.setHost("system");
     const found = [_]Profiles.Profile{.{ .name = "Fake Claude", .command = "fake.exe", .agent = .claude }};
     f.frame.terminals.profiles.found = &found;
     try f.openSamples();
