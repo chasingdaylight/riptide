@@ -89,10 +89,30 @@ jobs:
           INPUT_RELEASE: ${{ inputs.release }}
         run: bash .github/workflows/release.sh
 
+  # beside the program's own build, as each takes 5 to 11 minutes
   test:
     name: Test windows-2025
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # vendor/rstd, and its vendor/zigwin32
+          submodules: recursive
+
+      - uses: randyos-org/setup-zig@bd9719185e5350e25dfaed832f37f7e869f47469  # node24: v2.2.1 on Node.js 24, until upstream releases it
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          # a canceled run saves a half-built cache, and the next run fails on its missing files
+          use-cache: false
+
+      - name: Unit tests
+        run: zig build test --summary line
+
+  build:
+    name: Build windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,9 +127,6 @@ jobs:
 
       - name: Build
         run: zig build
-
-      - name: Unit tests
-        run: zig build test --summary line
 
       # the examples' forms and the standard files compile as C11 with -Werror and as Zig
       - name: Examples
@@ -136,7 +153,7 @@ jobs:
     # change is tested). While SIGN_AZURE_CLIENT_ID is unset a run by hand skips
     # the signing steps and a release fails; a signing step that fails fails the
     # run. After the other jobs, so that a failed test spends no signature
-    needs: [version, test, lint]
+    needs: [version, test, build, lint]
     if: needs.version.outputs.release == 'true' || inputs.archive || inputs.sign
     runs-on: windows-2025
     timeout-minutes: 20
@@ -248,13 +265,13 @@ jobs:
     # the one check main's ruleset requires: passes when no job failed or was
     # canceled (the archive is skipped but for a release or when asked for)
     if: always()
-    needs: [version, test, lint, archive]
+    needs: [version, test, build, lint, archive]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check the jobs
         env:
-          CHECKS: ${{ needs.version.result }} ${{ needs.test.result }} ${{ needs.lint.result }}
+          CHECKS: ${{ needs.version.result }} ${{ needs.test.result }} ${{ needs.build.result }} ${{ needs.lint.result }}
           ARCHIVE: ${{ needs.archive.result }}
         run: |
           for r in $CHECKS; do
@@ -265,7 +282,7 @@ jobs:
   release:
     name: Release v${{ needs.version.outputs.version }}
     # (all of them passed, or this is skipped)
-    needs: [version, test, lint, archive]
+    needs: [version, test, build, lint, archive]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

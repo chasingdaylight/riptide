@@ -1,7 +1,8 @@
 //! A package's manifest: one package at one version, as config text
 //! (`packages/NAME/VERSION.riptide_package` in the index): where its file
 //! is for each platform, its SHA-256 and size, and what it gives, a
-//! language server, a theme, a font or a terminal profile (`docs/design.md`, "Packages").
+//! language server, a theme, a font, a terminal profile or clang-tidy
+//! (`docs/design.md`, "Packages").
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
@@ -62,6 +63,12 @@ pub const TerminalProfile = struct {
     environment: []const Variable = &.{},
 };
 
+/// The program of the project analysis's C checks (#819).
+pub const ClangTidy = struct {
+    /// The program, a path in the package's folder.
+    command: []const u8,
+};
+
 name: []const u8,
 /// As written, which is the manifest's file name.
 version_text: []const u8,
@@ -77,6 +84,7 @@ language_server: ?LanguageServer = null,
 theme: ?Theme = null,
 font: ?Font = null,
 terminal_profile: ?TerminalProfile = null,
+clang_tidy: ?ClangTidy = null,
 
 /// Why a manifest cannot be read, and where.
 pub const Problem = struct {
@@ -104,6 +112,7 @@ pub fn kindName(self: *const Manifest) []const u8 {
     if (self.theme != null) return "theme";
     if (self.font != null) return "font";
     if (self.terminal_profile != null) return "terminal profile";
+    if (self.clang_tidy != null) return "static analysis";
     return "package";
 }
 
@@ -162,7 +171,8 @@ const Reader = struct {
         if (p.childFromString("theme")) |n| m.theme = try self.theme(n);
         if (p.childFromString("font")) |n| m.font = .{ .file = try self.path(n, "file") };
         if (p.childFromString("terminal_profile")) |n| m.terminal_profile = try self.terminalProfile(n);
-        if (m.language_server == null and m.theme == null and m.font == null and m.terminal_profile == null) return self.fail(p.offset, "it gives nothing: no language_server, theme, font or terminal_profile", .{});
+        if (p.childFromString("clang_tidy")) |n| m.clang_tidy = .{ .command = try self.path(n, "command") };
+        if (m.language_server == null and m.theme == null and m.font == null and m.terminal_profile == null and m.clang_tidy == null) return self.fail(p.offset, "it gives nothing: no language_server, theme, font, terminal_profile or clang_tidy", .{});
         return m;
     }
 

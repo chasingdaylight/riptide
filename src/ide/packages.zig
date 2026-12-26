@@ -2,7 +2,8 @@
 //! cached in RIPTIDE's local folder and the packages installed there, read
 //! again after each job; one job at a time (`packages.Job`) to fetch the
 //! index, install, update or remove; the user's `package_index` setting;
-//! the terminal profiles of the installed packages (#692); and the server
+//! the terminal profiles of the installed packages (#692) and their
+//! clang-tidy (#819); and the server
 //! for a language no project names one for: an installed package's, else the
 //! one the release archive carries (#402).
 
@@ -137,6 +138,16 @@ pub const Packages = struct {
             if (try launchOf(arena, try Io.Dir.path.join(arena, &.{ local, "packages" }), self.installed, lang)) |l| return l;
         }
         return launchOf(arena, self.carried orelse return null, self.carried_installed, lang);
+    }
+
+    /// The installed package's clang-tidy, absolute, in `arena` (#819); null
+    /// when there is none, and while a job may be changing it.
+    pub fn clangTidy(self: *const Packages, arena: Allocator) Allocator.Error!?[]const u8 {
+        if (self.job != null) return null;
+        const local = self.local orelse return null;
+        const p = Store.clangTidy(self.installed) orelse return null;
+        const t = p.manifest.clang_tidy orelse return null;
+        return try Store.filePath(arena, try Io.Dir.path.join(arena, &.{ local, "packages" }), p, t.command);
     }
 
     /// An installed theme package's theme: its title and its file's path.
@@ -296,17 +307,23 @@ pub fn run(fr: *Frame, kind: Kind, name: []const u8, arena: Allocator) Allocator
             const m = pk.newest(name) orelse return fr.setStatus("The package index has no such package for this machine");
             if (pk.installedOf(name)) |p| if (p.manifest.version.order(m.version) != .lt) return fr.setStatus("The newest version is installed");
             if (try inUse(fr, name, arena)) return fr.setStatus(in_use);
-            // a server of the package holds its program open
-            try fr.servers.restart();
+            try stopPrograms(fr);
             try start(fr, .{ .install = pk.index.textOf(m) }, try arena.print("Installing {s} {s}", .{ m.title, m.version_text }));
         },
         .remove_package => {
             const p = pk.installedOf(name) orelse return fr.setStatus("The package is not installed");
             if (try inUse(fr, name, arena)) return fr.setStatus(in_use);
-            try fr.servers.restart();
+            try stopPrograms(fr);
             try start(fr, .{ .remove = name }, try arena.print("Removing {s}", .{p.manifest.title}));
         },
     }
+}
+
+/// Stops what may run an installed package's program, which Windows keeps
+/// from being taken away meanwhile: the language servers and clang-tidy.
+fn stopPrograms(fr: *Frame) Allocator.Error!void {
+    try fr.servers.restart();
+    try fr.analysis.stopTidy();
 }
 
 const in_use = "A terminal runs the package's program; close its tab first";
