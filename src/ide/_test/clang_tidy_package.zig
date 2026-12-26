@@ -1,6 +1,7 @@
 //! Tests: clang-tidy where the project names none and `PATH` has none: the
 //! status bar says so, a package's is run once installed, on the file open
-//! then, and the project's own comes before it (#819).
+//! then, and the project's own comes before it (#819); what the project's
+//! `.clang-tidy` turns off stays off (#853).
 
 const std = @import("std");
 const rstd = @import("rstd");
@@ -85,6 +86,12 @@ test "ide clang-tidy: a package's where none is found, and the project's before 
     const doc = f.frame.documents.find(try a.print("{s}/project/a.c", .{base})) orelse return error.TestUnexpectedResult;
     doc.saves += 1;
     _ = try analysis_test.waitFor(&f, "the project's", 30);
+
+    // it is asked for the file's configuration first, and keeps to it
+    try tmp.dir.writeFile(io, .{ .sub_path = "project/.clang-tidy", .data = "Checks: '-clang-analyzer-deadcode.DeadStores'\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "project/own.cmd", .data = "@if \"%1\"==\"--dump-config\" (type .clang-tidy) else echo a.c:1:5: warning: with %*\r\n" });
+    doc.saves += 1;
+    _ = try analysis_test.waitFor(&f, "clang-analyzer-*,-clang-analyzer-deadcode.DeadStores,-clang-diagnostic-*", 30);
 
     try f.frame.queue.push("remove_package", .{ .string = "clang-tidy" });
     try packages_test.waitJob(&f);
