@@ -97,6 +97,8 @@ pub const Query = struct {
     contents_focused: bool = false,
     input: [cap]u8 = undefined,
     edit: widgets.Edit = .{ .buffer = &.{} },
+    /// Where the edit was in the last frame.
+    edit_rect: Bounds = .{},
     /// The text last searched for, which find_next and find_prev find.
     needle_buf: [cap]u8 = undefined,
     needle_len: usize = 0,
@@ -196,6 +198,7 @@ pub fn build(s: *core.State, q: *Query, rect: Bounds, main_font: fnt.Tag, code_f
         _ = try s.setNext(.pref_width, .pct(1, 0));
         const before = try s.buildArena().dupe(u8, q.text());
         const sig = try widgets.lineEdit(s, &q.edit, "", edit_string);
+        q.edit_rect = sig.box.rect;
         if (sig.pressed()) q.contents_focused = false;
         if (outcome == .none and !std.mem.eql(u8, before, q.text())) outcome = .changed;
     }

@@ -27,6 +27,7 @@ const snapshot = @import("../snapshot.zig");
 const sources = @import("sources.zig");
 const spaces = @import("../spaces.zig");
 const Engine = @import("../Engine.zig");
+const Offers = @import("../Offers.zig");
 const Frame = @import("../../Frame.zig");
 const watch_views = @import("../watch/views.zig");
 const text_view = @import("../../text_view.zig");
@@ -109,6 +110,7 @@ pub fn build(ctx: Context) core.Error!void {
     const run_gen = if (engine) |e| e.ctrl.runGen() else if (dap) |ds| ds.stops else 0;
     if (q.open) {
         const outcome = try query_bar.build(s, q, .{ .min = .{ .x = 0, .y = 0 }, .max = .{ .x = ctx.rect.size().x, .y = row_h } }, fr.fonts.main, fr.fonts.code);
+        try Offers.query(fr, s, ctx.tab.id, q);
         try answer(fr, run_gen, c, st, stopped.process, if (st.accept) .accepted else outcome);
     }
     const looking = st.look_vaddr != 0 and st.look_gen == run_gen and st.look_process.eql(stopped.process);

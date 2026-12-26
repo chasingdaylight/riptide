@@ -22,7 +22,9 @@ const debug = @import("../../../debug/__root__.zig");
 const snapshot = @import("../snapshot.zig");
 const cmd_sets = @import("../cmd_sets.zig");
 const Evaluator = @import("../Evaluator.zig");
+const Offers = @import("../Offers.zig");
 const RichHover = @import("../RichHover.zig");
+const schemas = @import("../schemas.zig");
 const viz_views = @import("../viz_views/__root__.zig");
 
 const Allocator = std.mem.Allocator;
@@ -71,6 +73,8 @@ pub const Options = struct {
     rules: *const viz.ExpandRuleTable,
     /// The bytes under the mouse, lit in the views that show them.
     rich_hover: ?*RichHover = null,
+    /// The names offered while an expression is typed.
+    offers: ?*Offers = null,
     /// The frame selected, for a call stack's mark.
     selected_frame: ?u64 = null,
     /// The rows a collection keeps: those whose names hold its parts.
@@ -290,7 +294,7 @@ pub fn build(ctx: Context, c: *eval.Ctx, view: *View, opts: Options) core.Error!
                 };
             } else if (editing_here) {
                 out.text_input = true;
-                if (try editCell(s, st)) |done| {
+                if (try editCell(s, st, c, if (takesNames(cell)) opts.offers else null, Offers.idOf(ctx.tab.id, try a.print("{x}_{d}", .{ row_hash, x })))) |done| {
                     if (done) out.committed = try commit(a, st, cell);
                 }
             } else if (cell.flags.toggle) {
@@ -447,15 +451,26 @@ fn beginEdit(c: *eval.Ctx, a: Allocator, st: *TabState, row: *const viz.Row, cel
     st.cursor_key = row.key;
 }
 
+/// Whether what is typed in `cell` is an expression: a watch's, a value of
+/// the debuggee's, or a breakpoint's condition or address.
+fn takesNames(cell: *const cells.Cell) bool {
+    if (cell.flags.expr or inDebuggee(cell.eval.space)) return true;
+    const ref = snapshot.cfgOfSpace(cell.eval.space) orelse return false;
+    const n = cell.eval.space.u64s[1];
+    return ref.schema == .breakpoint and (n == schemas.num(.breakpoint, "condition") or n == schemas.num(.breakpoint, "address_location"));
+}
+
 /// The line edit of the cell being edited, with the focus: true when
 /// Return commits it, false when Escape cancels it, null while it goes on.
-fn editCell(s: *core.State, st: *TabState) core.Error!?bool {
+/// `offers` names while it is typed, where the cell takes them.
+fn editCell(s: *core.State, st: *TabState, c: *eval.Ctx, offers: ?*Offers, id: u64) core.Error!?bool {
     _ = try s.push(.focus_hot, .on);
     defer _ = s.pop(.focus_hot);
     _ = try s.push(.focus_active, .on);
     defer _ = s.pop(.focus_active);
     _ = try s.setNext(.pref_width, .pct(1, 0));
-    _ = try widgets.lineEditFocused(s, &st.edit, "###watch_edit");
+    const sig = try widgets.lineEditFocused(s, &st.edit, "###watch_edit");
+    if (offers) |o| try o.field(s, c, id, &st.edit, sig.box.rect);
     if (s.slotPress(.accept)) {
         st.editing = false;
         return true;

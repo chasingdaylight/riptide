@@ -20,6 +20,7 @@ test {
     std.testing.refAllDecls(eval.parse);
     std.testing.refAllDecls(eval.interpret);
     std.testing.refAllDecls(eval.bundles);
+    std.testing.refAllDecls(eval.complete);
     std.testing.refAllDecls(eval.hooks);
     std.testing.refAllDecls(eval.types.kinds);
     std.testing.refAllDecls(eval.types.keys);

@@ -498,6 +498,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open or popup.open(self);
     try value_hover.build(self, s, window_rect);
     try assist_floating.build(self, s, window_rect);
+    try self.debugger.tables.offers.build(s, window_rect, .{ .code = self.fonts.code, .main = self.fonts.main });
     try top_bar_mod.build(self, s, top_bar);
     try self.bottomBar(s, bottom_bar);
     // set again by a Terminal tab that has the keyboard
