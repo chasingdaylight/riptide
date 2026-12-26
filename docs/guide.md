@@ -144,6 +144,7 @@ RIPTIDE has an adapter of its own too: `debug_adapter: "dbgeng"` debugs through 
 
 - **New Terminal** (View menu) opens a shell in the project's folder, from the profiles found on the machine: MSYS2 UCRT64, Command Prompt, Windows PowerShell, PowerShell 7, Git Bash and WSL. Installed packages can add some, and User Settings your own (`terminal_profile`). `terminal_default_profile` names the default. PowerShell 7, found or from a package, starts with its telemetry turned off (`POWERSHELL_TELEMETRY_OPTOUT=1`); a profile of your own starts as you write it.
 - **In it:** drag to select, or double-click for words and triple-click for lines; Ctrl+Shift+C copies, as does Ctrl+C while text is selected. Ctrl and a click follows a link, the wheel scrolls back through `terminal_scrollback` lines, and Return starts a shell that ended again.
+- **Lines and blocks:** box drawing, block and powerline characters fill their cells without gaps, at any size and whatever `code_font` is.
 - **Its host:** terminals run on a console server of RIPTIDE's own, inside the program. `terminal_host` (Terminal Host in User Settings) chooses the one of the terminals opened after it: `server`, the default, or `system`, Windows's own.
 
 ## Git
