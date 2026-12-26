@@ -8,6 +8,7 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const exception_codes = @import("exception_codes.zig");
+const Thrown = @import("thrown.zig").Thrown;
 
 const demon = rstd.demon;
 const Arch = rstd.arch.Arch;
@@ -334,4 +335,6 @@ pub const Event = struct {
     bp_flags: BreakpointFlags = .{},
     hits: u64 = 0,
     string: []const u8 = "",
+    /// What a C++ exception it stopped at threw.
+    thrown: Thrown = .{},
 };
