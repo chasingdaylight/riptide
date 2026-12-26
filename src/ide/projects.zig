@@ -8,6 +8,7 @@
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
 const project_mod = @import("../project/__root__.zig");
+const Saver = @import("../saving/Saver.zig");
 const settings_text = @import("settings_text.zig");
 
 const Allocator = std.mem.Allocator;
@@ -31,6 +32,7 @@ pub const Projects = struct {
     process_options: Process.Options = .{},
     /// The working folder, read when first asked for.
     cwd: ?[:0]const u8 = null,
+    saver: Saver = .{},
 
     pub fn init(gpa: Allocator) Projects {
         return .{ .gpa = gpa };
@@ -46,9 +48,20 @@ pub const Projects = struct {
     /// The project open: the working folder's when none was opened, its
     /// paths resolved against that folder.
     pub fn get(self: *Projects, io: Io) Allocator.Error!*Project {
-        if (self.current == null) self.current = try .open(self.gpa, io, try self.workingFolder(io));
+        if (self.current == null) self.current = try self.read(io, try self.workingFolder(io));
         // zwanzig-disable-next-line optional-unwrap -- set just above
         return &self.current.?;
+    }
+
+    /// The project in `root`, after a save of its settings that did not end
+    /// is finished.
+    pub fn read(self: *const Projects, io: Io, root: []const u8) Allocator.Error!Project {
+        const file = try project_mod.Tree.join(self.gpa, root, project_mod.Settings.file_name);
+        defer self.gpa.free(file);
+        try self.saver.finish(self.gpa, io, file);
+        var p: Project = try .open(self.gpa, io, root);
+        p.saver = self.saver;
+        return p;
     }
 
     /// The working folder, read once; empty if it cannot be read.
@@ -70,7 +83,7 @@ pub const Projects = struct {
         defer self.gpa.free(full);
         var d = Io.Dir.cwd().openDir(io, full, .{}) catch return error.FolderNotFound;
         d.close(io);
-        var p: Project = try .open(self.gpa, io, full);
+        var p = try self.read(io, full);
         errdefer p.deinit();
         try p.listSteps(io, self.process_options);
         if (self.current) |*old| old.deinit();

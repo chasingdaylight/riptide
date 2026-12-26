@@ -11,6 +11,7 @@ const steps_mod = @import("steps.zig");
 const CompileCommands = @import("CompileCommands.zig");
 const Build = @import("Build.zig");
 const Process = @import("Process.zig");
+const Saver = @import("../saving/Saver.zig");
 const Settings = @import("Settings.zig");
 const debugging = @import("debugging.zig");
 const Tree = @import("Tree.zig");
@@ -39,6 +40,7 @@ root: []const u8,
 /// The folder's name.
 name: []const u8,
 settings: Settings,
+saver: Saver = .{},
 tree: Tree,
 compile_commands: ?CompileCommands = null,
 steps: Steps = .none,
@@ -125,13 +127,17 @@ fn readSettings(gpa: Allocator, io: Io, root: []const u8) Allocator.Error!Settin
 
 pub const SaveError = Allocator.Error || error{CannotWrite};
 
-/// Writes the settings to the settings file.
+/// Writes the settings to the settings file. Where that failed part way, the
+/// next start finishes it from its copy (`Saver.finish`).
 pub fn saveSettings(self: *const Project, io: Io) SaveError!void {
     var scratch: std.heap.ArenaAllocator = .init(self.gpa);
     defer scratch.deinit();
     const a = scratch.allocator();
     const text = try self.settings.write(a);
-    Io.Dir.cwd().writeFile(io, .{ .sub_path = try self.settingsPath(a), .data = text }) catch return error.CannotWrite;
+    self.saver.save(self.gpa, io, try self.settingsPath(a), text) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.CannotWrite,
+    };
 }
 
 /// Puts a breakpoint on line `line` of `file`, or takes out the one there,

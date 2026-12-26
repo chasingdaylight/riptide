@@ -7,6 +7,7 @@
 //! `themes.Settings`, `font_settings`).
 
 const std = @import("std");
+const Saver = @import("../saving/Saver.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -25,10 +26,10 @@ pub fn load(arena: Allocator, io: Io, path: []const u8) Allocator.Error!?[]const
     };
 }
 
-pub const SaveError = Io.Dir.CreateDirPathError || Io.Dir.WriteFileError;
+pub const SaveError = Io.Dir.CreateDirPathError || Saver.Error;
 
 /// Writes `text` to the file, making its folder if need be.
-pub fn save(io: Io, path: []const u8, text: []const u8) SaveError!void {
+pub fn save(gpa: Allocator, io: Io, saver: Saver, path: []const u8, text: []const u8) SaveError!void {
     if (std.fs.path.dirname(path)) |dir| try Io.Dir.cwd().createDirPath(io, dir);
-    try Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = text });
+    try saver.save(gpa, io, path, text);
 }

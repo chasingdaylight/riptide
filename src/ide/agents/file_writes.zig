@@ -6,8 +6,10 @@
 const std = @import("std");
 const rstd = @import("rstd");
 const Frame = @import("../Frame.zig");
+const documents = @import("../documents.zig");
 const file_edits = @import("../file_edits.zig");
 const ide_files = @import("ide_files.zig");
+const Saver = @import("../../saving/Saver.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -22,12 +24,14 @@ pub fn save(fr: *Frame, arena: Allocator, path: []const u8, text: []const u8) Al
         if (reps.len != 0 and !try file_edits.apply(d, reps)) return "The file's text could not be replaced";
         fr.documents.save(io, d) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.InvalidUtf8 => return "The text is not valid UTF-8 for a UTF-16 file",
-            error.CannotWrite => return "The file could not be written",
+            else => |e| return try arena.print("Not saved: {s}", .{documents.notSaved(e)}),
         };
     } else {
         if (Io.Dir.path.dirname(path)) |dir| Io.Dir.cwd().createDirPath(io, dir) catch {};
-        Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = text }) catch return "The file could not be written";
+        fr.documents.saver.save(arena, io, path, text) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => |e| return try arena.print("Not saved: {s}", .{Saver.why(e)}),
+        };
         fr.documents.stale = true;
     }
     fr.projects.markStale();
