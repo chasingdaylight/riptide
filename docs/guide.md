@@ -111,12 +111,13 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Data breakpoints:** Break When Value Changes stops the program where it writes a value.
 - **Stepping:** Step Into (F11), Step Over (F10) and Step Out (Shift+F11) go by lines, Alt+F11 and Alt+F10 by instructions. Run To Line (Ctrl+F10) runs to the cursor, and Set Next Statement (Ctrl+Shift+F10) moves the thread there without running what lies between.
 - **At a stop** the status bar says why, and the line opens and is marked. A terminal or an agent's tab you are typing in keeps the focus.
-- **Exceptions:** the Project Settings view lists those that stop a program before it can handle them.
+- **Exceptions:** the Project Settings view lists those that stop a program before it can handle them, a C++ `throw` among them, which is off at first. Run then goes on as if the debugger had handled the exception; Run With Exception gives it to the program. A C++ exception always goes to the program.
 
 ### Looking at the program
 
 - **Values:** Locals shows the selected frame's variables, and Watch the expressions you type; rest the mouse on a name in the code for its value. Values open to their members, and an edit is written to the program. Alt+W adds the expression at the cursor to Watch, and Alt+Shift+W the one under the mouse.
 - **How a value is shown** can be part of an expression: `hex(x)`, `slice(s)`, `array(p, n)`, `bitmap(p, w, h)` for an image, `color(c)` for a color with pickers.
+- **Type views:** what the values of a type show is yours to say, in the project's file or your own, as an expression of its members: `type_view: { type: "point", expr: "y" }`, or `type: "list<?>"` for every `list<...>`. Yours come before the project's, and `raw(value)` shows the value as it is. The vectors, strings and unique pointers of MSVC's C++ library have views of their own, which `use_default_stl_type_views: 0` in the project's file turns off.
 - **Programs of 32 bits** are debugged like the others, their crash dumps too. A call stack goes through functions compiled without a frame pointer, as optimized ones often are, where their PDB or DWARF is at hand; without it they are left out.
 - **Threads and code:** Call Stack, Threads, Processes, Modules and Registers show the program's; a click on a frame or a thread selects it. Globals, Thread Locals, Types and Procedures list what the debug information has.
 - **Inferred parameters:** where the debug information no longer has a parameter's value, RIPTIDE infers what the function was given from its caller's code and shows it as `?!? 14 ?!?`; `infer_parameters` turns that off.
@@ -127,6 +128,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 ### Debug information
 
 - **Symbol servers:** the PDBs of Windows's own DLLs are downloaded from Microsoft's symbol server when a program needs them. `symbol_path` in the user file lists the servers and folders to look in (else `_NT_SYMBOL_PATH` does), and `auto_download_debug_info: false` turns downloading off; Download Debug Info then fetches one module's.
+- **Another file:** a module's debug info can be chosen by hand while the program is stopped: open the module in the Modules view and edit its `dbg`.
 - **Sources elsewhere:** the File Path Maps view says which folder here is the one a program was built in, and Map Source Folder makes such a map for a breakpoint whose file is not found.
 - **`riptide rdi`** converts a PDB, or the DWARF of a program, to the RDI file that the debugger reads, and dumps one as text.
 

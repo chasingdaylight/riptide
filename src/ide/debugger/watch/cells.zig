@@ -106,6 +106,12 @@ fn isMeta(kind: u64) bool {
     return kind == Evaluator.space_kind.meta_ctrl_entity or kind == Evaluator.space_kind.meta_cfg or kind == Evaluator.space_kind.meta_dap;
 }
 
+/// Whether `space` is a module's `dbg`, the one member of an entity that
+/// is edited (#877).
+pub fn isDebugInfoPath(space: core.Space) bool {
+    return space.kind == Evaluator.space_kind.meta_ctrl_entity and space.u64s[2] == comptime schemas.num(.module, "dbg");
+}
+
 /// The type of `key`.
 fn typeOf(c: *eval.Ctx, key: core.TypeKey) Error!*const core.Type {
     return eval.types.cache.typeFromKey(c, key);
@@ -199,12 +205,13 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
         info.style = "normal";
         try cells.append(a, .{ .flags = .{ .expr = true, .no_eval = true, .indented = true }, .eval = row.eval, .pct = 0.35 });
         // a value in memory or a register is edited as the reference's
-        // editable types are; of the debugger's own, a settings entry's text,
+        // editable types are; of the debugger's own, a settings entry's text
+        // and a module's debug info,
         // and a debug adapter's value where it sets it
         const can_edit = if (dap_sets.entryOf(c, row.eval)) |entry|
             dap_sets.canSet(c, entry)
         else if (isMeta(space.kind))
-            own_text and space.kind == Evaluator.space_kind.meta_cfg
+            own_text and (space.kind == Evaluator.space_kind.meta_cfg or isDebugInfoPath(space))
         else
             row.eval.irtree.mode == .offset and !row.eval.inferred and try eval.viz.type_info.typeKeyIsEditable(c, row.eval.irtree.type_key);
         try cells.append(a, .{ .flags = .{ .can_edit = can_edit }, .eval = row.eval, .pct = 0.65 });

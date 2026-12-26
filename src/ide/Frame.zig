@@ -71,6 +71,7 @@ const projects_mod = @import("projects.zig");
 const properties_view = @import("properties_view.zig");
 const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
+const type_views_mod = @import("../project/type_views.zig");
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
 const terminal = @import("terminal/__root__.zig");
@@ -184,6 +185,7 @@ acp: agents.acp.Agents,
 trust: trust_mod.Trust,
 /// The user's file path maps (#731).
 user_path_maps: UserPathMaps,
+user_type_views: type_views_mod.Users,
 /// A change made that the user's file does not have, as it could not be
 /// written.
 user_unsaved: bool = false,
@@ -335,6 +337,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .acp = .init(gpa),
         .trust = .init(gpa),
         .user_path_maps = .init(gpa),
+        .user_type_views = .init(gpa),
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -346,6 +349,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     if (user) |text| {
         try self.trust.read(text);
         _ = try self.user_path_maps.read(text);
+        try self.user_type_views.readAll(text);
     }
     self.bind(null);
 }
@@ -404,6 +408,7 @@ pub fn deinit(self: *Frame) void {
     self.agent_changes.deinit();
     self.trust.deinit();
     self.user_path_maps.deinit();
+    self.user_type_views.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
@@ -875,7 +880,7 @@ pub fn endStatus(self: *Frame, how: []const u8) void {
 /// The user file's config text: the layout, the key bindings, the theme,
 /// the fonts, the symbol settings, the recent projects, the package index,
 /// the terminal's settings, the agents', the trusted projects, the file
-/// path maps, the renderer and which unusual characters are marked.
+/// path maps, the type views, the renderer and which unusual characters are marked.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -899,6 +904,8 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(trusted);
     const maps = try self.user_path_maps.write(gpa);
     defer gpa.free(maps);
+    const type_views = try self.user_type_views.writeAll(gpa);
+    defer gpa.free(type_views);
     const renderer = try renderer_setting.write(gpa, self.renderer);
     defer gpa.free(renderer);
     const unusual = try unusual_setting.write(gpa, self.unusual_marking);
@@ -907,7 +914,7 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(infer);
     const full_dumps = try dump_setting.write(gpa, self.full_memory_crash_dumps);
     defer gpa.free(full_dumps);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, renderer, unusual, infer, full_dumps });
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, type_views, renderer, unusual, infer, full_dumps });
 }
 
 /// Writes the user's file for a change that is not to wait for the window
@@ -922,7 +929,7 @@ pub fn saveUserFile(self: *Frame, arena: Allocator) Allocator.Error!bool {
     return !self.user_unsaved;
 }
 
-/// Reads the trusted projects and the file path maps again from the user's
+/// Reads the trusted projects, the type views and the file path maps again from the user's
 /// file, which may have been edited since; as they are while it cannot be
 /// read, or does not have the last change. Whether the maps are the same.
 pub fn rereadUserFile(self: *Frame) Allocator.Error!bool {
@@ -932,6 +939,7 @@ pub fn rereadUserFile(self: *Frame) Allocator.Error!bool {
     defer arena_state.deinit();
     const text = try user_file.load(arena_state.allocator(), io, self.user_path orelse return true) orelse return true;
     try self.trust.read(text);
+    try self.user_type_views.readAll(text);
     return self.user_path_maps.read(text);
 }
 

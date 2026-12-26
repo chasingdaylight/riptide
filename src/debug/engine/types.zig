@@ -182,7 +182,9 @@ pub const MsgKind = enum(u8) {
 /// `D_RunFlags`.
 pub const RunFlags = packed struct(u32) {
     stop_on_entry_point: bool = false,
-    _: u31 = 0,
+    /// RIPTIDE's (#864): the program is given the exception it is stopped at.
+    give_exception: bool = false,
+    _: u30 = 0,
 };
 
 /// `D_Msg`. `job`, `no_window`, `new_console` and `capture_output` are
