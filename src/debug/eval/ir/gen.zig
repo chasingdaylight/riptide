@@ -85,7 +85,7 @@ pub const Gen = struct {
     pub fn interpretTree(g: *const Gen, root: *core.IrNode) Error!core.Interpretation {
         const oplist = try lower.fromIrtree(g.c, g.a, root);
         const bytecode = try lower.bytecodeFromOplist(g.a, &oplist);
-        return interpret_.interpret(g.c, bytecode);
+        return interpret_.interpretNumber(g.c, bytecode);
     }
 };
 
@@ -301,6 +301,7 @@ fn resolveVtable(g: *const Gen, result: *IrTreeAndType) Error!void {
 
     const base_tree = try build.resolveToValue(c, g.a, result.mode, result.root, result.type_key);
     const interp = try g.interpretTree(base_tree);
+    if (interp.code == .unknown_value) return;
     const class_base = interp.value.int;
     const addr_size: usize = @intCast(@min(8, keys.byteSizeFromKey(c, type_key)));
     var vtable_bytes: [8]u8 = @splat(0);

@@ -207,13 +207,15 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
         else => {},
     }
     fr.packages.wake = .{ .ctx = self.wake.ctx, .func = self.wake.func };
+    const sessions = try ide.Session.folderFor(arena, io, start.environ, start.user_path);
+    fr.session.folder = sessions;
     if (start.before) |b| {
         errdefer ide.saved.running.letGo(fr);
         try ide.saved.whole.put(b, io, fr, &made.lost);
         // the project's, which is there now
         try fr.applyTheme();
     } else {
-        if (start.project) |folder| try ide.project_commands.openProject(fr, folder);
+        try ide.Session.begin(fr, sessions, start.project, start.open != null);
         if (start.open) |path| try fr.openFile(path);
     }
     self.state = .init(gpa, start.cache);
@@ -447,7 +449,8 @@ fn questionText(self: *Interface, question: line.Question) Allocator.Error!?[:0]
     _ = self.question_arena.reset(.free_all);
     const arena = self.question_arena.allocator();
     const asked = switch (question) {
-        .window => try ide.unsaved.question(&self.frame, arena),
+        // what the session keeps is there again the next time
+        .window => if (try self.keptAll()) null else try ide.unsaved.question(&self.frame, arena),
         .tabs => blk: {
             self.asking = self.closing;
             self.closing = null;
@@ -458,6 +461,12 @@ fn questionText(self: *Interface, question: line.Question) Allocator.Error!?[:0]
         error.OutOfMemory => error.OutOfMemory,
         error.InvalidUtf8 => L("Save the changes?"),
     };
+}
+
+/// Whether the session is written, all that is not saved in it.
+fn keptAll(self: *Interface) Allocator.Error!bool {
+    self.frame.session.closed = try ide.Session.keep(&self.frame);
+    return self.frame.session.closed;
 }
 
 fn answer(handle: *Handle, question: line.Question, given: line.Answer, done: *bool) callconv(.c) Result {
@@ -492,6 +501,7 @@ fn goOn(self: *Interface, question: line.Question, given: line.Answer) Allocator
 fn save(handle: *Handle, unsaved: *?[]const u8) callconv(.c) Result {
     const self = of(handle);
     unsaved.* = null;
+    if (!self.frame.session.closed) _ = ide.Session.keep(&self.frame) catch |err| return self.failed(err);
     const path = self.frame.user_path orelse return .ok;
     const text = self.userText() catch |err| return self.failed(err);
     defer self.gpa.free(text);
@@ -531,4 +541,5 @@ fn clipboardImage(gpa: Allocator) Allocator.Error!?[]u8 {
 test {
     _ = @import("_test/interface.zig");
     _ = @import("_test/over.zig");
+    _ = @import("_test/session.zig");
 }

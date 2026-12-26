@@ -303,6 +303,8 @@ pub const Interpretation = struct {
     value: Value = .zero,
     space: Space = .{},
     code: InterpretationCode = .good,
+    /// The bytes of the value that are not known, one bit for each.
+    unknown: u64 = 0,
     /// It is from what a function was given, inferred from the code (#632).
     inferred: bool = false,
 };
@@ -318,6 +320,8 @@ pub const Eval = struct {
     code: InterpretationCode = .good,
     value: Value = .zero,
     space: Space = .{},
+    /// As `Interpretation.unknown`.
+    unknown: u64 = 0,
     /// As `Interpretation.inferred`: shown as a guess, and not edited.
     inferred: bool = false,
     msgs: MsgList = .{},

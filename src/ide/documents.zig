@@ -94,6 +94,9 @@ pub const SaveError = Allocator.Error || error{ CannotWrite, InvalidUtf8 };
 /// Files larger than this are not opened.
 pub const max_bytes = 1 << 30;
 
+/// The cursors of a file that is not open.
+pub const Place = struct { selections: []const text.Selection, primary: usize };
+
 /// A file whose read on a thread failed.
 const Failure = struct { path: []u8, why: Unread };
 
@@ -114,6 +117,8 @@ pub const Documents = struct {
     /// Set when files may have been written by another program (the window
     /// activated), for `disk_changes.zig` to look at them.
     stale: bool = false,
+    /// Where the cursors go in files not read yet, by path (#772).
+    places: std.StringArrayHashMapUnmanaged(Place) = .empty,
 
     /// `gpa` must be one that two threads may use at once.
     pub fn init(gpa: Allocator) Documents {
@@ -136,6 +141,8 @@ pub const Documents = struct {
         for (self.list.items) |d| self.destroy(d);
         self.list.deinit(self.gpa);
         self.queries.deinit();
+        self.forgetPlaces();
+        self.places.deinit(self.gpa);
     }
 
     fn destroy(self: *Documents, d: *Document) void {
@@ -283,7 +290,67 @@ pub const Documents = struct {
             d.buf.track_changes = d.syntax != null;
         }
         self.list.appendAssumeCapacity(d);
+        if (self.places.fetchOrderedRemove(path)) |kv| {
+            defer self.freePlace(kv.key, kv.value);
+            try d.buf.setSelections(kv.value.selections, kv.value.primary);
+        }
         return d;
+    }
+
+    /// Has the cursors of the file `path` at `selections` once it is read.
+    pub fn addPlace(self: *Documents, path: []const u8, selections: []const text.Selection, primary: usize) Allocator.Error!void {
+        if (selections.len == 0) return;
+        if (self.places.fetchOrderedRemove(path)) |kv| self.freePlace(kv.key, kv.value);
+        try self.places.ensureUnusedCapacity(self.gpa, 1);
+        const own_path = try self.gpa.dupe(u8, path);
+        errdefer self.gpa.free(own_path);
+        self.places.putAssumeCapacity(own_path, .{ .selections = try self.gpa.dupe(text.Selection, selections), .primary = primary });
+    }
+
+    pub fn forgetPlaces(self: *Documents) void {
+        for (self.places.keys(), self.places.values()) |k, v| self.freePlace(k, v);
+        self.places.clearRetainingCapacity();
+    }
+
+    fn freePlace(self: *Documents, path: []const u8, place: Place) void {
+        self.gpa.free(path);
+        self.gpa.free(place.selections);
+    }
+
+    /// The document of `path` with `now`, a text that was not saved, over
+    /// its file's as one step, or over nothing where there is no file or it
+    /// cannot be read.
+    pub fn restore(self: *Documents, io: ?Io, path: []const u8, now: []const u8) Allocator.Error!*Document {
+        const d = self.find(path) orelse d: {
+            if (io) |v| if (self.open(v, path)) |d| break :d d else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
+            break :d try self.adoptBuffer(path, try .init(self.gpa));
+        };
+        try self.putText(d, now);
+        return d;
+    }
+
+    /// Whether `d`'s text is `now`.
+    pub fn holds(self: *const Documents, d: *const Document, now: []const u8) Allocator.Error!bool {
+        if (d.buf.len() != now.len) return false;
+        const here = try d.buf.slice(self.gpa, .{ .max = d.buf.len() });
+        defer self.gpa.free(here);
+        return std.mem.eql(u8, here, now);
+    }
+
+    /// Makes `now` `d`'s text: only the part that differs is replaced, as
+    /// one step that undo takes back, so that the cursors before it stay.
+    fn putText(self: *Documents, d: *Document, now: []const u8) Allocator.Error!void {
+        const old = try d.buf.slice(self.gpa, .{ .max = d.buf.len() });
+        defer self.gpa.free(old);
+        const head = std.mem.findDiff(u8, old, now) orelse return;
+        var tail: usize = 0;
+        while (tail < old.len - head and tail < now.len - head and old[old.len - 1 - tail] == now[now.len - 1 - tail]) tail += 1;
+        d.buf.replace(.{ .min = head, .max = old.len - tail }, now[head .. now.len - tail]) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            // the range is inside the text
+            else => unreachable,
+        };
+        d.buf.closeStep();
     }
 
     /// Writes `d` to its file, in its encoding and line endings.
@@ -341,28 +408,15 @@ pub const Documents = struct {
     }
 
     /// Reads `d`'s file again into its buffer, its changes not saved given
-    /// up: only the part that differs is replaced, as one step that undo
-    /// takes back, so that the cursors before it stay.
+    /// up (`putText`).
     pub fn reload(self: *Documents, io: Io, d: *Document) OpenError!void {
         var fresh = try Load.read(self.gpa, io, d.path);
         defer fresh.deinit();
         const now = try fresh.slice(self.gpa, .{ .max = fresh.len() });
         defer self.gpa.free(now);
-        const old = try d.buf.slice(self.gpa, .{ .max = d.buf.len() });
-        defer self.gpa.free(old);
         d.stamp = .of(io, d.path);
         d.buf.format = fresh.format;
-        const head = std.mem.findDiff(u8, old, now) orelse old.len;
-        if (head != old.len or old.len != now.len) {
-            var tail: usize = 0;
-            while (tail < old.len - head and tail < now.len - head and old[old.len - 1 - tail] == now[now.len - 1 - tail]) tail += 1;
-            d.buf.replace(.{ .min = head, .max = old.len - tail }, now[head .. now.len - tail]) catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                // the range is inside the text
-                else => unreachable,
-            };
-            d.buf.closeStep();
-        }
+        try self.putText(d, now);
         try self.markSaved(d);
     }
 };

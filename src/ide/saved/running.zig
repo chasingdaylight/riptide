@@ -12,6 +12,7 @@ const acp_form = @import("acp.zig");
 const agents_form = @import("agents.zig");
 const debugger_form = @import("debugger.zig");
 const servers_form = @import("servers.zig");
+const session_form = @import("session.zig");
 const terminals_form = @import("terminals.zig");
 const Endpoint = @import("../agents/Endpoint.zig");
 const Engine = @import("../debugger/Engine.zig");
@@ -38,6 +39,8 @@ pub const Handles = struct {
     /// strings (`dap_group.Link.own`).
     exe: []const u8 = "",
     symbols_dir: []const u8 = "",
+    /// The lock on the session's file (#772).
+    session_lock: ?std.Io.File = null,
 };
 
 /// Lists what is handed over, in `arena`; the numbers are from 1.
@@ -49,6 +52,7 @@ pub const Giver = struct {
     engine: ?Engine = null,
     exe: []const u8 = "",
     symbols_dir: []const u8 = "",
+    session_lock: ?std.Io.File = null,
 
     pub fn process(self: *Giver, p: *Process) Allocator.Error!usize {
         try self.processes.append(self.arena, p);
@@ -67,7 +71,7 @@ pub const Giver = struct {
     }
 
     pub fn handles(self: *const Giver) Handles {
-        return .{ .processes = self.processes.items, .terminals = self.terminals.items, .endpoints = self.endpoints.items, .engine = self.engine, .exe = self.exe, .symbols_dir = self.symbols_dir };
+        return .{ .processes = self.processes.items, .terminals = self.terminals.items, .endpoints = self.endpoints.items, .engine = self.engine, .exe = self.exe, .symbols_dir = self.symbols_dir, .session_lock = self.session_lock };
     }
 };
 
@@ -79,6 +83,7 @@ pub const Taker = struct {
     terminals: []bool,
     endpoints: []bool,
     engine_taken: bool = false,
+    lock_taken: bool = false,
 
     pub fn init(arena: Allocator, io: std.Io, handles: *const Handles) Allocator.Error!Taker {
         const self: Taker = .{
@@ -111,6 +116,11 @@ pub const Taker = struct {
         return self.handles.engine;
     }
 
+    pub fn sessionLock(self: *Taker) Error!std.Io.File {
+        self.lock_taken = true;
+        return self.handles.session_lock orelse error.BadSaved;
+    }
+
     fn once(taken: []bool, number: usize) Error!usize {
         if (number == 0 or number > taken.len or taken[number - 1]) return error.BadSaved;
         taken[number - 1] = true;
@@ -124,6 +134,7 @@ pub const Taker = struct {
             if (std.mem.findScalar(bool, l, false) != null) return error.BadSaved;
         }
         if (self.handles.engine != null and !self.engine_taken) return error.BadSaved;
+        if (self.handles.session_lock != null and !self.lock_taken) return error.BadSaved;
     }
 };
 
@@ -136,6 +147,7 @@ project: Project = .{},
 agents: agents_form.Saved = .{},
 acp: acp_form.Saved = .{},
 debugger: debugger_form.Saved = .{},
+session: session_form.Saved = .{},
 
 const Running = @This();
 
@@ -148,6 +160,7 @@ pub fn take(fr: *const Frame, giver: *Giver) Allocator.Error!Running {
         .agents = try .take(giver, fr),
         .acp = try .take(giver, &fr.acp),
         .debugger = try .take(giver, &fr.debugger),
+        .session = try .take(giver, &fr.session),
     };
     if (fr.projects.current) |*p| {
         if (p.build.process) |x| out.project.build = try giver.process(x);
@@ -170,6 +183,7 @@ pub fn put(self: *const Running, arena: Allocator, io: std.Io, handles: *const H
     try self.agents.put(&taker, fr);
     try self.acp.put(&taker, &fr.acp);
     try self.debugger.put(&taker, &fr.debugger);
+    try self.session.put(&taker, &fr.session);
     try taker.finish();
 }
 
@@ -185,4 +199,5 @@ pub fn letGo(fr: *Frame) void {
     fr.claude_ide.letGo();
     fr.acp.letGo();
     fr.debugger.engine = null;
+    fr.session.letGo();
 }

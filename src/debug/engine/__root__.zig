@@ -22,6 +22,7 @@ pub const lines = @import("lines.zig");
 pub const resolve = @import("resolve.zig");
 pub const eval_scope = @import("eval_scope.zig");
 pub const exception_codes = @import("exception_codes.zig");
+pub const Thrown = @import("thrown.zig").Thrown;
 
 pub const Handle = types.Handle;
 pub const isDump = types.isDump;
@@ -64,4 +65,6 @@ test {
     _ = @import("_test/crash_dump_wow64.zig");
     _ = @import("_test/wow64.zig");
     _ = @import("_test/frames.zig");
+    _ = @import("_test/parts.zig");
+    _ = @import("_test/thrown.zig");
 }

@@ -38,6 +38,14 @@ pub fn deref(g: *gen.Gen, expr: *Expr, result: *IrTreeAndType) Error!void {
     if (r_direct_size == 0 and r_kind == .array) return g.msg(result, r_expr.range, "Cannot dereference arrays of zero-sized types.");
     if (r_kind != .array and !ptr_like) return g.msg(result, r_expr.range, "Cannot dereference this type.");
 
+    if (r_kind == .array and r.mode == .value) {
+        // the first element of an array that has no place
+        result.root = try build.valueRead(g.a, r.root, try build.constU(g.a, 0), r_direct_size);
+        result.type_key = r_direct;
+        result.mode = .value;
+        return;
+    }
+
     var new_tree = r.root;
     if (r.mode != .value and ptr_like) new_tree = try build.resolveToValue(c, g.a, r.mode, r.root, r_type);
     result.root = new_tree;
@@ -53,9 +61,23 @@ pub fn address(g: *gen.Gen, expr: *Expr, result: *IrTreeAndType) Error!void {
     const r_unwrapped = try ops.unwrap(c, r.type_key, Unwrap.all_decorative & ~Unwrap.enums);
     if (r.root.op == .stop) return;
     if (r_unwrapped.isZero()) return;
+    // the reference takes the value for one
+    if (r.mode == .value and isPlaceless(expr.first, r.root, keys.kindFromKey(r_unwrapped))) {
+        return g.msg(result, expr.range, "This has no address: it is not in memory.");
+    }
     result.root = r.root;
     result.type_key = try keys.consPtr(c, c.base.primary_module.arch, r_unwrapped, 1, 0);
     result.mode = .value;
+}
+
+/// Whether a value was read from a variable that has no place of its own,
+/// rather than computed as an address.
+fn isPlaceless(expr: *const Expr, root: *const core.IrNode, kind: core.TypeKind) bool {
+    return root.op == .value_read or switch (kind) {
+        .function => false,
+        .@"struct", .@"union", .class, .array => true,
+        else => expr.kind == .leaf_identifier,
+    };
 }
 
 /// The `cast` case: a conversion where the groups need one, a truncation
@@ -129,6 +151,7 @@ pub fn symbolof(g: *gen.Gen, expr: *Expr, result: *IrTreeAndType) Error!void {
     const r = try g.subDefault(expr.first);
     const value_tree = try build.resolveToValue(c, g.a, r.mode, r.root, r.type_key);
     const interp = try g.interpretTree(value_tree);
+    if (interp.code == .unknown_value) return g.msg(result, expr.range, interp.code.displayString());
     for (c.base.modules) |*m| {
         if (!(interp.space.eql(m.space) and m.vaddr_range.min <= interp.value.int and interp.value.int < m.vaddr_range.max)) continue;
         const rdi = c.dbgInfoFromModule(m).rdi;
@@ -368,6 +391,7 @@ pub fn ternary(g: *gen.Gen, expr: *Expr, result: *IrTreeAndType) Error!void {
     const c_value = try build.resolveToValue(c, g.a, ct.mode, ct.root, c_type);
     if (!try ops.match(c, l_type, r_type)) {
         const interp = try g.interpretTree(c_value);
+        if (interp.code == .unknown_value) return g.msg(result, c_expr.range, interp.code.displayString());
         result.* = if (interp.value.int != 0) lt else rt;
         return;
     }

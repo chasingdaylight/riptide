@@ -61,7 +61,7 @@ test "editor folds: closed folds follow the edits, and open for a cursor" {
 }
 
 var given = [_]Fold{ .{ .row = 2, .last = 10 }, .{ .row = 20, .last = 30 } };
-fn giveFolds(_: *anyopaque, _: std.mem.Allocator, _: *text.Buffer) std.mem.Allocator.Error![]const Fold {
+fn giveFolds(_: *anyopaque, _: std.mem.Allocator, _: *text.Buffer) std.mem.Allocator.Error!?[]const Fold {
     return &given;
 }
 

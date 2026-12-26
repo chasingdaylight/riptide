@@ -44,6 +44,25 @@ test "signed division and remainder by operand size" {
     try testing.expectEqual(@as(u64, 0xfa / 4), u.value.int);
 }
 
+test "a piece that is not known" {
+    const nowhere = [_]u8{ op(.const_u8), 0, op(.partial_value_bit), 0xff, 0xff, 0xff, 0xff, 8, 0, 0, 0 };
+    const known = [_]u8{ op(.const_u8), 7, op(.partial_value), 1, 0, 0, 0 };
+    const end = [_]u8{ op(.partial_value), 0, 0, 0, 0 };
+    const r = try run(&(known ++ nowhere ++ known ++ end));
+    try testing.expectEqual(core.InterpretationCode.good, r.code);
+    try testing.expectEqual(@as(u64, 0x070007), r.value.int);
+    try testing.expectEqual(@as(u64, 0b010), r.unknown);
+    // in a sum
+    const sum = try run(&(known ++ nowhere ++ end ++ [_]u8{ op(.const_u8), 1, op(.add), u_group, 8 }));
+    try testing.expectEqual(core.InterpretationCode.unknown_value, sum.code);
+    // a register that cannot be read, in a piece and by itself
+    const lost = [_]u8{ op(.reg_read), 1, 8, 0, 0 };
+    const piece = try run(&(lost ++ [_]u8{ op(.partial_value), 8, 0, 0, 0 } ++ known ++ end));
+    try testing.expectEqual(core.InterpretationCode.good, piece.code);
+    try testing.expectEqual(@as(u64, 0xff), piece.unknown);
+    try testing.expectEqual(core.InterpretationCode.bad_reg_read, (try run(&lost)).code);
+}
+
 test "a value in pieces" {
     // 0x1234 in two bytes, then 3 bits from bit 1 on of 0b1010
     const r = try run(&.{ op(.const_u16), 0x34, 0x12, op(.partial_value), 2, 0, 0, 0, op(.const_u8), 0b1010, op(.partial_value_bit), 1, 0, 0, 0, 3, 0, 0, 0 });

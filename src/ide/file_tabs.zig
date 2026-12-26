@@ -40,8 +40,12 @@ pub fn openQuery(fr: *Frame, id: panels.Panel.Id, kind: query_bar.Kind) Allocato
 /// focused tab of its view if that shows no file, or a new one in the
 /// panel that last showed a file, or the largest. A form's file that gave
 /// no form is read again. A crash dump is opened in the debugger.
-pub fn openFile(fr: *Frame, path: []const u8) Allocator.Error!void {
-    if (path.len == 0) return;
+pub fn openFile(fr: *Frame, named: []const u8) Allocator.Error!void {
+    if (named.len == 0) return;
+    var arena: std.heap.ArenaAllocator = .init(fr.documents.gpa);
+    defer arena.deinit();
+    // whole, as a session kept names it, for one file not to be open twice
+    const path = if (fr.session.folder == null) named else if (fr.io) |io| try fr.projects.absolute(arena.allocator(), io, named) else named;
     if (crash_dump.isDumpFile(path)) return fr.queue.push("open_crash_dump", .{ .string = path });
     const is_form = form_files.isFormFile(path);
     if (is_form) if (fr.designs.find(path)) |e| fr.designs.retry(e);

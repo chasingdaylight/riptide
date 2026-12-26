@@ -208,9 +208,11 @@ pub fn build(ui: *core.State, buf: *Buffer, st: *State, dim: PointF32, params: P
     }
 
     // the folds, those a cursor moved into opened
-    const all_folds = if (params.folder) |fo| try fo.folds(fo.ctx, arena, buf) else &.{};
+    const given_folds = if (params.folder) |fo| try fo.folds(fo.ctx, arena, buf) else &.{};
+    const all_folds = given_folds orelse &.{};
     st.closed.follow(buf, if (result.edited) edit_row else null);
-    st.closed.settle(all_folds, buf);
+    // those closed stay so until the folds are known
+    if (given_folds) |list| st.closed.settle(list, buf);
     const hidden: folds_mod.Hidden = try .init(arena, all_folds, &st.closed);
     const total_rows: i64 = @intCast(hidden.rows(buf.lineCount()));
     if (goto_row) |line| {

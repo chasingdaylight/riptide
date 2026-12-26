@@ -226,11 +226,12 @@ pub fn folder(d: *Document) ?editor.Folder {
 }
 
 /// The folds of the text, read again when it changes; none where the tree
-/// cannot be had.
-fn folds(ctx: *anyopaque, arena: Allocator, buf: *text.Buffer) Allocator.Error![]const editor.Fold {
+/// cannot be had, and null until there is the first.
+fn folds(ctx: *anyopaque, arena: Allocator, buf: *text.Buffer) Allocator.Error!?[]const editor.Fold {
     const d = docOf(ctx);
     const s = if (d.syntax) |*s| s else return &.{};
     if (!try updated(s, &d.buf)) return &.{};
+    if (s.tree == null) return null;
     if (d.folds_version == buf.version and d.folds_tree == s.generation) return d.folds;
     const q = (try d.queries.get(s.language, .folds)) orelse return &.{};
     const got = try s.folds(arena, &d.buf, q);
