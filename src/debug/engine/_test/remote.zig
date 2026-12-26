@@ -2,6 +2,8 @@
 //! (`guest.zig`, `guest.c`) with its code where a kernel is, debugged over a
 //! connection on 127.0.0.1.
 
+// cspell:ignore gdbremote
+
 const std = @import("std");
 const rstd = @import("rstd");
 const build_options = @import("build_options");

@@ -1,6 +1,8 @@
 //! The traps put in a target behind a gdb server. They stay between two
 //! runs, and only what changed is sent (`docs/design.md`).
 
+// cspell:ignore gdbremote
+
 const std = @import("std");
 const rstd = @import("rstd");
 

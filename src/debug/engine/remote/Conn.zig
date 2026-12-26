@@ -4,10 +4,13 @@
 //! The control thread's but for `readRegs`, `writeRegs`, `read` and
 //! `write`, which `Remote.zig` lets others call while it stands still.
 
+// cspell:ignore gdbremote unhex
+
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("../types.zig");
 const TrapSet = @import("traps.zig").Set;
+const Wire = @import("wire.zig").Wire;
 const address_text = @import("address.zig");
 
 const Allocator = std.mem.Allocator;
@@ -46,10 +49,7 @@ io: Io,
 /// The number of the connection, in its handles.
 gen: u32,
 stream: net.Stream = undefined,
-in_buf: [4096]u8 = undefined,
-out_buf: [4096]u8 = undefined,
-in: net.Stream.Reader = undefined,
-out: net.Stream.Writer = undefined,
+wire: ?*Wire = null,
 client: *gdb.Client = undefined,
 
 image: []const u8 = "",
@@ -126,9 +126,9 @@ fn connect(c: *Conn, arena: Allocator, p: Params, why: *[]const u8, stage: anyty
         return error.Failed;
     };
     stage.* = .stream;
-    c.in = c.stream.reader(c.io, &c.in_buf);
-    c.out = c.stream.writer(c.io, &c.out_buf);
-    c.client = gdb.Client.init(c.gpa, c.io, &c.in.interface, &c.out.interface, .{}) catch |err| switch (err) {
+    const wire: *Wire = try .create(c.gpa, c.io, c.stream);
+    c.wire = wire;
+    c.client = gdb.Client.init(c.gpa, c.io, wire.reader(), wire.writer(), .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
             why.* = "no thread could be made to read from it";
@@ -195,6 +195,7 @@ pub fn close(c: *Conn) void {
 }
 
 fn free(c: *Conn) void {
+    if (c.wire) |w| w.destroy(c.gpa);
     c.gpa.free(c.image);
     c.threads.deinit(c.gpa);
     c.traps.deinit(c.gpa);

@@ -4,6 +4,8 @@
 //! build of that file has are known; another one ends the test with an
 //! error said by `interrupt`'s signal, SIGILL.
 
+// cspell:ignore gdbremote ENDBR MOVSXD
+
 const std = @import("std");
 const rstd = @import("rstd");
 const z = @import("zydis");
