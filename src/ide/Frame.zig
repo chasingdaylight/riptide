@@ -83,6 +83,8 @@ const top_bar_mod = @import("top_bar.zig");
 const trust_mod = @import("trust.zig");
 const ExitQuestion = @import("exit_question.zig");
 const Session = @import("session/Session.zig");
+const SessionListing = @import("session/Listing.zig");
+const sessions_view = @import("sessions_view.zig");
 const trust_button = @import("trust_button.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const undo_tree_view = @import("undo_tree_view.zig");
@@ -257,6 +259,8 @@ full_memory_crash_dumps: bool = false,
 window_place: ?window_place_setting.Place = null,
 /// What is kept on the disk to open again as it was left (#772).
 session: Session,
+/// The sessions of all projects, for the Sessions view (#896).
+sessions: SessionListing,
 /// Built from `theme_settings` in one of `theme_arenas`; the other holds
 /// the one before, which the last build used.
 theme: core.Theme = .{},
@@ -344,6 +348,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .user_path_maps = .init(gpa),
         .user_type_views = .init(gpa),
         .packages = .init(gpa),
+        .sessions = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
@@ -423,6 +428,7 @@ pub fn deinit(self: *Frame) void {
     self.user_path_maps.deinit();
     self.user_type_views.deinit();
     self.packages.deinit();
+    self.sessions.deinit();
     self.problem_list.deinit();
     self.history.deinit();
     self.analysis.deinit();
@@ -674,6 +680,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
         }
         if (std.meta.stringToEnum(packages_mod.Kind, c.name)) |kind| {
             try packages_mod.run(self, kind, c.regs.string, arena);
+            continue;
+        }
+        if (std.meta.stringToEnum(sessions_view.Kind, c.name)) |kind| {
+            try sessions_view.run(self, kind, c.regs.string, arena);
             continue;
         }
         if (std.mem.eql(u8, c.name, "refresh_git")) {

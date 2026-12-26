@@ -26,6 +26,7 @@ const views = @import("views.zig");
 const git_blame = @import("git_blame.zig");
 const git_view = @import("git_view.zig");
 const packages = @import("packages.zig");
+const sessions_view = @import("sessions_view.zig");
 const git_commands = @import("git_commands.zig");
 const git_hunks = @import("git_hunks.zig");
 const terminal_view = @import("terminal_view.zig");
@@ -103,7 +104,7 @@ const view_specs = specs: {
 };
 
 /// Every command of `riptide ui`.
-pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ target_commands.specs ++ attach_commands.specs ++ crash_dump.specs ++ breakpoint_commands.specs ++ path_map_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ cursor_commands.specs ++ whitespace.specs ++ git_view.specs ++ git_commands.specs ++ git_hunks.specs ++ packages.specs ++ git_blame.specs ++ terminal_view.specs ++ [_]Spec{agents.reference.spec} ++ agents.acp.commands.specs ++ undo_tree_view.specs ++ view_specs;
+pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.specs ++ ui.commands.Lister.specs ++ ui.themes.commands.specs ++ ui.panels.commands.specs ++ own_specs ++ design_commands.specs ++ build_commands.specs ++ debugger_commands.specs ++ target_commands.specs ++ attach_commands.specs ++ crash_dump.specs ++ breakpoint_commands.specs ++ path_map_commands.specs ++ code_commands.specs ++ file_actions.specs ++ find_in_files.specs ++ new_project.specs ++ line_commands.specs ++ cursor_commands.specs ++ whitespace.specs ++ git_view.specs ++ git_commands.specs ++ git_hunks.specs ++ packages.specs ++ sessions_view.specs ++ git_blame.specs ++ terminal_view.specs ++ [_]Spec{agents.reference.spec} ++ agents.acp.commands.specs ++ undo_tree_view.specs ++ view_specs;
 
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "new_project", "open_project", "open_recent_project", "project_settings", "", "exit" };
@@ -124,7 +125,7 @@ pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_
 pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'w', 'p', 'r', 't', 0, 'x' };
 
 /// The letters of the View menu's commands.
-pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 0, 'o', 'r', 'i', 's', 0, 0, 'z', 'l', 'w', 'a', 'k', 0, 'h', 'q', 'm', 'n', 0, 'x', 'v', 0, 0, 0, 0, 0, 'u', 'e', 0, 0, 0, 0, 0, 0, 0, 'c', 'd', 0, 'j', 0, 0 };
+pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 0, 'o', 'r', 'i', 's', 0, 0, 'z', 'l', 'w', 'a', 'k', 0, 'h', 'q', 'm', 'n', 0, 'x', 'v', 0, 0, 0, 0, 0, 'u', 'e', 0, 0, 0, 0, 0, 0, 0, 0, 'c', 'd', 0, 'j', 0, 0 };
 
 /// The letters of the Window menu's commands.
 pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };
@@ -132,5 +133,5 @@ pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };
 comptime {
     std.debug.assert(file_menu.len == file_menu_codepoints.len and view_menu.len == view_menu_codepoints.len and window_menu.len == window_menu_codepoints.len);
     // the views the letters were chosen for
-    std.debug.assert(views.rules.len == 39);
+    std.debug.assert(views.rules.len == 40);
 }

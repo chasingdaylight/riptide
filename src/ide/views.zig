@@ -28,6 +28,7 @@ const user_settings_view = @import("user_settings_view.zig");
 const watch_views = @import("debugger/watch/views.zig");
 const memory_view = @import("debugger/memory/view.zig");
 const packages_view = @import("packages_view.zig");
+const sessions_view = @import("sessions_view.zig");
 const disasm_view = @import("debugger/disasm/view.zig");
 const disasm_settings = @import("debugger/disasm/settings.zig");
 const agent_changes_view = @import("agents/changes_view.zig");
@@ -73,6 +74,7 @@ pub const rules = [_]Rule{
     .{ .name = user_settings_view.project_name, .title = "Project Settings", .icon = .gear, .build = user_settings_view.buildProject },
     .{ .name = terminal_view.name, .title = "Terminal", .icon = .terminal, .build = terminal_view.build, .tab_title = terminal_view.title },
     .{ .name = packages_view.name, .title = "Packages", .icon = .package, .build = packages_view.build },
+    .{ .name = sessions_view.name, .title = "Sessions", .icon = .history, .build = sessions_view.build },
     .{ .name = agent_changes_view.name, .title = "Agent Changes", .icon = .diff, .build = agent_changes_view.build },
     .{ .name = proposal_view.name, .title = "Proposed Edit", .icon = .diff, .build = proposal_view.build, .tab_title = proposal_view.title },
     .{ .name = agent_view.name, .title = "Agent", .icon = .terminal, .build = agent_view.build, .tab_title = agent_view.title },
