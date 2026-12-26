@@ -107,6 +107,8 @@ pub const entries = [_]Entry{
     e("kill_all", .f5, shift),
     e("attach", .f6, shift),
     e("step_into_inst", .f11, alt),
+    // as Visual Studio's Step Into Specific
+    e("step_into_function", .f11, alt | shift),
     e("step_over_inst", .f10, alt),
     e("step_out", .f11, shift),
     e("halt", .x, ctrl | shift),

@@ -147,7 +147,7 @@ const Fake = struct {
         const args = r.arguments;
         const cmd = r.command;
         if (eq(cmd, "initialize")) {
-            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportTerminateDebuggee = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsRestartFrame = true, .supportsEvaluateForHovers = true, .supportsReadMemoryRequest = true, .supportsWriteMemoryRequest = true });
+            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportTerminateDebuggee = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsRestartFrame = true, .supportsStepInTargetsRequest = true, .supportsEvaluateForHovers = true, .supportsReadMemoryRequest = true, .supportsWriteMemoryRequest = true });
             try self.event("progressStart", .{ .progressId = "p", .title = "Loading" });
             try self.event("initialized", null);
         } else if (eq(cmd, "launch")) {
@@ -314,6 +314,18 @@ const Fake = struct {
             } else if (eq(expr, "p")) {
                 try self.respond(r.seq, cmd, .{ .result = "{x=1, y=2}", .type = "struct point", .variablesReference = 11, .memoryReference = "0x140001020" });
             } else try self.fail(r.seq, cmd, "Cannot evaluate this.");
+        } else if (eq(cmd, "stepInTargets")) {
+            const T = struct { id: i64, label: []const u8 };
+            const got: []const T = switch (self.line) {
+                10 => &.{ .{ .id = 70, .label = "g(int)" }, .{ .id = 71, .label = "h(int)" } },
+                71 => &.{.{ .id = 90, .label = "k(int)" }},
+                else => &.{},
+            };
+            try self.respond(r.seq, cmd, .{ .targets = got });
+        } else if (eq(cmd, "stepIn") and types.optInt(args, "targetId") != null) {
+            try self.respond(r.seq, cmd, null);
+            self.line = @intCast(types.optInt(args, "targetId") orelse 0);
+            try self.stop("step");
         } else if (eq(cmd, "next") or eq(cmd, "stepIn") or eq(cmd, "stepOut")) {
             try self.respond(r.seq, cmd, null);
             self.line += 1;

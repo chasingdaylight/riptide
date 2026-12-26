@@ -6,7 +6,7 @@
 //! MIT, Copyright (c) Epic Games Tools), then the workspace's symbols
 //! matching what is typed. `open_recent_project` lists the recent projects
 //! alone, `select_configuration` the build configurations, `goto_symbol`
-//! the symbols, `new_terminal` the terminal profiles, `new_agent_terminal` the agents', `new_agent_session` the agents of the Agent Client Protocol, `continue_agent_session` an agent's sessions, `set_agent_option` an agent's options and their choices, `attach_file_to_agent` the project's files, `git_switch_branch` the branches, the target commands the targets, `attach` the processes that run, and the places a language server gave
+//! the symbols, `new_terminal` the terminal profiles, `new_agent_terminal` the agents', `new_agent_session` the agents of the Agent Client Protocol, `continue_agent_session` an agent's sessions, `set_agent_option` an agent's options and their choices, `attach_file_to_agent` the project's files, `git_switch_branch` the branches, the target commands the targets, `step_into_function` the calls of a line, `attach` the processes that run, and the places a language server gave
 //! (`navigate.zig`) their own list; the themes' list has the theme files
 //! after the presets.
 
@@ -14,6 +14,7 @@ const std = @import("std");
 const navigate = @import("assist/navigate.zig");
 const palette_settings = @import("palette_settings.zig");
 const attach_commands = @import("debugger/attach.zig");
+const step_into_function = @import("debugger/step_into_function.zig");
 const path_map_commands = @import("debugger/path_map_commands.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const git_commands = @import("git_commands.zig");
@@ -53,6 +54,7 @@ pub fn of(fr: *Frame, arena: Allocator) Allocator.Error![]const Item {
         if (std.mem.eql(u8, l.filter_tag, attach_commands.processes_tag)) return attach_commands.items(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, attach_commands.debuggees_tag)) return attach_commands.debuggeeItems(fr, arena);
         if (std.mem.startsWith(u8, l.filter_tag, target_commands.tag_prefix)) return target_commands.items(fr, arena, l.filter_tag);
+        if (std.mem.eql(u8, l.filter_tag, step_into_function.calls_tag)) return step_into_function.items(fr, arena);
         if (std.mem.eql(u8, l.filter_tag, path_map_commands.folders_tag)) return path_map_commands.items(fr, arena);
         if (!std.mem.eql(u8, l.filter_tag, recent_projects)) return &.{};
     }

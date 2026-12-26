@@ -70,7 +70,10 @@ pub fn plan(d: *Debugger, arena: Allocator, cmd: Cmd, past: []const StepPast) Al
     } orelse return .{ .fail = "Must have a selected thread to step." };
     if (frozen) return .{ .fail = "Must thaw selected thread before stepping." };
 
-    const net = try trap_net.fromThread(e.ctrl, arena, kindOf(cmd), s.thread, past);
+    const net = if (cmd == .step_into_call)
+        try dbg_engine.step_targets.netInto(e.ctrl, arena, s.thread, d.into_call) orelse return .{ .fail = "The line does not have that call any more." }
+    else
+        try trap_net.fromThread(e.ctrl, arena, kindOf(cmd), s.thread, past);
     const good = net.good_read or !net.good_line_info;
     if (!good) {
         if (d.step_retries < 100) {

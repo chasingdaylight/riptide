@@ -9,11 +9,12 @@ const breakpoint_commands = @import("breakpoint_commands.zig");
 const commands = @import("commands.zig");
 const crash_dump = @import("crash_dump.zig");
 const leave_frame = @import("leave_frame.zig");
+const step_into_function = @import("step_into_function.zig");
 const path_map_commands = @import("path_map_commands.zig");
 const target_commands = @import("target_commands.zig");
 const Frame = @import("../Frame.zig");
 
-const modules = .{ commands, leave_frame, target_commands, attach, crash_dump, breakpoint_commands, path_map_commands };
+const modules = .{ commands, step_into_function, leave_frame, target_commands, attach, crash_dump, breakpoint_commands, path_map_commands };
 
 pub const specs = blk: {
     var out: []const ui.commands.Spec = &.{};
