@@ -430,7 +430,7 @@ fn next(handle: *Handle, out: *line.Next) callconv(.c) void {
 }
 
 fn status(handle: *Handle, text: *const []const u8) callconv(.c) void {
-    of(handle).frame.setStatus(text.*);
+    of(handle).frame.sayForWindow(text.*);
 }
 
 fn mayClose(handle: *Handle) callconv(.c) bool {

@@ -91,7 +91,7 @@ These come from a language server: [ZLS](https://github.com/zigtools/zls) for Zi
 - **Build** (Ctrl+Shift+B) saves your files and runs the project's `zig build` while you go on working. Its output comes in the Output view, where places in files are links; its errors and warnings are in the Problems view and on their lines. F8 and Shift+F8 go from one to the next.
 - **Run Program** (Ctrl+F5) runs the build's run step, without the debugger. Stop Build (Ctrl+Break) stops either.
 - **What runs:** `zig` in the project names the Zig, else the one on `PATH` is used; `build_step`, `run_step` and `test_step` name other steps than the default one, `run` and `test`.
-- **Build configurations** are named sets of an optimize mode, a target, more options and the program's arguments in the project's settings; Select Configuration chooses one.
+- **Build configurations** are named sets of an optimize mode, a target, a step to build, more options and the program's arguments in the project's settings; Select Configuration chooses one.
 - **Tests:** Run Tests builds the test step and runs its tests one at a time. The Tests view lists each with how it ended, its time and its output, and a click on a failure goes to its line. Run Selected Test and Run Failed Tests run some again, and List Tests lists them without running them.
 - **Show Compile Command** shows how `compile_commands.json` says the C file you are in is compiled.
 
@@ -219,8 +219,8 @@ trusted_projects: { "C:/work/app/default.riptide_project": { agents_run_commands
 
 A build for work on RIPTIDE's own code takes a change of its interface while it runs, without ending it:
 
-1. `zig build -Dhot-reload` makes the program with its interface in a DLL beside it, `riptide-ui.dll`. Start `zig-out/bin/riptide.exe` as always.
-2. After a change, `zig build interface -Dhot-reload` builds that DLL alone, in about a minute.
+1. `zig build -Dhot-reload` makes the program with its interface in a DLL beside it, `riptide-ui.dll`. Start it on the repository with `zig-out/bin/riptide.exe .`, with Zig on `PATH` or named by `zig` in the project's settings.
+2. After a change, Build (Ctrl+Shift+B) makes that DLL alone, in about a minute: the repository's `default.riptide_project` has the configuration Hot reload for it, which runs `zig build interface -Dhot-reload`. You can run that in a terminal too. The configuration Program builds the whole program, for a RIPTIDE that is not the one being built.
 3. The window goes over to the new DLL by itself within a second, with the tabs, the changes not saved and all that runs as they were. The status bar says so. A build with errors changes nothing.
 
 A change of what the interface keeps from one frame to the next (a field added, say) is taken too: the running interface writes what it keeps as text and the new one is made from that, with the changes not saved, the undo steps, and the shells, servers, agents and debugged programs that run. It waits, and the status bar says for what, while a question, a menu or a list is open, a file is being read or a debug adapter's session runs. A form's preview is closed. If the new code cannot read a part, nothing is taken: the status bar names the part and the interface that ran goes on.

@@ -63,6 +63,26 @@ test "project configurations: what they add to zig build" {
     try expectArgs(&.{ "zig", "build" }, try Build.args(a, .build, "zig", "", null));
 }
 
+test "project configurations: the step that builds is the current one's, or the project's" {
+    var s = try Settings.read(testing.allocator,
+        \\build_step: all
+        \\current_configuration: Part
+        \\configuration: {name: Whole}
+        \\configuration: {name: Part, build_step: interface, options: "-Dpart"}
+        \\
+    );
+    defer s.deinit();
+    try testing.expectEqualStrings("interface", s.buildStep());
+    try testing.expectEqualStrings("run", s.runStep());
+    const written = try s.write(testing.allocator);
+    defer testing.allocator.free(written);
+    var back = try Settings.read(testing.allocator, written);
+    defer back.deinit();
+    try testing.expectEqualStrings("interface", back.buildStep());
+    try back.select("Whole");
+    try testing.expectEqualStrings("all", back.buildStep());
+}
+
 fn expectArgs(want: []const []const u8, got: []const []const u8) !void {
     try testing.expectEqual(want.len, got.len);
     for (want, got) |w, g| try testing.expectEqualStrings(w, g);

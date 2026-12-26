@@ -124,6 +124,13 @@ pub fn server(self: *const Settings, language: Language) []const u8 {
     };
 }
 
+/// The step `build` runs: the current configuration's, or `build_step`;
+/// empty for the build's default step.
+pub fn buildStep(self: *const Settings) []const u8 {
+    const c = self.current() orelse return self.build_step;
+    return if (c.build_step.len == 0) self.build_step else c.build_step;
+}
+
 /// The step `run` runs: `run_step`, or `run`.
 pub fn runStep(self: *const Settings) []const u8 {
     return if (self.run_step.len == 0) "run" else self.run_step;

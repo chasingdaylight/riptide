@@ -279,12 +279,11 @@ pub fn defaultStep(self: *const Project) ?[]const u8 {
     return null;
 }
 
-/// Starts the build's step that builds the project (`build_step`, the
-/// default step when empty), the one that runs its program (`runStep`) or
-/// the one that runs its tests (`testStep`).
+/// Starts the build's step that builds the project (`buildStep`), the one
+/// that runs its program (`runStep`) or the one that runs its tests (`testStep`).
 pub fn startBuild(self: *Project, io: Io, kind: Build.Kind, options: Process.Options) (Allocator.Error || std.Thread.SpawnError)!void {
     const step = switch (kind) {
-        .build => self.settings.build_step,
+        .build => self.settings.buildStep(),
         .run => self.settings.runStep(),
         .@"test", .list_tests => self.settings.testStep(),
     };

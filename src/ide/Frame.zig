@@ -257,6 +257,8 @@ theme_arena: u1 = 0,
 /// The command last run that is listed, or what it said, for the status bar.
 status: []const u8 = "Ready",
 status_buf: [512]u8 = undefined,
+/// Whether the window said it (`sayForWindow`).
+status_of_window: bool = false,
 
 /// A form shown in a designer view, and where in the window.
 pub const Placement = struct { design: *Design, rect: Bounds };
@@ -846,6 +848,22 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
     while (n < text.len and n > 0 and text[n] & 0xc0 == 0x80) n -= 1;
     @memcpy(self.status_buf[0..n], text[0..n]);
     self.status = self.status_buf[0..n];
+    self.status_of_window = false;
+}
+
+/// Shows what the window says, as of a new interface (`gui/live.zig`), which
+/// the end of the build that made that leaves standing (`endStatus`).
+pub fn sayForWindow(self: *Frame, text: []const u8) void {
+    self.setStatus(text);
+    self.status_of_window = true;
+}
+
+/// Shows how a build ended.
+pub fn endStatus(self: *Frame, how: []const u8) void {
+    var buf: [512]u8 = undefined;
+    // a command's name is put there without `setStatus`
+    if (!self.status_of_window or self.status.ptr != &self.status_buf) return self.setStatus(how);
+    self.setStatus(std.mem.print(&buf, "{s}. {s}", .{ how, self.status }) catch how);
 }
 
 /// The user file's config text: the layout, the key bindings, the theme,

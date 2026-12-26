@@ -199,7 +199,7 @@ fn project(fr: *Frame) ProjectAnswer {
         .folder = p.root,
         .name = p.name,
         .steps_state = @tagName(p.steps),
-        .build_step = s.build_step,
+        .build_step = s.buildStep(),
         .run_step = s.run_step,
         .test_step = s.test_step,
         .configurations = s.configurations,
