@@ -90,7 +90,8 @@ test "ide debugger memory: a row's text, and the selection's outline" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try testing.expectEqualStrings("0x0000000000001000", try rows.addressText(a, base));
+    try testing.expectEqualStrings("0x0000000000001000", try rows.addressText(a, base, 16));
+    try testing.expectEqualStrings("0x00001000", try rows.addressText(a, base, 8));
     try testing.expectEqualStrings("Hi..!.", try rows.asciiText(a, &.{ 'H', 'i', 0, ' ', '!', 200 }));
     try testing.expectEqualStrings("0f", rows.cellText(0x0f, false));
     try testing.expectEqualStrings("x", rows.cellText(0x0f, true));
@@ -159,6 +160,37 @@ test "ide debugger memory: the view's range and columns, and the view with nothi
     try f.step();
     const root = f.h.state.rootBox() orelse return error.TestUnexpectedResult;
     try testing.expect(harness.findString(root, "Nothing is stopped.") != null);
+}
+
+test "ide debugger memory: a 32-bit process's memory ends at 4 GB" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    var c: eval.Ctx = .init(testing.allocator);
+    defer c.deinit();
+    var mem: made_up.Memory = .{ .arch = .x86 };
+    try mem.scope(&c, arena.allocator());
+    try testing.expectEqual(eval.core.Range{ .min = 0, .max = 1 << 32 }, try view.viewRange(&c, "", 0));
+}
+
+test "ide debugger memory: a local whose address is wrong, at the end of the address space" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var c: eval.Ctx = .init(testing.allocator);
+    defer c.deinit();
+    var mem: made_up.Memory = .{};
+    try mem.scope(&c, a);
+    var locals: eval.maps.NumMap = .{};
+    const expr = "*(uint64 *)0xfffffffffffffffc";
+    const e = try eval.bundles.evalFromString(&c, expr);
+    try testing.expect(e.irtree.mode == .offset and e.space.eql(made_up.space));
+    try testing.expectEqual(0xfffffffffffffffc, e.value.int);
+    try locals.insert(a, expr, 1);
+    c.ir.locals_map = &locals;
+    var marks = try annotations.Marks.init(a, .{ .min = 0x100, .max = 0x120 });
+    var vars: std.ArrayList(u32) = .empty;
+    try annotations.addLocals(&marks, a, &c, made_up.space, &vars);
+    try testing.expectEqual(@as(usize, 0), vars.items.len);
 }
 
 test "ide debugger memory: Ctrl with the wheel zooms by a tenth a notch, within its range" {
