@@ -24,7 +24,7 @@ const user_ending = ".riptide_user";
 const new_ending = ".new";
 const lock_ending = ".lock";
 const note_ending = ".opening";
-const unread_ending = ".unread";
+pub const unread_ending = ".unread";
 
 gpa: Allocator,
 /// The project's folder; empty for the window without one.
@@ -84,14 +84,29 @@ pub fn open(gpa: Allocator, io: Io, folder: []const u8, root: []const u8) OpenEr
     errdefer gpa.free(own_root);
     const path = try pathOf(gpa, folder, root);
     errdefer gpa.free(path);
-    const lock_path = try beside(gpa, path, lock_ending);
-    defer gpa.free(lock_path);
     Io.Dir.cwd().createDirPath(io, folder) catch return error.CannotOpen;
-    const lock = Io.Dir.cwd().createFile(io, lock_path, .{ .truncate = false, .lock = .exclusive, .lock_nonblocking = true }) catch |err| return switch (err) {
+    const lock = lockFile(gpa, io, path) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
         error.WouldBlock => error.InUse,
         else => error.CannotOpen,
     };
     return .{ .gpa = gpa, .root = own_root, .path = path, .lock = lock };
+}
+
+/// The lock of the session's file `path`, held until it is closed.
+fn lockFile(gpa: Allocator, io: Io, path: []const u8) !Io.File {
+    const lock_path = try beside(gpa, path, lock_ending);
+    defer gpa.free(lock_path);
+    return Io.Dir.cwd().createFile(io, lock_path, .{ .truncate = false, .lock = .exclusive, .lock_nonblocking = true });
+}
+
+/// `lockFile`, to delete the session's file `path`.
+pub fn lockOf(gpa: Allocator, io: Io, path: []const u8) (Allocator.Error || error{ InUse, CannotDelete })!Io.File {
+    return lockFile(gpa, io, path) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.WouldBlock => error.InUse,
+        else => error.CannotDelete,
+    };
 }
 
 /// Lets another window have it. The lock's file stays, as one that goes
@@ -170,20 +185,24 @@ pub fn opening(self: *const Store, arena: Allocator, io: Io) Allocator.Error!usi
 }
 
 pub fn opened(self: *const Store, io: Io) void {
-    self.removeBeside(io, note_ending);
+    removeBeside(self.gpa, io, self.path, note_ending);
 }
 
 /// Deletes the file, and what is left of a write of it.
 pub fn remove(self: *const Store, io: Io) void {
     Io.Dir.cwd().deleteFile(io, self.path) catch {};
-    self.removeBeside(io, new_ending);
-    self.removeBeside(io, note_ending);
+    removeRest(self.gpa, io, self.path);
 }
 
-fn removeBeside(self: *const Store, io: Io, with: []const u8) void {
-    const path = beside(self.gpa, self.path, with) catch return;
-    defer self.gpa.free(path);
-    Io.Dir.cwd().deleteFile(io, path) catch {};
+/// Deletes what is beside the session's file `path` but the lock.
+pub fn removeRest(gpa: Allocator, io: Io, path: []const u8) void {
+    for ([_][]const u8{ new_ending, note_ending }) |with| removeBeside(gpa, io, path, with);
+}
+
+fn removeBeside(gpa: Allocator, io: Io, path: []const u8, with: []const u8) void {
+    const p = beside(gpa, path, with) catch return;
+    defer gpa.free(p);
+    Io.Dir.cwd().deleteFile(io, p) catch {};
 }
 
 fn beside(gpa: Allocator, path: []const u8, with: []const u8) Allocator.Error![]u8 {
