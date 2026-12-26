@@ -61,7 +61,7 @@ test "engine: bytes found in memory, forward and backward, round its end" {
     try m.expect(.{ .vaddr = 0x2ffe, .wrapped = true }, .{ .needle = "abcd", .within = all, .from = 0x110000 });
     try m.expect(.{ .vaddr = 0x2ffe, .wrapped = false }, .{ .needle = "abcd", .within = all, .from = 0x10ffff, .backward = true });
     try m.expect(.{ .vaddr = 0x10ffff, .wrapped = true }, .{ .needle = "abcd", .within = all, .from = 0x2ffe, .backward = true });
-    try m.expect(null, .{ .needle = "abcz", .within = all, .from = 0 });
+    try m.expect(null, .{ .needle = "abca", .within = all, .from = 0 });
     try m.expect(null, .{ .needle = "", .within = all, .from = 0 });
     // the whole match lies in the range asked for
     try m.expect(null, .{ .needle = "abcd", .within = .{ .min = 0x1000, .max = 0x3001 }, .from = 0 });
