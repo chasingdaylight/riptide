@@ -263,15 +263,14 @@ pub fn keep(fr: *Frame) Allocator.Error!bool {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const key = keyOf(fr);
-    const parts = try kept.take(arena, fr);
-    var out: Io.Writer.Allocating = .init(arena);
-    file.write(&out.writer, store.root, parts) catch return error.OutOfMemory;
-    const good = if (Store.write(self.gpa, io, store.path, out.written())) good: {
+    const what = try kept.take(arena, fr);
+    const bytes = try Job.bytesOf(arena, store.root, &what);
+    const good = if (Store.write(self.gpa, io, store.path, bytes)) good: {
         const back = store.read(arena, io) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.CannotRead => break :good false,
         } orelse break :good false;
-        break :good std.mem.eql(u8, back, out.written());
+        break :good std.mem.eql(u8, back, bytes);
     } else |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotWrite => false,
@@ -325,8 +324,8 @@ pub fn follow(fr: *Frame, now_us: u64) Allocator.Error!void {
     if (now_us < due) return fr.redrawIn(due - now_us);
     var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
     errdefer arena_state.deinit();
-    const parts = try kept.take(arena_state.allocator(), fr);
-    self.job = Job.start(self.gpa, io, &arena_state, store, parts, key, fr.projects.process_options.wake) catch |err| switch (err) {
+    const what = try kept.take(arena_state.allocator(), fr);
+    self.job = Job.start(self.gpa, io, &arena_state, store, what, key, fr.projects.process_options.wake) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
             arena_state.deinit();

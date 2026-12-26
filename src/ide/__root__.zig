@@ -86,6 +86,7 @@ test {
     _ = @import("session/_test/Store.zig");
     _ = @import("session/_test/Session.zig");
     _ = @import("session/_test/forms.zig");
+    _ = @import("session/_test/trees.zig");
     _ = @import("saved/_test/texts.zig");
     _ = @import("saved/_test/tabs.zig");
     _ = @import("saved/_test/frame.zig");
