@@ -147,7 +147,7 @@ pub fn addGlobals(m: *Marks, a: Allocator, c: *const eval.Ctx, vars: *std.ArrayL
         if (g_voff == 0) continue;
         const node = p.element(.type_nodes, g.type_idx);
         const lo = g_voff + mod.vaddr_range.min;
-        const hi = lo + node.byte_size;
+        const hi = lo +| node.byte_size;
         next = @max(hi, v + 1);
         const idx = try m.add(a, .{
             .name = p.stringFromIdx(g.name_string_idx),
@@ -168,7 +168,7 @@ pub fn addLocals(m: *Marks, a: Allocator, c: *eval.Ctx, space: eval.core.Space, 
         if (e.irtree.mode != .offset or !e.space.eql(space)) continue;
         const size = keys.byteSizeFromKey(c, e.irtree.type_key);
         const lo = e.value.int;
-        const idx = try m.add(a, .{ .name = n.string, .color = "code_local", .shade = shadeOf(lo), .range = .{ .min = lo, .max = lo + size }, .type_key = e.irtree.type_key });
+        const idx = try m.add(a, .{ .name = n.string, .color = "code_local", .shade = shadeOf(lo), .range = .{ .min = lo, .max = lo +| size }, .type_key = e.irtree.type_key });
         if (idx) |i| try vars.append(a, i);
     }
 }
@@ -196,8 +196,8 @@ pub fn addMembers(m: *Marks, a: Allocator, c: *eval.Ctx, vars: *std.ArrayList(u3
         const t = try eval.types.cache.typeFromKey(c, parent.type_key);
         for (t.members orelse &.{}) |mem| {
             if (mem.kind != .data_field) continue;
-            const lo = parent.range.min + mem.off;
-            const range: Range = .{ .min = lo, .max = lo + keys.byteSizeFromKey(c, mem.type_key) };
+            const lo = parent.range.min +| mem.off;
+            const range: Range = .{ .min = lo, .max = lo +| keys.byteSizeFromKey(c, mem.type_key) };
             const idx = try m.add(a, .{ .name = mem.name, .color = parent.color, .shade = parent.shade, .range = range, .dot_access = true, .type_key = mem.type_key }) orelse continue;
             const mk = keys.kindFromKey(mem.type_key);
             if (mk == .@"struct" or mk == .class) try vars.append(a, idx);

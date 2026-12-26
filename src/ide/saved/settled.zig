@@ -13,7 +13,7 @@ pub fn waitsUntil(fr: *const Frame) ?[]const u8 {
     if (popup.open(fr) or fr.close_asked != null or fr.close_answer != null) return "the question asked is answered";
     if (fr.menu_open) return "the menu is closed";
     if (fr.exit_requested) return "RIPTIDE is closed";
-    if (fr.lister.open or fr.rebind.active) return "the list open is closed";
+    if (fr.lister.open or fr.rebind.active) return "the open list is closed";
     if (fr.queue.head < fr.queue.items.items.len) return "the commands given have run";
     if (fr.documents.loads.items.len != 0) return "the files opened are read";
     if (fr.new_project.process != null) return "the new project is made";

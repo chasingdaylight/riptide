@@ -41,6 +41,12 @@ pub const name = "memory";
 
 /// The most a process's memory goes to (`rd_whole_range_from_eval_space`).
 pub const whole: Range = .{ .min = 0, .max = 0x7FFFFFFFFFFF };
+/// A 32-bit process's.
+const whole32: Range = .{ .min = 0, .max = 1 << 32 };
+
+fn wholeOf(c: *const eval.Ctx) Range {
+    return if (c.interp.reg_arch == .x86) whole32 else whole;
+}
 
 pub const TabState = struct {
     scroll_pt: core.ScrollPt = .{},
@@ -96,9 +102,9 @@ pub fn selectionOf(fr: *Frame, id: ui.panels.Panel.Id) ?Range {
 /// The bytes the tab's expression names in `space` (`rd_space_range_from_eval`),
 /// or the whole process without one.
 pub fn viewRange(c: *eval.Ctx, expr: []const u8, size: u64) eval.core.Error!Range {
-    if (expr.len == 0) return whole;
+    if (expr.len == 0) return wholeOf(c);
     var e = try eval.bundles.evalFromString(c, expr);
-    if (e.msgs.max_kind != .null) return whole;
+    if (e.msgs.max_kind != .null) return wholeOf(c);
     // a register's value is an address
     if (e.space.eql(c.base.thread_reg_space)) e = try eval.bundles.valueEvalFromEval(c, e);
     var r = try eval.bundles.rangeFromEval(c, e);
@@ -141,6 +147,7 @@ pub fn build(ctx: Context) core.Error!void {
     const cell_fs = tab_fs * set.zoom;
     const font = fr.fonts.code;
     const glyph_w = try cache.columnSize(font, cell_fs);
+    const digits: u8 = if (c.interp.reg_arch == .x86) 8 else 16;
     const d: bars.Dims = .{
         .font = font,
         .tab_fs = tab_fs,
@@ -149,7 +156,8 @@ pub fn build(ctx: Context) core.Error!void {
         .row_h = @floor(cell_fs * 2),
         .cell_w = @floor(cell_fs * 2),
         .glyph_w = glyph_w,
-        .addr_w = glyph_w * 20,
+        .addr_digits = digits,
+        .addr_w = glyph_w * @as(f32, @floatFromInt(digits + 4)),
     };
     const dim = ctx.rect.size();
     const list_h = @max(d.row_h, dim.y - d.bar_h * 3 - d.row_h);
@@ -420,7 +428,7 @@ fn buildRow(s: *core.State, a: Allocator, d: bars.Dims, range: Range, in: RowIn)
     const in_sel = in.sel_last.max >= range.min and in.sel_last.min < range.max;
     if (!in_sel) _ = try s.setNextTag("weak");
     _ = try s.setNext(.pref_width, .px(d.addr_w, 1));
-    _ = try widgets.label(s, try rows.addressText(a, range.min));
+    _ = try widgets.label(s, try rows.addressText(a, range.min, d.addr_digits));
 
     _ = try s.pushTag("weak");
     const zero_color = try s.colorFromName("text");
