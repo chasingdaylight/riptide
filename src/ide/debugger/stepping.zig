@@ -20,6 +20,7 @@ pub const Run = struct {
     kind: Debugger.RunKind = .run,
     flags: dbg_engine.RunFlags = .{},
     traps: []const dbg_engine.Trap = &.{},
+    returns: ?dbg_engine.returned.Expected = null,
 };
 
 pub const Plan = union(enum) {
@@ -64,7 +65,20 @@ pub fn plan(d: *Debugger, arena: Allocator, cmd: Cmd) Allocator.Error!Plan {
         return .{ .fail = "Could not successfully step." };
     }
     d.step_retries = 0;
-    return .{ .run = .{ .kind = if (net.traps.len == 0) .single_step else .step, .traps = net.traps } };
+    return .{ .run = .{ .kind = if (net.traps.len == 0) .single_step else .step, .traps = net.traps, .returns = net.returns } };
+}
+
+/// Once a step out has stopped, what the function it left returned.
+pub fn takeReturned(d: *Debugger, arena: Allocator) Allocator.Error!void {
+    const e = d.returns orelse return;
+    const ls = d.last_stop orelse return;
+    if (d.running or ls.cause != .finished) return;
+    d.returns = null;
+    const en = d.engine orelse return;
+    if (!ls.entity.eql(e.thread)) return;
+    const regs = try en.ctrl.regBlock(e.thread);
+    d.returned = try dbg_engine.returned.at(en.ctrl, arena, &e, &regs);
+    d.tables.evaluator.invalidate();
 }
 
 /// A step asked for while the debuggees run: refused after a run, and

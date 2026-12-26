@@ -5,6 +5,7 @@ const std = @import("std");
 const eval = @import("../../debug/eval/__root__.zig");
 const collections = @import("../debugger/collections.zig");
 const frames = @import("../debugger/frames.zig");
+const stop_values = @import("../debugger/stop_values.zig");
 const text_rows = @import("../debugger/watch/text_rows.zig");
 const debug_tools = @import("debug_tools.zig");
 const Frame = @import("../Frame.zig");
@@ -19,7 +20,7 @@ pub const max_rows = 2000;
 const not_stopped = "Nothing is stopped.";
 
 /// A row and its members, as the tools write them.
-const Node = struct {
+pub const Node = struct {
     name: []const u8,
     type: ?[]const u8 = null,
     value: []const u8,
@@ -124,6 +125,17 @@ pub fn evaluate(fr: *Frame, arena: Allocator, last: bool, expression: []const u8
             .value = if (r.values.len == 0) null else r.values[0],
             .incomplete = r.incomplete,
         }),
+    };
+}
+
+/// What the function that was stepped out of returned, as a watch row.
+pub fn returned(fr: *Frame, arena: Allocator, last: bool) Allocator.Error!union(enum) { later, node: ?Node } {
+    const got = try values(fr, arena, last, .{ .query = "query:watches", .frame = 0, .watches = &.{stop_values.returned_name} }) orelse return .{ .node = null };
+    return switch (got) {
+        .later => .later,
+        .failed => .{ .node = null },
+        // a type without debug information gives an error
+        .rows => |r| .{ .node = if (r.values.len == 0 or r.values[0].@"error" != null) null else r.values[0] },
     };
 }
 

@@ -57,6 +57,8 @@ pub const Saved = struct {
     last_run_kind: Debugger.RunKind = .run,
     last_run_traps: []const debug.engine.Trap = &.{},
     prefer_disasm: bool = false,
+    returns: ?debug.engine.returned.Expected = null,
+    returned: ?debug.engine.returned.Returned = null,
     output: []const u8 = "",
     tables: []const Table = &.{},
 
@@ -114,7 +116,7 @@ pub const Saved = struct {
         "next_msg_id",   "running",    "run_state", "soft_halt_issued", "processes",    "dumps",              "last_stop",     "stopped",     "thread_wait",
         "attach_id",     "attaching",  "detach_id", "detaching",        "dump_id",      "opening_dump",       "place_pending", "place_new",   "place_quiet",
         "place_frame",   "place_none", "run_hash",  "run_to_line",      "run_to_vaddr", "launch_after_build", "launch_into",   "launch_only", "last_run_kind",
-        "prefer_disasm",
+        "prefer_disasm", "returns",    "returned",
     };
 };
 
