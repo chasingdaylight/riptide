@@ -32,7 +32,7 @@ fn openTerminal(f: *Fixture, fake: *FakePty) !void {
     try f.init();
     errdefer f.deinit();
     f.frame.terminals.starter = .{ .ctx = fake, .start = FakePty.start };
-    f.frame.terminals.profiles.setHost("packaged");
+    f.frame.terminals.profiles.setHost("system");
     _ = try view_tabs.show(&f.frame, terminal_view.name);
     for (0..2) |_| try f.step();
     try fake.output.appendSlice(gpa, "hi there\r\n> ");
@@ -180,7 +180,7 @@ test "ide saved running: what the agents, the servers' logs and the debugger lef
     try d.launch_error.appendSlice(gpa, "no such file");
     try d.run_to_file.appendSlice(gpa, "a.c");
     d.run_to_line = 12;
-    try d.output.appendSlice(gpa, "\x1b[1mout\xff\n");
+    try d.output.appendSlice(gpa, "\x1b[1m out\xff\n");
     d.last_run_kind = .single_step;
     const view = try d.tables.view(3);
     try view.setExpansion(.{}, .{ .child_id = 1 }, true);
@@ -192,6 +192,6 @@ test "ide saved running: what the agents, the servers' logs and the debugger lef
     const now = &f[1].frame;
     try testing.expectEqual(.rejected, now.claude_ide.proposals.list.items[0].hunks[0]);
     try testing.expectEqualStrings("FileNotFound", (now.acp.of(9) orelse return error.TestUnexpectedResult).failed);
-    try testing.expectEqualStrings("\x1b[1mout\xff\n", now.debugger.output.items);
+    try testing.expectEqualStrings("\x1b[1m out\xff\n", now.debugger.output.items);
     try f[1].step();
 }

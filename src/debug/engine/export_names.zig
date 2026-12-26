@@ -21,16 +21,26 @@ pub const Export = struct { voff: u32, name: []const u8 };
 /// its memory into `arena`; none where they do not read. A forwarded one is
 /// another module's and left out; one by ordinal alone has no name.
 pub fn read(c: *Ctrl, arena: Allocator, process: Handle, base: u64) Allocator.Error![]const Export {
-    const Header = coff.OptionalHeader.@"PE32+";
     const lfanew = value(u32, c, process, base + 0x3c) orelse return &.{};
     const at = base + lfanew + 4 + @sizeOf(coff.Header);
-    const header = value(Header, c, process, at) orelse return &.{};
-    if (header.standard.magic != .@"PE32+" or header.number_of_rva_and_sizes == 0) return &.{};
-    const dir = value(coff.ImageDataDirectory, c, process, at + @sizeOf(Header)) orelse return &.{};
+    const magic = value(coff.OptionalHeader.Magic, c, process, at) orelse return &.{};
+    const dir = switch (magic) {
+        .@"PE32+" => directory(coff.OptionalHeader.@"PE32+", c, process, at),
+        .PE32 => directory(coff.OptionalHeader.PE32, c, process, at),
+        else => null,
+    } orelse return &.{};
     if (dir.size == 0 or dir.size > max_directory) return &.{};
     const raw = try arena.alloc(u8, dir.size);
     if (c.read(process, base + dir.virtual_address, raw) != raw.len) return &.{};
     return fromDirectory(arena, raw, dir.virtual_address);
+}
+
+/// The first data directory after the optional header `Header` at `vaddr`;
+/// null for none.
+fn directory(comptime Header: type, c: *Ctrl, process: Handle, vaddr: u64) ?coff.ImageDataDirectory {
+    const header = value(Header, c, process, vaddr) orelse return null;
+    if (header.number_of_rva_and_sizes == 0) return null;
+    return value(coff.ImageDataDirectory, c, process, vaddr + @sizeOf(Header));
 }
 
 /// The exports of the directory `raw`, which is at offset `voff` of its

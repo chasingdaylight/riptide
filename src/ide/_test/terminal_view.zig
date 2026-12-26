@@ -40,7 +40,7 @@ test "ide terminal view: output, keys, paste, a restart and the end with its tab
     try f.init();
     defer f.deinit();
     f.frame.terminals.starter = .{ .ctx = &fake, .start = Fake.start };
-    f.frame.terminals.profiles.setHost("packaged");
+    f.frame.terminals.profiles.setHost("system");
     _ = try view_tabs.show(&f.frame, terminal_view.name);
     try f.step();
     try f.step();
@@ -228,7 +228,7 @@ const Fakes = struct {
     /// whose bytes are read.
     fn open(self: *Fakes, f: *Fixture, output: []const u8) !void {
         f.frame.terminals.starter = .{ .ctx = &self.fake, .start = Fake.start };
-        f.frame.terminals.profiles.setHost("packaged");
+        f.frame.terminals.profiles.setHost("system");
         _ = try view_tabs.show(&f.frame, terminal_view.name);
         try f.step();
         try f.step();

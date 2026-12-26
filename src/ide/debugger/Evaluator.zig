@@ -229,7 +229,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     // it reads as one, for expressions without the program's names
     if (with_dap) modules = try a.dupe(eval.scope.Module, &.{.{ .vaddr_range = .{ .max = std.math.maxInt(u64) }, .space = spaceOf(space_kind.memory, in.process) }});
     const s = try eval.scope.begin(&self.ctx, a, .{
-        .arch = if (with_dap) in.dap_arch else if (in.regs != null) .x64 else .null,
+        .arch = if (with_dap) in.dap_arch else if (in.regs == null) .null else if (in.engine) |e| e.ctrl.archOf(in.thread) else .x64,
         .ip_vaddr = regs.rip,
         .reg_space = spaceOf(space_kind.registers, in.thread),
         .process_space = spaceOf(space_kind.memory, in.process),

@@ -37,6 +37,8 @@ pub const Open = struct {
     first: u32,
     file: Mapped,
     dump: Dump,
+    /// What the program's code is for.
+    arch: rstd.arch.Arch,
     /// The strings of `modules`.
     arena: std.heap.ArenaAllocator,
     /// Beside `dump.modules`.
@@ -110,9 +112,29 @@ pub const Open = struct {
     /// The registers the thread has in the dump: for the one an exception
     /// stopped, those the exception found.
     pub fn regs(o: *const Open, i: usize) ?RegBlock {
+        return o.dump.threadRegisters(&o.dump.threads[i]);
+    }
+
+    /// The pointer to the thread's TLS slots, where its information block has
+    /// it.
+    pub fn tlsRoot(o: *const Open, i: usize) u64 {
+        const at = o.dump.threadBlock(&o.dump.threads[i]);
+        return if (at == 0) 0 else at +% @as(u64, if (o.arch == .x86) 0x2c else 0x58);
+    }
+
+    /// The end of the thread's stack.
+    pub fn stackBase(o: *const Open, i: usize) u64 {
         const t = &o.dump.threads[i];
-        if (o.dump.exception) |e| if (e.thread_id == t.id) if (o.dump.registers(e.context)) |r| return r;
-        return o.dump.registers(t.context);
+        const at = o.dump.threadBlock(t);
+        // a stack in use is of the 64-bit code around a 32-bit program
+        return if (at == t.teb) t.stack.max else o.pointer(at +% 4) orelse 0;
+    }
+
+    /// The address at `vaddr`, of the program's size.
+    fn pointer(o: *const Open, vaddr: u64) ?u64 {
+        var bytes: [8]u8 = @splat(0);
+        const n = o.arch.byteSize();
+        return if (o.read(vaddr, bytes[0..n]) == n) std.mem.readInt(u64, &bytes, .little) else null;
     }
 
     fn deinit(o: *Open, gpa: Allocator, io: Io) void {
@@ -153,7 +175,7 @@ pub fn add(s: *Store, file: Mapped, folder: []const u8, symbols: ?*Symbols) Dump
     errdefer s.gpa.destroy(o);
     var dump: Dump = try .init(s.gpa, file.bytes);
     errdefer dump.deinit(s.gpa);
-    o.* = .{ .first = s.next, .file = file, .dump = dump, .arena = .init(s.gpa), .modules = &.{} };
+    o.* = .{ .first = s.next, .file = file, .dump = dump, .arch = dump.programArch(), .arena = .init(s.gpa), .modules = &.{} };
     errdefer {
         for (o.modules) |*m| if (m.image) |*i| i.close(s.gpa, s.io);
         o.arena.deinit();
@@ -166,6 +188,11 @@ pub fn add(s: *Store, file: Mapped, folder: []const u8, symbols: ?*Symbols) Dump
         const name = Io.Dir.path.basenameWindows(m.path);
         var paths: std.ArrayList([]const u8) = .empty;
         try paths.appendSlice(a, &.{ try a.print("{s}/{s}", .{ folder, name }), m.path });
+        // a 32-bit program finds its system folder under the other one's name
+        const system = Io.Dir.path.dirnameWindows(m.path) orelse "";
+        if (o.arch == .x86 and std.ascii.eqlIgnoreCase(Io.Dir.path.basenameWindows(system), "system32")) {
+            try paths.append(a, try a.print("{s}\\SysWOW64\\{s}", .{ Io.Dir.path.dirnameWindows(system) orelse "", name }));
+        }
         if (symbols) |x| {
             const places = try x.imagePlaces(a, name, m.time_date_stamp, m.range.len());
             try paths.appendSlice(a, places.folders);
@@ -294,16 +321,8 @@ pub fn moduleTlsVaddr(s: *Store, thread: Handle, module: Handle) ?u64 {
     const o = s.of(thread) orelse return null;
     const t = o.threadIndex(thread) orelse return null;
     const m = o.moduleIndex(module) orelse return null;
-    const array = value(o, tlsRoot(o.dump.threads[t].teb)) orelse return null;
-    return value(o, array +% o.modules[m].tls_index *% 8);
-}
-
-/// Where the thread of an x64 `teb` has the pointer to its TLS slots.
-pub fn tlsRoot(teb: u64) u64 {
-    return teb +% 0x58;
-}
-
-fn value(o: *const Open, vaddr: u64) ?u64 {
-    var bytes: [8]u8 = undefined;
-    return if (o.read(vaddr, &bytes) == 8) std.mem.readInt(u64, &bytes, .little) else null;
+    const root = o.tlsRoot(t);
+    if (root == 0) return null;
+    const array = o.pointer(root) orelse return null;
+    return o.pointer(array +% o.modules[m].tls_index *% o.arch.byteSize());
 }

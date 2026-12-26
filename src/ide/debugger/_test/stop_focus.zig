@@ -17,7 +17,7 @@ fn open(f: *Fixture, fake: *Fake) !void {
     try f.init();
     f.h.size = .{ .x = 1000, .y = 700 };
     f.frame.terminals.starter = .{ .ctx = fake, .start = Fake.start };
-    f.frame.terminals.profiles.setHost("packaged");
+    f.frame.terminals.profiles.setHost("system");
 }
 
 /// A stop at `line` of `file`, as the engine's place found makes one.

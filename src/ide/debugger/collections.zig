@@ -69,16 +69,24 @@ fn localsInfo(c: *eval.Ctx, a: Allocator, e: core.Eval, filter: []const u8) Erro
 }
 
 /// `E_TYPE_EXPAND_INFO_FUNCTION_DEF(registers)`: the registers that are no
-/// part of another.
+/// part of another, but for those the architecture has not, as the thread's
+/// block has them.
 fn registersInfo(c: *eval.Ctx, a: Allocator, e: core.Eval, filter: []const u8) Error!core.TypeExpandInfo {
     _ = e;
     var names: std.ArrayList([]const u8) = .empty;
     if (c.base.thread_arch != .null) {
+        var codes: std.ArrayList(usize) = .empty;
         const info = rstd.arch.infoFromArch(c.base.thread_arch);
         for (info.names, 0..) |n, code| {
-            if (code == 0 or (code < info.bases.len and info.bases[code] != 0)) continue;
-            try names.append(a, n);
+            if (code == 0 or n.len == 0 or (code < info.bases.len and info.bases[code] != 0)) continue;
+            try codes.append(a, code);
         }
+        std.mem.sort(usize, codes.items, info, struct {
+            fn before(i: *const rstd.arch.Info, x: usize, y: usize) bool {
+                return i.ranges[x].min < i.ranges[y].min;
+            }
+        }.before);
+        for (codes.items) |code| try names.append(a, info.names[code]);
     }
     const accel = try filtered(a, filter, names.items);
     return .{ .user_data = accel, .expr_count = accel.names.len };

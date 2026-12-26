@@ -25,6 +25,7 @@ const programs = [_]Program{
     .{ .name = "debuggee_exceptions", .src = "src/debug/engine/_test/exceptions.c" },
     .{ .name = "debuggee_dwarf4", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v4 },
     .{ .name = "debuggee_dwarf5", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v5 },
+    .{ .name = "debuggee_x86_dwarf", .src = "src/debug/engine/_test/debuggee.c", .dwarf = .v4, .arch = .x86 },
     .{ .name = "debuggee_zig_dwarf", .src = "src/debug/engine/_test/debuggee.zig", .dwarf = .v4 },
     .{ .name = "entry_pdb", .src = "src/debug/engine/_test/entry_values.c", .optimize = .fast },
     .{ .name = "entry_dwarf", .src = "src/debug/engine/_test/entry_values.c", .dwarf = .v4, .optimize = .fast },
