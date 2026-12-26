@@ -6,6 +6,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const engine = @import("../__root__.zig");
 const harness = @import("harness.zig");
+const crash_dump = @import("crash_dump.zig");
 
 const testing = std.testing;
 const Harness = harness.Harness;
@@ -13,7 +14,11 @@ const markedLine = harness.markedLine;
 const program = harness.x86_program;
 
 fn stopAt(h: *Harness, mark: []const u8) !engine.Event {
-    try h.launch(program);
+    return stopIn(h, program, mark);
+}
+
+fn stopIn(h: *Harness, p: harness.Program, mark: []const u8) !engine.Event {
+    try h.launch(p);
     const stop = try h.run(&.{.{ .file_path = try h.absolute(program.src), .line = try markedLine(program.src, mark) }});
     try testing.expectEqual(engine.EventCause.user_breakpoint, stop.cause);
     try testing.expectEqual(rstd.arch.Arch.x86, h.ctrl.archOf(stop.parent));
@@ -51,10 +56,23 @@ fn stackOf(h: *Harness, ev: engine.Event) !Stack {
 }
 
 test "engine: a 32-bit program's call stack, thread-local variable and end" {
+    for ([_]harness.Program{ program, harness.x86_dwarf_program }) |p| try expectStack(p);
+}
+
+test "engine: the variables of a 32-bit program with DWARF" {
     var h: Harness = undefined;
     try h.init();
     defer h.deinit();
-    const stop = try stopAt(&h, "inner_body");
+    const stop = try stopIn(&h, harness.x86_dwarf_program, "count_return");
+    try testing.expectEqualStrings("1 0 13 5\n", try crash_dump.values(&h, stop, "{n} {r} {deb_counter} {deb_tls}"));
+    try finish(&h);
+}
+
+fn expectStack(of: harness.Program) !void {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    const stop = try stopIn(&h, of, "inner_body");
     var stack = try stackOf(&h, stop);
     defer stack.access.close(testing.io);
     const marks = [_][]const u8{ "inner_body", "middle_call", "outer_call", "main_call" };

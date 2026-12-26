@@ -22,14 +22,14 @@ fn deadline(h: *Harness) u64 {
 }
 
 /// A dump of the process of `stop`, in the test's folder.
-fn write(h: *Harness, stop: Event, name: []const u8, options: Demon.DumpOptions) ![]const u8 {
+pub fn write(h: *Harness, stop: Event, name: []const u8, options: Demon.DumpOptions) ![]const u8 {
     const file = try h.tmp.dir.createFile(testing.io, name, .{});
     defer file.close(testing.io);
     try h.ctrl.dmn.writeDump(stop.parent, file.handle, options);
     return h.absolute(try h.arena().print(".zig-cache/tmp/{s}/{s}", .{ h.tmp.sub_path, name }));
 }
 
-fn open(h: *Harness, path: []const u8) !Event {
+pub fn open(h: *Harness, path: []const u8) !Event {
     return h.waitStopped(try h.push(.{ .kind = .open_crash_dump, .path = path }));
 }
 
@@ -43,7 +43,7 @@ fn launchCopy(h: *Harness, copy: []const u8) !void {
     try h.launch(.{ .exe = try h.absolute(copy), .src = harness.c_program.src });
 }
 
-fn killAll(h: *Harness) !void {
+pub fn killAll(h: *Harness) !void {
     _ = try h.waitStopped(try h.push(.{ .kind = .kill_all, .exit_code = 1 }));
 }
 
@@ -54,7 +54,7 @@ fn processCount(h: *Harness) u64 {
 }
 
 /// The addresses of a thread's concrete frames.
-fn stackOf(h: *Harness, thread: engine.Handle) ![]const u64 {
+pub fn stackOf(h: *Harness, thread: engine.Handle) ![]const u64 {
     var access: artifact.Access = .init(testing.allocator);
     defer access.close(testing.io);
     const cs = try engine.call_stack.fromThread(h.ctrl, &access, thread, true, true, deadline(h));
@@ -64,7 +64,7 @@ fn stackOf(h: *Harness, thread: engine.Handle) ![]const u64 {
 }
 
 /// `text` with each `{expression}` its value in the thread of `stop`.
-fn values(h: *Harness, stop: Event, text: []const u8) ![]const u8 {
+pub fn values(h: *Harness, stop: Event, text: []const u8) ![]const u8 {
     var s: engine.eval_scope.Scope = undefined;
     try s.begin(h.arena(), h.ctrl, stop.parent, stop.entity, &.{.{}});
     defer s.end();
