@@ -32,6 +32,9 @@ const access_violation: u32 = 0xc0000005;
 const in_page_error: u32 = 0xc0000006;
 const breakpoint: u32 = 0x80000003;
 const single_step: u32 = 0x80000004;
+// what 32-bit code raises instead of the two in a 64-bit Windows
+const wx86_breakpoint: u32 = 0x4000001f;
+const wx86_single_step: u32 = 0x4000001e;
 const cpp_throw: u32 = 0xe06d7363;
 
 /// `D_MsgKind_OpenCrashDump`: the events of the process and its stop, or an
@@ -57,14 +60,14 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
             error.TruncatedHeader => "it is cut short",
         };
     };
-    if (o.dump.arch() != .x64) {
+    if (o.arch != .x64 and o.arch != .x86) {
         c.dumps.close(o.process());
-        return "only dumps of 64-bit programs can be debugged currently";
+        return "only dumps of x64 and x86 programs can be debugged currently";
     }
 
     const process = o.process();
     var out: std.ArrayList(Event) = .empty;
-    try out.append(arena, .{ .kind = .new_proc, .msg_id = m.msg_id, .entity = process, .arch = .x64, .string = path });
+    try out.append(arena, .{ .kind = .new_proc, .msg_id = m.msg_id, .entity = process, .arch = o.arch, .string = path });
     for (o.dump.threads, 0..) |t, i| {
         const regs = o.regs(i);
         try out.append(arena, .{
@@ -72,10 +75,10 @@ fn add(c: *Ctrl, arena: Allocator, m: *const Msg) !?[]const u8 {
             .msg_id = m.msg_id,
             .entity = o.thread(i),
             .parent = process,
-            .arch = .x64,
+            .arch = o.arch,
             .os_id = t.id,
-            .stack_base = t.stack.max,
-            .tls_root = Store.tlsRoot(t.teb),
+            .stack_base = o.stackBase(i),
+            .tls_root = o.tlsRoot(i),
             .rip_vaddr = if (regs) |r| r.rip else 0,
         });
         if (t.name.len != 0) try out.append(arena, .{ .kind = .thread_name, .msg_id = m.msg_id, .entity = o.thread(i), .parent = process, .string = t.name });
@@ -104,7 +107,10 @@ fn stopOf(o: *const Store.Open, msg_id: types.MsgId) Event {
     ev.entity = o.thread(i);
     ev.rip_vaddr = if (o.regs(i)) |r| r.rip else e.address;
     // no exception, as `next_event` has it of a program that runs
-    ev.cause = if (e.code == breakpoint or e.code == single_step) .interrupted_by_trap else .interrupted_by_exception;
+    ev.cause = switch (e.code) {
+        breakpoint, single_step, wx86_breakpoint, wx86_single_step => .interrupted_by_trap,
+        else => .interrupted_by_exception,
+    };
     ev.exception_code = e.code;
     const p = e.params();
     if ((e.code == access_violation or e.code == in_page_error) and p.len >= 2) {
@@ -120,12 +126,15 @@ fn stopOf(o: *const Store.Open, msg_id: types.MsgId) Event {
     return ev;
 }
 
+/// Adds module `i`, once: the program itself is twice in the dump of a 32-bit
+/// one, whose 64-bit side knows it too.
 fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize, folder: []const u8, out: *std.ArrayList(Event)) Allocator.Error!void {
     const module = &o.dump.modules[i];
     const file = &o.modules[i];
     const base = module.range.min;
+    for (o.dump.modules[0..i]) |before| if (before.range.min == base) return;
     var mi: demon.ModuleInfo = .{
-        .arch = .x64,
+        .arch = o.arch,
         .vsize = module.range.len(),
         .module_path = file.path,
         .debug_info_path = module.codeview.path,
@@ -151,7 +160,7 @@ fn addModule(c: *Ctrl, arena: Allocator, m: *const Msg, o: *Store.Open, i: usize
         .kind = .load_module,
         .process = o.process(),
         .module = o.module(i),
-        .arch = .x64,
+        .arch = o.arch,
         .address = base,
         .size = module.range.len(),
         .string = file.path,
@@ -188,8 +197,11 @@ fn pdataOf(info: *const pe.BinInfo, base: u64) ?demon.Range {
 fn tlsIndexOf(c: *Ctrl, o: *const Store.Open, info: *const pe.BinInfo, base: u64) ?u32 {
     const tls = info.data_dir_vranges[@backingInt(pe.DataDirectoryIndex.tls)];
     if (tls.len() == 0) return null;
-    const h = value(pe.format.TlsHeader64, c, o, base + tls.min) orelse return null;
-    return value(u32, c, o, h.index_address);
+    const at = if (info.is_pe32)
+        (value(pe.format.TlsHeader32, c, o, base + tls.min) orelse return null).index_address
+    else
+        (value(pe.format.TlsHeader64, c, o, base + tls.min) orelse return null).index_address;
+    return value(u32, c, o, at);
 }
 
 fn value(comptime T: type, c: *Ctrl, o: *const Store.Open, vaddr: u64) ?T {

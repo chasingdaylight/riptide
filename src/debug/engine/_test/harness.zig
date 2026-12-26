@@ -29,6 +29,7 @@ pub const zig_program: Program = .{ .exe = build_options.debuggee_zig_exe, .src 
 pub const x86_program: Program = .{ .exe = build_options.debuggee_x86_exe, .src = build_options.debuggee_x86_src };
 /// The same programs with DWARF in the image; the PDB beside each has the
 /// C runtime and what Zig adds, and nothing of the program.
+pub const x86_dwarf_program: Program = .{ .exe = build_options.debuggee_x86_dwarf_exe, .src = build_options.debuggee_x86_dwarf_src };
 pub const dwarf4_program: Program = .{ .exe = build_options.debuggee_dwarf4_exe, .src = build_options.debuggee_dwarf4_src };
 pub const dwarf5_program: Program = .{ .exe = build_options.debuggee_dwarf5_exe, .src = build_options.debuggee_dwarf5_src };
 pub const zig_dwarf_program: Program = .{ .exe = build_options.debuggee_zig_dwarf_exe, .src = build_options.debuggee_zig_dwarf_src };
