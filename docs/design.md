@@ -321,7 +321,7 @@ The port, in the order it is built. The sizes are the reference's lines of C, he
 
 **Where each lives.** By the rule that code not about this application goes to rstd (`CLAUDE.md`), the formats (PE, PDB, CodeView, DWARF, RDI, the maker and the converters, minidumps), the registers and unwinding, process control, the artifact cache and the protocol go there, on its branch `riptide`: they are general, and all but process control are plain data with no OS calls, built and tested on every host rstd checks. The disassembler's layer stays in RIPTIDE (`src/debug/disasm`), since it is built on Zydis, a dependency of RIPTIDE's that rstd does not need. Where Zig's standard library already declares a structure (`std.coff`, `std.pdb`), the port uses it rather than declaring it again. **Open** (#231): whether the engine above them (the debug-info cache, the control thread, evaluation) lives in RIPTIDE or in rstd; until emanspeaks answers, it is planned in `src/debug`, and the tasks are written so that the place can change without changing the work. The views and commands are the IDE's, in `src/ide`.
 
-**What is not ported.** The base layer, as for the interface: allocators, slices, `std.Thread` and `std.Io` take the place of its arenas, strings and threads, and its async lanes become a few worker threads. Zig's standard library also has what the reference takes from third-party code besides its disassembler: the hashes of source files' checksums and of keys (MD5, SHA-1, SHA-256, xxHash, BLAKE3), decompression, sorting. What RIPTIDE has already covers its `text` (tree-sitter), `mutable_text` (the Output view), `file_stream` and `config` (the documents, and the user and project files on `rstd.metadesk`), and the code view (`src/ui/editor`). Left out until asked for: remote debugging (`dbg_server`, sockets), ELF and Mach-O, the reference's evaluator rewrite in progress (`eval2`: at d33d0a49 its views still evaluate with `eval`, which is what is ported), its markup header for programs (`lib_raddbg_markup`), and the 3-D geometry view. The PDBs of Windows's own DLLs come from symbol servers, as the reference's do (`win32/symbol_server`; emanspeaks, 2026-12-22; #232, #387): see "Symbol servers" below.
+**What is not ported.** The base layer, as for the interface: allocators, slices, `std.Thread` and `std.Io` take the place of its arenas, strings and threads, and its async lanes become a few worker threads. Zig's standard library also has what the reference takes from third-party code besides its disassembler: the hashes of source files' checksums and of keys (MD5, SHA-1, SHA-256, xxHash, BLAKE3), decompression, sorting. What RIPTIDE has already covers its `text` (tree-sitter), `mutable_text` (the Output view), `file_stream` and `config` (the documents, and the user and project files on `rstd.metadesk`), and the code view (`src/ui/editor`). Remote debugging (`dbg_server`, sockets) and ELF images are planned in "Targets that are not local processes" below. Left out until asked for: Mach-O, the reference's evaluator rewrite in progress (`eval2`: at d33d0a49 its views still evaluate with `eval`, which is what is ported), its markup header for programs (`lib_raddbg_markup`), and the 3-D geometry view. The PDBs of Windows's own DLLs come from symbol servers, as the reference's do (`win32/symbol_server`; emanspeaks, 2026-12-22; #232, #387): see "Symbol servers" below.
 
 ### Debug information
 
@@ -393,6 +393,89 @@ The engine starts with the window and ends with it (`src/gui/debug_engine.zig`, 
 A C or a Zig program started under the debugger, stopped at a breakpoint, with its line marked in the editor and its call stack and locals shown: #233 to #251, in that order. It needs no disassembler. The engine then is launch, run, kill and breakpoints (#245), with registers, memory and call stacks (#246); the IDE has targets, F5 and F9, breakpoints in the code view's margin, and the stopped line (#250), and the reference's watch table with Watch, Locals, Registers and Call Stack, which replaces the Watch placeholder (#251). Targets, breakpoints and watches are kept in the project file (`default.riptide_project`), as the reference keeps them in its own. The commands are the reference's, with its bindings.
 
 After it: stepping (#253), which finds the exits of a line's code by disassembling it, with the reference's Zydis (#230); then the other views (#40: threads, modules, breakpoints, memory, disassembly, Zig's types, hover values, output and exceptions); then the Debug Adapter Protocol.
+
+### Targets that are not local processes
+
+The engine debugs a program on another machine (#766) and a guest of QEMU (#820) as it does one on its own (emanspeaks, 2026-12-25): the first through a small program of RIPTIDE's own on the far machine, the **stub**; the second through the gdb remote serial protocol that QEMU's built-in server speaks, without a fork of QEMU. This section is how the engine takes such a target. **Open** (#916): what the stub speaks and how it is reached; nothing below depends on the answer but where it says so.
+
+**What the reference does** (`dbg_server`, `raddbg_server`, the server parts of `dbg_engine_ctrl.c`). Its engine knows several servers, the local one among them, and every handle carries its server's number. A remote server is a program that runs the same `demon` layer as the debugger, behind messages that are that layer's calls: launch, attach, kill, detach, run, step, halt, memory, registers, a module's thread-local storage, and the sending of a program (`deploy`). It listens on every address of its machine, port 7273, with no authentication and no encryption, and what it sends at the handshake is still to be written. RIPTIDE takes its shape, not its openness.
+
+**One interface, a few sides.** What the engine asks of `rstd.demon` is little, since breakpoints, stepping, unwinding, evaluation and symbols are the engine's own work above it. These operations become the interface (`src/debug/engine/Machines.zig`), and each kind of target is a side of it:
+
+| Operation | Local (`rstd.demon`) | gdb remote protocol | Stub |
+| --- | --- | --- | --- |
+| Launch | a process | `start`, a command the project gives, run on this machine; then the connection | on the far machine |
+| Attach | a process ID | the connection itself | a process ID there |
+| Kill, detach | the process | the `start` command's process; `D` | there |
+| Run, or step one thread, with a set of traps; give the events | the Windows debugging API | `Z`, `z` for the traps that changed, `vCont`, the stop reply made into events | the same call, there |
+| Halt | a break in the process | the interrupt byte, 0x03 | a message |
+| Read and write memory | the process's | `m` or `x`, `M` or `X` | a message |
+| The next readable range | the process's regions | not known: the page asked for is read | a message |
+| Read and write a thread's registers | its context | `g`, `G`, `p`, `P`, placed by the target description | a message |
+| A module's thread-local storage | the process's table | none for a guest | a message |
+| Write a crash dump | `dbghelp` | none | none at first |
+
+- **Handles say whose they are.** A crash dump's handles have the top bit of the index set, which is how the engine tells them already (`types.isDump`); three bits below it are the number of the connection, 0 for this machine. Everything above the interface goes on passing handles without looking into them.
+- **What a side cannot do is said, not guessed**: each has a short list of what it can (attach to a process, data breakpoints and how many, writing memory, crash dumps), and the commands it lacks are gray for its targets.
+- **Events, run controls and traps keep the types of `rstd.demon`**, which hold nothing of Windows but the numbers of its exceptions.
+- **Registers are x64's** (`rstd.arch.x64.RegBlock`) all through the engine, so the first remote targets are x86-64 machines, and one that says it is something else is refused with its architecture named. Another architecture is work in unwinding, stepping and disassembly, not here.
+- **One connection has one thread that writes to it and reads from it.** The control thread and the memory cache's workers ask through a queue; while the target runs only a halt goes out, since the gdb protocol answers nothing else then.
+- **Local and remote at once**, a server there and its client here, is what the reference's run loop is for: a run goes to every machine with something to run, the first event halts the others, and halts that the engine asked for are not shown. The first version has one connection, and either it or local processes debugged, which the commands say; the handles leave room for the rest.
+
+**Memory against latency.** A local read costs next to nothing, one over a network from half a millisecond to a hundred. The views already work on pages of 4 KiB cached until the program has run, read on worker threads, with the page of before shown until the new one is there; so a slow link makes values late, never the window. What is added:
+
+- **Reads are joined.** The worker takes all the pages waiting, sorts them and asks for neighbors in one request, as large as the other side says it takes (`PacketSize` in the gdb protocol).
+- **The stop brings what is always asked for.** The stopped thread's registers come with the event where the protocol allows it (a stop reply may hold registers; the stub sends them), and the page of the stack pointer is asked for at once.
+- **Unwinding tables come from this side** where the image a module was loaded from is here and is the same one (below). Code is read from the target all the same, since a program may change its own.
+- **What runs in a loop runs over there** where the protocol can: a step through a line's instructions is one request with the range (`vCont;r` in the gdb protocol, by the stub's own run call), not one for each instruction. A breakpoint's condition is evaluated here, so each hit costs a round trip or a few; the guide says so.
+- **Every request has a time limit** and gives up with the connection's error; no view and no command waits without an end.
+
+**Symbols and sources are found on this side.** Nothing of the debug information is asked of the far machine:
+
+- **The image.** For a module `rstd.demon`'s event gives a path there. It is looked for here in this order: the target's own `executable`, a file of that name beside it, the user's file path maps (which map the far folder to one here), and the symbol servers, which keep Windows's images too. A candidate is taken only if it is the same build: a PE image's time stamp and size, an ELF image's build ID, each compared with the headers in the target's memory. Otherwise the module has no image, and is named so in the Modules view.
+- **The debug information.** For a PE module its record in memory names the PDB with its GUID, as today, and unwinding needs only the target's memory; for an ELF image the DWARF is in the file or in the file its build ID or debug link names.
+- **Sources** are found as for a local program, file path maps included.
+- **A guest has no list of modules.** Its image is the one the project names, at the addresses in its headers or moved by the target's `load_offset`; more images can be named with an offset each, for a boot loader or a user program.
+
+**Breakpoints, stepping, data breakpoints.** They stay the engine's: resolved to addresses here, given to each run as a set of traps, and lifted at the stop.
+
+- **Who writes the trap** is the far side: the stub as `rstd.demon` does it, QEMU for a `Z0`. The stub does not show it in the memory it reads out; whether QEMU does under each of its accelerators is for the trial. For the gdb protocol the traps stay between two runs, and only what changed is sent.
+- **An address that is not mapped yet**, as a kernel's before its page tables are set up, cannot take a software trap everywhere; the side says which traps were refused, and they are shown as breakpoints that are not placed, as one whose module is not loaded is.
+- **Stepping** is the engine's own, with its traps at the exits of a line's code. In a guest a step is by processor: the other processors stand still while one steps, and QEMU holds interrupts and timers back during a single step unless told otherwise.
+- **Data breakpoints** are traps with a size (`Z2`, `Z3`, `Z4`), at most four on real hardware and with the stub, as many as QEMU takes where it emulates the processor.
+
+**When the connection is lost**, which is found by an answer that does not come in time (and, with the stub, by a short message every few seconds while the program runs):
+
+- **On this side** the connection's processes end in the views with the reason, "connection lost", the breakpoints stay, and nothing connects again by itself: a program that was running has gone on in the meantime.
+- **With the stub**, its side does what RIPTIDE does as its window closes: what it started is ended, what it attached to has the traps taken out and is let go. No program stays stopped with nobody there. A session that can be taken up again after a short break is left for later.
+- **With QEMU** the guest is QEMU's own affair; whether it stands still and keeps its traps is for the trial to show, as its documentation does not say. A QEMU that RIPTIDE started ends with the session.
+
+**Sending the program: none at first.** The program is put on the far machine by what the user has (a shared folder, `scp`, a step of the build), and the target names its path there. Later, if asked for, the reference's way: a target's `deploy: true` sends the executable, named by its hash, into a folder of the stub's own, before it is started. The stub never offers the files of its machine for reading.
+
+**Two ends of one version.** The stub is built from the same source as `riptide.exe`, says the protocol's number, its own version, its system and its architecture first of all, and one whose number differs is refused with a message that says which end is older; there is no speaking to old ones, as replacing a program of one file is easy. It is signed as `riptide.exe` is. The gdb protocol has its own way: each end lists what it can (`qSupported`), and only what both have is used.
+
+**Safety.** Whoever reaches a debugger's port can do on that machine whatever its user can. So, whichever answer #916 gets: the stub is started by hand and never as a service; it takes one debugger at a time; it listens on 127.0.0.1 unless an address is given on its command line, or not at all; nothing but the proof of a secret is read from a connection before that proof; and it says on its console who connected and what was started. For QEMU, RIPTIDE only connects: its server has, in the words of its documentation, no "authentication, authorization or encryption", so a `start` command should give `-gdb tcp:127.0.0.1:1234` and not `-s`, which names no address; RIPTIDE warns before it connects to an address that is not this machine's.
+
+**In the project file**, with the names of the reference's schema where it has them (`address`, `deploy`):
+
+```text
+target: {
+  label: "kernel in QEMU"
+  executable: "zig-out/kernel.elf"
+  gdb: "127.0.0.1:1234"
+  start: "qemu-system-x86_64 -kernel zig-out/kernel.elf -S -gdb tcp:127.0.0.1:1234"
+}
+```
+
+**The steps**, those above the line without the answer to #916:
+
+1. The gdb remote protocol in rstd: packets, the target description, a client, and a server for the tests (#820).
+2. The interface in the engine, with the local side and crash dumps behind it and nothing changed for the user (#820).
+3. ELF images: their sections and symbols, DWARF in them made into RDI, unwinding by `.eh_frame` (#820).
+4. A QEMU target, read-only: registers, memory, the call stack, names, Halt and Continue (#820).
+5. Breakpoints, stepping and data breakpoints on it (#820).
+6. The stub, on Windows first, over what #916 decides (#766).
+7. Local and remote targets at once; sending the program; other systems and architectures, each its own issue.
 
 ### The Debug Adapter Protocol
 
