@@ -18,6 +18,7 @@ const place_mod = @import("place.zig");
 const selection = @import("selection.zig");
 const stepping = @import("stepping.zig");
 const Lines = @import("text_lines.zig").Lines;
+const MemorySearch = @import("memory/Search.zig");
 const DisasmStore = @import("disasm/Store.zig");
 const Tables = @import("watch/Tables.zig");
 const snapshot = @import("snapshot.zig");
@@ -133,6 +134,8 @@ stop_arena: std.heap.ArenaAllocator,
 stack: frames.Stack,
 /// The watch tables' evaluator and expansions.
 tables: Tables,
+/// The search of the program's memory that goes on (#872).
+memory_search: ?*MemorySearch = null,
 /// The debuggee's bytes under the mouse, lit in the other views (#377).
 rich_hover: RichHover = .{},
 /// The hash of the breakpoints the last run was sent with.
@@ -183,6 +186,7 @@ pub fn init(gpa: Allocator) Debugger {
 }
 
 pub fn deinit(self: *Debugger) void {
+    self.endSearch();
     // what the evaluator holds of the engine's caches goes first
     self.tables.deinit();
     if (self.engine) |*e| e.stop();
@@ -200,6 +204,14 @@ pub fn deinit(self: *Debugger) void {
     self.disasm.deinit();
     self.lines.deinit();
     self.output.deinit(self.gpa);
+}
+
+/// Ends the search of the program's memory, if one goes on.
+pub fn endSearch(self: *Debugger) void {
+    const j = self.memory_search orelse return;
+    self.memory_search = null;
+    j.cancel();
+    _ = j.finish();
 }
 
 pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
@@ -576,6 +588,7 @@ pub fn wrote(self: *Debugger, bytes: []const u8) Allocator.Error!void {
 pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
     for (evs) |ev| switch (ev.kind) {
         .started => {
+            self.endSearch();
             self.running = true;
             self.run_state = true;
             self.returned = null;
