@@ -15,8 +15,7 @@ pub const StartError = Allocator.Error || error{CannotStart};
 /// A variable of a shell's environment.
 pub const Var = rstd.pty.Var;
 
-/// The program that keeps the terminal; null for Microsoft's packaged host,
-/// or Windows' own where that is not there.
+/// The program that keeps the terminal.
 pub const Host = rstd.pty.Host;
 
 /// The lock of a screen that the host writes into itself (`rstd.pty.Shared`).
@@ -35,7 +34,7 @@ pub const Lock = struct {
 
 /// What a shell is started on: a console of `size`, kept by `host`, whose
 /// `screen` is written into where the host does that itself.
-pub const On = struct { size: Size, host: ?Host = null, screen: *rstd.vt.Screen };
+pub const On = struct { size: Size, host: Host = .system, screen: *rstd.vt.Screen };
 
 /// Starts `command_line` in the folder `cwd` (the working folder if empty),
 /// with `env` added to the window's environment or replacing its variables,

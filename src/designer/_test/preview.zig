@@ -84,6 +84,10 @@ test "preview: the arrows go round a group by the rows' order" {
     try testing.expectEqual(6, preview.nextGroupItem(children, &usable, 2, false));
     try testing.expectEqual(2, preview.nextGroupItem(children, &usable, 6, false));
     try testing.expectEqual(6, preview.nextGroupItem(children, &usable, 2, true));
+    // past a tab control, which would keep the focus
+    var with_tabs = children[0..7].*;
+    with_tabs[4].kind = .tabs;
+    try testing.expectEqual(0, preview.nextGroupItem(&with_tabs, &usable, 0, false));
     // from none, in the first one's group
     try testing.expectEqual(0, preview.nextGroupItem(children, &usable, null, false));
     try testing.expectEqual(4, preview.nextGroupItem(children, &usable, null, true));

@@ -76,6 +76,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (dbg.dap.session) |s| {
         in.entity_engine = null;
         in.dap = &s.values;
+        in.dap_arch = s.arch;
         in.dap_memory = &s.memory;
     }
     const st = dbg.stopped orelse return in;
@@ -97,12 +98,17 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     return in;
 }
 
+/// Whether the tabs of the view `view` keep a table.
+pub fn isTable(view: []const u8) bool {
+    for (table_names) |n| if (std.mem.eql(u8, view, n)) return true;
+    return false;
+}
+
 /// The query row of tab `id`, or of the focused panel's for 0, if it is a
 /// watch table's.
 fn filterOf(fr: *Frame, id: u64) std.mem.Allocator.Error!?*filter.State {
     const t = (if (id != 0) fr.tree.tabFromId(id) else fr.tree.focused.selected_tab) orelse return null;
-    for (table_names) |n| if (std.mem.eql(u8, t.view, n)) return &(try fr.panel_frame.states.get(table.TabState, t.id)).filter;
-    return null;
+    return if (isTable(t.view)) &(try fr.panel_frame.states.get(table.TabState, t.id)).filter else null;
 }
 
 /// Opens or closes the query row of tab `id`, as `filterOf`.

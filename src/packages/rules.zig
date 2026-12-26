@@ -28,6 +28,11 @@ fn isWord(s: []const u8) bool {
     return true;
 }
 
+/// A name of an environment variable: letters, digits and `_`, not beginning with a digit.
+pub fn isVariable(s: []const u8) bool {
+    return isWord(s) and !std.ascii.isDigit(s[0]);
+}
+
 /// A file ending without its dot: letters and digits.
 pub fn isFileEnding(s: []const u8) bool {
     if (s.len == 0) return false;

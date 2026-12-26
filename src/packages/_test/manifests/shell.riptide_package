@@ -15,5 +15,5 @@ package:
     size: 4884740
     format: "zip"
   }
-  terminal_profile: { name: "PowerShell", command: "pwsh.exe", arguments: { "-NoLogo" } }
+  terminal_profile: { name: "PowerShell", command: "pwsh.exe", arguments: { "-NoLogo" }, environment: { POWERSHELL_TELEMETRY_OPTOUT: "1" } }
 }

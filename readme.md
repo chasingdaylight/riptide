@@ -35,7 +35,7 @@ zig build
 
 The program is `zig-out/bin/riptide.exe`. `zig build test` runs the tests, and `zig build examples` builds the [example](examples/hello), a form and a dialog with a C and a Zig program around them.
 
-`zig build` also puts Microsoft's console host beside the program, in the folder `conpty`, as another host for the [terminal](docs/guide.md#the-terminal); `zig build -Dconpty=false` does without it. And it writes `compile_commands.json` at the top of the repository (`zig build compile-commands` writes only that), from which clangd in an editor knows how the C files are compiled. It names the packages' and Zig's own folders, so build again after a dependency or Zig changes.
+`zig build` also writes `compile_commands.json` at the top of the repository (`zig build compile-commands` writes only that), from which clangd in an editor knows how the C files are compiled. It names the packages' and Zig's own folders, so build again after a dependency or Zig changes.
 
 ## Running
 
@@ -63,4 +63,3 @@ MIT, see [`LICENSE`](LICENSE). The licenses of what RIPTIDE is built from are in
 - The interface and the debugger are ported from the RAD Debugger ([MIT](licenses/raddebugger.txt)).
 - Two fonts come with it, Droid Sans Fallback ([Apache 2.0](licenses/droid-sans-fallback.txt)) and Noto Color Emoji ([SIL OFL 1.1](licenses/noto-color-emoji.txt)), from [chasingdaylight/fonts](https://github.com/chasingdaylight/fonts).
 - The icons are a font made from glyphs of several icon sets, each under its own set's license ([the list](licenses/icons.txt)).
-- Microsoft's `conpty.dll` and `OpenConsole.exe` (MIT, from [microsoft/terminal](https://github.com/microsoft/terminal)) are installed with their license and notice beside them.

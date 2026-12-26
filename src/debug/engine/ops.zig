@@ -79,10 +79,7 @@ pub fn launch(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
                 error.CannotAssignJob => "it could not be put in the debugger's job",
                 else => @errorName(err),
             };
-            const text = if (err == error.ThirtyTwoBit)
-                "Only 64-bit applications can be debugged currently."
-            else
-                try arena.print("There was an error starting {s}: {s}", .{ program, why });
+            const text = try arena.print("There was an error starting {s}: {s}", .{ program, why });
             try c.pushEvents(&.{.{ .kind = .@"error", .msg_id = m.msg_id, .string = text }});
             return;
         },
@@ -120,7 +117,6 @@ fn startCounts(c: *Ctrl) void {
 pub fn attach(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     var why: []const u8 = "";
     if (c.dmn.attach(m.os_id)) {} else |err| why = switch (err) {
-        error.ThirtyTwoBit => "Only 64-bit applications can be debugged currently.",
         error.NotRunning => "it does not run, or a debugger has it already",
         error.AccessDenied => "Windows does not allow it",
         error.AttachFailed => "Windows could not attach to it",

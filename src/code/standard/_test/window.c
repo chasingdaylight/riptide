@@ -661,7 +661,7 @@ static void radios(void) {
     CHECK(made.log.click == 1);
     CHECK(SendMessageW(c[R_FREE_1], BM_GETCHECK, 0, 0) == BST_CHECKED);
     CHECK(SendMessageW(c[R_FREE_2], BM_GETCHECK, 0, 0) == BST_UNCHECKED);
-    // the arrows go by the same groups, a tab control in the one it lies in
+    // the arrows go by the same groups, and never to a tab control
     CHECK(riptide_next_group_item(f, c[R_FREE_1], FALSE) == c[R_FREE_2]);
     CHECK(riptide_next_group_item(f, c[R_FREE_2], FALSE) == c[R_FREE_1]);
     CHECK(riptide_next_group_item(f, c[R_OUTER_1], FALSE) == c[R_OUTER_2]);
@@ -669,7 +669,29 @@ static void radios(void) {
     CHECK(riptide_next_group_item(f, c[R_INNER_1], FALSE) == c[R_INNER_1]);
     CHECK(riptide_next_group_item(f, c[R_PAGE_1], FALSE) == c[R_PAGE_2]);
     CHECK(riptide_next_group_item(f, c[R_PAGED_1], TRUE) == c[R_PAGED_1]);
-    CHECK(riptide_next_group_item(f, c[R_TABS], FALSE) == c[R_TABS]);
+    CHECK(riptide_next_group_item(f, c[R_TABS], FALSE) == NULL);
+    done(&made);
+}
+
+static const RiptideControl past_tabs_rows[] = {
+    {.kind = RIPTIDE_RADIO, .x = 8, .y = 8, .width = 80, .height = 20},
+    {.kind = RIPTIDE_TABS, .x = 100, .y = 8, .width = 120, .height = 80, .pages = (const WCHAR *[]){L"One"}, .page_count = 1},
+    {.kind = RIPTIDE_TEXTBOX, .x = 240, .y = 8, .width = 80, .height = 23},
+    {.kind = RIPTIDE_BUTTON, .x = 240, .y = 40, .width = 80, .height = 26},
+};
+static const RiptideFormDesc past_tabs_desc = {.title = L"past tabs", .width = 400, .height = 200, .controls = past_tabs_rows, .count = 4};
+
+// The arrows pass by a tab control, which would keep the focus, and go to the other controls
+static void past_tabs(void) {
+    Made made;
+    if (!make(&made, &past_tabs_desc)) return;
+    RiptideForm *f = &made.form;
+    HWND *c = made.controls;
+    CHECK(riptide_next_group_item(f, c[0], FALSE) == c[2]);
+    CHECK(riptide_next_group_item(f, c[2], TRUE) == c[0]);
+    CHECK(riptide_next_group_item(f, c[0], TRUE) == c[3]);
+    // Tab goes there still
+    CHECK(riptide_next_tab_stop(f, c[0], FALSE) == c[1]);
     done(&made);
 }
 
@@ -904,6 +926,7 @@ int main(void) {
     stacking();
     rows_order();
     radios();
+    past_tabs();
     letters();
     owned();
     modal();

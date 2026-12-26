@@ -85,6 +85,13 @@ test "a terminal profile's manifest" {
     try testing.expectEqualStrings("pwsh.exe", t.command);
     try testing.expectEqual(1, t.arguments.len);
     try testing.expectEqualStrings("-NoLogo", t.arguments[0]);
+    try testing.expectEqual(1, t.environment.len);
+    try testing.expectEqualStrings("POWERSHELL_TELEMETRY_OPTOUT", t.environment[0].name);
+    try testing.expectEqualStrings("1", t.environment[0].value);
+    for ([_][2][]const u8{ .{ "OPT OUT\": \"1\"", "is not a variable's name" }, .{ "OPT_OUT\"", "OPT_OUT has no value" } }) |bad| {
+        const other = try std.mem.replaceOwned(u8, a, text, "POWERSHELL_TELEMETRY_OPTOUT: \"1\"", try a.print("\"{s}", .{bad[0]}));
+        try testing.expect(std.mem.find(u8, try readBad(a, other), bad[1]) != null);
+    }
     try testing.expectEqualStrings("terminal profile", m.kindName());
     const outside = try std.mem.replaceOwned(u8, a, text, "command: \"pwsh.exe\"", "command: \"../pwsh.exe\"");
     try testing.expect(std.mem.find(u8, try readBad(a, outside), "not a path inside") != null);

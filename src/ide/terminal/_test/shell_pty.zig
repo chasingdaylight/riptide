@@ -149,7 +149,7 @@ test "shell pty: on rstd's console server the shell writes into the screen" {
 }
 
 /// The program on `host` reads keys as Windows gave them to the window.
-fn keysReach(host: ?Pty.Host) !void {
+fn keysReach(host: Pty.Host) !void {
     var environ = try testing.environ.createMap(gpa);
     defer environ.deinit();
     const base: shell_pty.Base = .{ .io = testing.io, .environ = &environ };
@@ -203,11 +203,6 @@ fn keysReach(host: ?Pty.Host) !void {
     try p.write(bytes.items);
     for ([_][]const u8{ "17 29 0 1 8.", "191 43 28 1 8.", "191 43 28 0 8.", "17 29 0 0 0.", "81 16 64 1 9.", "27 1 27 1 0." }, 1..) |want, r|
         try Wait.row(p, &screen, &out, @intCast(r), want);
-}
-
-test "shell pty: a program reads the window's key records on Microsoft's packaged host" {
-    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
-    try keysReach(null);
 }
 
 test "shell pty: a program reads the window's key records on Windows' own host" {

@@ -24,6 +24,7 @@ const hits = @import("hits.zig");
 const output_pipe = @import("output_pipe.zig");
 const LaunchJobs = @import("LaunchJobs.zig");
 const Dumps = @import("dumps/Store.zig");
+const ImageFetcher = @import("dumps/ImageFetcher.zig");
 const open_dump = @import("dumps/open.zig");
 const write_dump = @import("dumps/write.zig");
 
@@ -65,6 +66,8 @@ opts: Options,
 dmn: demon.Demon,
 /// The crash dumps open.
 dumps: Dumps,
+/// What their modules' images are fetched by.
+images: ImageFetcher,
 /// The exception the debuggees are stopped at, for a crash dump of them.
 exception: ?write_dump.Exception = null,
 thread: std.Thread = undefined,
@@ -141,6 +144,7 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
         .opts = opts,
         .dmn = try .init(gpa),
         .dumps = .init(gpa, io),
+        .images = .{ .ctrl = c },
         .modules = .init(gpa, io),
         .reg_cache = .init(gpa, io),
         .cache = undefined,
@@ -151,6 +155,7 @@ pub fn init(gpa: Allocator, io: Io, di: *DebugInfo, opts: Options) InitError!*Ct
         .dmn_arena = .init(gpa),
         .user_entry_points_arena = .init(gpa),
     };
+    c.dumps.fetcher = &c.images;
     c.wakeup_hook = opts.wakeup_hook;
     c.wakeup_ctx = opts.wakeup_ctx;
     errdefer c.freeState();
@@ -178,6 +183,7 @@ pub fn deinit(c: *Ctrl) void {
         }
     }
     c.thread.join();
+    c.images.stop();
     output_pipe.stopAll(c);
     // the cache's workers read the store, the pages and the demon
     c.cache.deinit();
@@ -189,6 +195,7 @@ pub fn deinit(c: *Ctrl) void {
 fn freeState(c: *Ctrl) void {
     c.dmn.deinit();
     c.dumps.deinit();
+    c.images.deinit();
     c.modules.deinit();
     c.reg_cache.deinit();
     c.pages.deinit();
@@ -415,6 +422,8 @@ fn entryPoint(c: *Ctrl) void {
         c.busy = false;
         c.msg_cv.broadcast(c.io);
         c.msg_mutex.unlock(c.io);
+        // it changes what is shown with no event to say so
+        for (msgs) |m| if (m.kind == .set_dump_image) if (c.wakeup_hook) |hook| hook(c.wakeup_ctx);
     }
 }
 
@@ -443,6 +452,7 @@ fn handleMsg(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
             c.user_entry_points = list;
         },
         .set_module_debug_info_path => try ops.setModuleDebugInfoPath(c, arena, m),
+        .set_dump_image => try open_dump.setImage(c, arena, m),
         .freeze_thread => try c.pushEvents(&.{.{ .kind = .thread_frozen, .entity = m.entity }}),
         .thaw_thread => try c.pushEvents(&.{.{ .kind = .thread_thawed, .entity = m.entity }}),
     }
@@ -454,6 +464,14 @@ pub fn dbgiKeyFromModule(c: *Ctrl, module: *const entities.Entity) Allocator.Err
     const path = module.childFromKind(.debug_info_path) orelse return .zero;
     if (path.string.len == 0) return .zero;
     return c.di.keyFromPathTimestamp(path.string, path.timestamp);
+}
+
+/// What the code of a process, a thread or a module is for; null for what
+/// is gone.
+pub fn archOf(c: *Ctrl, entity: Handle) rstd.arch.Arch {
+    const store = c.lockEntities();
+    defer c.unlockEntities();
+    return if (store.fromHandle(entity)) |e| e.arch else .null;
 }
 
 /// `d_ip_from_thread`.

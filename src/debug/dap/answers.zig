@@ -7,6 +7,7 @@
 const std = @import("std");
 const dap = @import("rstd").dap;
 const engine = @import("../engine/__root__.zig");
+const image_arch = @import("../info/image_arch.zig");
 const Process = @import("../../project/Process.zig");
 const Session = @import("Session.zig");
 const Values = @import("Values.zig");
@@ -117,8 +118,13 @@ fn event(s: *Session, e: dap.events.Event) Allocator.Error!void {
             try s.say(.{ .kind = .started });
         },
         .thread, .breakpoint => {},
-        .process => |p| if (p.id) |id| {
-            s.process_id = std.math.cast(u32, id) orelse 0;
+        .process => |p| {
+            if (p.id) |id| s.process_id = std.math.cast(u32, id) orelse 0;
+            if (p.pointer_size) |bits| {
+                if (bits != s.arch.bitSize()) s.arch = if (bits == 32) .x86 else .x64;
+            } else if (try image_arch.ofFile(s.gpa, s.io, p.name)) |x| {
+                s.arch = x;
+            }
         },
         .module => |m| try module(s, m.reason, m.module),
         .output => |o| switch (o.category) {

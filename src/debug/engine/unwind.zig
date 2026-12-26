@@ -2,7 +2,7 @@
 //! the RAD Debugger's `dbg_engine/dbg_engine_ctrl.c`
 //! (`d_unwind_from_thread`, and the copy of the entities that
 //! `d_call_stack_artifact_create` makes) at d33d0a49 (MIT; Epic Games
-//! Tools), for x64 threads. The unwinding itself is rstd's `unwind`.
+//! Tools), for x64 threads, and x86 ones here too. The unwinding itself is rstd's `unwind`.
 const std = @import("std");
 const rstd = @import("rstd");
 const types = @import("types.zig");
@@ -93,7 +93,7 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
     var out: Unwind = .{ .failed = true };
     var frames: std.ArrayList(Frame) = .empty;
 
-    if (snap.arch == .x64) {
+    if (snap.arch == .x64 or snap.arch == .x86) {
         var regs = try c.regBlock(snap.thread);
         try frames.append(arena, .{ .regs = regs });
         out.failed = false;
@@ -105,13 +105,16 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
             if (start_ip == 0 and frames.items.len > 1) break;
 
             // ip -> module, its unwind data and its TLS
-            var unwinder: uw.Unwinder = .null;
-            var module_info: uw.ModuleInfo = .{};
+            var unwinder: uw.Unwinder = if (snap.arch == .x86) .pe_x86 else .null;
+            var module_info: uw.ModuleInfo = .{ .is_top = frames.items.len == 1 };
             var tls_vaddr: u64 = 0;
             if (snap.moduleFromVaddr(start_ip)) |m| {
                 const mi = try c.modules.get(scratch, m.handle);
-                unwinder = .pe_x64;
-                module_info = .{ .base_vaddr = m.vaddr_range.min, .pdata = if (mi.pdatas.len != 0) mi.pdatas else null };
+                // a dump's module whose image is still to come
+                if (snap.arch == .x64 and mi.pdatas.len == 0 and types.isDump(m.handle)) c.dumps.wantImage(m.handle);
+                if (snap.arch == .x64) unwinder = .pe_x64;
+                module_info.base_vaddr = m.vaddr_range.min;
+                module_info.pdata = if (mi.pdatas.len != 0) mi.pdatas else null;
                 tls_vaddr = c.moduleTlsVaddr(snap.thread, m.handle) orelse 0;
             }
 
@@ -129,7 +132,7 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
             while (!out.failed and !step_good) {
                 const restore = regs;
                 var cfa: u64 = 0;
-                const step = uw.step(unwinder, .x64, &map, module_info, tls_vaddr, std.mem.asBytes(&regs), &cfa);
+                const step = uw.step(unwinder, snap.arch, &map, module_info, tls_vaddr, std.mem.asBytes(&regs), &cfa);
                 if (step.status != .good) regs = restore;
                 switch (step.status) {
                     .failed_memory_read => {

@@ -49,12 +49,17 @@ pub const Font = struct {
     file: []const u8,
 };
 
+/// A variable of a program's environment.
+pub const Variable = struct { name: []const u8, value: []const u8 };
+
 /// A profile of the Terminal view (#692).
 pub const TerminalProfile = struct {
     name: []const u8,
     /// The program, a path in the package's folder.
     command: []const u8,
     arguments: []const []const u8 = &.{},
+    /// Added to the environment, or replacing its variables (#815).
+    environment: []const Variable = &.{},
 };
 
 name: []const u8,
@@ -208,7 +213,25 @@ const Reader = struct {
     }
 
     fn terminalProfile(self: *Reader, n: *const Node) Error!TerminalProfile {
-        return .{ .name = try self.required(n, "name"), .command = try self.path(n, "command"), .arguments = try self.list(n, "arguments") };
+        return .{
+            .name = try self.required(n, "name"),
+            .command = try self.path(n, "command"),
+            .arguments = try self.list(n, "arguments"),
+            .environment = try self.variables(n, "environment"),
+        };
+    }
+
+    /// A field's children as variables, `NAME: "value"`; none when it is missing.
+    fn variables(self: *Reader, n: *const Node, field: []const u8) Error![]const Variable {
+        const f = n.childFromString(field) orelse return &.{};
+        var out: std.ArrayList(Variable) = .empty;
+        var it = f.first;
+        while (it) |c| : (it = c.next) {
+            if (!rules.isVariable(c.string)) return self.fail(c.offset, "{s}: \"{s}\" is not a variable's name, letters, digits and _", .{ field, c.string });
+            const value = c.first orelse return self.fail(c.offset, "{s}: {s} has no value", .{ field, c.string });
+            try out.append(self.arena, .{ .name = c.string, .value = try metadesk.escape.raw(self.arena, value.string) });
+        }
+        return out.items;
     }
 
     /// A required field that is a path in the package's folder.

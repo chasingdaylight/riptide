@@ -171,6 +171,9 @@ pub const MsgKind = enum(u8) {
     /// RIPTIDE's (#704): a crash dump of the process `parent`, as `entity`
     /// is selected, written to the new file `path`.
     write_crash_dump,
+    /// RIPTIDE's (#752): the image at `path`, fetched, is that of `entity`, a
+    /// crash dump's module.
+    set_dump_image,
     /// RIPTIDE's: the engine's last, which lets go what was attached to
     /// and kills the rest.
     end,

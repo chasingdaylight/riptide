@@ -48,6 +48,7 @@ fn boxOf(controls: []const Control, index: usize) ?usize {
     return found;
 }
 
-fn samePage(a: *const Control, b: *const Control) bool {
+/// Whether the two are on one page of one tab control, or both on none
+pub fn samePage(a: *const Control, b: *const Control) bool {
     return a.page == b.page and (a.page == 0 or std.mem.eql(u8, a.tab, b.tab));
 }

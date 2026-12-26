@@ -14,7 +14,8 @@
 //! adapter ends as it is launched, saying so to standard error; with `--env`
 //! it writes the variable lldb-dap is started with; with `--stuck` it does not answer
 //! `terminate` and `disconnect`; with `--runs` the program runs until it is
-//! paused, at line 10, whatever its breakpoints. With `--lldb` or `--gdb` it
+//! paused, at line 10, whatever its breakpoints; with `--x86` it is one of 32
+//! bits. With `--lldb` or `--gdb` it
 //! says a pause as those do on Windows: the first as an exception of a third
 //! thread, whose frame's source is no file, as it says the stop at the entry, the second as "stopped", and a
 //! crash, once continued, as "signal"; the second names its module by path. Attached to a process, whose ID 13 is
@@ -59,6 +60,7 @@ const Fake = struct {
     next_bp: i64 = 100,
     stuck: bool = false,
     runs: bool = false,
+    bits: u32 = 64,
     words: enum { protocol, lldb, gdb } = .protocol,
     attached: bool = false,
     paused: bool = false,
@@ -167,6 +169,9 @@ const Fake = struct {
             for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--runs")) {
                 self.runs = true;
             };
+            for (try types.list(args, "args")) |a| if (a == .string and eq(a.string, "--x86")) {
+                self.bits = 32;
+            };
             for (try types.list(args, "args")) |a| if (a == .string and (eq(a.string, "--lldb") or eq(a.string, "--gdb"))) {
                 self.words = if (eq(a.string, "--gdb")) .gdb else .lldb;
                 self.runs = true;
@@ -251,7 +256,7 @@ const Fake = struct {
             try self.respond(r.seq, cmd, .{ .value = try arena.print("{d}", .{self.x}), .type = "int" });
         } else if (eq(cmd, "configurationDone")) {
             try self.respond(r.seq, cmd, null);
-            if (!self.attached) try self.event("process", .{ .name = self.program, .systemProcessId = 4242, .startMethod = "launch" });
+            if (!self.attached) try self.event("process", .{ .name = self.program, .systemProcessId = 4242, .startMethod = "launch", .pointerSize = self.bits });
             if (self.stop_on_entry and self.words == .lldb) {
                 try self.event("stopped", .{ .reason = "exception", .description = "Exception 0x80000003 encountered at address 0x7ff800001000", .threadId = 1, .allThreadsStopped = true });
             } else if (self.stop_on_entry) {

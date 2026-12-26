@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const Profiles = @import("Profiles.zig");
+const Pty = @import("Pty.zig");
 
 const Allocator = std.mem.Allocator;
 const Profile = Profiles.Profile;
@@ -51,7 +52,7 @@ pub fn profiles(arena: Allocator, environ: *const Environ.Map, exists: Exists) A
     const windows_ps = try path.join(arena, &.{ root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe" });
     if (exists.has(windows_ps)) try out.append(arena, .{ .name = "Windows PowerShell", .command = try withArgs(arena, windows_ps, "") });
 
-    if (try powerShell(arena, environ, program_files, exists)) |pwsh| try out.append(arena, .{ .name = "PowerShell", .command = try withArgs(arena, pwsh, "") });
+    if (try powerShell(arena, environ, program_files, exists)) |pwsh| try out.append(arena, .{ .name = "PowerShell", .command = try withArgs(arena, pwsh, ""), .env = &power_shell_env });
 
     if (try gitBash(arena, environ, program_files, exists)) |bash| try out.append(arena, .{ .name = "Git Bash", .command = try withArgs(arena, bash, "--login -i") });
 
@@ -62,6 +63,9 @@ pub fn profiles(arena: Allocator, environ: *const Environ.Map, exists: Exists) A
     for (agents) |a| if (try onPath(arena, environ, a.program, exists)) |p| try out.append(arena, .{ .name = a.name, .command = try withArgs(arena, p, ""), .agent = a.agent });
     return out.items;
 }
+
+/// PowerShell 7 sends no telemetry from RIPTIDE's terminal (#815); Windows PowerShell has none.
+const power_shell_env = [_]Pty.Var{.{ .name = "POWERSHELL_TELEMETRY_OPTOUT", .value = "1" }};
 
 const agents = [_]struct { name: []const u8, program: []const u8, agent: Profiles.Agent }{
     .{ .name = "Claude Code", .program = "claude.exe", .agent = .claude },

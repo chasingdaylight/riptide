@@ -6,8 +6,8 @@
 //! `terminal_profile: {name: "Zsh", command: "C:/msys64/usr/bin/zsh.exe -l"}`,
 //! `terminal_default_profile: "Git Bash"`, `terminal_scrollback: 5000`;
 //! and the console host of the terminals started from then on:
-//! `terminal_host: server` (rstd's, in this process; the default),
-//! `packaged` (Microsoft's, beside `riptide.exe`) or `system` (Windows' own).
+//! `terminal_host: server` (rstd's, in this process; the default) or
+//! `system` (Windows' own).
 //! A user's profile named as a found one takes its place, and a found one a
 //! package's. A profile that
 //! runs a coding agent (#457) names its kind:
@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const metadesk = @import("rstd").metadesk;
+const Pty = @import("Pty.zig");
 const settings_text = @import("../settings_text.zig");
 
 const Allocator = std.mem.Allocator;
@@ -25,13 +26,15 @@ const Profiles = @This();
 /// need to find the window.
 pub const Agent = enum { claude, opencode };
 
-pub const Host = @import("Pty.zig").Host;
+pub const Host = Pty.Host;
 
 pub const Profile = struct {
     name: []const u8,
     command: []const u8,
     /// The agent it runs; null for a shell.
     agent: ?Agent = null,
+    /// The variables added to its environment (#815); none for the user's own.
+    env: []const Pty.Var = &.{},
 };
 
 /// The lines kept where the user's file sets none.
@@ -77,15 +80,11 @@ pub fn lines(self: *const Profiles) usize {
     return self.scrollback orelse default_scrollback;
 }
 
-/// The host a terminal started now is given; none for the packaged one, so
-/// that Windows' own takes its place where its files are not there.
-pub fn hostWanted(self: *const Profiles) ?Host {
-    return if (self.host == .packaged) null else self.host;
-}
-
 /// Sets the host from its name; other text changes nothing.
 pub fn setHost(self: *Profiles, text: []const u8) void {
-    self.host = std.meta.stringToEnum(Host, std.mem.trim(u8, text, " ")) orelse return;
+    const name = std.mem.trim(u8, text, " ");
+    // Microsoft's packaged host, which older files may name
+    self.host = if (std.mem.eql(u8, name, "packaged")) .server else std.meta.stringToEnum(Host, name) orelse return;
 }
 
 fn named(list: []const Profile, name: []const u8) ?Profile {
@@ -125,6 +124,13 @@ pub fn commandOf(self: *const Profiles, expr: []const u8) []const u8 {
     if (expr.len == 0) return self.default().command;
     if (self.find(expr)) |p| return p.command;
     return expr;
+}
+
+/// The variables a Terminal tab's expression adds to the environment: its profile's.
+pub fn envOf(self: *const Profiles, expr: []const u8) []const Pty.Var {
+    if (expr.len == 0) return self.default().env;
+    const p = self.find(expr) orelse return &.{};
+    return p.env;
 }
 
 /// The agent a Terminal tab's expression runs: its profile's.

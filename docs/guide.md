@@ -52,7 +52,7 @@ A form is a table in the project's own language: `NAME.form.zig`, or `NAME.form.
 - **Adding controls:** pick a kind in the Toolbox and click on the form. There are labels, buttons, check boxes, radio buttons, group boxes, text boxes, list boxes, combo boxes, progress bars, sliders, date pickers, list views, tree views, tab controls, status bars and pictures. The radio buttons in one group box, or on one page of a tab control, are a group: one of them is checked at a time, and Tab stops at one of them.
 - **Selecting and moving:** Shift or Ctrl and a click selects several controls, as does a drag from empty form. Dragging and the arrow keys move them on a grid, handles size them, and handles on the form's edges size the form. A group box takes the controls in it along, unless Shift is held during the drag; a tab control those on its pages.
 - **Arranging:** the Format menu aligns the selected controls to the one selected last, spaces them evenly, and changes the drawing order. Tab Order numbers the controls, and clicking them one after another gives the order.
-- **Copying:** cut, copy, paste and Duplicate (Ctrl+D) take what lies in a container along. The clipboard holds the text of a form, so controls paste from a C form into a Zig one, or into a text editor.
+- **Copying:** cut, copy, paste and Duplicate (Ctrl+D) take what lies in a container along, and the copy of a group box or a tab control goes clear of the original where the form has room. The clipboard holds the text of a form, so controls paste from a C form into a Zig one, or into a text editor.
 - **Properties:** the Properties view shows the selected control's or the form's own: names, texts, places, a kind's own settings, images, the form's icon and menu bar with its shortcuts, and the function that handles each event.
 - **Events:** a double click on a control goes to the handler of its first event in the code, written as an empty function when there is none. Your code handles the events and is never written over.
 - **Resizing:** anchors keep a control's distance to the form's sides, and docking sticks it to an edge or fills the room left.
@@ -95,7 +95,7 @@ These come from a language server: [ZLS](https://github.com/zigtools/zls) for Zi
 
 ## The debugger
 
-RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 programs whose debug information is a PDB, or DWARF 4 or 5 in the program (as MSYS2's GCC writes it) or in `.dwo` files beside it.
+RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86 programs whose debug information is a PDB, or DWARF 4 or 5 in the program (as MSYS2's GCC writes it) or in `.dwo` files beside it.
 
 ### Starting and stopping
 
@@ -103,7 +103,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 - **Targets**, in the view of that name, each have a program, its arguments, working directory and variables, where its console goes (`console`: `output`, `new` or `none`), the file it reads as its input, and whether the programs it starts are debugged too.
 - **Halt** is Pause, **Kill All** Shift+F5 and **Restart** Ctrl+Shift+F5.
 - **Attach** (Shift+F6) debugs a program that already runs, and Detach lets one go on by itself. Closing the window while a program is debugged asks first.
-- **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
+- **Crash dumps:** Open Crash Dump shows a Windows minidump (`NAME.dmp`) in the same views, at the thread that crashed; the Files view and the command line open one too. Where the project names a debug adapter, that adapter opens it, and Open Crash Dump with RIPTIDE's Engine is the second choice. A module of the dump that is not on the machine is downloaded from the symbol servers when its code is needed. Write Crash Dump writes one of the stopped program, with all its memory when `full_memory_crash_dumps` is on.
 
 ### Breakpoints and stepping
 
@@ -117,6 +117,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 
 - **Values:** Locals shows the selected frame's variables, and Watch the expressions you type; rest the mouse on a name in the code for its value. Values open to their members, and an edit is written to the program. Alt+W adds the expression at the cursor to Watch, and Alt+Shift+W the one under the mouse.
 - **How a value is shown** can be part of an expression: `hex(x)`, `slice(s)`, `array(p, n)`, `bitmap(p, w, h)` for an image, `color(c)` for a color with pickers.
+- **Programs of 32 bits** are debugged like the others, their crash dumps too. A call stack leaves out functions compiled without a frame pointer, as optimized ones may be.
 - **Threads and code:** Call Stack, Threads, Processes, Modules and Registers show the program's; a click on a frame or a thread selects it. Globals, Thread Locals, Types and Procedures list what the debug information has.
 - **Inferred parameters:** where the debug information no longer has a parameter's value, RIPTIDE infers what the function was given from its caller's code and shows it as `?!? 14 ?!?`; `infer_parameters` turns that off.
 - **Memory** shows bytes with the stack, functions and variables marked over them, and writes what you type. Alt+G goes to an address.
@@ -133,13 +134,13 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 
 `debug_adapter` in the project's settings names the command line of a debug adapter that debugs in place of RIPTIDE's engine, through the same commands and views. It does not do all that the engine does: Write Crash Dump, for one, and the Disassembly view's symbols and source lines, are the engine's alone. RIPTIDE knows the arguments of `lldb-dap` and `gdb`, and a target's `launch_arguments` adds others as JSON.
 
-RIPTIDE has an adapter of its own for programs of 32 bits, which its engine does not debug: `debug_adapter: "dbgeng"` debugs through Windows's Debugger Engine, the engine of WinDbg, which is part of Windows. Open Crash Dump then opens dumps of 32-bit programs too, which RIPTIDE's engine does not. It finds PDBs beside the program, in the folders of `symbol_path` and among those RIPTIDE has downloaded, but downloads none, and Disassembly still shows 32-bit code as if it were 64-bit.
+RIPTIDE has an adapter of its own too: `debug_adapter: "dbgeng"` debugs through Windows's Debugger Engine, the engine of WinDbg, which is part of Windows. It finds PDBs beside the program, in the folders of `symbol_path` and among those RIPTIDE has downloaded, but downloads none.
 
 ## The terminal
 
-- **New Terminal** (View menu) opens a shell in the project's folder, from the profiles found on the machine: MSYS2 UCRT64, Command Prompt, Windows PowerShell, PowerShell 7, Git Bash and WSL. Installed packages can add some, and User Settings your own (`terminal_profile`). `terminal_default_profile` names the default.
+- **New Terminal** (View menu) opens a shell in the project's folder, from the profiles found on the machine: MSYS2 UCRT64, Command Prompt, Windows PowerShell, PowerShell 7, Git Bash and WSL. Installed packages can add some, and User Settings your own (`terminal_profile`). `terminal_default_profile` names the default. PowerShell 7, found or from a package, starts with its telemetry turned off (`POWERSHELL_TELEMETRY_OPTOUT=1`); a profile of your own starts as you write it.
 - **In it:** drag to select, or double-click for words and triple-click for lines; Ctrl+Shift+C copies, as does Ctrl+C while text is selected. Ctrl and a click follows a link, the wheel scrolls back through `terminal_scrollback` lines, and Return starts a shell that ended again.
-- **Its host:** terminals run on a console server of RIPTIDE's own, inside the program. `terminal_host` (Terminal Host in User Settings) chooses another for the terminals opened after it: `packaged` is Microsoft's newer console host, which the build puts beside the program and which stays for this version as a way back; `system` is Windows's own; `server` is the default.
+- **Its host:** terminals run on a console server of RIPTIDE's own, inside the program. `terminal_host` (Terminal Host in User Settings) chooses the one of the terminals opened after it: `server`, the default, or `system`, Windows's own.
 
 ## Git
 
