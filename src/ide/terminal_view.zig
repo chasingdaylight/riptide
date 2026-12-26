@@ -217,6 +217,7 @@ pub fn build(ctx: Context) core.Error!void {
         const d = try arena.create(RowDraw);
         d.* = .{
             .cells = try arena.dupe(vt.Cell, cells),
+            .cache = cache,
             .char_w = char_w,
             .pad = pad,
             .colors = colors,
