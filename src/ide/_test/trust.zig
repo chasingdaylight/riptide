@@ -202,7 +202,7 @@ test "ide trust: User Settings turns them on for the trusted project open, or fo
     try f.init();
     defer f.deinit();
     try openProject(&f, &tmp, a, "");
-    f.h.size = .{ .x = 1200, .y = 1100 };
+    f.h.size = .{ .x = 1200, .y = 1140 };
     try f.frame.queue.push("edit_user_theme", .{});
     for (0..3) |_| try f.step();
     const t = &f.frame.trust;

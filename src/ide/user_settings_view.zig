@@ -1,5 +1,6 @@
 //! The User Settings view: the user's theme and fonts, which unusual
-//! characters the editor marks (#598), the package index's
+//! characters the editor marks (#598), whether the window opens again as it
+//! was left (#772), the package index's
 //! address (`package_index`), the terminal's default profile, scrollback
 //! and the user's own profiles (#382), what the agents of a trusted project
 //! may do without asking, in the one open or in every one (#588, #683,
@@ -30,6 +31,7 @@ const ui = @import("../ui/__root__.zig");
 const launch = @import("agents/launch.zig");
 const trust = @import("trust.zig");
 const Frame = @import("Frame.zig");
+const Session = @import("session/Session.zig");
 const unusual_setting = @import("unusual_setting.zig");
 
 const core = ui.core;
@@ -63,6 +65,7 @@ const Row = union(enum) {
     alternative_font,
     font: FontField,
     unusual_characters,
+    restore_session,
     package_index,
     auto_download,
     symbol_path,
@@ -112,7 +115,7 @@ fn buildOf(ctx: Context, target: Target) core.Error!void {
                 try rows.appendSlice(arena, &.{ .{ .font = .main_font }, .{ .font = .code_font } });
             } else try rows.append(arena, .{ .font = .font });
             try rows.append(arena, .{ .font = .fallback_fonts });
-            try rows.appendSlice(arena, &.{ .{ .heading = "Editor" }, .unusual_characters, .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .infer_parameters, .{ .heading = "Crash dumps" }, .full_memory_crash_dumps, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
+            try rows.appendSlice(arena, &.{ .{ .heading = "Editor" }, .unusual_characters, .restore_session, .{ .heading = "Packages" }, .package_index, .{ .heading = "Debug info" }, .auto_download, .symbol_path, .infer_parameters, .{ .heading = "Crash dumps" }, .full_memory_crash_dumps, .{ .heading = "Terminal" }, .terminal_default, .terminal_scrollback, .terminal_host });
             for (0..fr.terminals.profiles.own.items.len) |i| try rows.append(arena, .{ .terminal_profile = i });
             try rows.append(arena, .terminal_add);
             try rows.appendSlice(arena, &.{ .{ .heading = "Agents in trusted projects, without asking" }, .{ .agents = .control }, .{ .agents = .commands }, .{ .agents = .every } });
@@ -239,6 +242,12 @@ fn row(fr: *Frame, s: *core.State, st: *TabState, target: Target, tab: u64, r: R
                 out.pressed = out.pressed or sig.pressed();
             }
             return out;
+        },
+        .restore_session => {
+            try nameCell(s, "Reopen As It Was Left");
+            const sig = try widgets.toggleSwitch(s, fr.session.on, "###restore_session");
+            if (sig.pressed()) try Session.turn(fr, !fr.session.on);
+            return .{ .pressed = sig.pressed() };
         },
         .package_index => {
             try nameCell(s, "Package Index");

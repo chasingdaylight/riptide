@@ -4,19 +4,32 @@
 const std = @import("std");
 const file_tabs = @import("file_tabs.zig");
 const Frame = @import("Frame.zig");
+const Session = @import("session/Session.zig");
 
 const Allocator = std.mem.Allocator;
 
-/// Opens the folder `folder` as the project; the status bar says why not.
-pub fn openProject(fr: *Frame, folder: []const u8) Allocator.Error!void {
-    const io = fr.io orelse return;
+/// Opens the folder `folder` as the project, in place of the one open and
+/// its files (`Session.change`); the status bar says why not.
+pub const openProject = Session.change;
+
+/// Opens the folder `folder` as the project, and leaves the files as they
+/// are; whether it was, the status bar saying why not.
+pub fn openFolder(fr: *Frame, folder: []const u8) Allocator.Error!bool {
+    const io = fr.io orelse return false;
     fr.projects.open(io, folder) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.FolderNotFound => return fr.setStatus("Not opened: no such folder"),
-        else => return fr.setStatus("Not opened: the build's steps could not be listed"),
+        error.FolderNotFound => {
+            fr.setStatus("Not opened: no such folder");
+            return false;
+        },
+        else => {
+            fr.setStatus("Not opened: the build's steps could not be listed");
+            return false;
+        },
     };
     if (fr.projects.current) |p| fr.setStatus(p.root);
     try fr.applyTheme();
+    return true;
 }
 
 /// Opens the project's settings file in a text tab, written first with

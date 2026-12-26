@@ -8,7 +8,7 @@ Names in `code` are settings, commands as the settings files name them, or files
 
 RIPTIDE draws its whole window itself, after the RAD Debugger's.
 
-- **Panels and tabs:** the window is split into panels that hold tabs. Drag a tab to another panel, or to a panel's edge to split it; drag the boundary between two panels to size them. Ctrl+P splits a panel to the right and Ctrl+- downward, Ctrl+W closes a tab, Ctrl+Tab and Ctrl+Shift+Tab go through a panel's tabs, and Ctrl+Alt with Left, Right, Page Up or Page Down moves the focus between panels. The button at the end of a panel's tab bar zooms it to the whole window. The layout is kept between runs; Reset To Default Panel Layout puts the first one back.
+- **Panels and tabs:** the window is split into panels that hold tabs. Drag a tab to another panel, or to a panel's edge to split it; drag the boundary between two panels to size them. Ctrl+P splits a panel to the right and Ctrl+- downward, Ctrl+W closes a tab, Ctrl+Tab and Ctrl+Shift+Tab go through a panel's tabs, and Ctrl+Alt with Left, Right, Page Up or Page Down moves the focus between panels. The button at the end of a panel's tab bar zooms it to the whole window. Reset To Default Panel Layout puts the first one back.
 - **The first layout:** files open in the large panel on the left. The column on the right has Files and the Toolbox, then Properties, Watch, Locals, Call Stack and Registers, then Symbols. The panel along the bottom has the views that report a result: Output, Problems, Tests and Find Results. Terminals open there too. While a terminal is focused, a build, a run of the tests or a search does not cover it: the panel is split, and its view goes to the half on the right.
 - **Views:** what a tab shows is a view: a file, a form, a watch table, a terminal. The View menu opens each. The gear on the selected tab, or Ctrl+Alt+T, opens the tab's own settings.
 - **The palette:** F1 or Ctrl+Shift+P lists the commands, settings, recent projects, files and, once two characters are typed, the project's symbols that match what you type.
@@ -37,6 +37,19 @@ RIPTIDE draws on the GPU through Vulkan where it can, and on the processor elsew
 - **The project's** are in `default.riptide_project` in its folder, which you can commit. Project Settings, in the File menu, opens it as text, written with every setting when there is none, and it is read again when you save it. The Project Settings view, in the View menu, has the project's theme, the checks of its analysis, and the exceptions that stop its programs.
 
 Both are text you can edit. A setting that is on or off takes `1` or `true`, and `0` or `false`.
+
+### Closing and opening again
+
+RIPTIDE opens as you left it: the files with their cursors, scrolling and folds, the panels, and the changes you have not saved. So closing the window does not ask about them. Closing a tab still does.
+
+- **For each project:** `riptide FOLDER` opens the folder as it was, and `riptide` alone the project used last. Opening another project closes the files of the one before, and they come back with it. Files open without a project come along to the one you open.
+- **After a crash** or a power cut, what was typed until a few seconds before is there.
+- **A file changed meanwhile** by another program is read as it is now. Where you had changes not saved, they are there, and RIPTIDE asks whether to read the file again.
+- **Where it is kept:** in files in the folder `default.riptide_sessions` beside the user file, one for each project. **They have the texts you have not saved as plain text**, with whatever is in them. They are only made in your own profile folder; with a `--user FILE` elsewhere nothing is kept, and closing asks.
+- **To clear it,** delete that folder while RIPTIDE is closed: what you had not saved goes with it. RIPTIDE itself deletes none of it, but the open project's when you turn this off.
+- **To turn it off:** Reopen As It Was Left in User Settings, or `restore_session: 0` in the user file. Closing then asks about changes, as it does whenever they cannot be kept, on a full disk for one.
+- **When something cannot be read,** as after a fault of the disk or from a newer RIPTIDE, the rest is opened, the status bar names the part, and the whole is kept beside in a file ending in `.unread`, in which your texts can be read with any editor.
+- **Two windows on one project:** the first keeps the session. The second says that it keeps none, and asks when it closes.
 
 ## Projects and files
 

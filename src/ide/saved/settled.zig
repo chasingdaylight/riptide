@@ -17,6 +17,7 @@ pub fn waitsUntil(fr: *const Frame) ?[]const u8 {
     if (fr.queue.head < fr.queue.items.items.len) return "the commands given have run";
     if (fr.documents.loads.items.len != 0) return "the files opened are read";
     if (fr.new_project.process != null) return "the new project is made";
+    if (fr.session.job != null) return "the session is written";
     if (fr.packages.job != null) return "the package is there";
     if (fr.git_writes.query != null) return "git is done";
     if (fr.projects.current) |*p| if (p.build.tests_running) return "the tests have run";
