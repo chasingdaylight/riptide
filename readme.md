@@ -60,6 +60,8 @@ In the window, F1 opens the palette, which finds every command, setting and file
 
 MIT, see [`LICENSE`](LICENSE). The licenses of what RIPTIDE is built from are in [`licenses`](licenses), but for rstd's and zigwin32's, which are in their own folders under `vendor/rstd`. Among them:
 
+<!-- cspell:ignore Arimo -->
+
 - The interface and the debugger are ported from the RAD Debugger ([MIT](licenses/raddebugger.txt)).
 - Four fonts come with it: Arimo ([SIL OFL 1.1](licenses/arimo.txt)) and JetBrains Mono ([SIL OFL 1.1](licenses/jetbrains-mono.txt)), with the icons that [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts) adds to them, for the interface and the code, and Droid Sans Fallback ([Apache 2.0](licenses/droid-sans-fallback.txt)) and Noto Color Emoji ([SIL OFL 1.1](licenses/noto-color-emoji.txt)) for the characters those lack; all from [chasingdaylight/fonts](https://github.com/chasingdaylight/fonts).
 - The icons are a font made from glyphs of several icon sets, each under its own set's license ([the list](licenses/icons.txt)).

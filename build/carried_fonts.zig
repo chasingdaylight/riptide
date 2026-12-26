@@ -5,6 +5,8 @@
 //! each one's bytes under its name, and the licenses, which a test holds
 //! equal to the ones in `licenses/`.
 
+// cspell:ignore Arimo
+
 const std = @import("std");
 
 /// A font by its name in the module: its file, its license and the copy
