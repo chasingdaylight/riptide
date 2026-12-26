@@ -27,7 +27,7 @@ pub const name = "sessions";
 pub const Kind = enum { refresh_sessions, delete_session, show_session_file };
 
 pub const specs = [_]Spec{
-    .{ .name = "refresh_sessions", .display_name = "Refresh Sessions", .description = "Reads the sessions kept again, for the Sessions view.", .search_tags = "session,reopen,kept" },
+    .{ .name = "refresh_sessions", .display_name = "Refresh Sessions", .description = "Shows the Sessions view, what is kept read again.", .search_tags = "session,reopen,kept" },
     .{ .name = "delete_session", .display_name = "Delete Session", .description = "Deletes a session kept, chosen in the Sessions view; asks where it has texts not saved.", .search_tags = "session,reopen,kept,remove" },
     .{ .name = "show_session_file", .display_name = "Show Session File", .description = "Shows the file of a session kept, chosen in the Sessions view, in the Explorer.", .search_tags = "session,reopen,kept,reveal" },
 };
@@ -48,6 +48,7 @@ pub fn run(fr: *Frame, kind: Kind, file: []const u8, arena: Allocator) Allocator
     const list = &fr.sessions;
     if (kind == .refresh_sessions) {
         list.stale = true;
+        _ = try view_tabs.show(fr, name);
         return;
     }
     if (file.len == 0) {
