@@ -48,6 +48,14 @@ const Session = struct {
         };
     }
 
+    /// The thread that `thread` is not.
+    fn other(s: *Session, thread: engine.Handle) !engine.Handle {
+        const store = s.h.ctrl.lockEntities();
+        defer s.h.ctrl.unlockEntities();
+        for (try store.ofKind(s.h.arena(), .thread)) |t| if (!t.handle.eql(thread)) return t.handle;
+        return error.NoThread;
+    }
+
     fn expectAt(s: *Session, stop: engine.Event, cause: Cause, mark: []const u8) !void {
         try testing.expectEqual(cause, stop.cause);
         try testing.expectEqual(try harness.markedLine(src, mark), (try s.h.lineOf(stop.parent, stop.rip_vaddr)).line);
@@ -79,6 +87,12 @@ test "engine remote: a guest is run into, its stack, names and memory shown" {
         const rip = cs.frames[cs.concrete[i]].regs.rip;
         try testing.expectEqualStrings(name, try h.procedureName(stop.parent, if (i == 0) rip else rip - 1));
     }
+
+    // the other processor's, which nothing called either
+    const idle = try s.other(stop.entity);
+    const alone = try engine.call_stack.fromThread(h.ctrl, &access, idle, true, true, h.ctrl.cache.nowUs() + harness.deadline_ms * 1000);
+    try testing.expectEqual(1, alone.concrete.len);
+    try testing.expectEqualStrings("guest_idle", try h.procedureName(stop.parent, alone.frames[0].regs.rip));
 
     // the trap put there is not shown, and what is written stays under it
     var byte: [1]u8 = undefined;
@@ -167,12 +181,7 @@ test "engine remote: the traps stay between runs, and a frozen processor stands 
     // out for the step off it and in again
     try testing.expectEqual(requests + 2, s.guest.trap_requests.load(.monotonic));
 
-    const other = other: {
-        const store = h.ctrl.lockEntities();
-        defer h.ctrl.unlockEntities();
-        for (try store.ofKind(h.arena(), .thread)) |t| if (!t.handle.eql(stop.entity)) break :other t.handle;
-        return error.NoThread;
-    };
+    const other = try s.other(stop.entity);
     const idle: engine.Breakpoint = .{ .vaddr_expr = "guest_idle", .id = 4 };
     _ = try h.push(.{ .kind = .freeze_thread, .entity = other });
     stop = try h.run(&.{ here, idle });

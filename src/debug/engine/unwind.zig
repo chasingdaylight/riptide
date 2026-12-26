@@ -159,7 +159,8 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
             // keep a step that went somewhere: a new ip or sp, not ip 0
             const progress = regs.rip != start_ip or regs.rsp != start_sp;
             if (step_good and progress and regs.rip != 0) try frames.append(arena, .{ .regs = regs });
-            if (!progress) break;
+            // nothing called it; the reference goes on after a first frame, and fails
+            if (!progress or (regs.rip == 0 and start_ip != 0)) break;
         }
     }
 
