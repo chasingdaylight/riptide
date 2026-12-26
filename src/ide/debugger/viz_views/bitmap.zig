@@ -60,7 +60,8 @@ pub fn paramsOf(c: *eval.Ctx, e_in: core.Eval) core.Error!Params {
         e.space = c.base.primary_module.space;
     }
     const lens = try lens_args.lensOf(c, e.irtree.type_key, name);
-    var p: Params = .{ .base = (try eval.bundles.rangeFromEval(c, e)).min, .w = 0, .h = 0, .format = .rgba8 };
+    var p: Params = .{ .base = 0, .w = 0, .h = 0, .format = .rgba8 };
+    p.base = (try eval.bundles.rangeFromEval(c, e) orelse return p).min;
     if (lens) |l| {
         p.w = std.math.lossyCast(u32, try lens_args.u64Of(c, e, lens_args.argOf(l, "w", 0)));
         p.h = std.math.lossyCast(u32, try lens_args.u64Of(c, e, lens_args.argOf(l, "h", 1)));

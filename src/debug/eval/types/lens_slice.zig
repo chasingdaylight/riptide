@@ -77,8 +77,14 @@ pub fn access(c: *Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *E
 
     // the base pointer's value
     var base_ptr_tree = struct_base;
-    if (base_ptr.off != 0) base_ptr_tree = try build.binaryOpU(a, .add, addr_size, struct_base, try build.constU(a, base_ptr.off));
-    base_ptr_tree = try build.memReadType(c, a, base_ptr_tree, base_ptr.type_key);
+    if (lhs_irtree.mode == .value and !kinds.isPointerOrRef(lhs_kind)) {
+        // out of a slice that has no place, where the reference reads
+        // memory at its value
+        base_ptr_tree = try build.valueRead(a, struct_base, try build.constU(a, base_ptr.off), addr_size);
+    } else {
+        if (base_ptr.off != 0) base_ptr_tree = try build.binaryOpU(a, .add, addr_size, struct_base, try build.constU(a, base_ptr.off));
+        base_ptr_tree = try build.memReadType(c, a, base_ptr_tree, base_ptr.type_key);
+    }
 
     // plus the index times the element's size
     const idx_irtree = try gen.irtreeAndTypeFromExpr(c, a, null, gen.default_rule, false, true, expr.first.next);
