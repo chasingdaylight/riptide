@@ -40,14 +40,15 @@ Both are text you can edit. A setting that is on or off takes `1` or `true`, and
 
 ### Closing and opening again
 
-RIPTIDE opens as you left it: the files with their cursors, scrolling and folds, the panels, and the changes you have not saved. So closing the window does not ask about them. Closing a tab still does.
+RIPTIDE opens as you left it: the files with their cursors, scrolling and folds, the panels, the changes you have not saved, and what Undo goes back to, in texts and in the designer. So closing the window does not ask about them. Closing a tab still does.
 
 - **For each project:** `riptide FOLDER` opens the folder as it was, and `riptide` alone the project used last. Opening another project closes the files of the one before, and they come back with it. Files open without a project come along to the one you open.
 - **After a crash** or a power cut, what was typed until a few seconds before is there.
 - **A file changed meanwhile** by another program is read as it is now. Where you had changes not saved, they are there, and RIPTIDE asks whether to read the file again.
-- **Where it is kept:** in files in the folder `default.riptide_sessions` beside the user file, one for each project. **They have the texts you have not saved as plain text**, with whatever is in them. They are only made in your own profile folder; with a `--user FILE` elsewhere nothing is kept, and closing asks.
+- **Where it is kept:** in files in the folder `default.riptide_sessions` beside the user file, one for each project. **They have the texts you have not saved as plain text**, with whatever is in them, and what you typed and took out again in the files open, as Undo can bring it back. Closing a file's tab forgets its steps. They are only made in your own profile folder; with a `--user FILE` elsewhere nothing is kept, and closing asks.
 - **To clear it,** delete that folder while RIPTIDE is closed: what you had not saved goes with it. RIPTIDE itself deletes none of it, but the open project's when you turn this off.
 - **To turn it off:** Reopen As It Was Left in User Settings, or `restore_session: 0` in the user file. Closing then asks about changes, as it does whenever they cannot be kept, on a full disk for one.
+- **Undo has a limit:** past 16 MB of files with changes in one project, the files after that open without their steps, their texts whole. The steps are also left behind where they cannot be read.
 - **When something cannot be read,** as after a fault of the disk or from a newer RIPTIDE, the rest is opened, the status bar names the part, and the whole is kept beside in a file ending in `.unread`, in which your texts can be read with any editor.
 - **Two windows on one project:** the first keeps the session. The second says that it keeps none, and asks when it closes.
 

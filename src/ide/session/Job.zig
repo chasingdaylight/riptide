@@ -5,6 +5,8 @@
 
 const std = @import("std");
 const file = @import("file.zig");
+const kept = @import("kept.zig");
+const trees_form = @import("trees.zig");
 const Store = @import("Store.zig");
 const Wake = @import("../../project/Process.zig").Wake;
 
@@ -19,7 +21,7 @@ io: Io,
 arena: std.heap.ArenaAllocator,
 root: []const u8,
 path: []const u8,
-parts: []const file.Part,
+what: kept.Kept,
 /// `Session.keyOf` of what is written.
 key: u64,
 wake: ?Wake,
@@ -31,22 +33,22 @@ thread: std.Thread = undefined,
 /// No error, which is another one in a program compiled apart.
 pub const Result = enum { written, failed };
 
-/// Starts writing `parts`, which are in `arena`, as `store`'s file; takes
+/// Starts writing `what`, which is in `arena`, as `store`'s file; takes
 /// `arena`, but not where it fails.
-pub fn start(gpa: Allocator, io: Io, arena: *std.heap.ArenaAllocator, store: *const Store, parts: []const file.Part, key: u64, wake: ?Wake) (Allocator.Error || std.Thread.SpawnError)!*Job {
+pub fn start(gpa: Allocator, io: Io, arena: *std.heap.ArenaAllocator, store: *const Store, what: kept.Kept, key: u64, wake: ?Wake) (Allocator.Error || std.Thread.SpawnError)!*Job {
     const a = arena.allocator();
     const root = try a.dupe(u8, store.root);
     const path = try a.dupe(u8, store.path);
     const self = try gpa.create(Job);
     errdefer gpa.destroy(self);
-    self.* = .{ .gpa = gpa, .io = io, .arena = arena.*, .root = root, .path = path, .parts = parts, .key = key, .wake = wake };
+    self.* = .{ .gpa = gpa, .io = io, .arena = arena.*, .root = root, .path = path, .what = what, .key = key, .wake = wake };
     self.thread = try std.Thread.spawn(.{}, run, .{self});
     return self;
 }
 
 fn run(self: *Job) void {
     const from = Io.Timestamp.now(self.io, .awake);
-    if (write(self.gpa, self.io, self.path, self.root, self.parts)) {
+    if (write(self.gpa, self.io, self.path, self.root, &self.what)) {
         self.result = .written;
     } else |_| {}
     self.took_us = @intCast(@max(0, @divTrunc(from.untilNow(self.io, .awake).nanoseconds, std.time.ns_per_us)));
@@ -55,12 +57,18 @@ fn run(self: *Job) void {
     if (wake) |w| w.func(w.ctx);
 }
 
-/// Writes the file `path` of `parts`.
-pub fn write(gpa: Allocator, io: Io, path: []const u8, root: []const u8, parts: []const file.Part) (Allocator.Error || error{CannotWrite})!void {
-    var out: Io.Writer.Allocating = .init(gpa);
-    defer out.deinit();
-    file.write(&out.writer, root, parts) catch return error.OutOfMemory;
-    try Store.write(gpa, io, path, out.written());
+/// Writes the file `path` of `what`.
+pub fn write(gpa: Allocator, io: Io, path: []const u8, root: []const u8, what: *const kept.Kept) (Allocator.Error || error{CannotWrite})!void {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    try Store.write(gpa, io, path, try bytesOf(arena.allocator(), root, what));
+}
+
+/// The file's bytes, in `arena`.
+pub fn bytesOf(arena: Allocator, root: []const u8, what: *const kept.Kept) Allocator.Error![]const u8 {
+    var out: Io.Writer.Allocating = .init(arena);
+    file.write(&out.writer, root, try trees_form.add(arena, what.parts, &what.trees)) catch return error.OutOfMemory;
+    return out.written();
 }
 
 pub fn finished(self: *const Job) bool {
