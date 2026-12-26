@@ -360,6 +360,8 @@ pub const InterpretationCode = enum(u8) {
     bad_tls_base,
     insufficient_stack_space,
     malformed_bytecode,
+    /// Not the reference's: bytes of it are in no place.
+    unknown_value,
 
     /// `e_interpretation_code_display_strings`.
     pub fn displayString(c: InterpretationCode) []const u8 {
@@ -375,6 +377,7 @@ pub const InterpretationCode = enum(u8) {
             .bad_tls_base => "Invalid thread-local storage base address.",
             .insufficient_stack_space => "Insufficient evaluation machine stack space.",
             .malformed_bytecode => "Malformed bytecode.",
+            .unknown_value => "Not known here: the compiler kept it nowhere.",
         };
     }
 };

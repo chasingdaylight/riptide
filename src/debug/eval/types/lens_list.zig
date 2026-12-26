@@ -10,6 +10,7 @@ const std = @import("std");
 const core = @import("../core.zig");
 const keys = @import("keys.zig");
 const cache = @import("cache.zig");
+const kinds = @import("kinds.zig");
 const ops = @import("ops.zig");
 const build = @import("../ir/builder.zig");
 const lower = @import("../ir/lower.zig");
@@ -73,11 +74,15 @@ pub fn irext(c: *Ctx, a: Allocator, expr: *Expr, irtree: *const IrTreeAndType) E
     const node_key = try ops.unwrap(c, irtree.type_key, ops.Unwrap.all);
     const link = try linkMember(c, t, node_key);
     if (link.kind != .data_field) return .{};
+    // a first node that has no place has no address either
+    const kind = keys.kindFromKey(try ops.unwrap(c, irtree.type_key, ops.Unwrap.all_decorative));
+    if (irtree.mode == .value and !kinds.isPointerOrRef(kind)) return .{};
     var scratch: std.heap.ArenaAllocator = .init(c.gpa);
     defer scratch.deinit();
     const oplist = try lower.fromIrtree(c, scratch.allocator(), irtree.root);
     const bytecode = try lower.bytecodeFromOplist(scratch.allocator(), &oplist);
-    const base = try interpret.interpret(c, bytecode);
+    const base = try interpret.interpretNumber(c, bytecode);
+    if (base.code == .unknown_value) return .{};
     const ext = try a.create(ListExt);
     ext.offs = try gather(c, a, base.space, base.value.int, link.off, keys.byteSizeFromKey(c, link.type_key));
     return .{ .user_data = ext };

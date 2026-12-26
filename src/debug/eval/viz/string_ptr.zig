@@ -18,6 +18,8 @@ const viz = @import("core.zig");
 const leaf = @import("leaf.zig");
 const string_iter = @import("string_iter.zig");
 
+const unknown_bytes = @import("../unknown_bytes.zig");
+
 const Allocator = std.mem.Allocator;
 const Ctx = @import("../Ctx.zig");
 const Error = core.Error;
@@ -56,6 +58,8 @@ pub fn step(c: *Ctx, a: Allocator, task: *Task, kind: TypeKind, s: *Step) Error!
     const t = try cache.typeFromKey(c, type_key);
     if (t.flags & core.TypeFlag.array_like_expansion != 0) return .brackets;
     if (kind == .array and task.redirect_to_sets_and_structs) return .brackets;
+    // its elements one by one, those not known among them
+    if (kind == .array and eval.irtree.mode == .value and eval.unknown & unknown_bytes.low(t.byte_size) != 0) return .brackets;
 
     const data: *PtrData = if (task.user_data) |p| @ptrCast(@alignCast(p)) else try newData(c, a, task);
     if (data.did_redirect) return .done;

@@ -18,6 +18,8 @@ const kinds = @import("types/kinds.zig");
 const ops = @import("types/ops.zig");
 const cache = @import("types/cache.zig");
 
+const unknown_bytes = @import("unknown_bytes.zig");
+
 const Allocator = std.mem.Allocator;
 const Ctx = @import("Ctx.zig");
 const Bundle = Ctx.Bundle;
@@ -118,12 +120,28 @@ pub fn interpretationFromBundle(c: *Ctx, b: *Bundle) Error!core.Interpretation {
     if (b != &Ctx.bundle_nil and b.flags & BundleFlag.interpret == 0) {
         b.flags |= BundleFlag.interpret;
         const bytecode = try bytecodeFromBundle(c, b);
-        const interp = try interpret_.interpret(c, bytecode);
+        var interp = try interpret_.interpret(c, bytecode);
+        if (interp.code == .good and interp.unknown & try shownBytes(c, b.irtree) != 0) interp.code = .unknown_value;
         if (interp.code != .good) try b.msgs.push(c.arena(), .interpretation_error, .{}, interp.code.displayString());
         b.interpretation = interp;
         b.space_gen = c.spaceGen(interp.space);
     }
     return b.interpretation;
+}
+
+/// The bytes of the value of `irtree` that its own text shows, one bit for
+/// each: none of a record or an array, whose parts are each evaluated.
+fn shownBytes(c: *Ctx, irtree: core.IrTreeAndType) Error!u64 {
+    if (irtree.mode != .value) return unknown_bytes.low(@sizeOf(u64));
+    const type_key = try ops.unwrap(c, irtree.type_key, ops.Unwrap.all_decorative);
+    switch (keys.kindFromKey(type_key)) {
+        .@"struct", .@"union", .class, .array => return 0,
+        .bitfield => {
+            const t = try cache.typeFromKey(c, type_key);
+            return unknown_bytes.low((t.off + t.count + 7) / 8) & ~unknown_bytes.low(t.off / 8);
+        },
+        else => return unknown_bytes.low(keys.byteSizeFromKey(c, type_key)),
+    }
 }
 
 /// `e_irtree_from_key`.
@@ -168,6 +186,7 @@ pub fn evalFromBundle(c: *Ctx, b: *Bundle) Error!Eval {
     eval.value = interp.value;
     eval.space = interp.space;
     eval.inferred = interp.inferred;
+    eval.unknown = interp.unknown;
     return eval;
 }
 
@@ -198,12 +217,17 @@ pub fn parseFromString(c: *Ctx, string: []const u8) Error!core.Parse {
 
 /// `e_value_eval_from_eval`: an offset read as its value (bitfields
 /// shifted and masked, small signed integers sign-extended); an array's
-/// offset is its value.
+/// offset is its value. The reference leaves the bitfield of a value, a
+/// member of a record that has no place, as it is.
 pub fn valueEvalFromEval(c: *Ctx, eval_in: Eval) Error!Eval {
     var eval = eval_in;
-    if (eval.irtree.mode != .offset) return eval;
+    if (eval.irtree.mode == .null) return eval;
     const type_key = try ops.unwrap(c, eval.irtree.type_key, ops.Unwrap.all_decorative);
     const kind = keys.kindFromKey(type_key);
+    if (eval.irtree.mode == .value) {
+        if (kind == .bitfield) try takeBits(c, &eval, type_key);
+        return eval;
+    }
     if (kind == .array) {
         eval.irtree.mode = .value;
         return eval;
@@ -214,15 +238,7 @@ pub fn valueEvalFromEval(c: *Ctx, eval_in: Eval) Error!Eval {
     if (type_key.isZero() or size > @sizeOf(core.Value)) return eval;
     if (!c.spaceRead(eval.space, eval.value.bytes[0..@intCast(size)], null, .{ .min = addr, .max = addr +% size })) return eval;
     eval.irtree.mode = .value;
-    if (kind == .bitfield and size <= @sizeOf(u64)) {
-        const t = try cache.typeFromKey(c, type_key);
-        var mask: u64 = 0;
-        var idx: u64 = 0;
-        while (idx < t.count and idx < 64) : (idx += 1) mask |= @as(u64, 1) << @intCast(idx);
-        eval.value.int = if (t.off < 64) eval.value.int >> @intCast(t.off) else 0;
-        eval.value.int &= mask;
-        eval.irtree.type_key = t.direct_type_key;
-    }
+    if (kind == .bitfield and size <= @sizeOf(u64)) try takeBits(c, &eval, type_key);
     switch (kind) {
         .char8, .s8 => eval.value.sint = @as(i8, @bitCast(eval.value.bytes[0])),
         .char16, .s16 => eval.value.sint = std.mem.readInt(i16, eval.value.bytes[0..2], .little),
@@ -230,6 +246,15 @@ pub fn valueEvalFromEval(c: *Ctx, eval_in: Eval) Error!Eval {
         else => {},
     }
     return eval;
+}
+
+/// The bits of `eval`'s value that its bitfield is, as the number they are.
+fn takeBits(c: *Ctx, eval: *Eval, type_key: core.TypeKey) Error!void {
+    const t = try cache.typeFromKey(c, type_key);
+    const mask = if (t.count < 64) (@as(u64, 1) << @intCast(t.count)) - 1 else ~@as(u64, 0);
+    eval.value.int = if (t.off < 64) eval.value.int >> @intCast(t.off) else 0;
+    eval.value.int &= mask;
+    eval.irtree.type_key = t.direct_type_key;
 }
 
 /// `e_value_from_string`.
@@ -273,9 +298,14 @@ pub fn evalWrap(c: *Ctx, eval: Eval, string: []const u8) Error!Eval {
 
 /// `e_range_from_eval`: where the evaluation's bytes are; a pointer's
 /// target if it is larger than 8 bytes, else 16 KB from a pointer's value.
-pub fn rangeFromEval(c: *Ctx, eval: Eval) Error!core.Range {
+/// Null for a record or an array that has no place.
+pub fn rangeFromEval(c: *Ctx, eval: Eval) Error!?core.Range {
     var base_off_eval = eval;
     const unwrapped = try ops.unwrap(c, eval.irtree.type_key, ops.Unwrap.all_decorative);
+    if (eval.irtree.mode == .value) switch (keys.kindFromKey(unwrapped)) {
+        .@"struct", .@"union", .class, .array => return null,
+        else => {},
+    };
     if (kinds.isPointerOrRef(keys.kindFromKey(unwrapped))) base_off_eval = try valueEvalFromEval(c, base_off_eval);
     const base = base_off_eval.value.int;
     var size: u64 = 16 * 1024;

@@ -150,7 +150,7 @@ fn fromTable(c: *Ctx, caller: Frame, reg_code: u8) Allocator.Error!?Held {
     const saved = c.interp;
     defer c.interp = saved;
     c.interp = inCaller(saved, module);
-    const r = try interpret_.interpret(c, codeOf(rdi, loc));
+    const r = try interpret_.interpretNumber(c, codeOf(rdi, loc));
     return if (r.code == .good) .{ .value = r.value.int, .inferred = r.inferred } else null;
 }
 

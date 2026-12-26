@@ -12,7 +12,8 @@ const own = "RIPTIDE";
 /// 3: a local at an address at a register's offset (rstd N441).
 /// 4: PDBs of 32-bit programs (rstd N473).
 /// 5: the frames of 32-bit functions, and the locals placed from them (#847).
-const version = "5";
+/// 6: variables in parts, what is not known of them marked (#860).
+const version = "6";
 
 pub const name = own ++ " " ++ version;
 
