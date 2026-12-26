@@ -15,6 +15,7 @@ const metadesk = @import("rstd").metadesk;
 const environment = @import("environment.zig");
 const path_maps = @import("path_maps.zig");
 const settings_text = @import("../ide/settings_text.zig");
+const type_views = @import("type_views.zig");
 const exception_codes = @import("../debug/engine/exception_codes.zig");
 
 const Allocator = std.mem.Allocator;
@@ -103,6 +104,10 @@ pub const Debugging = struct {
     breakpoints: std.ArrayList(Breakpoint) = .empty,
     /// Folders of debug info that are others here (`file_path_map`).
     path_maps: std.ArrayList(path_maps.PathMap) = .empty,
+    /// What values of a type show (`type_view`).
+    type_views: std.ArrayList(type_views.TypeView) = .empty,
+    /// Whether the types of MSVC's C++ library have views.
+    stl_type_views: bool = true,
     /// The Watch view's expressions, in order (`watch_expression`).
     watches: std.ArrayList([]const u8) = .empty,
     /// The exception codes whose first-chance exceptions stop the program,
@@ -156,6 +161,10 @@ pub const Debugging = struct {
                 });
             } else if (std.mem.eql(u8, n.string, path_maps.setting)) {
                 try self.path_maps.append(a, try path_maps.read(a, n));
+            } else if (std.mem.eql(u8, n.string, type_views.setting)) {
+                try self.type_views.append(a, try type_views.read(a, n));
+            } else if (std.mem.eql(u8, n.string, type_views.stl_setting)) {
+                self.stl_type_views = settings_text.flag(if (n.first) |c| c.string else "") orelse true;
             } else if (std.mem.eql(u8, n.string, "watch_expression")) {
                 try self.watches.append(a, try field(a, n, "expression"));
             } else if (exception_codes.indexOfSetting(n.string)) |i| {
@@ -201,6 +210,8 @@ pub const Debugging = struct {
             try parts.append(arena, try metadesk.text(arena, n));
         }
         for (self.path_maps.items) |m| try parts.append(arena, try path_maps.write(arena, m));
+        for (self.type_views.items) |v| try parts.append(arena, try type_views.write(arena, v));
+        if (!self.stl_type_views) try parts.append(arena, try settings_text.setting(arena, type_views.stl_setting, "0"));
         for (self.watches.items) |w| {
             const n = try Node.new(arena, null, "watch_expression");
             try put(arena, n, "expression", w);

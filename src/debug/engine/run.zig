@@ -13,6 +13,7 @@ const resolve = @import("resolve.zig");
 const data_traps = @import("data_traps.zig");
 const hits = @import("hits.zig");
 const entry = @import("entry.zig");
+const exception_codes = @import("exception_codes.zig");
 const next_event = @import("next_event.zig");
 const step = @import("step.zig");
 const Ctrl = @import("Ctrl.zig");
@@ -42,6 +43,7 @@ pub fn run(c: *Ctrl, arena: Allocator, m: *const Msg) !void {
     var stop_event: ?demon.Event = null;
     var stop_cause: EventCause = .null;
     var hit: hits.Hit = .{};
+    if (c.exception) |x| c.give_exception = m.run_flags.give_exception or exception_codes.isThrow(x.code);
 
     // every breakpoint that resolves now
     var traps: std.ArrayList(demon.Trap) = .empty;

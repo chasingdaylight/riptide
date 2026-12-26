@@ -149,7 +149,7 @@ fn run(fr: *Frame, arena: Allocator, cmd: Debugger.Cmd) Allocator.Error!void {
         .launch_and_run, .launch_and_step_into => try launch(fr, arena, cmd == .launch_and_step_into),
         .kill_all => try dap_group.kill(d),
         .run => if (there) try dap_group.goOn(d, null) else try launch(fr, arena, false),
-        .@"continue" => try dap_group.goOn(d, null),
+        .@"continue", .continue_with_exception => try dap_group.goOn(d, null),
         .restart => if (there) {
             d.dap.relaunch = false;
             for (d.dap.members.items) |m| if (dap_group.isLive(m.session)) try m.session.kill();

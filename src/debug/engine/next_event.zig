@@ -48,7 +48,10 @@ pub fn next(c: *Ctrl, arena: Allocator, msg: *const Msg, ctrls: *demon.RunCtrls)
             _ = scratch_state.reset(.retain_capacity);
             // each in its place among what the program writes to its pipe
             ctrls.debug_strings_apart = output_pipe.reading(c);
-            const evs = try c.dmn.run(scratch_state.allocator(), ctrls.*);
+            var now = ctrls.*;
+            if (c.give_exception) now.ignore_previous_exception = false;
+            c.give_exception = false;
+            const evs = try c.dmn.run(scratch_state.allocator(), now);
             try c.dmn_events.ensureUnusedCapacity(c.gpa, evs.len);
             for (evs) |e| c.dmn_events.appendAssumeCapacity(try e.clone(c.dmn_arena.allocator()));
             new_events = evs.len != 0;

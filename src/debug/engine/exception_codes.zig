@@ -5,6 +5,7 @@
 //! `D_ExceptionCodeKind` tables (`dbg_engine/generated/dbg_engine.meta.c`,
 //! from `W32_ExceptionCodeKindTable`) at d33d0a49 (MIT; Epic Games Tools),
 //! the Windows codes alone; copied from that generated file, not edited.
+//! The two of C++ after them are RIPTIDE's (#862).
 
 const std = @import("std");
 
@@ -17,7 +18,17 @@ pub const Kind = struct {
     display: []const u8,
 };
 
-/// Kind `i + 1` of the reference; its kind 0 is none.
+/// MSVC's `throw`, and that of GCC and Clang on MinGW (`STATUS_GCC_THROW`).
+const cpp_throw: u32 = 0xe06d7363;
+const gnu_throw: u32 = 0x20474343;
+
+/// Whether `code` is a C++ exception's, whose `throw` cannot go on where
+/// the program is not given it.
+pub fn isThrow(code: u32) bool {
+    return code == cpp_throw or code == gnu_throw;
+}
+
+/// Kind `i + 1` of the reference, its kind 0 being none; then RIPTIDE's.
 pub const kinds = [_]Kind{
     .{ .name = "ctrl_c", .code = 0x40010005, .default = true, .display = "Control-C" },
     .{ .name = "ctrl_break", .code = 0x40010008, .default = true, .display = "Control-Break" },
@@ -56,6 +67,8 @@ pub const kinds = [_]Kind{
     .{ .name = "sanitizer_error_detected", .code = 0xe073616e, .default = true, .display = "Sanitizer Error Detected" },
     .{ .name = "sanitizer_raw_access_violation", .code = 0xe0736171, .default = false, .display = "Sanitizer Raw Access Violation" },
     .{ .name = "directx_debug_layer", .code = 0x0000087a, .default = true, .display = "DirectX Debug Layer" },
+    .{ .name = "cpp_exception", .code = cpp_throw, .default = false, .display = "C++ Exception" },
+    .{ .name = "gnu_cpp_exception", .code = gnu_throw, .default = false, .display = "C++ Exception (GCC or Clang)" },
 };
 
 /// A bit for each kind, by its index in `kinds`.

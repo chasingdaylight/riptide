@@ -24,6 +24,7 @@ const text_view = @import("../../text_view.zig");
 const Frame = @import("../../Frame.zig");
 const Evaluator = @import("../Evaluator.zig");
 const collections = @import("../collections.zig");
+const cells = @import("cells.zig");
 const commit_value = @import("../commit_value.zig");
 const filter = @import("filter.zig");
 const go_to = @import("../memory/go_to.zig");
@@ -66,8 +67,11 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (fr.projects.current) |*p| {
         const d = &p.settings.debugging;
         in.watches = d.watches.items;
+        in.type_views[1] = d.type_views.items;
+        in.stl_type_views = d.stl_type_views;
         in.entries = .{ .breakpoints = d.breakpoints.items, .targets = d.targets.items, .project_path_maps = d.path_maps.items };
     }
+    in.type_views[0] = fr.user_type_views.list;
     in.entries.user_path_maps = fr.user_path_maps.list.items;
     if (dbg.last_stop) |ls| if (ls.cause == .user_breakpoint) {
         in.stop_breakpoint = ls.u64_code;
@@ -208,7 +212,21 @@ fn apply(fr: *Frame, a: std.mem.Allocator, out: table.Outcome) core.Error!void {
     if (out.committed) |e| if (e.watch == null and e.value.space.kind == Evaluator.space_kind.meta_cfg) {
         if (snapshot.cfgOfSpace(e.value.space)) |ref| try setField(fr, a, ref, e.value.space.u64s[1], e.text);
         ev.invalidate();
+    } else if (e.watch == null and cells.isDebugInfoPath(e.value.space)) {
+        try chooseDebugInfo(fr, a, e.value.space, e.text);
+        ev.invalidate();
     };
+}
+
+/// The debug info of the module of `space` is the file `text` names (#877);
+/// one that is not there is refused.
+fn chooseDebugInfo(fr: *Frame, a: std.mem.Allocator, space: eval.core.Space, text: []const u8) core.Error!void {
+    const io = fr.io orelse return;
+    const path = std.mem.trim(u8, text, " \t\"");
+    if (path.len == 0) return;
+    std.Io.Dir.cwd().access(io, path, .{}) catch return fr.setStatus(try a.print("{s} is not there", .{path}));
+    if (fr.debugger.running or fr.debugger.stopped == null) return fr.setStatus("A module's debug info is chosen while the program is stopped");
+    try fr.debugger.setModuleDebugInfoPath(snapshot.handleOfSpace(space), path);
 }
 
 /// A value cell's edit written to the debuggee (`rd_commit_eval_value_string`
