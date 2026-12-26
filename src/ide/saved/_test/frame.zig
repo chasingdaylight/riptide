@@ -123,9 +123,10 @@ test "ide saved frame: every field of what the frame keeps is written or begun a
         "undo_tree_design",        "disk_checked",   "projects",       "terminal_watch",  "status",        "status_buf",      "packages",
         // the user's file's text (`Frame.userText`), and the parts named
         "key_map",                 "theme_settings", "font_settings",  "symbols",         "renderer",      "unusual_marking", "infer_parameters",
-        "full_memory_crash_dumps", "trust",          "user_path_maps",
+        "full_memory_crash_dumps", "trust",          "user_path_maps", "user_type_views",
         // forms of their own: `ui/panels/Saved.zig`, `tabs.zig`, `texts.zig`
-        "tree",            "panel_frame",   "documents",       "designs",
+        "tree",          "panel_frame",     "documents",
+        "designs",
     }, &.{
         // given again by the window
         "fonts",               "io",          "user_path",      "shell",         "clipboard_has_text", "clipboard_has_image", "clipboard_image",
@@ -153,6 +154,7 @@ test "ide saved frame: every field of what the frame keeps is written or begun a
     try expectFields(@FieldType(Frame, "git_writes"), &.{ "messages_done", "branches_made", "done" }, &.{ "gpa", "query", "doing", "asking", "question", "detail", "asked_input", "asked_arena", "running", "command", "deleting", "branches", "branch_query", "branch_arena" });
     try expectFields(@FieldType(Frame, "agent_changes"), &.{ "root", "started", "bases" }, &.{ "gpa", "arena", "index", "scan_arena", "files", "scanned_us", "asking" });
     try expectFields(@FieldType(Frame, "user_path_maps"), &.{ "list", "listed" }, &.{"arena"});
+    try expectFields(@FieldType(Frame, "user_type_views"), &.{"list"}, &.{"arena"});
     try expectFields(@FieldType(Frame, "packages"), &.{ "address", "fetched", "offered", "suggested" }, &.{ "gpa", "local", "carried", "fetcher", "wake", "job", "doing", "arena", "index", "installed", "carried_installed", "stale", "wanted" });
     try expectFields(documents.Documents, &.{ "list", "made" }, &.{ "gpa", "queries", "loads", "failed", "async_min_bytes", "stale" });
 }
