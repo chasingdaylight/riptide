@@ -95,7 +95,7 @@ These come from a language server: [ZLS](https://github.com/zigtools/zls) for Zi
 
 ## The debugger
 
-RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 programs whose debug information is a PDB, or DWARF 4 or 5 in the program (as MSYS2's GCC writes it) or in `.dwo` files beside it.
+RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86 programs whose debug information is a PDB, or DWARF 4 or 5 in the program (as MSYS2's GCC writes it) or in `.dwo` files beside it.
 
 ### Starting and stopping
 
@@ -117,7 +117,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 
 - **Values:** Locals shows the selected frame's variables, and Watch the expressions you type; rest the mouse on a name in the code for its value. Values open to their members, and an edit is written to the program. Alt+W adds the expression at the cursor to Watch, and Alt+Shift+W the one under the mouse.
 - **How a value is shown** can be part of an expression: `hex(x)`, `slice(s)`, `array(p, n)`, `bitmap(p, w, h)` for an image, `color(c)` for a color with pickers.
-- **Programs of 32 bits** are debugged like the others. A call stack leaves out functions compiled without a frame pointer, as optimized ones may be.
+- **Programs of 32 bits** are debugged like the others, their crash dumps too. A call stack leaves out functions compiled without a frame pointer, as optimized ones may be.
 - **Threads and code:** Call Stack, Threads, Processes, Modules and Registers show the program's; a click on a frame or a thread selects it. Globals, Thread Locals, Types and Procedures list what the debug information has.
 - **Inferred parameters:** where the debug information no longer has a parameter's value, RIPTIDE infers what the function was given from its caller's code and shows it as `?!? 14 ?!?`; `infer_parameters` turns that off.
 - **Memory** shows bytes with the stack, functions and variables marked over them, and writes what you type. Alt+G goes to an address.
@@ -134,7 +134,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 program
 
 `debug_adapter` in the project's settings names the command line of a debug adapter that debugs in place of RIPTIDE's engine, through the same commands and views. It does not do all that the engine does: Write Crash Dump, for one, and the Disassembly view's symbols and source lines, are the engine's alone. RIPTIDE knows the arguments of `lldb-dap` and `gdb`, and a target's `launch_arguments` adds others as JSON.
 
-RIPTIDE has an adapter of its own too: `debug_adapter: "dbgeng"` debugs through Windows's Debugger Engine, the engine of WinDbg, which is part of Windows. Open Crash Dump then opens dumps of 32-bit programs, which RIPTIDE's engine does not. It finds PDBs beside the program, in the folders of `symbol_path` and among those RIPTIDE has downloaded, but downloads none.
+RIPTIDE has an adapter of its own too: `debug_adapter: "dbgeng"` debugs through Windows's Debugger Engine, the engine of WinDbg, which is part of Windows. It finds PDBs beside the program, in the folders of `symbol_path` and among those RIPTIDE has downloaded, but downloads none.
 
 ## The terminal
 
