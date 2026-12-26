@@ -22,6 +22,7 @@ const problems = @import("problems.zig");
 const query_bar = @import("query_bar.zig");
 const text_settings = @import("text_settings.zig");
 const whitespace = @import("whitespace.zig");
+const Offers = @import("debugger/Offers.zig");
 const Frame = @import("Frame.zig");
 
 const Allocator = std.mem.Allocator;
@@ -103,6 +104,7 @@ pub fn build(ctx: Context) core.Error!void {
     };
     if (q.open) {
         const outcome = try query_bar.build(s, q, .{ .min = .{ .x = 0, .y = 0 }, .max = .{ .x = dim.x, .y = row_h } }, fr.fonts.main, fr.fonts.code);
+        try Offers.query(fr, s, ctx.tab.id, q);
         try answer(fr, ctx.tab, st, doc, outcome);
     }
     const d = doc orelse {
@@ -205,7 +207,7 @@ fn answer(fr: *Frame, tab: *const Tab, st: *TabState, doc: ?*documents.Document,
                 q.close();
             },
             // a designer tab's, and the Files view's
-            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .goto_address => q.close(),
+            .save_as, .new_form, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .goto_address, .find_in_memory => q.close(),
         },
     }
 }

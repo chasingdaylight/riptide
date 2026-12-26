@@ -10,6 +10,7 @@ const rstd = @import("rstd");
 const Design = @import("../designer/Design.zig");
 const ide = @import("../ide/__root__.zig");
 const ui = @import("../ui/__root__.zig");
+const Saver = @import("../saving/Saver.zig");
 const Surfaces = @import("surfaces.zig");
 const controls = @import("controls.zig");
 const current = @import("current.zig");
@@ -18,6 +19,7 @@ const marks = @import("marks.zig");
 const package_fetch = @import("package_fetch.zig");
 const own_io = @import("own_io.zig");
 const page_color = @import("page_color.zig");
+const placement = @import("placement.zig");
 const preview = @import("preview.zig");
 const surface = @import("surface.zig");
 const messages = @import("ui_messages.zig");
@@ -60,6 +62,8 @@ keys: messages.Keys = .{},
 frame_arena: std.heap.ArenaAllocator,
 /// What the frame draws, in `frame_arena`.
 bucket: rgl.drawlist.Bucket = .empty,
+/// The window, while there is one.
+hwnd: ?win32.HWND = null,
 /// The forms' design surfaces, while there is a window.
 surfaces: ?Surfaces = null,
 procedures: *const line.Procedures,
@@ -166,6 +170,9 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
     };
     errdefer self.arena.deinit();
     const arena = self.arena.allocator();
+    // where a file's new text is until it is written
+    const saver: Saver = .{ .folder = if (start.local_dir) |dir| try std.Io.Dir.path.join(arena, &.{ dir, "saving" }) else null };
+    if (start.before == null) if (start.user_path) |p| try saver.finish(gpa, io, p);
     const user = if (start.before) |b| b.settings() orelse return error.BadSaved else if (start.user_path) |p| try ide.user_file.load(arena, io, p) else null;
     self.fonts = if (user) |text| try ide.font_settings.read(gpa, text) else .{ .gpa = gpa };
     errdefer self.fonts.deinit();
@@ -177,6 +184,7 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
     try fr.init(gpa, .{ .main = opened.main, .code = opened.code, .icons = icon_font, .strong = faces.strong, .emphasis = faces.emphasis, .strong_emphasis = faces.strong_emphasis }, user);
     errdefer fr.deinit();
     self.bind();
+    fr.keepCopiesIn(saver.folder);
     fr.user_path = start.user_path;
     try fr.symbols.fromEnvironment(start.nt_symbol_path);
     // the theme file the user's theme names, which needs the two above
@@ -217,7 +225,9 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
     } else {
         try ide.Session.begin(fr, sessions, start.project, start.open != null);
         if (start.open) |path| try fr.openFile(path);
+        try ide.unfinished.open(fr);
     }
+    made.place = fr.window_place;
     self.state = .init(gpa, start.cache);
     self.input = .init(gpa);
 }
@@ -286,6 +296,7 @@ fn end(handle: *Handle) callconv(.c) void {
 
 fn windowMade(handle: *Handle, hwnd: win32.HWND) callconv(.c) Result {
     const self = of(handle);
+    self.hwnd = hwnd;
     self.surfaces = .init(self.gpa, win32.GetModuleHandleW(null), hwnd, self.procedures, &self.shown);
     if (self.taken) return .ok;
     const debugger = &self.frame.debugger;
@@ -311,8 +322,15 @@ fn windowMade(handle: *Handle, hwnd: win32.HWND) callconv(.c) Result {
 /// The surfaces go before the designs they show.
 fn windowGoing(handle: *Handle) callconv(.c) void {
     const self = of(handle);
+    self.takePlace();
+    self.hwnd = null;
     if (self.surfaces) |*s| s.deinit();
     self.surfaces = null;
+}
+
+/// Notes where the window is, for the user's file.
+fn takePlace(self: *Interface) void {
+    if (placement.of(self.hwnd orelse return)) |p| self.frame.window_place = p;
 }
 
 /// Lets go of the surface of a form that goes.
@@ -333,6 +351,7 @@ fn activated(handle: *Handle) callconv(.c) void {
     const self = of(handle);
     self.frame.projects.markStale();
     self.frame.documents.stale = true;
+    self.frame.sessions.stale = true;
 }
 
 fn dialogMessage(handle: *Handle, msg: *win32.MSG) callconv(.c) bool {
@@ -482,7 +501,10 @@ fn goOn(self: *Interface, question: line.Question, given: line.Answer) Allocator
         .window => return switch (given) {
             // the status bar says why not
             .save => try ide.unsaved.saveAll(&self.frame, arena),
-            .discard => true,
+            .discard => blk: {
+                try ide.unfinished.forget(&self.frame);
+                break :blk true;
+            },
             .cancel => false,
         },
         .tabs => {
@@ -502,10 +524,12 @@ fn save(handle: *Handle, unsaved: *?[]const u8) callconv(.c) Result {
     const self = of(handle);
     unsaved.* = null;
     if (!self.frame.session.closed) _ = ide.Session.keep(&self.frame) catch |err| return self.failed(err);
+    if (self.frame.session.closed) ide.unfinished.forget(&self.frame) catch |err| return self.failed(err);
+    self.takePlace();
     const path = self.frame.user_path orelse return .ok;
     const text = self.userText() catch |err| return self.failed(err);
     defer self.gpa.free(text);
-    ide.user_file.save(self.io, path, text) catch |err| {
+    ide.user_file.save(self.gpa, self.io, self.frame.documents.saver, path, text) catch |err| {
         unsaved.* = @errorName(err);
     };
     return .ok;

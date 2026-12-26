@@ -123,26 +123,28 @@ test "ide saved frame: every field of what the frame keeps is written or begun a
         "undo_tree_design",        "disk_checked",   "projects",       "terminal_watch",  "status",        "status_buf",      "packages",
         // the user's file's text (`Frame.userText`), and the parts named
         "key_map",                 "theme_settings", "font_settings",  "symbols",         "renderer",      "unusual_marking", "infer_parameters",
-        "full_memory_crash_dumps", "trust",          "user_path_maps", "user_type_views", "session",
+        "full_memory_crash_dumps", "trust",          "user_path_maps", "user_debugging",  "session",       "window_place",
         // forms of their own: `ui/panels/Saved.zig`, `tabs.zig`, `texts.zig`
-              "tree",            "panel_frame",
-        "documents",               "designs",
+           "tree",
+        "panel_frame",             "documents",      "designs",
     }, &.{
         // given again by the window
-        "fonts",               "io",         "user_path",      "shell",         "clipboard_has_text", "clipboard_has_image", "clipboard_image",
+        "fonts",            "io",                  "user_path", "shell",          "clipboard_has_text", "clipboard_has_image", "clipboard_image",
         // made again from the others
-        "problem_list",        "placements", "theme",          "theme_arenas",  "theme_arena",        "fonts_changed",       "git",
-        "git_diffs",           "git_blames", "analysis",
+        "problem_list",     "placements",          "theme",     "theme_arenas",   "theme_arena",        "fonts_changed",       "git",
+        "git_diffs",        "git_blames",          "analysis",  "sessions",
         // of one frame, of a menu or of a question that is answered first
-              "queue",         "lister",             "rebind",              "text_edit_mode",
-        "text_edit_multiline", "assist",     "link_asked",     "disk_asked",    "popup_keys",         "copy_text",           "redraw_in_us",
-        "window_focused",      "menu_open",  "exit_requested", "exit_question", "close_asked",        "close_answer",        "status_of_window",
+              "queue",              "lister",              "rebind",
+        "text_edit_mode",   "text_edit_multiline", "assist",    "link_asked",     "disk_asked",         "popup_keys",          "copy_text",
+        "redraw_in_us",     "window_focused",      "menu_open", "exit_requested", "exit_question",      "close_asked",         "close_answer",
+        "status_of_window",
         // what runs (#787, the parts that follow)
-        "debugger",            "servers",    "new_project",    "terminals",     "mcp",                "claude_ide",          "acp",
+        "debugger",            "servers",   "new_project",    "terminals",          "mcp",                 "claude_ide",
+        "acp",
     });
     try expectFields(ui.panels.Frame, &.{ "states", "frames_alive", "attention" }, &.{ "gpa", "tree", "rules", "user", "queue", "specs", "bindings", "availability", "layout_reset", "last_content", "drag", "query_open", "tab_settings", "menu_bar", "split_new", "hoist" });
-    try expectFields(@FieldType(Frame, "projects"), &.{ "current", "named", "recent" }, &.{ "gpa", "process_options", "cwd" });
-    try expectFields(project_mod.Project, &.{ "root", "settings", "tree", "steps", "listing_output", "build", "stales", "commands_read_at" }, &.{ "gpa", "name", "compile_commands", "steps_arena", "listing", "files_arena", "all_files" });
+    try expectFields(@FieldType(Frame, "projects"), &.{ "current", "named", "recent" }, &.{ "gpa", "process_options", "cwd", "saver" });
+    try expectFields(project_mod.Project, &.{ "root", "settings", "tree", "steps", "listing_output", "build", "stales", "commands_read_at" }, &.{ "gpa", "name", "compile_commands", "steps_arena", "listing", "files_arena", "all_files", "saver" });
     try expectFields(project_mod.Tree, &.{ "root_path", "root" }, &.{ "arena", "stale" });
     try expectFields(project_mod.Build, &.{ "kind", "argv", "output", "parsed", "end", "root", "found", "runs", "tests", "tests_seen", "tests_ended" }, &.{ "gpa", "process", "run_arena", "arena", "test_run", "tests_running", "tests_arena", "fallback" });
     try expectFields(@FieldType(Frame, "output"), &.{ "buf", "runs", "shown", "ended" }, &.{});
@@ -153,7 +155,7 @@ test "ide saved frame: every field of what the frame keeps is written or begun a
     try expectFields(@FieldType(Frame, "git_writes"), &.{ "messages_done", "branches_made", "done" }, &.{ "gpa", "query", "doing", "asking", "question", "detail", "asked_input", "asked_arena", "running", "command", "deleting", "branches", "branch_query", "branch_arena" });
     try expectFields(@FieldType(Frame, "agent_changes"), &.{ "root", "started", "bases" }, &.{ "gpa", "arena", "index", "scan_arena", "files", "scanned_us", "asking" });
     try expectFields(@FieldType(Frame, "user_path_maps"), &.{ "list", "listed" }, &.{"arena"});
-    try expectFields(@FieldType(Frame, "user_type_views"), &.{"list"}, &.{"arena"});
+    try expectFields(@FieldType(Frame, "user_debugging"), &.{ "type_views", "steps_past" }, &.{"arena"});
     try expectFields(@FieldType(Frame, "packages"), &.{ "address", "fetched", "offered", "suggested" }, &.{ "gpa", "local", "carried", "fetcher", "wake", "job", "doing", "arena", "index", "installed", "carried_installed", "stale", "wanted" });
-    try expectFields(documents.Documents, &.{ "list", "made", "places" }, &.{ "gpa", "queries", "loads", "failed", "async_min_bytes", "stale" });
+    try expectFields(documents.Documents, &.{ "list", "made", "places" }, &.{ "gpa", "queries", "loads", "failed", "async_min_bytes", "stale", "saver" });
 }

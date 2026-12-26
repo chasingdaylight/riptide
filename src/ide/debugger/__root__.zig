@@ -23,6 +23,7 @@ pub const hover = struct {
     pub const follow = @import("hover/follow.zig");
     pub const tokens = @import("hover/tokens.zig");
 };
+pub const Offers = @import("Offers.zig");
 pub const Debugger = @import("Debugger.zig");
 pub const Engine = @import("Engine.zig");
 
@@ -30,6 +31,7 @@ test {
     _ = @import("_test/debugger.zig");
     _ = @import("_test/call_stack.zig");
     _ = @import("_test/watch.zig");
+    _ = Offers;
     _ = @import("_test/lists.zig");
     _ = @import("_test/launch.zig");
     _ = @import("_test/stepping.zig");
@@ -39,6 +41,7 @@ test {
     _ = @import("_test/margins.zig");
     _ = @import("_test/commit_value.zig");
     _ = @import("_test/memory.zig");
+    _ = @import("_test/memory_find.zig");
     _ = @import("_test/go_to_memory.zig");
     _ = @import("_test/rich_hover.zig");
     _ = @import("_test/info_tables.zig");
@@ -47,6 +50,8 @@ test {
     _ = @import("_test/disasm.zig");
     _ = @import("_test/exceptions.zig");
     _ = @import("_test/stop_values.zig");
+    _ = @import("_test/returned.zig");
+    _ = @import("_test/step_past.zig");
     _ = @import("_test/type_views.zig");
     _ = @import("_test/zig_types.zig");
     _ = @import("_test/entry_values.zig");

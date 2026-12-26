@@ -28,7 +28,7 @@ test "user file: a layout saved is read back the same" {
     tree.focusPanel(right.firstLeaf());
     const text = try panels.config.write(testing.allocator, &tree);
     defer testing.allocator.free(text);
-    try user_file.save(testing.io, path, text);
+    try user_file.save(testing.allocator, testing.io, .{}, path, text);
     const read = (try user_file.load(arena.allocator(), testing.io, path)) orelse return error.TestUnexpectedResult;
     var back = try panels.config.read(testing.allocator, read);
     defer back.deinit();

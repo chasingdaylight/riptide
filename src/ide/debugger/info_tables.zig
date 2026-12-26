@@ -86,16 +86,8 @@ fn nameOf(a: Allocator, p: *const rdi.Parsed, target: Target, idx: u64) Allocato
     };
 }
 
-/// An expression that evaluates the element named `name`: the name, or
-/// the name in backticks where it is more than identifiers and dots.
-pub fn exprOf(a: Allocator, name: []const u8) Allocator.Error![]const u8 {
-    const tokens = try eval.token.fromText(a, name);
-    for (tokens) |t| {
-        const s = name[@intCast(t.range.min)..@intCast(t.range.max)];
-        if (t.kind != .identifier and !std.mem.eql(u8, s, ".")) return a.print("`{s}`", .{name});
-    }
-    return name;
-}
+/// An expression that evaluates the element named `name`.
+pub const exprOf = eval.complete.quoted;
 
 /// `E_TYPE_EXPAND_RANGE_FUNCTION_DEF(debug_info_table)`.
 fn tableRange(c: *eval.Ctx, a: Allocator, user_data: ?*anyopaque, e: core.Eval, filter: []const u8, idx_range: core.Range, out: []core.Eval) Error!void {

@@ -6,6 +6,7 @@ const std = @import("std");
 const eval = @import("../../../debug/eval/__root__.zig");
 const Evaluator = @import("../Evaluator.zig");
 const Hover = @import("../hover/Hover.zig");
+const Offers = @import("../Offers.zig");
 
 const Allocator = std.mem.Allocator;
 const View = eval.viz.View;
@@ -21,9 +22,11 @@ agent: Evaluator,
 views: std.AutoHashMapUnmanaged(u64, *View) = .empty,
 /// The value hover (#258).
 hover: Hover,
+/// The names offered while an expression is typed (#873).
+offers: Offers,
 
 pub fn init(gpa: Allocator) Tables {
-    return .{ .gpa = gpa, .evaluator = .init(gpa), .agent = .init(gpa), .hover = .init(gpa) };
+    return .{ .gpa = gpa, .evaluator = .init(gpa), .agent = .init(gpa), .hover = .init(gpa), .offers = .init(gpa) };
 }
 
 pub fn deinit(self: *Tables) void {
@@ -33,6 +36,7 @@ pub fn deinit(self: *Tables) void {
         self.gpa.destroy(v.*);
     }
     self.views.deinit(self.gpa);
+    self.offers.deinit();
     self.hover.deinit();
     self.evaluator.deinit();
     self.agent.deinit();

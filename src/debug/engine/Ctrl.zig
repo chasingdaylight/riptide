@@ -343,6 +343,12 @@ pub fn read(c: *Ctrl, process: Handle, vaddr: u64, dst: []u8) u64 {
     return if (types.isDump(process)) c.dumps.read(process, vaddr, dst) else c.dmn.read(process, vaddr, dst);
 }
 
+/// The first memory of a process at or past `vaddr` that can be read, or
+/// its part from there on; null past the last, and while it runs.
+pub fn nextReadable(c: *Ctrl, process: Handle, vaddr: u64) ?rstd.demon.Range {
+    return if (types.isDump(process)) c.dumps.nextReadable(process, vaddr) else c.dmn.nextReadable(process, vaddr);
+}
+
 /// `d_thread_read_reg_block`: false where they cannot be read now.
 pub fn readRegs(c: *Ctrl, thread: Handle, dst: *RegBlock) Allocator.Error!bool {
     return if (types.isDump(thread)) c.dumps.readRegs(thread, dst) else c.dmn.readRegs(thread, dst);

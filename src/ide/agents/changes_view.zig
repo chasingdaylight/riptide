@@ -11,6 +11,7 @@ const git_diff_view = @import("../git_diff_view.zig");
 const popup = @import("../popup.zig");
 const text_view = @import("../text_view.zig");
 const ui = @import("../../ui/__root__.zig");
+const Saver = @import("../../saving/Saver.zig");
 const Changes = @import("Changes.zig");
 const Frame = @import("../Frame.zig");
 
@@ -177,10 +178,12 @@ fn write(fr: *Frame, arena: Allocator, q: Changes.PutBack) Allocator.Error!void 
     const f = for (fr.agent_changes.files) |f| {
         if (std.mem.eql(u8, f.path, q.path)) break f;
     } else return;
-    const ok = if (try Changes.putBackText(arena, f, q.hunk)) |text|
-        if (Io.Dir.cwd().writeFile(io, .{ .sub_path = f.path, .data = text })) true else |_| false
-    else if (Io.Dir.cwd().deleteFile(io, f.path)) true else |_| false;
-    if (!ok) fr.setStatus("The file could not be put back.");
+    if (try Changes.putBackText(arena, f, q.hunk)) |text| {
+        fr.documents.saver.save(arena, io, f.path, text) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => |e| fr.setStatus(try arena.print("Not put back: {s}", .{Saver.why(e)})),
+        };
+    } else Io.Dir.cwd().deleteFile(io, f.path) catch fr.setStatus("The file could not be put back.");
     fr.agent_changes.stale();
     fr.documents.stale = true;
     fr.projects.markStale();

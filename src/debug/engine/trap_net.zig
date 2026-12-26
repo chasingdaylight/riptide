@@ -13,6 +13,8 @@ const unwind = @import("unwind.zig");
 const memory = @import("memory.zig");
 const call_stack = @import("call_stack.zig");
 const lines = @import("lines.zig");
+const returned = @import("returned.zig");
+const step_past = @import("step_past.zig");
 const disasm = @import("../disasm/__root__.zig");
 
 const Allocator = std.mem.Allocator;
@@ -31,8 +33,9 @@ const Module = unwind.Snapshot.Module;
 pub const Kind = enum { step_into_inst, step_over_inst, step_into_line, step_over_line, step_out, step_to_exit };
 
 /// The trap net of `kind` for `thread`, in `arena`; an empty net, its read
-/// not good, where the thread is gone.
-pub fn fromThread(c: *Ctrl, arena: Allocator, kind: Kind, thread: Handle) Allocator.Error!TrapNet {
+/// not good, where the thread is gone. A step into goes over the calls whose
+/// functions `past` has.
+pub fn fromThread(c: *Ctrl, arena: Allocator, kind: Kind, thread: Handle, past: []const step_past.StepPast) Allocator.Error!TrapNet {
     const snap = unwind.snapshot(c, arena, thread) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.NoThread => return .{},
@@ -41,8 +44,8 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, kind: Kind, thread: Handle) Alloca
     return switch (kind) {
         .step_into_inst => .{ .good_read = true },
         .step_over_inst => t.stepOverInst(),
-        .step_into_line => t.stepLine(.into),
-        .step_over_line => t.stepLine(.over),
+        .step_into_line => t.stepLine(.into, past),
+        .step_over_line => t.stepLine(.over, &.{}),
         .step_out => t.stepOut(false),
         .step_to_exit => t.stepOut(true),
     };
@@ -73,7 +76,7 @@ const Thread = struct {
     }
 
     /// `d_trap_net_from_thread__step_over_line` and `__step_into_line`.
-    fn stepLine(t: Thread, how: enum { over, into }) Allocator.Error!TrapNet {
+    fn stepLine(t: Thread, how: enum { over, into }, past: []const step_past.StepPast) Allocator.Error!TrapNet {
         var access: artifact.Access = .init(t.c.gpa);
         defer access.close(t.c.io);
         const module = t.snap.moduleFromVaddr(t.ip);
@@ -128,6 +131,8 @@ const Thread = struct {
             if (how == .into and point.inst_flags.call and last_call != i and point.jump_dest_vaddr != 0) {
                 if (!try t.hasLine(&access, point.jump_dest_vaddr)) add = false;
             }
+            // nor one to a function to go past, the last too
+            if (how == .into and point.inst_flags.call and point.jump_dest_vaddr != 0 and try t.isPast(&access, point.jump_dest_vaddr, past)) add = false;
             if (leaves or (how == .into and point.inst_flags.call)) {
                 flags.single_step_after_hit = true;
                 flags.end_stepping = true;
@@ -164,6 +169,13 @@ const Thread = struct {
         return net;
     }
 
+    fn isPast(t: Thread, access: *artifact.Access, vaddr: u64, past: []const step_past.StepPast) Allocator.Error!bool {
+        const m = t.snap.moduleFromVaddr(vaddr) orelse return false;
+        if (past.len == 0 or m.dbgi_key.isZero()) return false;
+        const p = try t.c.di.rdiFromKey(access, m.dbgi_key, true, 0) orelse return false;
+        return step_past.has(t.arena, p, vaddr - m.vaddr_range.min, past);
+    }
+
     /// Whether `vaddr` has a line in its module's debug info.
     fn hasLine(t: Thread, access: *artifact.Access, vaddr: u64) Allocator.Error!bool {
         const m = t.snap.moduleFromVaddr(vaddr) orelse return false;
@@ -183,9 +195,11 @@ const Thread = struct {
         const module = t.snap.moduleFromVaddr(t.ip);
         const base = if (module) |m| m.vaddr_range.min else 0;
 
-        // the scope's ranges
+        // the scope's ranges, and what its function returns
         var scope_ranges: std.ArrayList(Range) = .empty;
+        var result: ?returned.Result = null;
         if (module) |m| if (!m.dbgi_key.isZero()) if (try t.c.di.rdiFromKey(&access, m.dbgi_key, true, 0)) |p| {
+            result = returned.resultOf(p, t.snap.arch, t.ip - base);
             const scope = p.scopeFromVoff(t.ip - base);
             const voffs = p.table(.scope_voff_data);
             var idx: u64 = scope.voff_range_first;
@@ -218,7 +232,11 @@ const Thread = struct {
 
         // the caller's frame, from the unwind
         if (net.good_read and !cs.stale and cs.concrete.len > 1) {
-            try traps.append(t.arena, .{ .flags = end, .vaddr = cs.frames[cs.concrete[1]].regs.rip });
+            const caller = cs.frames[cs.concrete[1]].regs;
+            try traps.append(t.arena, .{ .flags = end, .vaddr = caller.rip });
+            if (result) |r| if (!to_exit) {
+                net.returns = .{ .thread = t.snap.thread, .process = t.snap.process, .arch = t.snap.arch, .module_base = base, .result = r, .ip = caller.rip, .sp = caller.rsp };
+            };
         } else net.good_read = false;
         net.traps = traps.items;
         return net;

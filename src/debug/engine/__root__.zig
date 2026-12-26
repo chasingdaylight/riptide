@@ -20,6 +20,9 @@ pub const call_stack = @import("call_stack.zig");
 pub const trap_net = @import("trap_net.zig");
 pub const lines = @import("lines.zig");
 pub const resolve = @import("resolve.zig");
+pub const returned = @import("returned.zig");
+pub const find = @import("find.zig");
+pub const step_past = @import("step_past.zig");
 pub const eval_scope = @import("eval_scope.zig");
 pub const exception_codes = @import("exception_codes.zig");
 pub const Thrown = @import("thrown.zig").Thrown;
@@ -64,6 +67,7 @@ test {
     _ = @import("_test/crash_dump.zig");
     _ = @import("_test/crash_dump_wow64.zig");
     _ = @import("_test/wow64.zig");
+    _ = @import("_test/find.zig");
     _ = @import("_test/frames.zig");
     _ = @import("_test/parts.zig");
     _ = @import("_test/thrown.zig");

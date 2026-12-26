@@ -38,6 +38,14 @@ RIPTIDE draws on the GPU through Vulkan where it can, and on the processor elsew
 
 Both are text you can edit. A setting that is on or off takes `1` or `true`, and `0` or `false`.
 
+### Saving
+
+A save writes over the file itself, so its links, permissions and streams stay, and only after the new text is whole in a copy on the disk. So a crash, a power cut or a full disk during a save does not lose the text.
+
+- **After a save that did not end,** the next start opens its text, not saved, and the status bar says so. The file may be damaged until you save it. If you do not want the text, close its tab and answer No.
+- **Where a save fails,** the status bar says why. The file is as it was, unless it says that it is damaged: then keep the text open and save it again.
+- **The copies** are in `%LOCALAPPDATA%\riptide\saving` for the length of a save, as plain text, or beside the file, with the ending `.riptide_saving`, where that folder cannot be written.
+
 ### Closing and opening again
 
 RIPTIDE opens as you left it: the files with their cursors, scrolling and folds, the panels, the changes you have not saved, and what Undo goes back to, in texts and in the designer. So closing the window does not ask about them. Closing a tab still does.
@@ -46,7 +54,8 @@ RIPTIDE opens as you left it: the files with their cursors, scrolling and folds,
 - **After a crash** or a power cut, what was typed until a few seconds before is there.
 - **A file changed meanwhile** by another program is read as it is now. Where you had changes not saved, they are there, and RIPTIDE asks whether to read the file again.
 - **Where it is kept:** in files in the folder `default.riptide_sessions` beside the user file, one for each project. **They have the texts you have not saved as plain text**, with whatever is in them, and what you typed and took out again in the files open, as Undo can bring it back. Closing a file's tab forgets its steps. They are only made in your own profile folder; with a `--user FILE` elsewhere nothing is kept, and closing asks.
-- **To clear it,** delete that folder while RIPTIDE is closed: what you had not saved goes with it. RIPTIDE itself deletes none of it, but the open project's when you turn this off.
+- **To see what is kept, and delete it:** the Sessions view (View menu, or the palette) lists it by project, with the texts not saved. Delete asks first where there are such texts, as they are gone with it. RIPTIDE itself deletes none of it, but the open project's when you turn this off.
+- **The window** opens where it was, as large, and maximized if it was. If its screen is gone, it comes up on the nearest one.
 - **To turn it off:** Reopen As It Was Left in User Settings, or `restore_session: 0` in the user file. Closing then asks about changes, as it does whenever they cannot be kept, on a full disk for one.
 - **Undo has a limit:** past 16 MB of files with changes in one project, the files after that open without their steps, their texts whole. The steps are also left behind where they cannot be read.
 - **When something cannot be read,** as after a fault of the disk or from a newer RIPTIDE, the rest is opened, the status bar names the part, and the whole is kept beside in a file ending in `.unread`, in which your texts can be read with any editor.
@@ -125,20 +134,21 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 
 - **Breakpoints:** F9, or a click in the margin before the line numbers, puts one on a line or takes it out; Shift and a click turns it off or on. They move with their text as you edit. The Breakpoints view gives each a condition, a number of hits to let by, or a message to write to the Output view instead of stopping, with values in `{braces}`. Add Breakpoint also takes a function's name or an address.
 - **Data breakpoints:** Break When Value Changes stops the program where it writes a value.
-- **Stepping:** Step Into (F11), Step Over (F10) and Step Out (Shift+F11) go by lines, Alt+F11 and Alt+F10 by instructions. Run To Line (Ctrl+F10) runs to the cursor, and Set Next Statement (Ctrl+Shift+F10) moves the thread there without running what lies between.
+- **Stepping:** Step Into (F11), Step Over (F10) and Step Out (Shift+F11) go by lines, Alt+F11 and Alt+F10 by instructions. Run To Line (Ctrl+F10) runs to the cursor, and Set Next Statement (Ctrl+Shift+F10) moves the thread there without running what lies between. After Step Out, Locals shows what the function returned, as `$returned`, until the program runs on. Where RIPTIDE cannot be sure of the value, there is none.
 - **At a stop** the status bar says why, and the line opens and is marked. A terminal or an agent's tab you are typing in keeps the focus.
 - **Exceptions:** the Project Settings view lists those that stop a program before it can handle them, a C++ `throw` among them, which is off at first. Run then goes on as if the debugger had handled the exception; Run With Exception gives it to the program. A C++ exception always goes to the program. At a stop by one the status bar says the type thrown and the text of a `std::exception`, and Locals shows the object first, as `$exception`, which is a name to use in Watch too.
 
 ### Looking at the program
 
-- **Values:** Locals shows the selected frame's variables, and Watch the expressions you type; rest the mouse on a name in the code for its value. Values open to their members, and an edit is written to the program. Alt+W adds the expression at the cursor to Watch, and Alt+Shift+W the one under the mouse.
+- **Values:** Locals shows the selected frame's variables, and Watch the expressions you type; rest the mouse on a name in the code for its value. Values open to their members, and an edit is written to the program. Alt+W adds the expression at the cursor to Watch, and Alt+Shift+W the one under the mouse. While you type an expression, in Watch, a breakpoint's condition or an address, RIPTIDE lists the names that fit: the variables in scope, the members after a `.` or `->`, and the program's functions, types and globals. The arrows and Return, or Tab, take one.
 - **How a value is shown** can be part of an expression: `hex(x)`, `slice(s)`, `array(p, n)`, `bitmap(p, w, h)` for an image, `color(c)` for a color with pickers.
+- **Stepping past functions:** Step Into passes over the functions and source files you name, in the project's file or your own: `step_past: { function: "std::*" }`, or `step_past: { file: "**/lib/std/**" }` for Zig's standard library.
 - **Type views:** what the values of a type show is yours to say, in the project's file or your own, as an expression of its members: `type_view: { type: "point", expr: "y" }`, or `type: "list<?>"` for every `list<...>`. Yours come before the project's, and `raw(value)` shows the value as it is. The vectors, strings and unique pointers of MSVC's C++ library have views of their own, which `use_default_stl_type_views: 0` in the project's file turns off.
 - **Programs of 32 bits** are debugged like the others, their crash dumps too. A call stack goes through functions compiled without a frame pointer, as optimized ones often are, where their PDB or DWARF is at hand; without it they are left out.
 - **Threads and code:** Call Stack, Threads, Processes, Modules and Registers show the program's; a click on a frame or a thread selects it. Globals, Thread Locals, Types and Procedures list what the debug information has.
 - **Inferred parameters:** where the debug information no longer has a parameter's value, RIPTIDE infers what the function was given from its caller's code and shows it as `?!? 14 ?!?`; `infer_parameters` turns that off.
 - **Optimized programs:** a variable the compiler keeps in parts, some in registers and some in memory, is put together. A part it kept nowhere shows as `?`, as in `{?, 4, 1.5}`. A number that LLVM wrote for a variable that may have had others is shown as a guess, `?!? 3 ?!?`.
-- **Memory** shows bytes with the stack, functions and variables marked over them, and writes what you type. Alt+G goes to an address.
+- **Memory** shows bytes with the stack, functions and variables marked over them, and writes what you type. Alt+G goes to an address. Ctrl+F finds a text, as UTF-8 or UTF-16, hexadecimal bytes such as `48 65 6c`, or an expression's value: press Ctrl+F again, or a name beside the row, to choose which. Return, F3 and Shift+F3 go to the next match and the one before, and Escape stops a long search.
 - **Disassembly** shows the instructions around the stop with their source lines. While it has the focus, F10 and F11 go by instructions, and a click in its margin puts a breakpoint on an instruction or runs to it.
 - **Output:** what the program writes to its console, unless its target says otherwise, and with `OutputDebugString`, is in the Output view.
 

@@ -6,6 +6,7 @@
 //! MIT, Copyright (c) Epic Games Tools).
 
 const std = @import("std");
+const Saver = @import("../saving/Saver.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -58,9 +59,12 @@ fn lessThan(_: void, a: []const u8, b: []const u8) bool {
 pub const SaveError = error{ BadName, CannotWrite };
 
 /// Writes `text` to the theme file `name`, making the folder if need be.
-pub fn save(arena: Allocator, io: Io, dir: []const u8, name: []const u8, text: []const u8) (Allocator.Error || SaveError)!void {
+pub fn save(arena: Allocator, io: Io, saver: Saver, dir: []const u8, name: []const u8, text: []const u8) (Allocator.Error || SaveError)!void {
     if (!validName(name)) return error.BadName;
     const p = try path.join(arena, &.{ dir, name });
     Io.Dir.cwd().createDirPath(io, dir) catch return error.CannotWrite;
-    Io.Dir.cwd().writeFile(io, .{ .sub_path = p, .data = text }) catch return error.CannotWrite;
+    saver.save(arena, io, p, text) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.CannotWrite,
+    };
 }

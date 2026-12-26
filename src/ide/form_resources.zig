@@ -5,6 +5,7 @@
 const std = @import("std");
 
 const Design = @import("../designer/Design.zig");
+const documents = @import("documents.zig");
 const Frame = @import("Frame.zig");
 const resource_script = @import("../code/resource_script.zig");
 
@@ -21,7 +22,7 @@ pub fn save(fr: *Frame, d: *Design, io: Io, arena: Allocator) Allocator.Error!?[
         const doc = fr.documents.find(path) orelse continue;
         fr.documents.save(io, doc) catch |err| return switch (err) {
             error.OutOfMemory => error.OutOfMemory,
-            error.InvalidUtf8, error.CannotWrite => try arena.print("{s} was not saved: {t}", .{ path, err }),
+            else => |e| try arena.print("{s} was not saved: {s}", .{ path, documents.notSaved(e) }),
         };
     }
     const p = &(fr.projects.current orelse return null);

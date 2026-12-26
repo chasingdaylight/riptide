@@ -27,6 +27,7 @@ const collections = @import("../collections.zig");
 const cells = @import("cells.zig");
 const commit_value = @import("../commit_value.zig");
 const filter = @import("filter.zig");
+const frames = @import("../frames.zig");
 const go_to = @import("../memory/go_to.zig");
 const path_map_commands = @import("../path_map_commands.zig");
 const schemas = @import("../schemas.zig");
@@ -71,7 +72,7 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
         in.stl_type_views = d.stl_type_views;
         in.entries = .{ .breakpoints = d.breakpoints.items, .targets = d.targets.items, .project_path_maps = d.path_maps.items };
     }
-    in.type_views[0] = fr.user_type_views.list;
+    in.type_views[0] = fr.user_debugging.type_views;
     in.entries.user_path_maps = fr.user_path_maps.list.items;
     if (dbg.last_stop) |ls| if (ls.cause == .user_breakpoint) {
         in.stop_breakpoint = ls.u64_code;
@@ -97,12 +98,22 @@ pub fn inputOf(fr: *Frame) Evaluator.Input {
     if (dbg.last_stop) |ls| if (ls.entity.eql(st.thread)) {
         in.thrown = ls.thrown;
     };
+    in.returned = returnedAt(fr, row);
     in.regs = row.regs;
     in.cfa = row.cfa;
     in.infer = fr.infer_parameters;
     in.callers = dbg.stack.rows[dbg.stack.selected..];
     in.frames = dbg.stack.rows;
     return in;
+}
+
+/// What the function the stopped thread was stepped out of returned, for its
+/// own frame `row` or one inlined there: the registers of the others are not
+/// those it left.
+pub fn returnedAt(fr: *const Frame, row: *const frames.Row) ?debug.engine.returned.Returned {
+    const r = fr.debugger.returned orelse return null;
+    const st = fr.debugger.stopped orelse return null;
+    return if (r.thread.eql(st.thread) and row.unwind_count == 0) r else null;
 }
 
 /// Whether the tabs of the view `view` keep a table.
@@ -141,7 +152,7 @@ fn build(ctx: Context, fr: *Frame, query: []const u8) core.Error!table.Outcome {
     const fs = &(try ctx.state(table.TabState)).filter;
     var below = ctx;
     below.rect.min.y += try filter.build(ctx, fr, fs);
-    const out = try table.build(below, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .rich_hover = &fr.debugger.rich_hover, .selected_frame = fr.debugger.stack.selected, .filter = fs.text() });
+    const out = try table.build(below, c, v, .{ .query = query, .rules = &tables.evaluator.rules, .rich_hover = &fr.debugger.rich_hover, .offers = &tables.offers, .selected_frame = fr.debugger.stack.selected, .filter = fs.text() });
     if (out.text_input) fr.text_edit_mode = true;
     askWanted(fr, s);
     if (out.pressed) {

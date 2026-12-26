@@ -14,6 +14,7 @@ const Engine = @import("../ide/debugger/Engine.zig");
 const Process = @import("../project/Process.zig");
 const Pty = @import("../ide/terminal/Pty.zig");
 const Whole = @import("../ide/saved/whole.zig").Whole;
+const WindowPlace = @import("../ide/window_place.zig").Place;
 const SymbolSettings = @import("../debug/info/symbols.zig").Settings;
 const Wake = Process.Wake;
 
@@ -130,6 +131,8 @@ pub const Made = struct {
     renderer: Renderer = .auto,
     /// The error's name when the result is `failed`.
     failure: []const u8 = "",
+    /// Where the window was when it closed, from the user's file.
+    place: ?WindowPlace = null,
     /// The user's font that could not be read, if one could not.
     bad_font: ?[]const u8 = null,
     /// The part of `Start.before` that could not be taken.

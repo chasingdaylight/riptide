@@ -24,6 +24,7 @@ const problems_view = @import("../problems_view.zig");
 const properties_view = @import("../properties_view.zig");
 const proposal_view = @import("../agents/proposal_view.zig");
 const server_log = @import("../server_log.zig");
+const sessions_view = @import("../sessions_view.zig");
 const symbols_view = @import("../symbols_view.zig");
 const tests_view = @import("../tests_view.zig");
 const text_view = @import("../text_view.zig");
@@ -140,6 +141,7 @@ fn kindOf(view: []const u8) ?Kind {
         .{ git_diff_view.name, .list },
         .{ changes_view.name, .list },
         .{ proposal_view.name, .list },
+        .{ sessions_view.name, .list },
         .{ memory_view.name, .memory },
         .{ disasm_view.name, .disasm },
     };
@@ -150,7 +152,7 @@ fn kindOf(view: []const u8) ?Kind {
 /// The states of rows alone, which differ by name only.
 const List = toolbox_view.TabState;
 comptime {
-    for ([_]type{ symbols_view.TabState, undo_tree_view.TabState, git_diff_view.TabState, changes_view.TabState, proposal_view.TabState }) |T| {
+    for ([_]type{ symbols_view.TabState, undo_tree_view.TabState, git_diff_view.TabState, changes_view.TabState, proposal_view.TabState, sessions_view.TabState }) |T| {
         std.debug.assert(@typeInfo(T).@"struct".field_names.len == 2 and @sizeOf(T) == @sizeOf(List));
     }
 }
@@ -244,7 +246,7 @@ fn takeTab(arena: Allocator, states: *const States, t: *const ui.panels.Tab) All
         },
         .memory => {
             const st = states.find(memory_view.TabState, id) orelse return null;
-            return .{ .id = id, .edit = .take(&st.edit, &st.buf), .memory = .take(st) };
+            return .{ .id = id, .edit = .take(&st.edit, &st.buf), .query = .take(&st.find.query), .memory = .take(st) };
         },
         .disasm => {
             const st = states.find(disasm_view.TabState, id) orelse return null;
@@ -359,6 +361,7 @@ fn makeTab(s: *const Tab, states: *States, t: *const ui.panels.Tab) Allocator.Er
         .memory => {
             const st = try states.get(memory_view.TabState, id);
             st.edit = edit.make(&st.buf);
+            if (s.query) |*q| q.put(&st.find.query);
             if (s.memory) |x| x.put(st);
         },
         .disasm => {

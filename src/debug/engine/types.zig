@@ -6,6 +6,7 @@
 //! crash dump.
 
 const std = @import("std");
+const returned = @import("returned.zig");
 const rstd = @import("rstd");
 const exception_codes = @import("exception_codes.zig");
 const Thrown = @import("thrown.zig").Thrown;
@@ -152,6 +153,8 @@ pub const TrapNet = struct {
     traps: []const Trap = &.{},
     good_line_info: bool = false,
     good_read: bool = false,
+    /// What the function a step out leaves is to return.
+    returns: ?returned.Expected = null,
 };
 
 /// `D_MsgKind`, without remote servers.

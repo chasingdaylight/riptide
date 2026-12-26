@@ -15,7 +15,9 @@ pub const files = @import("files.zig");
 pub const git = @import("git/__root__.zig");
 pub const locations = @import("locations.zig");
 pub const path_maps = @import("path_maps.zig");
+pub const step_past = @import("step_past.zig");
 pub const type_views = @import("type_views.zig");
+pub const user_debugging = @import("user_debugging.zig");
 pub const problems = @import("problems.zig");
 pub const steps = @import("steps.zig");
 pub const tests = @import("tests.zig");
@@ -36,6 +38,7 @@ test {
     _ = @import("_test/configurations.zig");
     _ = environment;
     _ = path_maps;
+    _ = step_past;
     _ = type_views;
     _ = @import("_test/tests.zig");
     _ = @import("_test/test_run.zig");

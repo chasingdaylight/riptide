@@ -15,6 +15,7 @@ const metadesk = @import("rstd").metadesk;
 const environment = @import("environment.zig");
 const path_maps = @import("path_maps.zig");
 const settings_text = @import("../ide/settings_text.zig");
+const step_past = @import("step_past.zig");
 const type_views = @import("type_views.zig");
 const exception_codes = @import("../debug/engine/exception_codes.zig");
 
@@ -108,6 +109,8 @@ pub const Debugging = struct {
     type_views: std.ArrayList(type_views.TypeView) = .empty,
     /// Whether the types of MSVC's C++ library have views.
     stl_type_views: bool = true,
+    /// What Step Into goes past (`step_past`).
+    steps_past: std.ArrayList(step_past.StepPast) = .empty,
     /// The Watch view's expressions, in order (`watch_expression`).
     watches: std.ArrayList([]const u8) = .empty,
     /// The exception codes whose first-chance exceptions stop the program,
@@ -165,6 +168,8 @@ pub const Debugging = struct {
                 try self.type_views.append(a, try type_views.read(a, n));
             } else if (std.mem.eql(u8, n.string, type_views.stl_setting)) {
                 self.stl_type_views = settings_text.flag(if (n.first) |c| c.string else "") orelse true;
+            } else if (std.mem.eql(u8, n.string, step_past.setting)) {
+                try self.steps_past.append(a, try step_past.read(a, n));
             } else if (std.mem.eql(u8, n.string, "watch_expression")) {
                 try self.watches.append(a, try field(a, n, "expression"));
             } else if (exception_codes.indexOfSetting(n.string)) |i| {
@@ -212,6 +217,7 @@ pub const Debugging = struct {
         for (self.path_maps.items) |m| try parts.append(arena, try path_maps.write(arena, m));
         for (self.type_views.items) |v| try parts.append(arena, try type_views.write(arena, v));
         if (!self.stl_type_views) try parts.append(arena, try settings_text.setting(arena, type_views.stl_setting, "0"));
+        for (self.steps_past.items) |s| try parts.append(arena, try step_past.write(arena, s));
         for (self.watches.items) |w| {
             const n = try Node.new(arena, null, "watch_expression");
             try put(arena, n, "expression", w);

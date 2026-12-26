@@ -22,6 +22,7 @@ const crash_dump = @import("debugger/crash_dump.zig");
 const breakpoint_commands = @import("debugger/breakpoint_commands.zig");
 const path_map_commands = @import("debugger/path_map_commands.zig");
 const samePath = @import("../project/__root__.zig").CompileCommands.samePath;
+const memory_view = @import("debugger/memory/view.zig");
 const target_commands = @import("debugger/target_commands.zig");
 const UserPathMaps = @import("debugger/UserPathMaps.zig");
 const user_file = @import("user_file.zig");
@@ -61,6 +62,7 @@ const linked_undo = @import("linked_undo.zig");
 const disk_changes = @import("disk_changes.zig");
 const cursor_commands = @import("cursor_commands.zig");
 const whitespace = @import("whitespace.zig");
+const window_place_setting = @import("window_place.zig");
 const output_mod = @import("output.zig");
 const palette_items = @import("palette_items.zig");
 const popup = @import("popup.zig");
@@ -71,7 +73,7 @@ const projects_mod = @import("projects.zig");
 const properties_view = @import("properties_view.zig");
 const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
-const type_views_mod = @import("../project/type_views.zig");
+const UserDebugging = @import("../project/user_debugging.zig").Users;
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
 const terminal = @import("terminal/__root__.zig");
@@ -82,6 +84,8 @@ const top_bar_mod = @import("top_bar.zig");
 const trust_mod = @import("trust.zig");
 const ExitQuestion = @import("exit_question.zig");
 const Session = @import("session/Session.zig");
+const SessionListing = @import("session/Listing.zig");
+const sessions_view = @import("sessions_view.zig");
 const trust_button = @import("trust_button.zig");
 const toolbox_view = @import("toolbox_view.zig");
 const undo_tree_view = @import("undo_tree_view.zig");
@@ -183,7 +187,7 @@ acp: agents.acp.Agents,
 trust: trust_mod.Trust,
 /// The user's file path maps (#731).
 user_path_maps: UserPathMaps,
-user_type_views: type_views_mod.Users,
+user_debugging: UserDebugging,
 /// A change made that the user's file does not have, as it could not be
 /// written.
 user_unsaved: bool = false,
@@ -252,8 +256,12 @@ unusual_marking: unusual_setting.Marking = .relaxed,
 infer_parameters: bool = true,
 /// A crash dump written has all the program's memory.
 full_memory_crash_dumps: bool = false,
+/// Where the window was when it closed last; the window sets it as it closes.
+window_place: ?window_place_setting.Place = null,
 /// What is kept on the disk to open again as it was left (#772).
 session: Session,
+/// The sessions of all projects, for the Sessions view (#896).
+sessions: SessionListing,
 /// Built from `theme_settings` in one of `theme_arenas`; the other holds
 /// the one before, which the last build used.
 theme: core.Theme = .{},
@@ -339,21 +347,29 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .acp = .init(gpa),
         .trust = .init(gpa),
         .user_path_maps = .init(gpa),
-        .user_type_views = .init(gpa),
+        .user_debugging = .init(gpa),
         .packages = .init(gpa),
+        .sessions = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
     self.panel_frame.user = self;
     if (user) |text| try self.projects.readRecent(text);
     if (user) |text| try self.packages.read(text);
+    if (user) |text| self.window_place = try window_place_setting.read(gpa, text);
     if (user) |text| try self.terminals.profiles.read(text);
     if (user) |text| try self.acp.profiles.read(text);
     if (user) |text| {
         try self.trust.read(text);
         _ = try self.user_path_maps.read(text);
-        try self.user_type_views.readAll(text);
+        try self.user_debugging.readAll(text);
     }
     self.bind(null);
+}
+
+/// Has the files the user's saves write copied to `folder` first (`Saver`).
+pub fn keepCopiesIn(self: *Frame, folder: ?[]const u8) void {
+    self.documents.saver = .{ .folder = folder };
+    self.projects.saver = self.documents.saver;
 }
 
 /// Sets what the frame keeps that points into the program: its functions
@@ -411,8 +427,9 @@ pub fn deinit(self: *Frame) void {
     self.agent_changes.deinit();
     self.trust.deinit();
     self.user_path_maps.deinit();
-    self.user_type_views.deinit();
+    self.user_debugging.deinit();
     self.packages.deinit();
+    self.sessions.deinit();
     self.problem_list.deinit();
     self.history.deinit();
     self.analysis.deinit();
@@ -488,6 +505,7 @@ pub fn build(self: *Frame, s: *State, dpi: f32) core.Error!void {
     self.panel_frame.query_open = self.lister.open or self.panel_frame.tab_settings.open or popup.open(self);
     try value_hover.build(self, s, window_rect);
     try assist_floating.build(self, s, window_rect);
+    try self.debugger.tables.offers.build(s, window_rect, .{ .code = self.fonts.code, .main = self.fonts.main });
     try top_bar_mod.build(self, s, top_bar);
     try self.bottomBar(s, bottom_bar);
     // set again by a Terminal tab that has the keyboard
@@ -666,6 +684,10 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try packages_mod.run(self, kind, c.regs.string, arena);
             continue;
         }
+        if (std.meta.stringToEnum(sessions_view.Kind, c.name)) |kind| {
+            try sessions_view.run(self, kind, c.regs.string, arena);
+            continue;
+        }
         if (std.mem.eql(u8, c.name, "refresh_git")) {
             self.git.refresh = true;
             continue;
@@ -686,6 +708,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
             try self.runDesignCommand(kind, c.regs.tab, c.regs.string, arena);
             continue;
         }
+        if (try memory_view.findOf(self, c.regs.tab)) |st| if (st.run(c.name)) continue;
         switch (std.meta.stringToEnum(commands.Kind, c.name) orelse continue) {
             .exit => self.exit_requested = true,
             .open => if (c.regs.string.len != 0) try file_tabs.openFile(self, c.regs.string) else try file_tabs.openQuery(self, c.regs.tab, .open),
@@ -701,7 +724,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 q.begin(kind, switch (kind) {
                     .search, .search_backwards => q.needle(),
                     .replace => q.with(),
-                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address, .open_crash_dump, .open_crash_dump_in_engine, .write_crash_dump => "",
+                    .goto_line, .open, .open_project, .save_as, .new_form, .rename, .filter, .rename_file, .new_file, .new_folder, .find_in_files, .replace_in_files, .find_include, .find_exclude, .new_project, .new_minimal_project, .add_target, .add_breakpoint, .goto_address, .find_in_memory, .open_crash_dump, .open_crash_dump_in_engine, .write_crash_dump => "",
                 });
             } else if (std.mem.eql(u8, c.name, "search")) {
                 // a watch table's filter
@@ -733,8 +756,7 @@ pub fn runCommands(self: *Frame, events: *core.EventList, arena: Allocator) Allo
                 try whitespace.beforeSave(self, d, t);
                 self.documents.save(io, d) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
-                    error.InvalidUtf8 => self.status = "Not saved: the text is not valid UTF-8 for a UTF-16 file",
-                    error.CannotWrite => self.status = "Not saved: the file could not be written",
+                    else => |e| self.setStatus(try arena.print("Not saved: {s}", .{documents_mod.notSaved(e)})),
                 };
                 if (try self.projects.saved(io, d.path)) try self.applyTheme();
                 if (samePath(d.path, self.user_path orelse "")) _ = try self.rereadUserFile();
@@ -882,7 +904,7 @@ pub fn endStatus(self: *Frame, how: []const u8) void {
 /// the fonts, the symbol settings, the recent projects, the package index,
 /// the terminal's settings, the agents', the trusted projects, the file
 /// path maps, the type views, the renderer, which unusual characters are
-/// marked and whether the session is kept.
+/// marked, whether the session is kept and where the window was.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -906,8 +928,8 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(trusted);
     const maps = try self.user_path_maps.write(gpa);
     defer gpa.free(maps);
-    const type_views = try self.user_type_views.writeAll(gpa);
-    defer gpa.free(type_views);
+    const debugging = try self.user_debugging.writeAll(gpa);
+    defer gpa.free(debugging);
     const renderer = try renderer_setting.write(gpa, self.renderer);
     defer gpa.free(renderer);
     const unusual = try unusual_setting.write(gpa, self.unusual_marking);
@@ -918,7 +940,9 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(full_dumps);
     const session = try self.session.write(gpa);
     defer gpa.free(session);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, type_views, renderer, unusual, infer, full_dumps, session });
+    const place = try window_place_setting.write(gpa, self.window_place);
+    defer gpa.free(place);
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, debugging, renderer, unusual, infer, full_dumps, session, place });
 }
 
 /// Writes the user's file for a change that is not to wait for the window
@@ -927,15 +951,15 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
 pub fn saveUserFile(self: *Frame, arena: Allocator) Allocator.Error!bool {
     self.user_unsaved = true;
     if (self.io) |io| if (self.user_path) |path| {
-        if (user_file.save(io, path, try self.userText(arena))) self.user_unsaved = false else |_| {}
+        if (user_file.save(arena, io, self.documents.saver, path, try self.userText(arena))) self.user_unsaved = false else |_| {}
     };
     if (self.user_unsaved) self.setStatus("The change holds, but your settings file could not be written");
     return !self.user_unsaved;
 }
 
-/// Reads the trusted projects, the type views and the file path maps again from the user's
-/// file, which may have been edited since; as they are while it cannot be
-/// read, or does not have the last change. Whether the maps are the same.
+/// Reads the trusted projects, the debugger's lists and the file path maps again from the
+/// user's file, which may have been edited since; as they are while it cannot
+/// be read, or does not have the last change. Whether the maps are the same.
 pub fn rereadUserFile(self: *Frame) Allocator.Error!bool {
     if (self.user_unsaved) return true;
     const io = self.io orelse return true;
@@ -943,7 +967,7 @@ pub fn rereadUserFile(self: *Frame) Allocator.Error!bool {
     defer arena_state.deinit();
     const text = try user_file.load(arena_state.allocator(), io, self.user_path orelse return true) orelse return true;
     try self.trust.read(text);
-    try self.user_type_views.readAll(text);
+    try self.user_debugging.readAll(text);
     return self.user_path_maps.read(text);
 }
 

@@ -18,6 +18,7 @@ const place_mod = @import("place.zig");
 const selection = @import("selection.zig");
 const stepping = @import("stepping.zig");
 const Lines = @import("text_lines.zig").Lines;
+const MemorySearch = @import("memory/Search.zig");
 const DisasmStore = @import("disasm/Store.zig");
 const Tables = @import("watch/Tables.zig");
 const snapshot = @import("snapshot.zig");
@@ -65,6 +66,8 @@ pub const Inputs = struct {
     exception_filters: dbg_engine.exception_codes.Filters = dbg_engine.exception_codes.defaults(),
     /// The user's and the project's.
     path_maps: []const project.path_maps.PathMap = &.{},
+    /// What Step Into goes past, the user's and the project's.
+    steps_past: []const dbg_engine.step_past.StepPast = &.{},
 };
 
 /// The thread the stop is about, and where it is.
@@ -131,6 +134,8 @@ stop_arena: std.heap.ArenaAllocator,
 stack: frames.Stack,
 /// The watch tables' evaluator and expansions.
 tables: Tables,
+/// The search of the program's memory that goes on (#872).
+memory_search: ?*MemorySearch = null,
 /// The debuggee's bytes under the mouse, lit in the other views (#377).
 rich_hover: RichHover = .{},
 /// The hash of the breakpoints the last run was sent with.
@@ -155,6 +160,12 @@ last_run_traps: std.ArrayList(dbg_engine.Trap) = .empty,
 /// Steps whose trap net was not read well, tried again at the next tick.
 deferred: std.ArrayList(Cmd) = .empty,
 step_retries: u8 = 0,
+/// The line a Step Into began at, while it may go past a function (#867).
+into: ?stepping.Into = null,
+/// What the function that a step out leaves is to return, and once it has,
+/// what it returned, until the next run (#866).
+returns: ?dbg_engine.returned.Expected = null,
+returned: ?dbg_engine.returned.Returned = null,
 /// Step Into and Step Over go by instructions (`prefer_disasm`).
 prefer_disasm: bool = false,
 /// What the last command that could not run says, for the window to show.
@@ -175,6 +186,7 @@ pub fn init(gpa: Allocator) Debugger {
 }
 
 pub fn deinit(self: *Debugger) void {
+    self.endSearch();
     // what the evaluator holds of the engine's caches goes first
     self.tables.deinit();
     if (self.engine) |*e| e.stop();
@@ -192,6 +204,14 @@ pub fn deinit(self: *Debugger) void {
     self.disasm.deinit();
     self.lines.deinit();
     self.output.deinit(self.gpa);
+}
+
+/// Ends the search of the program's memory, if one goes on.
+pub fn endSearch(self: *Debugger) void {
+    const j = self.memory_search orelse return;
+    self.memory_search = null;
+    j.cancel();
+    _ = j.finish();
 }
 
 pub fn push(self: *Debugger, cmd: Cmd) Allocator.Error!void {
@@ -253,6 +273,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
     // the commands wait for the process attached to, or the dump
     if (self.waiting()) return;
     var no_target = false;
+    if (try stepping.goPast(self, self.msg_arena.allocator(), in.steps_past)) |cmd| try self.push(cmd);
     if (self.running and hashBreakpoints(in.breakpoints) != self.run_hash) try self.push(.soft_halt_refresh);
     // the steps put off at the last tick, after this tick's commands
     try self.cmds.appendSlice(self.gpa, self.deferred.items);
@@ -304,7 +325,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
             .step_into, .step_over => if (self.processes != 0) {
                 try self.push(stepping.lineOrInst(cmd, self.prefer_disasm));
             } else if (!self.running) try self.push(.launch_and_step_into),
-            .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_out, .step_to_exit => switch (try stepping.plan(self, a, cmd)) {
+            .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_out, .step_to_exit => switch (try stepping.plan(self, a, cmd, in.steps_past)) {
                 .none => {},
                 .run => |r| {
                     need_run = true;
@@ -346,6 +367,10 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
                 .traps = traps,
                 .exception_filters = in.exception_filters,
             });
+            if (cmd != .soft_halt_refresh) {
+                self.returns = run.returns;
+                try stepping.beginInto(self, a, cmd, in.steps_past);
+            }
             self.last_run_kind = run.kind;
             self.last_run_traps.clearRetainingCapacity();
             try self.last_run_traps.appendSlice(self.gpa, traps);
@@ -542,6 +567,7 @@ pub fn poll(self: *Debugger, arena: Allocator) Allocator.Error![]const Event {
     try self.apply(evs);
     try selection.resolve(self);
     try self.resolvePlace();
+    try stepping.takeReturned(self, arena);
     if (self.stopped) |s| if (self.engine) |*eng| if (!self.running) try self.stack.resolve(eng, s.process, s.thread);
     return evs;
 }
@@ -562,8 +588,10 @@ pub fn wrote(self: *Debugger, bytes: []const u8) Allocator.Error!void {
 pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
     for (evs) |ev| switch (ev.kind) {
         .started => {
+            self.endSearch();
             self.running = true;
             self.run_state = true;
+            self.returned = null;
             self.stack.clear();
             // a run to refresh keeps the thread it was sent for
             if (self.thread_wait) |w| self.stopped = w.prev;
@@ -583,6 +611,11 @@ pub fn apply(self: *Debugger, evs: []const Event) Allocator.Error!void {
             copy.string = try self.stop_arena.allocator().dupe(u8, ev.string);
             copy.thrown = try ev.thrown.dupe(self.stop_arena.allocator());
             self.last_stop = copy;
+            self.returned = null;
+            if (!soft and ev.cause != .finished) {
+                self.returns = null;
+                self.into = null;
+            }
             self.stopped = null;
             self.place_pending = false;
             self.place_none = false;

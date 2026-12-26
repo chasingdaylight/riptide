@@ -32,7 +32,7 @@ const full: tabs.Tab = .{
     .problems = .{ .shown = 4 },
     .agent = .{ .prompt = "do it", .seen_rows = 12, .at_end = false, .show_log = true, .unfolded = &.{ 1, 4 } },
     .table = .{ .scroll = .{ .idx = 2 }, .cursor_key = .{ .parent_hash = 1, .child_id = 2 }, .cursor_cell = 3, .editing = true, .edit_watch = 4, .bitmaps = &.{.{ .key = 5, .last_used = 6, .view = .{ .zoom = 2 } }}, .selected = "p.x" },
-    .memory = .{ .scroll = .{ .idx = 8 }, .cursor = 16, .mark = 20, .editing = true, .first_digit = 10, .inited = true, .last_cursor = 1, .last_view = .{ .min = 1, .max = 2 }, .last_columns = 16, .center = false, .contain = true, .addr_editing = true, .go = true, .go_expr = true },
+    .memory = .{ .scroll = .{ .idx = 8 }, .cursor = 16, .mark = 20, .editing = true, .first_digit = 10, .inited = true, .last_cursor = 1, .last_view = .{ .min = 1, .max = 2 }, .last_columns = 16, .center = false, .contain = true, .addr_editing = true, .go = true, .go_expr = true, .find_kind = .bytes, .find_backward = true, .find_hit = .{ .min = 3, .max = 5 } },
     .disasm = .{ .followed = 1, .accept = true, .look_vaddr = 2, .look_process = .{ .index = 1 }, .look_gen = 3, .goto_vaddr = 4 },
 };
 
@@ -99,7 +99,7 @@ test "ide saved tabs: every field of a view's state is written or begun again" {
     const rows = [_][]const u8{ "scroll_pt", "cursor" };
     try expectFields(ui.editor.State, &.{ "scroll", "center_cursor", "contain_cursor", "initial_center", "goto_line", "goto_column", "closed" }, &.{ "widest_px", "column_from" });
     try expectFields(@FieldType(ui.editor.State, "closed"), &.{ "rows", "len", "version", "lines" }, &.{});
-    try expectFields(query_bar.Query, &.{ "open", "kind", "contents_focused", "input", "edit", "needle_buf", "needle_len", "with_buf", "with_len" }, &.{});
+    try expectFields(query_bar.Query, &.{ "open", "kind", "contents_focused", "input", "edit", "needle_buf", "needle_len", "with_buf", "with_len" }, &.{"edit_rect"});
     try expectFields(ui.widgets.Edit, &.{ "buffer", "len", "cursor", "mark" }, &.{});
     try expectFields(@import("../../text_view.zig").TabState, &.{ "ed", "query", "column" }, &.{});
     try expectFields(@import("../../designer_view.zig").TabState, &.{"query"}, &.{});
@@ -118,7 +118,8 @@ test "ide saved tabs: every field of a view's state is written or begun again" {
     try expectFields(@import("../../toolbox_view.zig").TabState, &rows, &.{});
     try expectFields(@import("../../debugger/watch/table.zig").TabState, &.{ "scroll_pt", "cursor_key", "cursor_cell", "editing", "edit_watch", "buf", "edit", "filter", "views", "selected_buf", "selected_len" }, &.{});
     // the address asked for is asked for again
-    try expectFields(@import("../../debugger/memory/view.zig").TabState, &.{ "scroll_pt", "cur", "inited", "last_cursor", "last_view", "last_columns", "center", "contain", "addr_editing", "go", "go_expr", "buf", "edit" }, &.{"asked"});
+    try expectFields(@import("../../debugger/memory/view.zig").TabState, &.{ "scroll_pt", "cur", "inited", "last_cursor", "last_view", "last_columns", "center", "contain", "addr_editing", "go", "go_expr", "buf", "edit", "find" }, &.{"asked"});
+    try expectFields(@import("../../debugger/memory/find_bar.zig").State, &.{ "query", "kind", "backward", "hit" }, &.{"go"});
     try expectFields(@import("../../debugger/memory/keys.zig").Cursor, &.{ "cursor", "mark", "editing", "first_digit" }, &.{});
     try expectFields(@import("../../debugger/disasm/view.zig").TabState, &.{ "ed", "followed", "query", "accept", "look_vaddr", "look_process", "look_gen", "goto_vaddr" }, &.{});
     try expectFields(panels.Panel, &.{ "id", "parent", "pct_of_parent", "tab_side", "tabs", "selected_tab", "split_axis" }, &.{ "first", "last", "next", "prev", "child_count", "bar_tab", "bar_width", "bar_follow" });

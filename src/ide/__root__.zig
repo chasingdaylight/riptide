@@ -21,6 +21,7 @@ pub const terminal = @import("terminal/__root__.zig");
 pub const agents = @import("agents/__root__.zig");
 pub const trust = @import("trust.zig");
 pub const exit_question = @import("exit_question.zig");
+pub const unfinished = @import("unfinished.zig");
 pub const unsaved = @import("unsaved.zig");
 pub const user_file = @import("user_file.zig");
 
@@ -40,6 +41,8 @@ test {
     _ = @import("_test/menu_bar.zig");
     _ = @import("_test/focus_panel.zig");
     _ = @import("_test/user_file.zig");
+    _ = @import("_test/window_place.zig");
+    _ = @import("_test/unfinished.zig");
     _ = @import("_test/trust.zig");
     _ = @import("_test/exit_question.zig");
     _ = @import("_test/settings_text.zig");
@@ -87,6 +90,7 @@ test {
     _ = @import("session/_test/Session.zig");
     _ = @import("session/_test/forms.zig");
     _ = @import("session/_test/trees.zig");
+    _ = @import("_test/sessions_view.zig");
     _ = @import("saved/_test/texts.zig");
     _ = @import("saved/_test/tabs.zig");
     _ = @import("saved/_test/frame.zig");
