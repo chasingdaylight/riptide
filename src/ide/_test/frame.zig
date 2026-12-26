@@ -212,11 +212,11 @@ test "ide: the View menu opens a view in the focused panel" {
     for (0..3) |_| try f.step();
     try f.click(.left, "View");
     for (0..6) |_| try f.step();
-    try f.click(.left, "###cmd_watch");
+    try f.click(.left, "###cmd_undo_tree");
     const focused = f.frame.tree.focused;
     try testing.expectEqual(@as(usize, 1), focused.tabs.items.len);
-    try testing.expectEqualStrings("watch", (focused.selected_tab orelse return error.TestUnexpectedResult).view);
-    try testing.expectEqualStrings("Watch", f.frame.status);
+    try testing.expectEqualStrings("undo_tree", (focused.selected_tab orelse return error.TestUnexpectedResult).view);
+    try testing.expectEqualStrings("Undo Tree", f.frame.status);
 }
 
 test "ide: the Panel menu splits the focused panel" {

@@ -13,7 +13,9 @@ const base = @import("base.zig");
 const event = @import("event.zig");
 const fnt = @import("rstd").rgl.font.cache;
 const hover = @import("hover.zig");
+const menu_items = @import("menu_items.zig");
 const nav = @import("nav.zig");
+const submenu = @import("submenu.zig");
 const theme = @import("theme.zig");
 const wm = @import("wm.zig");
 const Box = @import("Box.zig");
@@ -158,9 +160,28 @@ pub fn beginBuild(self: *State, input: FrameInput) Error!void {
         self.tooltip_root = try self.buildBoxFromPrint(0, "###tooltip_{x}", .{window_id});
     }
 
-    // the context menu's root, at its anchor
     self.ctx_menu_open = self.next_ctx_menu_open;
     self.ctx_menu_anchor_key = self.next_ctx_menu_anchor_key;
+    submenu.takeKeys(self);
+    const in_submenu = self.submenu.focused;
+
+    // the submenu of the context menu, placed once that is laid out; first,
+    // so that it is drawn over it
+    {
+        const at = if (self.submenu.root) |r| r.rect.min else PointF32.zero;
+        _ = try self.setNext(.fixed_x, at.x);
+        _ = try self.setNext(.fixed_y, at.y);
+        _ = try self.setNext(.pref_width, .childrenSum(1));
+        _ = try self.setNext(.pref_height, .childrenSum(1));
+        _ = try self.setNext(.focus_hot, if (in_submenu) .on else .none);
+        _ = try self.setNext(.focus_active, if (in_submenu) .on else .none);
+        _ = try self.setNext(.child_layout_axis, .y);
+        const nav_y: Box.Flags = if (in_submenu) flag.default_focus_nav_y else 0;
+        const looks: Box.Flags = if (self.submenu.key.isZero()) 0 else flag.clickable | flag.draw_drop_shadow;
+        self.submenu.root = try self.buildBoxFromPrint(looks | nav_y, "###submenu_{x}", .{window_id});
+    }
+
+    // the context menu's root, at its anchor
     {
         if (self.boxFromKey(self.ctx_menu_anchor_key)) |a| self.ctx_menu_anchor_box_last_pos = a.rect.min;
         const anchor = self.ctx_menu_anchor_box_last_pos.add(self.ctx_menu_anchor_off);
@@ -172,9 +193,9 @@ pub fn beginBuild(self: *State, input: FrameInput) Error!void {
         defer _ = self.pop(.pref_width);
         _ = try self.push(.pref_height, .childrenSum(1));
         defer _ = self.pop(.pref_height);
-        _ = try self.push(.focus_hot, .on);
+        _ = try self.push(.focus_hot, if (in_submenu) .none else .on);
         defer _ = self.pop(.focus_hot);
-        _ = try self.push(.focus_active, .on);
+        _ = try self.push(.focus_active, if (in_submenu) .none else .on);
         defer _ = self.pop(.focus_active);
         _ = try self.push(.squish, 0.1 - self.ctx_menu_open_t * 0.1);
         defer _ = self.pop(.squish);
@@ -225,7 +246,10 @@ pub fn endBuild(self: *State) Allocator.Error!void {
         }
     }
 
-    // what the menu's boxes did not take, the menu does
+    // what the menus' boxes did not take, the menus do
+    if (self.ctx_menu_open and !self.submenu.key.isZero()) if (self.submenu.root) |m| {
+        _ = self.signalFromBox(m);
+    };
     if (self.ctx_menu_open) if (self.ctx_menu_root) |m| {
         _ = self.signalFromBox(m);
     };
@@ -294,11 +318,16 @@ fn placeFloatingRoots(self: *State) Allocator.Error!void {
     const floating = [_]struct { box: ?*Box, contain: bool }{
         .{ .box = tip, .contain = !self.tooltip_can_overflow_window },
         .{ .box = menu, .contain = true },
+        // after its menu, which it goes beside
+        .{ .box = self.submenu.root, .contain = true },
     };
     for (floating) |fr| {
         const r = fr.box orelse continue;
         const c: f32 = if (fr.contain) 1 else 0;
         var rect = r.rect;
+        if (r == self.submenu.root) if (submenu.position(self, rect.size())) |at| {
+            rect = rect.shift(at.sub(rect.min));
+        };
         rect = rect.shift(.{ .x = -@max(0, rect.max.x - window.max.x) * c, .y = -@max(0, rect.max.y - window.max.y) * c });
         rect = rect.shift(.{ .x = @max(0, window.min.x - rect.min.x) * c, .y = @max(0, window.min.y - rect.min.y) * c });
         r.fixed_position = rect.min;
@@ -306,6 +335,8 @@ fn placeFloatingRoots(self: *State) Allocator.Error!void {
         r.rect = rect;
         try self.layoutRoot(r, .x);
         try self.layoutRoot(r, .y);
+        if (r == menu) menu_items.laidOut(self, &self.ctx_menu_items, r);
+        if (r == self.submenu.root) menu_items.laidOut(self, &self.submenu.items, r);
     }
 }
 

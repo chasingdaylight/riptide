@@ -109,14 +109,6 @@ pub const table = [_]Spec{ui.commands.run_command.spec} ++ ui.commands.controls.
 /// The File menu's commands.
 pub const file_menu = [_][]const u8{ "new_form", "open", "save", "save_as", "", "new_project", "open_project", "open_recent_project", "project_settings", "", "exit" };
 
-/// The View menu's commands: the views', and the switch between a
-/// form's text and its designer.
-pub const view_menu = names: {
-    var out: [views.rules.len][]const u8 = undefined;
-    for (views.rules, &out) |r, *n| n.* = r.name;
-    break :names out ++ [_][]const u8{ "", "view_code", "view_designer", "", "new_terminal", "new_agent_terminal", "new_agent_session" };
-};
-
 /// The Window menu's commands.
 pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_size", "", "reset_to_default_bindings" };
 
@@ -124,14 +116,9 @@ pub const window_menu = [_][]const u8{ "inc_window_font_size", "dec_window_font_
 /// projects' and Exit.
 pub const file_menu_codepoints = [_]u21{ 'n', 'o', 's', 'a', 0, 'w', 'p', 'r', 't', 0, 'x' };
 
-/// The letters of the View menu's commands.
-pub const view_menu_codepoints = [_]u21{ 'f', 't', 'g', 'b', 'p', 'y', 0, 'o', 'r', 'i', 's', 0, 0, 'z', 'l', 'w', 'a', 'k', 0, 'h', 'q', 'm', 'n', 0, 'x', 'v', 0, 0, 0, 0, 0, 'u', 'e', 0, 0, 0, 0, 0, 0, 0, 0, 'c', 'd', 0, 'j', 0, 0 };
-
 /// The letters of the Window menu's commands.
 pub const window_menu_codepoints = [_]u21{ 'i', 'd', 0, 'r' };
 
 comptime {
-    std.debug.assert(file_menu.len == file_menu_codepoints.len and view_menu.len == view_menu_codepoints.len and window_menu.len == window_menu_codepoints.len);
-    // the views the letters were chosen for
-    std.debug.assert(views.rules.len == 40);
+    std.debug.assert(file_menu.len == file_menu_codepoints.len and window_menu.len == window_menu_codepoints.len);
 }

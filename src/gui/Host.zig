@@ -46,7 +46,7 @@ procedures: *const line.Procedures,
 /// Where the surface is placed in its parent
 placed: win32.RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
 /// What its region leaves out, in the parent's coordinates
-cuts: [2]win32.RECT = undefined,
+cuts: [3]win32.RECT = undefined,
 cuts_len: usize = 0,
 
 /// A surface for `design` in `parent`, hidden until placed. The windows'

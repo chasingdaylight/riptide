@@ -7,7 +7,7 @@
 //! their buttons; `src/raddbg/raddbg_core.c`) and `rd_menu_bar_button`
 //! (`src/raddbg/raddbg_widgets.c`), commit d33d0a49 of
 //! EpicGames/raddebugger; MIT, Copyright (c) Epic Games Tools. Its menus
-//! hold the commands of `commands.zig`, `design_commands.zig`,
+//! hold the commands of `commands.zig`, `view_menu.zig`, `design_commands.zig`,
 //! `build_commands.zig` and `debugger/commands.zig`, with the reference's
 //! letters for the commands it has.
 
@@ -19,6 +19,7 @@ const debugger_commands = @import("debugger/commands.zig");
 const design_commands = @import("design_commands.zig");
 const help_menu = @import("help_menu.zig");
 const ui = @import("../ui/__root__.zig");
+const view_menu = @import("view_menu.zig");
 const Frame = @import("Frame.zig");
 
 const Bounds = core.Bounds;
@@ -39,15 +40,16 @@ const Menu = struct {
     key: wm.Key,
     items: []const []const u8 = &.{},
     codepoints: []const u21 = &.{},
+    submenus: []const panels.menus.Submenu = &.{},
     custom: ?*const fn (*Frame, *State) core.Error!void = null,
 };
 
-const menus = [_]Menu{
+pub const menus = [_]Menu{
     .{ .name = "File", .codepoint = 'f', .key = .f, .items = &commands.file_menu, .codepoints = &commands.file_menu_codepoints },
     .{ .name = "Edit", .codepoint = 'e', .key = .e, .items = &design_commands.edit_menu, .codepoints = &design_commands.edit_menu_codepoints },
     .{ .name = "Window", .codepoint = 'w', .key = .w, .items = &commands.window_menu, .codepoints = &commands.window_menu_codepoints },
     .{ .name = "Panel", .codepoint = 'p', .key = .p, .items = &panels.commands.panel_menu, .codepoints = &panels.commands.panel_menu_codepoints },
-    .{ .name = "View", .codepoint = 'v', .key = .v, .items = &commands.view_menu, .codepoints = &commands.view_menu_codepoints },
+    .{ .name = "View", .codepoint = 'v', .key = .v, .items = &view_menu.menu, .codepoints = &view_menu.codepoints, .submenus = &view_menu.submenus },
     .{ .name = "Code", .codepoint = 'c', .key = .c, .items = &code_commands.menu, .codepoints = &code_commands.menu_codepoints },
     .{ .name = "Build", .codepoint = 'b', .key = .b, .items = &build_commands.menu, .codepoints = &build_commands.menu_codepoints },
     .{ .name = "Debug", .codepoint = 'd', .key = .d, .items = &debugger_commands.menu, .codepoints = &debugger_commands.menu_codepoints },
@@ -56,7 +58,10 @@ const menus = [_]Menu{
 };
 
 comptime {
-    for (menus) |m| std.debug.assert(m.custom != null or m.items.len == m.codepoints.len);
+    for (menus) |m| {
+        std.debug.assert(m.custom != null or m.items.len == m.codepoints.len);
+        for (m.submenus) |sub| std.debug.assert(sub.items.len == sub.codepoints.len);
+    }
 }
 
 /// Builds the bar in `rect`, and the menu that is open.
@@ -138,11 +143,12 @@ pub fn build(fr: *Frame, s: *State, rect: Bounds) core.Error!void {
         if (is_open) {
             _ = try s.push(.pref_width, s.em(50, 1));
             _ = try s.pushTag("implicit");
-            if (m.custom) |build_menu| try build_menu(fr, s) else try panels.menus.cmdListButtons(&fr.panel_frame, s, m.items, m.codepoints);
+            if (m.custom) |build_menu| try build_menu(fr, s) else try panels.menus.cmdListButtons(&fr.panel_frame, s, m.items, m.codepoints, m.submenus);
             _ = s.popTag();
             _ = s.pop(.pref_width);
         }
         try s.endCtxMenu();
+        if (is_open) try panels.menus.submenu(&fr.panel_frame, s, m.submenus);
     }
 }
 

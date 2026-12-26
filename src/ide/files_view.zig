@@ -152,7 +152,7 @@ fn buildMenu(fr: *Frame, s: *core.State) core.Error!void {
             _ = s.popTag();
             _ = s.pop(.pref_width);
         }
-        try ui.panels.menus.cmdListButtons(&fr.panel_frame, s, &file_actions.menu, &file_actions.menu_codepoints);
+        try ui.panels.menus.cmdListButtons(&fr.panel_frame, s, &file_actions.menu, &file_actions.menu_codepoints, &.{});
     }
     try s.endCtxMenu();
 }
