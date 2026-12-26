@@ -41,6 +41,16 @@ const Job = struct {
     /// The texts it reads.
     texts: Texts,
     output: std.ArrayList(u8) = .empty,
+    /// Set while clang-tidy is asked for the file's configuration: what
+    /// checks the file then (#853).
+    next: ?Tidy = null,
+
+    const Tidy = struct {
+        arena: std.heap.ArenaAllocator,
+        program: []const u8,
+        db_dir: []const u8,
+        on: analysis.Enabled,
+    };
 };
 
 const Result = struct {
@@ -128,6 +138,7 @@ pub const Analysis = struct {
         var j = slot.* orelse return;
         j.process.finish();
         j.output.deinit(self.gpa);
+        if (j.next) |*n| n.arena.deinit();
         j.texts.deinit(self.gpa);
         self.gpa.free(j.path);
         slot.* = null;
@@ -259,6 +270,10 @@ fn takeJobs(fr: *Frame, self: *Analysis, arena: Allocator, p: *const Project) Al
                 self.told = true;
                 fr.setStatus("clang-tidy could not be started: install its package in the Packages view, set clang_tidy_program in default.riptide_project, or turn clang_tidy and clang_analyzer off there");
             }
+        }
+        if (j.next != null and end != .failed and end != .stopped) {
+            try checkTidy(fr, self, arena, j);
+            continue;
         }
         // one that could not start is not tried again until its file changes
         switch (end) {
@@ -416,6 +431,25 @@ fn startTidy(fr: *Frame, self: *Analysis, arena: Allocator, io: Io, p: *const Pr
     // clangd runs clang-tidy itself, but not the analyzer (#489)
     var on = p.settings.analysis;
     if (fr.servers.runs(.c)) on.remove(.clang_tidy);
-    const argv = try analysis.tidyArgs(arena, program, path, db_dir, on) orelse return self.drop(.tidy, path);
-    try startJob(fr, self, .tidy, argv, path, null, null);
+    const argv = try analysis.tidyArgs(arena, program, path, db_dir, on, &.{}) orelse return self.drop(.tidy, path);
+    if (!on.contains(.clang_analyzer)) return startJob(fr, self, .tidy, argv, path, null, null);
+    // the analyzer's checks are named, but those the project's file turns off
+    var kept: std.heap.ArenaAllocator = .init(self.gpa);
+    errdefer kept.deinit();
+    const next_program = try kept.allocator().dupe(u8, program);
+    const next_dir = try kept.allocator().dupe(u8, db_dir);
+    try startJob(fr, self, .tidy, try analysis.tidyConfigArgs(arena, program, path, db_dir), path, null, null);
+    if (self.jobs.getPtr(.tidy).*) |*j| {
+        j.next = .{ .arena = kept, .program = next_program, .db_dir = next_dir, .on = on };
+    } else kept.deinit();
+}
+
+/// Checks the file of `j`, which gave its configuration, in its place.
+fn checkTidy(fr: *Frame, self: *Analysis, arena: Allocator, j: *Job) Allocator.Error!void {
+    const next = j.next orelse return;
+    const path = try arena.dupe(u8, j.path);
+    const own = try analysis.checksOf(arena, j.output.items);
+    const argv = try analysis.tidyArgs(arena, try arena.dupe(u8, next.program), path, try arena.dupe(u8, next.db_dir), next.on, own);
+    self.stopJob(.tidy);
+    try startJob(fr, self, .tidy, argv orelse return, path, null, null);
 }
