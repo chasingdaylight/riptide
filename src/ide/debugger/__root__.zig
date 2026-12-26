@@ -55,6 +55,7 @@ test {
     _ = @import("_test/returned.zig");
     _ = @import("_test/leave_frame.zig");
     _ = @import("_test/step_past.zig");
+    _ = @import("_test/step_into_function.zig");
     _ = @import("_test/type_views.zig");
     _ = @import("_test/zig_types.zig");
     _ = @import("_test/entry_values.zig");

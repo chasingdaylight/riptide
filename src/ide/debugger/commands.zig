@@ -25,6 +25,7 @@ const Debugger = @import("Debugger.zig");
 const dap_link = @import("dap_link.zig");
 const Engine = @import("Engine.zig");
 const place_mod = @import("place.zig");
+const step_into_function = @import("step_into_function.zig");
 const stepping = @import("stepping.zig");
 const stop_focus = @import("stop_focus.zig");
 const target_commands = @import("target_commands.zig");
@@ -95,8 +96,8 @@ comptime {
 /// The Debug menu's commands, and their letters: the reference's Control
 /// menu, with the breakpoint's, run to line and set next statement after
 /// them.
-pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "run_with_exception", "", "step_into", "step_over", "step_out", "", "attach", "detach", "open_crash_dump", "open_crash_dump_in_engine", "write_crash_dump", "", "toggle_breakpoint", "run_to_line", "set_next_statement", "return_from_frame", "return_from_frame_with_value", "restart_frame" };
-pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 'x', 0, 'i', 'o', 't', 0, 'a', 'd', 'c', 'e', 'w', 0, 'b', 'l', 'n', 'f', 'v', 'm' };
+pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "run_with_exception", "", "step_into", "step_into_function", "step_over", "step_out", "", "attach", "detach", "open_crash_dump", "open_crash_dump_in_engine", "write_crash_dump", "", "toggle_breakpoint", "run_to_line", "set_next_statement", "return_from_frame", "return_from_frame_with_value", "restart_frame" };
+pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 'x', 0, 'i', 'u', 'o', 't', 0, 'a', 'd', 'c', 'e', 'w', 0, 'b', 'l', 'n', 'f', 'v', 'm' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -390,6 +391,7 @@ pub fn poll(fr: *Frame, arena: Allocator) Allocator.Error!void {
     }
     if (d.dap.members.items.len == 0) d.dap.detached.clearRetainingCapacity();
     if (adapter) {
+        try step_into_function.poll(fr);
         try dap_link.tick(fr, arena);
     } else d.tick(try inputs(fr, arena)) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,

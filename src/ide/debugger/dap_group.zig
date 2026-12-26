@@ -233,7 +233,7 @@ pub fn follow(d: *Debugger) void {
     d.tables.evaluator.invalidate();
 }
 
-pub const Step = struct { kind: Session.Step, by_instruction: bool = false };
+pub const Step = struct { kind: Session.Step, by_instruction: bool = false, target: ?i64 = null };
 
 /// All go on, the session's thread by `step` where given; a stop not yet
 /// shown is shown in place of it.
@@ -246,7 +246,7 @@ pub fn goOn(d: *Debugger, step: ?Step) Allocator.Error!void {
     for (link.members.items) |*m| {
         if (!m.session.pausing) m.held = false;
         if (m.session == s) if (step) |x| {
-            try s.step(x.kind, x.by_instruction);
+            if (x.target) |t| try s.stepInTarget(t) else try s.step(x.kind, x.by_instruction);
             continue;
         };
         try m.session.continueRun();

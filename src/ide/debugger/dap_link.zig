@@ -139,6 +139,24 @@ pub fn restartFrame(fr: *Frame) Allocator.Error!?[]const u8 {
     return if (try s.restartFrame()) null else "The call stack is not there yet";
 }
 
+/// Asks for the calls of the selected frame's line, which
+/// `step_into_function.poll` goes on with; what the status says where they
+/// cannot be.
+pub fn askStepInTargets(fr: *Frame) Allocator.Error!?[]const u8 {
+    const s = live(&fr.debugger) orelse return "Nothing is stopped";
+    if (!s.isStopped()) return "Must halt before stepping into a function.";
+    if (!s.caps.step_in_targets) return "The debug adapter does not say the calls of a line";
+    return if (try s.askStepInTargets()) null else "The call stack is not there yet";
+}
+
+/// Steps into the call `target` of those the adapter gave.
+pub fn stepInTarget(fr: *Frame, target: i64) Allocator.Error!?[]const u8 {
+    const s = live(&fr.debugger) orelse return "Nothing is stopped";
+    if (!s.isStopped()) return "Must halt before stepping into a function.";
+    try dap_group.goOn(&fr.debugger, .{ .kind = .into, .target = target });
+    return null;
+}
+
 /// Whether the adapter of the session shown says it does `what`.
 pub fn can(fr: *const Frame, comptime what: []const u8) bool {
     const s = fr.debugger.dap.session orelse return false;
@@ -168,6 +186,8 @@ fn run(fr: *Frame, arena: Allocator, cmd: Debugger.Cmd) Allocator.Error!void {
         .step_into, .step_over => if (there) {
             try dap_group.goOn(d, .{ .kind = if (cmd == .step_into) .into else .over, .by_instruction = d.prefer_disasm });
         } else try launch(fr, arena, true),
+        // `stepInTarget`'s through an adapter
+        .step_into_call => {},
         .step_into_inst => try dap_group.goOn(d, .{ .kind = .into, .by_instruction = true }),
         .step_over_inst => try dap_group.goOn(d, .{ .kind = .over, .by_instruction = true }),
         .step_into_line => try dap_group.goOn(d, .{ .kind = .into }),

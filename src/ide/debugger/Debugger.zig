@@ -51,6 +51,8 @@ pub const Cmd = enum {
     step_over_line,
     step_out,
     step_to_exit,
+    /// Into the call at `into_call` of the thread's line (#868).
+    step_into_call,
 };
 
 /// `D_RunKind`.
@@ -162,6 +164,8 @@ deferred: std.ArrayList(Cmd) = .empty,
 step_retries: u8 = 0,
 /// The line a Step Into began at, while it may go past a function (#867).
 into: ?stepping.Into = null,
+/// The call `step_into_call` goes into.
+into_call: u64 = 0,
 /// What the function that a step out leaves is to return, and once it has,
 /// what it returned, until the next run (#866).
 returns: ?dbg_engine.returned.Expected = null,
@@ -325,7 +329,7 @@ pub fn tick(self: *Debugger, in: Inputs) TickError!void {
             .step_into, .step_over => if (self.processes != 0) {
                 try self.push(stepping.lineOrInst(cmd, self.prefer_disasm));
             } else if (!self.running) try self.push(.launch_and_step_into),
-            .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_out, .step_to_exit => switch (try stepping.plan(self, a, cmd, in.steps_past)) {
+            .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_out, .step_to_exit, .step_into_call => switch (try stepping.plan(self, a, cmd, in.steps_past)) {
                 .none => {},
                 .run => |r| {
                     need_run = true;
