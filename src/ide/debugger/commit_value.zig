@@ -92,7 +92,7 @@ pub fn commit(c: *eval.Ctx, a: Allocator, dst: core.Eval, string_in: []const u8)
     const d = data orelse return false;
     var dst_offset = dst.value.int;
     if (at_ptr_dest) dst_offset = (try bundles.valueEvalFromEval(c, dst)).value.int;
-    return c.spaceWrite(dst.space, d, .{ .min = dst_offset, .max = dst_offset + d.len });
+    return c.spaceWrite(dst.space, d, .{ .min = dst_offset, .max = dst_offset +| d.len });
 }
 
 /// UTF-8 as UTF-32 code points.

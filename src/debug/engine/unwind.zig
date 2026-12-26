@@ -121,9 +121,9 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
             // every ten frames, start over from the next 4 KiB of stack
             if (frames.items.len % 10 == 0) {
                 const top = std.mem.alignBackward(u64, start_sp, memory.page_size);
-                if (!map.has(.{ .min = top, .max = top + memory.page_size })) {
+                if (!map.has(.{ .min = top, .max = top +| memory.page_size })) {
                     map.clear();
-                    try map.push(c.gpa, top, try memory.dataFromRange(c, scratch, snap.process, top, top + memory.page_size));
+                    try map.push(c.gpa, top, try memory.dataFromRange(c, scratch, snap.process, top, top +| memory.page_size));
                 }
             }
 
@@ -161,6 +161,8 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
 /// Reads the 4 KiB pages around a missed range into `map`, or else the
 /// range alone; false where neither reads.
 fn readMissed(c: *Ctrl, scratch: Allocator, map: *uw.MemoryMap, process: Handle, missed: uw.Range) Allocator.Error!bool {
+    // the last page of the address space holds no memory
+    if (missed.max > std.math.maxInt(u64) - memory.page_size) return false;
     const lo = std.mem.alignBackward(u64, missed.min, memory.page_size);
     const hi = std.mem.alignForward(u64, missed.max, memory.page_size);
     const rounded = try memory.dataFromRange(c, scratch, process, lo, hi);
