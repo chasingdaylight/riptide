@@ -160,7 +160,7 @@ fn memberAccess(c: *Ctx, a: Allocator, expr: *Expr, lhs_irtree: *const IrTreeAnd
     if (mode == .value and !is_constant and !kinds.isPointerOrRef(l_restype_kind)) {
         // a member of a record that is no place but a value: read out of
         // it, where the reference adds the offset to the value
-        new_tree = try valueRead(a, l.root, try build.constU(a, r_value), keys.byteSizeFromKey(c, r_type));
+        new_tree = try build.valueRead(a, l.root, try build.constU(a, r_value), keys.byteSizeFromKey(c, r_type));
     } else if (r_value != 0 and !is_constant) {
         new_tree = try build.binaryOpU(a, .add, keys.byteSizeFromKey(c, r_type), new_tree, try build.constU(a, r_value));
     } else if (is_constant) {
@@ -170,15 +170,6 @@ fn memberAccess(c: *Ctx, a: Allocator, expr: *Expr, lhs_irtree: *const IrTreeAnd
     result.root = new_tree;
     result.type_key = r_type;
     result.mode = mode;
-}
-
-/// The `size` bytes at `offset` of the value `from`.
-fn valueRead(a: Allocator, from: *core.IrNode, offset: *core.IrNode, size: u64) Allocator.Error!*core.IrNode {
-    const out = try build.node(a, .value_read);
-    out.value.int = size;
-    build.pushChild(out, offset);
-    build.pushChild(out, from);
-    return out;
 }
 
 fn arrayIndex(c: *Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *Expr, lhs_irtree: *const IrTreeAndType, result: *IrTreeAndType) Error!void {
@@ -206,7 +197,7 @@ fn arrayIndex(c: *Ctx, a: Allocator, overridden: ?*const IrTreeAndType, expr: *E
     var mode = l.mode;
     if (l.mode == .value and l_kind == .array) {
         // an array value: read the element out of the value
-        new_tree = try valueRead(a, l.root, offset_tree, direct_size);
+        new_tree = try build.valueRead(a, l.root, offset_tree, direct_size);
     } else {
         var base_tree = l.root;
         if (kinds.isPointerOrRef(l_kind) and l.mode != .value) base_tree = try build.resolveToValue(c, a, l.mode, base_tree, l_restype);

@@ -64,4 +64,5 @@ test {
     _ = @import("_test/crash_dump_wow64.zig");
     _ = @import("_test/wow64.zig");
     _ = @import("_test/frames.zig");
+    _ = @import("_test/parts.zig");
 }

@@ -107,7 +107,7 @@ pub fn viewRange(c: *eval.Ctx, expr: []const u8, size: u64) eval.core.Error!Rang
     if (e.msgs.max_kind != .null) return wholeOf(c);
     // a register's value is an address
     if (e.space.eql(c.base.thread_reg_space)) e = try eval.bundles.valueEvalFromEval(c, e);
-    var r = try eval.bundles.rangeFromEval(c, e);
+    var r = try eval.bundles.rangeFromEval(c, e) orelse return wholeOf(c);
     if (size != 0) r.max = r.min +| size;
     return r;
 }

@@ -12,6 +12,7 @@ const lower = @import("ir/lower.zig");
 const entry_values = @import("entry_values.zig");
 
 const Composite = @import("Composite.zig");
+const unknown_bytes = @import("unknown_bytes.zig");
 const Ctx = @import("Ctx.zig");
 const EvalOp = core.EvalOp;
 const Value = core.Value;
@@ -120,8 +121,16 @@ pub fn selectInterpret(c: *Ctx, ctx: InterpretCtx, primary_rdi: *const rstd.rdi.
     const loc = primary_rdi.locationFromLocationVoff(proc.location, ip_voff);
     const oplist = try location.oplistFromLocation(scratch.allocator(), primary_rdi, loc);
     const bytecode = try lower.bytecodeFromOplist(scratch.allocator(), &oplist);
-    const frame_base = try interpret(c, bytecode);
+    const frame_base = try interpretNumber(c, bytecode);
     c.interp.frame_base = if (frame_base.code == .good) frame_base.value.int else null;
+}
+
+/// `interpret` for a number or an address: not good where a byte of it is
+/// not known.
+pub fn interpretNumber(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpretation {
+    var result = try interpret(c, bytecode);
+    if (result.code == .good and result.unknown & unknown_bytes.low(8) != 0) result.code = .unknown_value;
+    return result;
 }
 
 /// `e_interpret`: runs `bytecode`; the value is the bottom of the stack,
@@ -129,6 +138,8 @@ pub fn selectInterpret(c: *Ctx, ctx: InterpretCtx, primary_rdi: *const rstd.rdi.
 pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpretation {
     var result: Interpretation = .{};
     var stack: [stack_cap]Value = undefined;
+    // the bytes of each that are not known; not the reference's
+    var unknown: [stack_cap]u64 = undefined;
     var stack_count: usize = 0;
     var selected_space: core.Space = .{};
     if (bytecode.len != 0) selected_space = c.interp.primary_space;
@@ -176,16 +187,26 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
         stack_count -= pops;
         composite.below(stack_count);
         const svals = stack[stack_count..][0..pops];
+        const sunknown = unknown[stack_count..][0..pops];
 
         var nval: Value = .zero;
+        var nunknown: u64 = 0;
+        // why there is no value, where a piece can do without
+        var missing: core.InterpretationCode = .good;
         const int_group = type_group == .u or type_group == .s;
         if (op == IrExtKind.set_space) {
             selected_space = build.spaceFromValue(imm);
         } else if (op == IrExtKind.set_base_off) {
             base_off = imm.int;
-        } else switch (op) {
+        } else if (unknown_bytes.through(op, imm.int, svals, sunknown)) |u| {
+            nunknown = u;
+        } else {
+            missing = .unknown_value;
+        }
+        if (missing == .good and @backingInt(op) < EvalOp.count) switch (op) {
             .stop => break :run,
-            .noop => {},
+            // rstd's converter marks a guess by it
+            .noop => result.inferred = true,
             .cond => if (svals[0].int != 0) {
                 ptr +|= @intCast(imm.int);
             },
@@ -194,8 +215,7 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                 const addr = svals[0].int;
                 const size = @min(imm.int, 64);
                 if (!c.spaceRead(selected_space, nval.bytes[0..@intCast(size)], null, .{ .min = addr, .max = addr +% size })) {
-                    result.code = .bad_mem_read;
-                    break :run;
+                    missing = .bad_mem_read;
                 }
             },
             .reg_read => {
@@ -212,10 +232,7 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                 } else if (c.interp.entry_depth != 0 and !entry_values.isKeptRegister(rdi_code)) {
                     // a caller's, lost by its call, though GCC names it
                 } else if (byte_size <= 64) good = readRegister(c, c.interp.reg_space, rdi_code, byte_off, nval.bytes[0..byte_size]);
-                if (!good) {
-                    result.code = .bad_reg_read;
-                    break :run;
-                }
+                if (!good) missing = .bad_reg_read;
             },
             .frame_off => {
                 const fb = c.interp.frame_base orelse {
@@ -380,7 +397,9 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                     result.code = .bad_op;
                     break :run;
                 }
-                nval = stack[stack_count - @as(usize, @intCast(imm.int)) - 1];
+                const from = stack_count - @as(usize, @intCast(imm.int)) - 1;
+                nval = stack[from];
+                nunknown = unknown[from];
             },
             .pop => {},
             .value_read => {
@@ -412,11 +431,9 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                 defer c.interp.at_entry = false;
                 const sub = try interpret(c, bytecode[ptr..][0..sub_size]);
                 ptr += sub_size;
-                if (sub.code != .good) {
-                    result.code = sub.code;
-                    break :run;
-                }
+                missing = sub.code;
                 nval = sub.value;
+                nunknown = sub.unknown;
                 if (sub.inferred) result.inferred = true;
                 // which the format's table does not count
                 pushes = 1;
@@ -424,7 +441,7 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
             .partial_value, .partial_value_bit => {
                 const bits = if (op == .partial_value) imm.int * 8 else imm.int >> 32;
                 const from = if (op == .partial_value) 0 else imm.int & std.math.maxInt(u32);
-                stack_count = composite.take(stack[0..stack_count], bits, from) orelse {
+                stack_count = composite.take(stack[0..stack_count], unknown[0..stack_count], bits, from) orelse {
                     result.code = .bad_op;
                     break :run;
                 };
@@ -433,10 +450,19 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                 // the popped pair pushed back exchanged (emanspeaks, #326;
                 // the reference swaps the two values below it)
                 std.mem.swap(Value, &svals[0], &svals[1]);
+                std.mem.swap(u64, &sunknown[0], &sunknown[1]);
                 stack_count += 2;
             },
             .push_cfa => nval.int = c.interp.cfa,
             else => {},
+        };
+        if (missing != .good) {
+            if (!unknown_bytes.inPiece(bytecode[ptr..])) {
+                result.code = missing;
+                break :run;
+            }
+            nval = .zero;
+            nunknown = unknown_bytes.all;
         }
 
         // push (only single pushes, as in the reference)
@@ -446,11 +472,15 @@ pub fn interpret(c: *Ctx, bytecode: []const u8) std.mem.Allocator.Error!Interpre
                 break :run;
             }
             stack[stack_count] = nval;
+            unknown[stack_count] = nunknown;
             stack_count += 1;
         }
     }
 
-    if (stack_count >= 1) result.value = stack[0];
+    if (stack_count >= 1) {
+        result.value = stack[0];
+        result.unknown = unknown[0];
+    }
     result.space = selected_space;
     return result;
 }
