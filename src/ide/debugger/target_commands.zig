@@ -123,7 +123,7 @@ pub fn items(fr: *Frame, arena: Allocator, tag: []const u8) Allocator.Error![]co
     var out: std.ArrayList(Item) = .empty;
     for (p.settings.debugging.targets.items, 1..) |t, n| {
         const name = if (t.label.len != 0) t.label else Io.Dir.path.basename(t.executable);
-        const detail = try arena.print("{s}{s}{s}", .{ if (t.enabled) "enabled; " else "", t.executable, if (t.arguments.len != 0) try arena.print(" {s}", .{t.arguments}) else "" });
+        const detail = try arena.print("{s}{s}{s}", .{ if (t.enabled) "enabled; " else "", t.executable, if (t.gdb.len != 0) try arena.print(" at {s}", .{t.gdb}) else if (t.arguments.len != 0) try arena.print(" {s}", .{t.arguments}) else "" });
         try out.append(arena, .{ .name = name, .detail = detail, .command = command, .string = try arena.print("{d}", .{n}) });
     }
     return out.items;
