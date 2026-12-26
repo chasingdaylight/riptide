@@ -22,7 +22,7 @@ const Part = @import("../../ide/saved/whole.zig").Part;
 fn wake(_: ?*anyopaque) void {}
 
 /// An interface with a file open, without a window.
-const Rig = struct {
+pub const Rig = struct {
     arena: std.heap.ArenaAllocator,
     tmp: testing.TmpDir,
     environ: std.process.Environ.Map,
@@ -33,7 +33,12 @@ const Rig = struct {
     ui: *line.Handle,
     hwnd: win32.HWND,
 
-    fn init(r: *Rig) !void {
+    pub fn init(r: *Rig) !void {
+        return r.initIn(null);
+    }
+
+    /// With the user's profile folder `profile`, in which sessions are kept.
+    pub fn initIn(r: *Rig, profile: ?[]const u8) !void {
         r.hwnd = win32.GetDesktopWindow() orelse return error.SkipZigTest;
         r.arena = .init(testing.allocator);
         errdefer r.arena.deinit();
@@ -44,6 +49,7 @@ const Rig = struct {
         try r.tmp.dir.writeFile(testing.io, .{ .sub_path = "a.zig", .data = "const a = 1;\n" });
         r.environ = .init(testing.allocator);
         errdefer r.environ.deinit();
+        if (profile) |p| try r.environ.put("USERPROFILE", p);
         r.cache = .init(testing.allocator);
         errdefer r.cache.deinit();
         r.lasting = .init(testing.allocator, testing.io, &r.environ, null, wake);
@@ -72,7 +78,7 @@ const Rig = struct {
         for (0..3) |_| try r.frame();
     }
 
-    fn deinit(r: *Rig) void {
+    pub fn deinit(r: *Rig) void {
         table.end(r.ui);
         r.lasting.deinit();
         r.cache.deinit();
@@ -81,7 +87,7 @@ const Rig = struct {
         r.arena.deinit();
     }
 
-    fn frame(r: *Rig) !void {
+    pub fn frame(r: *Rig) !void {
         var out: line.FrameOut = .{};
         try testing.expectEqual(line.Result.ok, table.frame(r.ui, &.{ .hwnd = r.hwnd, .width = 1280, .height = 800, .hz = 60, .dpi = 96 }, &out));
         var next: line.Next = .{};
@@ -89,13 +95,13 @@ const Rig = struct {
     }
 
     /// Types `text` where the focus is.
-    fn typed(r: *Rig, text: []const u8) !void {
+    pub fn typed(r: *Rig, text: []const u8) !void {
         for (text) |c| try testing.expectEqual(line.Outcome.taken, table.message(r.ui, r.hwnd, win32.WM_CHAR, c, 0));
         for (0..2) |_| try r.frame();
     }
 
     /// The part `name` of what is kept, in the rig's arena.
-    fn part(r: *Rig, name: []const u8) ![]const u8 {
+    pub fn part(r: *Rig, name: []const u8) ![]const u8 {
         var written: line.Written = .{};
         try testing.expectEqual(line.Result.ok, table.write(r.ui, &written));
         try testing.expectEqual(null, written.waits);

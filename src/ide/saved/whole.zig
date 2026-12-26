@@ -37,6 +37,7 @@ const names = struct {
         const agents = "agents' servers";
         const acp = "agents' sessions";
         const debugger = "debugger";
+        const session = "session kept";
     };
 };
 

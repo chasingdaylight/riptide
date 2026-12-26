@@ -13,10 +13,11 @@ const Buffer = text.Buffer;
 pub const Fold = struct { row: u64, last: u64 };
 
 /// Gives the folds of the text, sorted by row, the outer first, one per
-/// row; kept by the giver until the text changes.
+/// row, or null until the text is parsed; kept by the giver until the text
+/// changes.
 pub const Folder = struct {
     ctx: *anyopaque,
-    folds: *const fn (ctx: *anyopaque, arena: Allocator, buf: *Buffer) Allocator.Error![]const Fold,
+    folds: *const fn (ctx: *anyopaque, arena: Allocator, buf: *Buffer) Allocator.Error!?[]const Fold,
 };
 
 /// The most folds closed at once; one more is not closed.
