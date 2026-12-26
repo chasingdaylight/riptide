@@ -6,6 +6,7 @@ const frame_test = @import("../../_test/frame.zig");
 const Frame = @import("../../Frame.zig");
 const Session = @import("../Session.zig");
 const Store = @import("../Store.zig");
+const unfinished = @import("../../unfinished.zig");
 
 const testing = std.testing;
 const gpa = testing.allocator;
@@ -19,6 +20,8 @@ arena: std.heap.ArenaAllocator,
 /// Whole paths.
 root: []const u8,
 sessions: []const u8,
+/// Where the copies of saves go, for those of them that did not end.
+saving: ?[]const u8 = null,
 
 /// With the projects `p` and `q`, each with an `a.zig` and a `b.txt`.
 pub fn init(r: *Rig, io: std.Io) !void {
@@ -57,6 +60,10 @@ pub fn openUser(r: *Rig, f: *Fixture, project: ?[]const u8, user: ?[]const u8) !
     f.h.size = .{ .x = 1200, .y = 900 };
     f.frame.bind(r.io);
     try Session.begin(&f.frame, r.sessions, if (project) |p| try r.path(p) else null, false);
+    if (r.saving) |folder| {
+        f.frame.keepCopiesIn(folder);
+        try unfinished.open(&f.frame);
+    }
     for (0..3) |_| try f.step();
 }
 
@@ -65,6 +72,10 @@ pub fn close(_: *Rig, f: *Fixture) !bool {
     const kept = try Session.keep(&f.frame);
     f.deinit();
     return kept;
+}
+
+pub fn keep(_: *Rig, f: *Fixture) !bool {
+    return Session.keep(&f.frame);
 }
 
 pub fn show(r: *Rig, f: *Fixture, sub: []const u8) !void {

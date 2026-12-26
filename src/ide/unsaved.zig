@@ -84,8 +84,8 @@ fn save(fr: *Frame, c: Changed, arena: Allocator) Allocator.Error!bool {
             try whitespace.beforeSave(fr, d, null);
             fr.documents.save(io, d) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                error.InvalidUtf8, error.CannotWrite => {
-                    fr.setStatus(try arena.print("{s} was not saved: {t}", .{ d.path, err }));
+                else => |e| {
+                    fr.setStatus(try arena.print("{s} was not saved: {s}", .{ d.path, documents.notSaved(e) }));
                     return false;
                 },
             };
@@ -182,7 +182,7 @@ pub fn holdClose(fr: *Frame, closing: Closing, arena: Allocator) Allocator.Error
             return !all;
         },
         .discard => for (changed) |c| switch (c) {
-            .document => |d| fr.documents.close(d),
+            .document => |d| try fr.documents.discard(fr.io, d),
             .design => |e| {
                 // the form's files go with it
                 var paths: [2][]const u8 = .{ "", "" };
@@ -190,7 +190,7 @@ pub fn holdClose(fr: *Frame, closing: Closing, arena: Allocator) Allocator.Error
                     keep.* = try arena.dupe(u8, p);
                 };
                 fr.designs.release(e);
-                for (paths) |p| if (p.len != 0) if (fr.documents.find(p)) |d| fr.documents.close(d);
+                for (paths) |p| if (p.len != 0) if (fr.documents.find(p)) |d| try fr.documents.discard(fr.io, d);
             },
         },
     }

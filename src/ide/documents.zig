@@ -10,6 +10,7 @@ const text = @import("rstd").text;
 const editor = @import("../ui/__root__.zig").editor;
 const syntax = @import("../syntax/__root__.zig");
 const Load = @import("Load.zig");
+const Saver = @import("../saving/Saver.zig");
 
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
@@ -43,6 +44,9 @@ pub const Document = struct {
     saves: u64 = 0,
     /// The file as it was read or saved; null where it was not looked at.
     stamp: ?Stamp = null,
+    /// Whether its text is that of a save that did not end (`unfinished.zig`),
+    /// whose copy is kept until this one is saved or given up.
+    unfinished: bool = false,
 };
 
 /// A file's size and time of its last write.
@@ -89,7 +93,15 @@ pub const Unread = enum {
     }
 };
 /// What keeps a file from being written.
-pub const SaveError = Allocator.Error || error{ CannotWrite, InvalidUtf8 };
+pub const SaveError = Saver.Error || error{InvalidUtf8};
+
+/// `err` for the status bar, after "Not saved: ".
+pub fn notSaved(err: SaveError) []const u8 {
+    return switch (err) {
+        error.InvalidUtf8 => "the text is not valid UTF-8 for a UTF-16 file",
+        else => |e| Saver.why(e),
+    };
+}
 
 /// Files larger than this are not opened.
 pub const max_bytes = 1 << 30;
@@ -102,6 +114,7 @@ const Failure = struct { path: []u8, why: Unread };
 
 pub const Documents = struct {
     gpa: Allocator,
+    saver: Saver = .{},
     list: std.ArrayList(*Document) = .empty,
     /// Counts the documents made.
     made: u64 = 0,
@@ -189,6 +202,12 @@ pub const Documents = struct {
         };
         const d = self.find(path) orelse return;
         if (d.buf.isModified()) return;
+        self.close(d);
+    }
+
+    /// Closes `d`, its changes not wanted, nor the copy they came from.
+    pub fn discard(self: *Documents, io: ?Io, d: *Document) Allocator.Error!void {
+        if (io) |v| if (d.unfinished) try self.saver.forget(self.gpa, v, d.path);
         self.close(d);
     }
 
@@ -339,7 +358,7 @@ pub const Documents = struct {
 
     /// Makes `now` `d`'s text: only the part that differs is replaced, as
     /// one step that undo takes back, so that the cursors before it stay.
-    fn putText(self: *Documents, d: *Document, now: []const u8) Allocator.Error!void {
+    pub fn putText(self: *Documents, d: *Document, now: []const u8) Allocator.Error!void {
         const old = try d.buf.slice(self.gpa, .{ .max = d.buf.len() });
         defer self.gpa.free(old);
         const head = std.mem.findDiff(u8, old, now) orelse return;
@@ -361,8 +380,13 @@ pub const Documents = struct {
             error.WriteFailed => error.OutOfMemory,
             error.InvalidUtf8 => error.InvalidUtf8,
         };
-        Io.Dir.cwd().writeFile(io, .{ .sub_path = d.path, .data = out.written() }) catch return error.CannotWrite;
+        self.saver.save(self.gpa, io, d.path, out.written()) catch |err| {
+            // what is there is this save's, not another program's
+            if (err == error.CutShort or err == error.NotOnDisk) d.stamp = .of(io, d.path);
+            return err;
+        };
         d.stamp = .of(io, d.path);
+        d.unfinished = false;
         try self.markSaved(d);
     }
 

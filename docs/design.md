@@ -47,6 +47,7 @@ The first languages are C (the dialect of `zig cc`, which is Clang's) and Zig. R
 | Build runner | `src/project` (`Build.zig`, `problems.zig`), `src/ide` | the project's build run without a console and without holding up the interface, its output in the Output view as it comes, its errors and warnings in the Problems view and on their lines, gone to by F8 and Shift+F8 |
 | Debugger | rstd (the formats, process control), `src/debug`, `src/ide` (`debugger`) | the RAD Debugger's engine ported: targets, breakpoints, stepping, the watch tables, memory, disassembly, attaching, crash dumps, for programs with a PDB or DWARF; or another debugger through a debug adapter (see "The debugger") |
 | Packages | `src/packages`, `src/ide`; the index `riptide-editor/riptide-pkgs` | the manifests read (`riptide package check`), the index fetched and packages installed and removed (`riptide package fetch`, `install`, `remove`, `list`), and the Packages view (`src/ide/packages.zig`; see "Packages") |
+| Saving | `src/saving`, `src/ide/unfinished.zig` | the user's files written over themselves once the text is in a copy, and saves that did not end opened again (see "Saving a file") |
 | Coding agents | `src/ide/agents`; rstd (`mcp`, `acp`, `websocket`) | Claude Code and opencode hosted in terminal tabs and agents of the Agent Client Protocol in the Agent view, with RIPTIDE's tools for them and their edits shown as diffs (see "Coding agents") |
 
 Each part that can be tested without a window is: the form model, the reader and writer of forms and the designer core have unit tests, the examples' forms are compiled as C and as Zig by `zig build examples`, and `riptide check` reads them as the designer does. The standard files' window procedures are tested by `zig build test`, in each language, on forms the tests make and never show (`src/code/standard/_test`): the events (the keys and the closing handler among them), the DPI change, the minimum size, the drawing order, the tab order and the arrow keys' groups, and closing, with the foreground window checked unchanged.
@@ -1129,6 +1130,52 @@ The restart into the session (#772) comes beside these (["Reopening as it was le
 - **Defender**: new unsigned files are what it looks at. Nothing was found during the trial (its log was read before and after).
 - **Disk**: about 37 MB and the PDB for each copy kept, and more in the build's cache, which the build system does not clean.
 - **Not tried yet**: a reload of RIPTIDE itself, a debugger attached during one, and an edit while a build runs.
+
+## Saving a file
+
+A crash, a power cut or a full disk in the middle of a save must not cost the text (#894). RIPTIDE writes over the file itself, and only once the whole new text is on the disk in a copy (`src/saving/Saver.zig`). All that is the user's is written so: texts and forms, what Replace in Files and the agents change, the user's file, the projects' settings files and the theme files. What RIPTIDE can make again (`resources.rc`, the compilation database for clangd, downloads) is not, and a session has its own way (["Reopening as it was left"](#reopening-as-it-was-left)).
+
+### The ways there are
+
+| | Writing over the file | `ReplaceFileW` | Renaming a new file over it |
+| --- | --- | --- | --- |
+| Permissions, attributes, creation time, alternate streams | kept | kept | the new file's |
+| The file's ID, its other hard links | kept | another file; the links have the old text | the same |
+| A symbolic link | its file is written | refused (1464) | the link is replaced, its file has the old text |
+| Open elsewhere without delete sharing | works | refused (32) | refused (5) |
+| A read-only file | refused | refused (5) | refused by `MoveFileExW` (5); a POSIX rename can pass over it |
+| A folder where no file may be made | works | refused | refused |
+| What a program that watches sees | the file changed | files made, renamed and deleted | the same |
+| A crash in the middle | **a file cut short or mixed** | the old one or the new; between its two steps neither under the name | the old one or the new |
+
+Tried on NTFS on 2026-12-25, but for the folder, the watcher and the crash, which follow from what the calls do. Microsoft's page on `ReplaceFileW` says that a failure can leave the old file under another name or gone (its errors 1176 and 1177), and that the result has the new file's ID.
+
+What others do, by their sources on that day:
+
+- **VS Code** empties the file and writes it, then flushes. A new file renamed over it (`atomic`) is what a caller has to ask for, and it does not do so for a symbolic link (`diskFileSystemProvider.ts`).
+- **Vim** (`backupcopy=auto`, its default on Windows) renames the old file away and writes a new one; for a link, or where it can make no file in the folder, it copies the old one and writes over the file (`bufwrite.c`).
+- **Notepad++** empties the file and writes it, taking care of its streams, attributes and creation time, and flushes; it looks at the disk's free room first (`FileInterface.cpp`, `Buffer.cpp`).
+- **IntelliJ** copies the old file beside it as `NAME~`, writes over the file, deletes the copy, and puts the old text back from it where the write failed (`SafeFileOutputStream.java`).
+- **The RAD Debugger** writes only its settings: a new file, the old one renamed away, the new one renamed to its name (`RD_CmdKind_WriteUserData`).
+
+### What RIPTIDE does
+
+1. Opens the file to write, without emptying it. One that is read-only, or that another program lets no other write, is refused here, as it is.
+2. Writes the new text and a line that says it is whole (its length, its hash, the file's path) to a copy, and flushes it to the disk. Where there is no room, the save fails and the file is as it was.
+3. Makes the file longer, where the new text is, so that a full disk is found before the old text is touched; writes the text over it; cuts it where it was longer; flushes.
+4. Deletes the copy.
+
+Where step 3 fails while RIPTIDE runs, the old text is put back, with its time, and the save has failed. Where that fails too, the status bar says that the file is damaged, and the copy stays. It also stays where the disk does not confirm the flush: the text counts as not saved.
+
+**So at every moment the old text or the new one is whole on the disk.** What this has against a rename is that a crash in step 3 leaves the file itself mixed until RIPTIDE is started again; a rename has not that, but breaks links, and cannot be done at all where another program holds the file or the folder takes none.
+
+- **The copies are in `%LOCALAPPDATA%\riptide\saving`**, the user's own folder, so that no build, no `git status` and no folder kept in step with another computer sees a file come and go. Where that cannot be written (its disk is full, or there is no such folder) the copy is beside the file, `NAME.riptide_saving`; a crash with one there leaves it to be found by eye. A copy is the text itself, readable with any editor. It has no more protection than that folder, so a file encrypted on its own has its text there in plain for the length of a save.
+- **A new save's copy is whole before an older one goes**, so that a second failure does not take what the first left.
+- **At the next start** (`src/ide/unfinished.zig`) each whole copy whose file has another text is opened as a text not saved, over what is left of the file, and the status bar says so. Nothing is written without the user, as something else may have mended the file. A session's text of the same file goes under it as an earlier step, or stays on top where it is the later. The copy goes once that text is saved, given up, or in the session. A copy that is not whole is deleted, as its file was not begun.
+- **The user's file and a project's settings file** are finished before they are read, but for one written by something else since.
+- A copy is locked while it is used, so that a second RIPTIDE starting leaves it alone.
+
+A save costs two flushes, one of them on the disk of the profile folder.
 
 ## Reopening as it was left
 

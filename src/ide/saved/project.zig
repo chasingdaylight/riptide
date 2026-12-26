@@ -97,7 +97,7 @@ pub fn take(arena: Allocator, projects: *const projects_mod.Projects) Allocator.
 
 /// Opens `saved` in `projects`, in place of the one there.
 pub fn make(saved: *const Project, io: std.Io, projects: *projects_mod.Projects) Allocator.Error!void {
-    var p: project_mod.Project = try .open(projects.gpa, io, saved.root);
+    var p = try projects.read(io, saved.root);
     errdefer p.deinit();
     const settings: project_mod.Settings = try .read(projects.gpa, saved.settings);
     p.settings.deinit();
