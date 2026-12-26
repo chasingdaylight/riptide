@@ -16,6 +16,7 @@ const frame_form = @import("../saved/frame.zig");
 const history_mod = @import("../history.zig");
 const project_mod = @import("../../project/__root__.zig");
 const tabs_form = @import("../saved/tabs.zig");
+const trees_form = @import("trees.zig");
 const text_view = @import("../text_view.zig");
 const ui = @import("../../ui/__root__.zig");
 const written = @import("../saved/written.zig");
@@ -55,13 +56,16 @@ pub const Places = struct {
 };
 pub const Folders = struct { list: []const project_mod.Tree.Folder = &.{} };
 
+/// The parts, but for the trees', which `trees.add` writes.
+pub const Kept = struct { parts: []const Part, trees: trees_form.Trees };
+
 /// `fr` as the parts of a file, all of it `arena`'s own, so that it can be
 /// written while the frame goes on.
-pub fn take(arena: Allocator, fr: *Frame) Allocator.Error![]const Part {
+pub fn take(arena: Allocator, fr: *Frame) Allocator.Error!Kept {
     var out: std.ArrayList(Part) = .empty;
     var files: std.ArrayList(File) = .empty;
     for (fr.documents.list.items) |d| {
-        const path = try absolute(fr, arena, d.path);
+        const path = try trees_form.absolute(fr, arena, d.path);
         if (notSaved(fr, d)) try out.append(arena, .{
             .kind = .text,
             .name = path,
@@ -72,24 +76,17 @@ pub fn take(arena: Allocator, fr: *Frame) Allocator.Error![]const Part {
     }
     // of tabs not shown since they were opened
     var it = fr.documents.places.iterator();
-    while (it.next()) |e| try files.append(arena, .{ .path = try absolute(fr, arena, e.key_ptr.*), .selections = e.value_ptr.selections, .primary = e.value_ptr.primary });
+    while (it.next()) |e| try files.append(arena, .{ .path = try trees_form.absolute(fr, arena, e.key_ptr.*), .selections = e.value_ptr.selections, .primary = e.value_ptr.primary });
     try add(arena, &out, names.files, Files{ .list = files.items });
     try add(arena, &out, names.panel_tree, try treeOf(arena, fr));
     try add(arena, &out, names.views, try viewsOf(arena, fr));
     try add(arena, &out, names.places, try placesOf(arena, fr));
     if (fr.projects.current) |*p| if (fr.projects.named) try add(arena, &out, names.folders, Folders{ .list = try p.tree.folders(arena) });
-    return out.items;
+    return .{ .parts = out.items, .trees = try trees_form.take(arena, fr, trees_form.max_bytes) };
 }
 
 fn add(arena: Allocator, out: *std.ArrayList(Part), name: []const u8, value: anytype) Allocator.Error!void {
     try out.append(arena, .{ .name = name, .bytes = try written.write(arena, value) });
-}
-
-/// `path` as another run finds it, whose working folder may be another.
-fn absolute(fr: *Frame, arena: Allocator, path: []const u8) Allocator.Error![]const u8 {
-    const io = fr.io orelse return arena.dupe(u8, path);
-    if (path.len == 0) return "";
-    return arena.dupe(u8, try fr.projects.absolute(arena, io, path));
 }
 
 /// Whether `d` has what its file does not: changes, or for a new form's
@@ -111,7 +108,7 @@ fn treeOf(arena: Allocator, fr: *Frame) Allocator.Error!panels.Saved {
     for (list) |*p| {
         const tabs = try arena.dupe(panels.Saved.Tab, p.tabs);
         for (tabs) |*t| if (showsFiles(t.view)) {
-            t.expr = try absolute(fr, arena, t.expr);
+            t.expr = try trees_form.absolute(fr, arena, t.expr);
         };
         p.tabs = tabs;
     }
@@ -147,7 +144,7 @@ fn viewsOf(arena: Allocator, fr: *Frame) Allocator.Error!tabs_form.Tabs {
 fn placesOf(arena: Allocator, fr: *Frame) Allocator.Error!Places {
     const history: found.Places = .take(&fr.history);
     const list = try arena.dupe(history_mod.Place, history.list);
-    for (list) |*p| p.path = try absolute(fr, arena, p.path);
+    for (list) |*p| p.path = try trees_form.absolute(fr, arena, p.path);
     var focus: frame_form.Focus = .take(fr);
     focus.attention = 0;
     const find: found.Find = .take(&fr.find);
@@ -177,9 +174,11 @@ pub fn put(arena: Allocator, fr: *Frame, parts: []const Part, how: How) Allocato
     var lost: std.ArrayList([]const u8) = .empty;
     const files = try read(Files, arena, parts, names.files, &lost) orelse Files{};
     var texts: std.ArrayList([]const u8) = .empty;
+    var maker: trees_form.Maker = .{ .arena = arena, .fr = fr, .parts = if (how == .texts) &.{} else parts, .lost = &lost };
     for (parts) |*p| if (p.kind == .text) {
-        if (try putText(fr, p, fileOf(&files, p.name))) try texts.append(arena, p.name) else try lost.append(arena, p.name);
+        if (try putText(&maker, p, fileOf(&files, p.name))) try texts.append(arena, p.name) else try lost.append(arena, p.name);
     };
+    try texts.appendSlice(arena, try maker.rest());
     if (how != .texts) {
         for (files.list) |*f| if (fr.documents.find(f.path) == null) try fr.documents.addPlace(f.path, f.selections, f.primary);
         const tree = try read(panels.Saved, arena, parts, names.panel_tree, &lost);
@@ -226,12 +225,16 @@ fn read(comptime T: type, arena: Allocator, parts: []const Part, name: []const u
     return null;
 }
 
-/// Opens the text `p` over its file as it is now; false where the file is
+/// Opens the text `p` with its undo tree, or without one over its file as it
+/// is now; false where the file is
 /// open with other changes not saved, which stay.
-fn putText(fr: *Frame, p: *const Part, f: File) Allocator.Error!bool {
+fn putText(maker: *trees_form.Maker, p: *const Part, f: File) Allocator.Error!bool {
+    const fr = maker.fr;
     const docs = &fr.documents;
-    if (docs.find(p.name)) |d| if (d.buf.isModified()) return docs.holds(d, p.bytes);
-    const d = try docs.restore(fr.io, p.name, p.bytes);
+    const open = docs.find(p.name);
+    if (open) |d| if (d.buf.isModified()) return docs.holds(d, p.bytes);
+    const with_tree = if (open == null) try maker.text(p.name, p.bytes) else null;
+    const d = with_tree orelse try docs.restore(fr.io, p.name, p.bytes);
     d.buf.format = p.format;
     if (f.stamp) |s| d.stamp = s;
     if (f.selections.len != 0) try d.buf.setSelections(f.selections, f.primary);

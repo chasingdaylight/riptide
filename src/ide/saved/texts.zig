@@ -47,7 +47,15 @@ pub const Designs = struct { list: []const Design = &.{} };
 /// `docs` as data in `arena`; the texts' bytes are the buffers' own.
 pub fn takeDocuments(arena: Allocator, docs: *const documents.Documents) Allocator.Error!Documents {
     const list = try arena.alloc(Document, docs.list.items.len);
-    for (docs.list.items, list) |d, *to| to.* = .{
+    for (docs.list.items, list) |d, *to| to.* = try takeDocument(arena, d);
+    const places = try arena.alloc(Place, docs.places.count());
+    for (places, docs.places.keys(), docs.places.values()) |*to, path, p| to.* = .{ .path = path, .selections = p.selections, .primary = p.primary };
+    return .{ .list = list, .made = docs.made, .places = places };
+}
+
+/// `d` as data in `arena`; its path and the text's bytes are its own.
+pub fn takeDocument(arena: Allocator, d: *const documents.Document) Allocator.Error!Document {
+    return .{
         .path = d.path,
         .id = d.id,
         .text = try .take(arena, &d.buf),
@@ -57,9 +65,6 @@ pub fn takeDocuments(arena: Allocator, docs: *const documents.Documents) Allocat
         .stamp = d.stamp,
         .indent = d.indent,
     };
-    const places = try arena.alloc(Place, docs.places.count());
-    for (places, docs.places.keys(), docs.places.values()) |*to, path, p| to.* = .{ .path = path, .selections = p.selections, .primary = p.primary };
-    return .{ .list = list, .made = docs.made, .places = places };
 }
 
 /// Opens the documents of `saved` in `docs`, which has none. Returns the
@@ -77,7 +82,8 @@ pub fn makeDocuments(arena: Allocator, saved: *const Documents, docs: *documents
     return lost.items;
 }
 
-fn makeDocument(s: *const Document, docs: *documents.Documents) text.Saved.Error!void {
+/// Opens the document `s` in `docs`, which has none of its path.
+pub fn makeDocument(s: *const Document, docs: *documents.Documents) text.Saved.Error!void {
     const gpa = docs.gpa;
     if (docs.find(s.path) != null) return error.BadSaved;
     var opened: text.Snapshot, var saved: ?text.Snapshot, const buf = made: {
