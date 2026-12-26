@@ -148,7 +148,7 @@ test "widgets: a line edit drops what its buffer cannot hold" {
 test "widgets: a drag over a focused line edit selects" {
     var cache: font.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const sans = try fonts.open(&cache, fonts.segoe);
+    const sans = try fonts.open(&cache, fonts.main);
     var h: Harness = .init(&cache);
     defer h.deinit();
     var buf: [16]u8 = undefined;

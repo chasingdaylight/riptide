@@ -76,6 +76,10 @@ pub const Input = struct {
     /// Infers that from the code where the debug information does not say
     /// (`infer_setting.zig`).
     infer: bool = true,
+    /// The user's type views, then the project's, and whether the types of
+    /// MSVC's C++ library have theirs.
+    type_views: [2][]const eval.lenses.TypeView = .{ &.{}, &.{} },
+    stl_type_views: bool = true,
     /// The project's watch expressions, for the `watches` collection.
     watches: []const []const u8 = &.{},
     /// The stopped thread's call stack, for the `call_stack` collection.
@@ -190,6 +194,10 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
     const watches = try a.alloc([]const u8, in.watches.len);
     for (watches, in.watches) |*d, w| d.* = try a.dupe(u8, w);
     self.input.watches = watches;
+    self.input.type_views = .{ &.{}, &.{} };
+    // the first that fits a type is its view
+    const views = try std.mem.concat(a, eval.lenses.TypeView, &.{ in.type_views[0], in.type_views[1], &eval.zig_types.type_views });
+    for (views) |*v| v.* = .{ .pattern = try a.dupe(u8, v.pattern), .expr = try a.dupe(u8, v.expr) };
     const fs = try a.alloc(Frame, in.frames.len);
     for (fs, in.frames) |*d, r| d.* = .{ .ip = r.regs.rip, .inline_depth = r.inline_depth, .module = try a.dupe(u8, r.place.module), .procedure = try a.dupe(u8, r.place.procedure) };
     self.call_stack = fs;
@@ -239,7 +247,7 @@ pub fn begin(self: *Evaluator, in: Input) core.Error!void {
         .cfa = in.cfa,
         .frames = entry_frames,
         .infer = in.infer,
-    }, .{ .type_views = &eval.zig_types.type_views, .hook_fallback = eval.zig_types.hookFromType });
+    }, .{ .type_views = views, .hook_fallback = if (in.stl_type_views) eval.cpp_types.hookFromType else eval.zig_types.hookFromType });
     // zwanzig-disable-next-line optional-unwrap -- `scope.begin` always makes the macro map
     const macro_map = s.ir.macro_map.?;
     if (in.dap != null) try dap_sets.insert(&self.ctx, a, macro_map) else try collections.insert(&self.ctx, a, macro_map);

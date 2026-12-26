@@ -43,6 +43,7 @@ pub const Kind = enum {
     kill_all,
     restart,
     halt,
+    run_with_exception,
     step_into,
     step_over,
     step_out,
@@ -67,6 +68,7 @@ pub const specs = [_]Spec{
     .{ .name = "kill_all", .display_name = "Kill All", .icon = .stop, .description = "Kills all attached processes.", .search_tags = "stop,kill,all" },
     .{ .name = "restart", .display_name = "Restart", .icon = .redo, .description = "Kills all attached processes, then launches all active targets.", .search_tags = "restart,retry" },
     .{ .name = "halt", .display_name = "Halt", .icon = .pause, .description = "Halts all attached processes.", .search_tags = "pause" },
+    .{ .name = "run_with_exception", .display_name = "Run With Exception", .icon = .play, .description = "Runs, giving the program the exception it is stopped at, which Run keeps from it.", .search_tags = "continue,pass,handle" },
     .{ .name = "step_into", .display_name = "Step Into", .icon = .step_into, .description = "Steps once, possibly into function calls, for either source lines or instructions (whichever is selected)." },
     .{ .name = "step_over", .display_name = "Step Over", .icon = .step_over, .description = "Steps once, always over function calls, for either source lines or instructions." },
     .{ .name = "step_out", .display_name = "Step Out", .icon = .step_out, .description = "Runs to the first instruction after the current scope is exited." },
@@ -93,8 +95,8 @@ comptime {
 /// The Debug menu's commands, and their letters: the reference's Control
 /// menu, with the breakpoint's, run to line and set next statement after
 /// them.
-pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "", "step_into", "step_over", "step_out", "", "attach", "detach", "open_crash_dump", "open_crash_dump_in_engine", "write_crash_dump", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
-pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 0, 'i', 'o', 't', 0, 'a', 'd', 'c', 'e', 'w', 0, 'b', 'l', 'n' };
+pub const menu = [_][]const u8{ "run", "kill_all", "restart", "halt", "run_with_exception", "", "step_into", "step_over", "step_out", "", "attach", "detach", "open_crash_dump", "open_crash_dump_in_engine", "write_crash_dump", "", "toggle_breakpoint", "run_to_line", "set_next_statement" };
+pub const menu_codepoints = [_]u21{ 'r', 'k', 's', 'h', 'x', 0, 'i', 'o', 't', 0, 'a', 'd', 'c', 'e', 'w', 0, 'b', 'l', 'n' };
 
 comptime {
     std.debug.assert(menu.len == menu_codepoints.len);
@@ -113,6 +115,7 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .run, .restart => !d.waiting(),
         .kill_all => d.active(),
         .halt => d.running,
+        .run_with_exception => !adapter and d.stopped != null and !d.running and !d.onDump() and atException(d),
         .step_into, .step_over => !d.running,
         .step_out, .step_into_inst, .step_over_inst, .step_into_line, .step_over_line, .step_to_exit => d.processes != 0 and !d.running,
         .set_next_statement => (!adapter or dap_link.can(fr, "goto_targets")) and d.stopped != null and !d.running and inTextTab(fr),
@@ -123,6 +126,13 @@ pub fn status(fr: *Frame, kind: Kind) Status {
         .break_when_value_changes => !adapter and d.stopped != null and !d.running and !d.onDump(),
         .download_debug_info => !adapter and d.stopped != null and !d.running,
     } };
+}
+
+/// Whether the debuggees are stopped at an exception, which an adapter's
+/// own Run deals with.
+fn atException(d: *const Debugger) bool {
+    const e = d.last_stop orelse return false;
+    return e.cause == .interrupted_by_exception;
 }
 
 fn inTextTab(fr: *Frame) bool {
@@ -150,6 +160,7 @@ pub fn run(fr: *Frame, kind: Kind, regs: ui.commands.Regs, arena: Allocator) All
         },
         .kill_all => if (d.active()) try d.push(.kill_all) else fr.setStatus("Nothing is being debugged"),
         .halt => if (d.running) try d.push(.halt) else fr.setStatus("Nothing is running"),
+        .run_with_exception => if (atException(d) and !d.running) try d.push(.continue_with_exception) else fr.setStatus("The program is not stopped at an exception"),
         .step_into, .step_over => {
             if (!d.active()) resetHits(fr);
             if (!d.active() and try buildFirst(fr, arena)) {

@@ -31,6 +31,11 @@ fn exceptionSettled(f: *Fixture) bool {
     return ls.cause == .interrupted_by_exception and d.stopped != null and !d.place_pending and !d.place_new and !d.place_none;
 }
 
+fn atNullRead(f: *Fixture) bool {
+    const ls = f.frame.debugger.last_stop orelse return false;
+    return stoppedByException(f) and ls.exception_code == 0xc0000005;
+}
+
 fn outputShows(f: *Fixture) bool {
     var buf: [256]u8 = undefined;
     const b = &f.frame.output.buf;
@@ -121,6 +126,9 @@ test "ide exceptions: a code turned on in the project stops the program where it
     const st = f.frame.status;
     try testing.expect(std.mem.startsWith(u8, st, "Stopped by an exception: 0xc0000094 (Integer Division By Zero) in "));
     try testing.expect(std.mem.find(u8, st, try a.print("; the nearest line is exceptions.c:{d} in main (frame ", .{call})) != null);
+    // its handler is given it, and the program goes on to the null read
+    try f.frame.queue.push("run_with_exception", .{});
+    try dbg_test.stepUntil(&f, &woke, atNullRead);
     try f.frame.queue.push("kill_all", .{});
     try dbg_test.stepUntil(&f, &woke, ended);
 }

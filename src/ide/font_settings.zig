@@ -2,8 +2,9 @@
 //! the interface and `code_font` for code, or `font` for both when
 //! `use_alternative_font_for_ui` is 0. Each is a font file's path, or a
 //! font's file name or family among the system's fonts (`rgl.font.cache`);
-//! one empty, missing or unreadable leaves the default. `fallback_fonts`
-//! names the fonts for what those lack (`fallback_fonts.zig`).
+//! one empty, missing or unreadable leaves the default, which RIPTIDE
+//! carries (#850; `build/carried_fonts.zig`). `fallback_fonts` names the
+//! fonts for what those lack (`fallback_fonts.zig`).
 //!
 //! After the font settings of the user's schema (`src/raddbg/
 //! raddbg.mdesk`) and "get fonts from config" in `rd_frame`
@@ -11,6 +12,7 @@
 //! MIT, Copyright (c) Epic Games Tools.
 
 const std = @import("std");
+const carried = @import("carried_fonts");
 const metadesk = @import("rstd").metadesk;
 const settings_text = @import("settings_text.zig");
 const fnt = @import("rstd").rgl.font.cache;
@@ -45,24 +47,23 @@ pub const Settings = struct {
         field.* = owned;
     }
 
-    /// The fonts' tags in `cache`: each one named, or the default of
-    /// `defaults` (the main font's path, then the code font's) where none
-    /// is named or it cannot be read, which `failed` names.
-    pub fn open(self: *const Settings, cache: *fnt.Cache, io: std.Io, defaults: [2][]const u8) fnt.Cache.OpenError!Opened {
+    /// The fonts' tags in `cache`: each one named, or the carried one
+    /// where none is named or it cannot be read, which `failed` names.
+    pub fn open(self: *const Settings, arena: Allocator, cache: *fnt.Cache, io: std.Io) fnt.Face.Error!Opened {
         const p = self.paths();
-        var out: Opened = undefined;
-        out.failed = null;
-        inline for (.{ "main", "code" }, defaults) |slot, default| {
-            const own: ?fnt.Tag = if (@field(p, slot)) |path| cache.tagFromPath(io, path) catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => own: {
-                    out.failed = path;
-                    break :own null;
-                },
-            } else null;
-            @field(out, slot) = own orelse try cache.tagFromPath(io, default);
-        }
-        return out;
+        var failed: ?[]const u8 = null;
+        const own_main = try userFont(cache, io, p.main, &failed);
+        const own_code = try userFont(cache, io, p.code, &failed);
+        return .{
+            .main = own_main orelse try cache.tagFromData(carried.main),
+            .code = own_code orelse try cache.tagFromData(carried.code),
+            .faces = if (own_main) |tag| try faces(arena, cache, io, tag) else .{
+                .strong = try cache.tagFromData(carried.main_strong),
+                .emphasis = try cache.tagFromData(carried.main_emphasis),
+                .strong_emphasis = try cache.tagFromData(carried.main_strong_emphasis),
+            },
+            .failed = failed,
+        };
     }
 
     /// The settings as config text, which `read` reads back; only what
@@ -81,7 +82,19 @@ pub const Settings = struct {
 };
 
 /// The fonts opened, and the one named that could not be, if any.
-pub const Opened = struct { main: fnt.Tag, code: fnt.Tag, failed: ?[]const u8 };
+pub const Opened = struct { main: fnt.Tag, code: fnt.Tag, faces: Faces, failed: ?[]const u8 };
+
+/// The font at `path`; null for none, and for one that cannot be read,
+/// which is then `failed`.
+fn userFont(cache: *fnt.Cache, io: std.Io, path: ?[]const u8, failed: *?[]const u8) Allocator.Error!?fnt.Tag {
+    return cache.tagFromPath(io, path orelse return null) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            failed.* = path;
+            return null;
+        },
+    };
+}
 
 /// The other faces of the main font (#524), each null where it has none.
 pub const Faces = struct { strong: ?fnt.Tag = null, emphasis: ?fnt.Tag = null, strong_emphasis: ?fnt.Tag = null };
@@ -89,7 +102,7 @@ pub const Faces = struct { strong: ?fnt.Tag = null, emphasis: ?fnt.Tag = null, s
 /// The faces of the font `main`, by the names Windows' own fonts give
 /// their files beside the regular one's (`b`, `bd`), or fonts named by
 /// style (`-Bold`).
-pub fn faces(arena: Allocator, cache: *fnt.Cache, io: std.Io, main: fnt.Tag) Allocator.Error!Faces {
+fn faces(arena: Allocator, cache: *fnt.Cache, io: std.Io, main: fnt.Tag) Allocator.Error!Faces {
     const path = cache.pathFromTag(main);
     return .{
         .strong = try face(arena, cache, io, path, &.{ "b", "bd", "-Bold" }),
