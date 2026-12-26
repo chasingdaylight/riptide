@@ -106,6 +106,9 @@ jobs:
           # a canceled run saves a half-built cache, and the next run fails on its missing files
           use-cache: false
 
+      - name: Fetch the dependencies
+        run: bash .github/workflows/fetch.sh
+
       - name: Unit tests
         run: zig build test --summary line
 
@@ -124,6 +127,9 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           # a canceled run saves a half-built cache, and the next run fails on its missing files
           use-cache: false
+
+      - name: Fetch the dependencies
+        run: bash .github/workflows/fetch.sh
 
       - name: Build
         run: zig build
@@ -178,6 +184,9 @@ jobs:
         run: |
           echo "::error::signing is not configured (SIGN_AZURE_CLIENT_ID, RELEASE_GPG_SIGNING, RELEASE_ATTESTATIONS); nothing is released unsigned"
           exit 1
+
+      - name: Fetch the dependencies
+        run: bash .github/workflows/fetch.sh
 
       - name: Build
         run: zig build -Doptimize=ReleaseSafe
