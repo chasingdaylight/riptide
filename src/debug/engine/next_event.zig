@@ -30,7 +30,7 @@ const Msg = types.Msg;
 pub fn next(c: *Ctrl, arena: Allocator, msg: *const Msg, ctrls: *demon.RunCtrls) Allocator.Error!demon.Event {
     var scratch_state = std.heap.ArenaAllocator.init(c.gpa);
     defer scratch_state.deinit();
-    const ev: demon.Event = while (true) {
+    var ev: demon.Event = while (true) {
         // the queued events first, skipping the first-chance exceptions not asked for
         if (c.dmn_head < c.dmn_events.items.len) {
             const e = c.dmn_events.items[c.dmn_head];
@@ -59,6 +59,10 @@ pub fn next(c: *Ctrl, arena: Allocator, msg: *const Msg, ctrls: *demon.RunCtrls)
             c.bumpGens();
         }
         if (!new_events) break .{ .kind = .@"error", .error_kind = .not_attached };
+    };
+    // its entity goes with the event
+    if (ev.kind == .unload_module) if (c.store.fromHandle(ev.module)) |m| {
+        ev.string = try arena.dupe(u8, m.string);
     };
     try translate(c, arena, msg, ev);
     return ev;

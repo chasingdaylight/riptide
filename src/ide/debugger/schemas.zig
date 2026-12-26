@@ -52,6 +52,8 @@ const breakpoint = [_]Member{
     .{ .name = "break_on_write", .kind = .bool },
     .{ .name = "break_on_read", .kind = .bool },
     .{ .name = "break_on_execute", .kind = .bool },
+    .{ .name = "module", .kind = .string },
+    .{ .name = "module_unload", .kind = .bool },
     .{ .name = "hit_count", .kind = .u64 },
     .{ .name = "enabled", .kind = .bool, .no_expand = true },
 };

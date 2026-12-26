@@ -137,5 +137,5 @@ test "ide saved places: every field is written or begun again" {
     try expectFields(text_lines.Lines, &.{ "anchors", "made", "built", "for_build" }, &.{ "gpa", "key", "now" });
     try expectFields(std.meta.Child(@FieldType(@FieldType(text_lines.Lines, "anchors"), "items")), &.{ "id", "doc", "text", "offset", "saves" }, &.{"used"});
     // what is not here is in the settings' text
-    try expectFields(project_mod.debugging.Breakpoint, &.{ "line", "file_line", "anchor", "hit_count", "bound", "label", "file", "column", "address", "condition", "enabled", "ignore_hits", "log_message", "address_range_size", "break_on_write", "break_on_read", "break_on_execute" }, &.{"elsewhere"});
+    try expectFields(project_mod.debugging.Breakpoint, &.{ "line", "file_line", "anchor", "hit_count", "bound", "label", "file", "column", "address", "condition", "enabled", "ignore_hits", "log_message", "address_range_size", "break_on_write", "break_on_read", "break_on_execute", "module", "module_unload" }, &.{"elsewhere"});
 }
