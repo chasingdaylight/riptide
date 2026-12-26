@@ -97,7 +97,7 @@ fn plus(at: ?u64, off: u64) ?u64 {
 
 /// `_CxxThrowException`: a magic number, the object, its `ThrowInfo` and, in
 /// 64-bit programs, the base of the image that the offsets in it are from
-/// (`MSCRT_ThrowInfo` in the reference's `msvc_crt.h`).
+/// (as in the reference's `msvc_crt.h`).
 fn msvc(m: Memory, params: []const u64) Allocator.Error!?Thrown {
     const is_64 = m.pointer_size == 8;
     if (params.len < @as(usize, if (is_64) 4 else 3) or params[0] & 0x1fff_ff00 != 0x1993_0500) return null;
@@ -129,13 +129,14 @@ fn msvc(m: Memory, params: []const u64) Allocator.Error!?Thrown {
 const max_bases = 32;
 
 /// `_Unwind_RaiseException`: the `_Unwind_Exception` at the end of what
-/// libstdc++ and libc++abi keep of an exception, which the object follows
+/// GCC's and Clang's runtimes keep of an exception, which the object follows
 /// (`__cxa_exception`); both have the same things at the same places before
 /// it. A 32-bit program does not raise one through Windows.
 fn gnu(m: Memory, params: []const u64) Allocator.Error!?Thrown {
     if (params.len < 1 or m.pointer_size != 8) return null;
     const header = params[0];
     const class = m.int(u64, header) orelse return null;
+    // cspell:ignore CLNGC GNUCC
     // `CLNGC++` or `GNUCC++`, and 1 after it where another one is thrown again
     if (class >> 8 & 0xffffff != 0x432b2b) return null;
     const ty = m.pointer(header -% 80) orelse return null;
