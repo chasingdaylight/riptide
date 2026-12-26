@@ -1,0 +1,18 @@
+package:
+{
+  name: "clang-tidy"
+  version: "23.1.0"
+  title: "clang-tidy"
+  description: "Clang's static analyzer for C"
+  license: "Apache-2.0 WITH LLVM-exception"
+  riptide: "0.1.0"
+  download:
+  {
+    platform: "x86_64-windows"
+    url: "https://example.com/tidy/clang-tidy.zip"
+    sha256: "4944ca5a49d77f9728ed3e30eb052e91e102daab4f70c8a2399e12fabe86533f"
+    size: 4884740
+    format: "zip"
+  }
+  clang_tidy: { command: "bin/clang-tidy.exe" }
+}

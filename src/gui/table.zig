@@ -13,6 +13,7 @@ const Endpoint = @import("../ide/agents/Endpoint.zig");
 const Engine = @import("../ide/debugger/Engine.zig");
 const Process = @import("../project/Process.zig");
 const Pty = @import("../ide/terminal/Pty.zig");
+const Whole = @import("../ide/saved/whole.zig").Whole;
 const SymbolSettings = @import("../debug/info/symbols.zig").Settings;
 const Wake = Process.Wake;
 
@@ -117,6 +118,9 @@ pub const Start = struct {
     local_dir: ?[]const u8,
     /// The value of `_NT_SYMBOL_PATH`, for a user file without a symbol path.
     nt_symbol_path: ?[]const u8,
+    /// What the code before kept, in place of the user's file, the project and
+    /// the file (#787); what runs in it goes over once the result is `ok`.
+    before: ?*const Whole = null,
 };
 
 /// What making the interface gave.
@@ -126,12 +130,17 @@ pub const Made = struct {
     renderer: Renderer = .auto,
     /// The error's name when the result is `failed`.
     failure: []const u8 = "",
-    /// Which default font there is not; the interface is not made.
-    no_font: ?NoFont = null,
     /// The user's font that could not be read, if one could not.
     bad_font: ?[]const u8 = null,
+    /// The part of `Start.before` that could not be taken.
+    lost: []const u8 = "",
+};
 
-    pub const NoFont = struct { main: []const u8, code: []const u8 };
+/// All that an interface keeps, for its next code (#787).
+pub const Written = struct {
+    /// What it is in the middle of, where it is; nothing is written then.
+    waits: ?[]const u8 = null,
+    whole: Whole = .{},
 };
 
 /// How the user's file asks for the frames to be drawn.
@@ -203,12 +212,18 @@ pub const Table = struct {
     /// Goes on with an interface that another build of this code made, with
     /// the same layouts: only `out_of_memory` can fail it, with nothing changed.
     adopt: *const fn (ui: *Handle) callconv(.c) Result,
+    /// Writes what the interface keeps for code with other layouts; it stays
+    /// until the next call. Nothing changes.
+    write: *const fn (ui: *Handle, out: *Written) callconv(.c) Result,
+    /// Has the interface forget what runs, as another made from what it wrote
+    /// has it now; `windowGoing` and `end` come next.
+    letGo: *const fn (ui: *Handle) callconv(.c) void,
     /// Ends the interface; the window is gone.
     end: *const fn (ui: *Handle) callconv(.c) void,
     /// The name of the error behind the last `failed`; it stays.
     failure: *const fn (ui: *Handle, name: *[]const u8) callconv(.c) void,
     /// The window was made: the design surfaces can be placed on it, and the
-    /// debugger can wake it.
+    /// debugger can wake it. With `Start.before` it starts nothing and is `ok`.
     windowMade: *const fn (ui: *Handle, hwnd: win32.HWND) callconv(.c) Result,
     /// The window is going, and its children with it.
     windowGoing: *const fn (ui: *Handle) callconv(.c) void,

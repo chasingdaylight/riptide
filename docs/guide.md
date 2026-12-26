@@ -21,9 +21,11 @@ Many keys are Visual Studio's; those of the debugger, the panels and the tabs ar
 
 ### Themes and fonts
 
+<!-- cspell:ignore Arimo -->
+
 - **Themes:** the palette lists eleven, among them light and dark ones after Visual Studio and Solarized. Edit User Theme opens User Settings, where you change single colors, copy a whole theme to change it (Fork Theme) and save the result under a name; it becomes a file in the folder `themes` beside the user file. Packages can add themes. A project can have a theme of its own, which Use Project Theme turns off for you.
-- **Fonts:** `main_font` is the interface's and `code_font` the code's, each a font file's path or an installed font's name; with Use Alternative Font For UI off, `font` is both. Alt+= and Alt+- change the window's font size, and Ctrl+Shift with the wheel a text tab's.
-- **What those fonts lack** is drawn with the fonts `fallback_fonts` names, then installed font packages, then the two that RIPTIDE carries (Droid Sans Fallback for Chinese, Japanese and Korean, Noto Color Emoji for emoji), then Windows's own.
+- **Fonts:** `main_font` is the interface's and `code_font` the code's, each a font file's path or an installed font's name; with Use Alternative Font For UI off, `font` is both. Where you name none, RIPTIDE's own are used, Arimo and JetBrains Mono, both with the icons of Nerd Fonts for the terminal's prompts. Forms are drawn in Windows's Segoe UI, as the programs made from them are. Alt+= and Alt+- change the window's font size, and Ctrl+Shift with the wheel a text tab's.
+- **What those fonts lack** is drawn with the fonts `fallback_fonts` names, then installed font packages, then two more that RIPTIDE carries (Droid Sans Fallback for Chinese, Japanese and Korean, Noto Color Emoji for emoji), then Windows's own.
 
 ### Drawing
 
@@ -81,7 +83,7 @@ These come from a language server: [ZLS](https://github.com/zigtools/zls) for Zi
 - **Going places:** definition (F12), declaration (Ctrl+F12), every reference (Shift+F12), and any symbol of the project (Ctrl+T). The Symbols view is the outline of the file. Alt+Left and Alt+Right go back and forward among the places you went to.
 - **Changing code:** Rename (F2) works across files, Ctrl+. lists fixes and refactorings, and Format Document and Format Selection format; `format_on_save` in the project formats on saving.
 - **Problems** the server finds are underlined and join the build's in the Problems view, and its knowledge of names refines the colors.
-- **Static analysis** runs in the background, each check on unless the project turns it off: `zig ast-check` as you type (`ast_check`), a check build where the build has the step `check_step` names, by default `check` (`check_build`), and clang-tidy (`clang_tidy`) and Clang's static analyzer (`clang_analyzer`) where clang-tidy is found, on `PATH` or by `clang_tidy_program`.
+- **Static analysis** runs in the background, each check on unless the project turns it off: `zig ast-check` as you type (`ast_check`), a check build where the build has the step `check_step` names, by default `check` (`check_build`), and clang-tidy (`clang_tidy`) and Clang's static analyzer (`clang_analyzer`) where clang-tidy is found: the project's `clang_tidy_program`, else the one on `PATH`, else the installed package `clang-tidy`. While clangd runs, it does clang-tidy's own checks, and the program is run for the analyzer alone.
 - **When a server misbehaves:** the Zig Server Log and C Server Log views show what it says, and Restart Language Servers, in the Code menu, starts it again.
 
 ## Build and tests
@@ -89,7 +91,7 @@ These come from a language server: [ZLS](https://github.com/zigtools/zls) for Zi
 - **Build** (Ctrl+Shift+B) saves your files and runs the project's `zig build` while you go on working. Its output comes in the Output view, where places in files are links; its errors and warnings are in the Problems view and on their lines. F8 and Shift+F8 go from one to the next.
 - **Run Program** (Ctrl+F5) runs the build's run step, without the debugger. Stop Build (Ctrl+Break) stops either.
 - **What runs:** `zig` in the project names the Zig, else the one on `PATH` is used; `build_step`, `run_step` and `test_step` name other steps than the default one, `run` and `test`.
-- **Build configurations** are named sets of an optimize mode, a target, more options and the program's arguments in the project's settings; Select Configuration chooses one.
+- **Build configurations** are named sets of an optimize mode, a target, a step to build, more options and the program's arguments in the project's settings; Select Configuration chooses one.
 - **Tests:** Run Tests builds the test step and runs its tests one at a time. The Tests view lists each with how it ended, its time and its output, and a click on a failure goes to its line. Run Selected Test and Run Failed Tests run some again, and List Tests lists them without running them.
 - **Show Compile Command** shows how `compile_commands.json` says the C file you are in is compiled.
 
@@ -111,13 +113,14 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Data breakpoints:** Break When Value Changes stops the program where it writes a value.
 - **Stepping:** Step Into (F11), Step Over (F10) and Step Out (Shift+F11) go by lines, Alt+F11 and Alt+F10 by instructions. Run To Line (Ctrl+F10) runs to the cursor, and Set Next Statement (Ctrl+Shift+F10) moves the thread there without running what lies between.
 - **At a stop** the status bar says why, and the line opens and is marked. A terminal or an agent's tab you are typing in keeps the focus.
-- **Exceptions:** the Project Settings view lists those that stop a program before it can handle them.
+- **Exceptions:** the Project Settings view lists those that stop a program before it can handle them, a C++ `throw` among them, which is off at first. Run then goes on as if the debugger had handled the exception; Run With Exception gives it to the program. A C++ exception always goes to the program.
 
 ### Looking at the program
 
 - **Values:** Locals shows the selected frame's variables, and Watch the expressions you type; rest the mouse on a name in the code for its value. Values open to their members, and an edit is written to the program. Alt+W adds the expression at the cursor to Watch, and Alt+Shift+W the one under the mouse.
 - **How a value is shown** can be part of an expression: `hex(x)`, `slice(s)`, `array(p, n)`, `bitmap(p, w, h)` for an image, `color(c)` for a color with pickers.
-- **Programs of 32 bits** are debugged like the others, their crash dumps too. A call stack leaves out functions compiled without a frame pointer, as optimized ones may be.
+- **Type views:** what the values of a type show is yours to say, in the project's file or your own, as an expression of its members: `type_view: { type: "point", expr: "y" }`, or `type: "list<?>"` for every `list<...>`. Yours come before the project's, and `raw(value)` shows the value as it is. The vectors, strings and unique pointers of MSVC's C++ library have views of their own, which `use_default_stl_type_views: 0` in the project's file turns off.
+- **Programs of 32 bits** are debugged like the others, their crash dumps too. A call stack goes through functions compiled without a frame pointer, as optimized ones often are, where their PDB or DWARF is at hand; without it they are left out.
 - **Threads and code:** Call Stack, Threads, Processes, Modules and Registers show the program's; a click on a frame or a thread selects it. Globals, Thread Locals, Types and Procedures list what the debug information has.
 - **Inferred parameters:** where the debug information no longer has a parameter's value, RIPTIDE infers what the function was given from its caller's code and shows it as `?!? 14 ?!?`; `infer_parameters` turns that off.
 - **Memory** shows bytes with the stack, functions and variables marked over them, and writes what you type. Alt+G goes to an address.
@@ -127,6 +130,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 ### Debug information
 
 - **Symbol servers:** the PDBs of Windows's own DLLs are downloaded from Microsoft's symbol server when a program needs them. `symbol_path` in the user file lists the servers and folders to look in (else `_NT_SYMBOL_PATH` does), and `auto_download_debug_info: false` turns downloading off; Download Debug Info then fetches one module's.
+- **Another file:** a module's debug info can be chosen by hand while the program is stopped: open the module in the Modules view and edit its `dbg`.
 - **Sources elsewhere:** the File Path Maps view says which folder here is the one a program was built in, and Map Source Folder makes such a map for a breakpoint whose file is not found.
 - **`riptide rdi`** converts a PDB, or the DWARF of a program, to the RDI file that the debugger reads, and dumps one as text.
 
@@ -154,7 +158,7 @@ RIPTIDE runs the `git` on your `PATH`, with your settings and keys.
 
 ## Packages
 
-The Packages view lists what the [index](https://github.com/riptide-editor/riptide-pkgs) offers and what is installed: language servers, themes, fonts and terminal profiles. It installs, updates and removes them.
+The Packages view lists what the [index](https://github.com/riptide-editor/riptide-pkgs) offers and what is installed: language servers, themes, fonts, terminal profiles and clang-tidy, for Clang's static analyzer. It installs, updates and removes them.
 
 - **Where they are:** the index is fetched with git, or as an archive where git is not installed, and is kept with the packages in `%LOCALAPPDATA%\riptide`. `package_index` names another index.
 - **Checks:** a download's size and SHA-256 are checked before it is unpacked, and nothing of a package runs when it is installed.
@@ -217,10 +221,12 @@ trusted_projects: { "C:/work/app/default.riptide_project": { agents_run_commands
 
 A build for work on RIPTIDE's own code takes a change of its interface while it runs, without ending it:
 
-1. `zig build -Dhot-reload` makes the program with its interface in a DLL beside it, `riptide-ui.dll`. Start `zig-out/bin/riptide.exe` as always.
-2. After a change, `zig build interface -Dhot-reload` builds that DLL alone, in about a minute.
+1. `zig build -Dhot-reload` makes the program with its interface in a DLL beside it, `riptide-ui.dll`. Start it on the repository with `zig-out/bin/riptide.exe .`, with Zig on `PATH` or named by `zig` in the project's settings.
+2. After a change, Build (Ctrl+Shift+B) makes that DLL alone, in about a minute: the repository's `default.riptide_project` has the configuration Hot reload for it, which runs `zig build interface -Dhot-reload`. You can run that in a terminal too. The configuration Program builds the whole program, for a RIPTIDE that is not the one being built.
 3. The window goes over to the new DLL by itself within a second, with the tabs, the changes not saved and all that runs as they were. The status bar says so. A build with errors changes nothing.
 
-Not every change can be taken so far. If what the interface keeps from one frame to the next got another layout (a field added, say), or if the window's own side changed, the status bar says it and the code that was running goes on: save, build with `zig build -Dhot-reload` with RIPTIDE closed, and start it again. New code that crashes takes the program with it, so save first.
+A change of what the interface keeps from one frame to the next (a field added, say) is taken too: the running interface writes what it keeps as text and the new one is made from that, with the changes not saved, the undo steps, and the shells, servers, agents and debugged programs that run. It waits, and the status bar says for what, while a question, a menu or a list is open, a file is being read or a debug adapter's session runs. A form's preview is closed. If the new code cannot read a part, nothing is taken: the status bar names the part and the interface that ran goes on.
+
+If the window's own side changed, the status bar says it and the code that was running goes on: save, build with `zig build -Dhot-reload` with RIPTIDE closed, and start it again. New code that crashes takes the program with it, so save first.
 
 The copies of the DLL that were loaded are in the folder `live` beside the program; RIPTIDE deletes the older ones. A build without the option, and every release, is one program with nothing of this.

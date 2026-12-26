@@ -98,6 +98,24 @@ test "engine: an exception the program handles stops it where its code's filter 
     return error.TestUnexpectedResult;
 }
 
+test "engine: Run keeps an exception from the program or gives it, and always gives a C++ one" {
+    var h: Harness = undefined;
+    try h.init();
+    defer h.deinit();
+    var filters = exception_codes.defaults();
+    for ([_]u32{ 0xc0000094, 0xe06d7363, 0x20474343 }) |code| filters.set(exception_codes.indexOf(code) orelse return error.TestUnexpectedResult);
+    _ = try h.push(.{ .kind = .launch, .cmd_line = &.{build_options.throws_exe}, .no_window = true, .job = h.job.handle });
+    for ([_]u32{ 0xc0000094, 0xc0000094, 0xe06d7363, 0x20474343 }, 0..) |code, i| {
+        // each run is from the stop before
+        const stop = try h.waitStopped(try h.push(.{ .kind = .run, .exception_filters = filters, .run_flags = .{ .give_exception = i == 2 } }));
+        try testing.expectEqual(engine.EventCause.interrupted_by_exception, stop.cause);
+        try testing.expectEqual(code, stop.exception_code);
+    }
+    _ = try h.waitStopped(try h.push(.{ .kind = .run, .exception_filters = filters }));
+    // the first alone was kept from it
+    try testing.expectEqual(@as(?u64, 2 + 4 + 8), h.exitCode());
+}
+
 test "engine: exception codes by name, and their filters' defaults" {
     try testing.expectEqualStrings("Access Violation", exception_codes.display(0xc0000005));
     try testing.expectEqualStrings("", exception_codes.display(0x12345678));

@@ -11,9 +11,16 @@ const sf = core.signal_flag;
 const Point = rstd.vt.Selection.Point;
 
 fn sessionOf(columns: u16, rows: u16, output: []const u8) !Terminals.Session {
-    var s: Terminals.Session = .{ .tab = 1, .screen = try .init(testing.allocator, columns, rows, 50) };
-    s.screen.feed(output);
-    return s;
+    const screen = try testing.allocator.create(rstd.vt.Screen);
+    errdefer testing.allocator.destroy(screen);
+    screen.* = try .init(testing.allocator, columns, rows, 50);
+    screen.feed(output);
+    return .{ .tab = 1, .screen = screen };
+}
+
+fn end(s: *const Terminals.Session) void {
+    s.screen.deinit();
+    testing.allocator.destroy(s.screen);
 }
 
 fn sig(f: core.SignalFlags, mods: core.wm.Modifiers) core.Signal {
@@ -39,7 +46,7 @@ fn click(s: *Terminals.Session, f: core.SignalFlags, mods: core.wm.Modifiers, at
 
 test "ide terminal select: a double click selects a word, a triple a line; a drag grows by them" {
     var s = try sessionOf(12, 3, "foo bar.baz quux\r\nx");
-    defer s.screen.deinit();
+    defer end(&s);
     // "foo bar.baz " wrapped into "quux"
     click(&s, sf.left_double_clicked, 0, pt(0, 5), pt(0, 5));
     try expectSelected(&s, "bar");
@@ -61,7 +68,7 @@ test "ide terminal select: a double click selects a word, a triple a line; a dra
 
 test "ide terminal select: Shift and a press extends the selection, or selects from the cursor" {
     var s = try sessionOf(12, 3, "foo bar.baz quux\r\nx");
-    defer s.screen.deinit();
+    defer end(&s);
     const shift = core.wm.modifier.shift;
     click(&s, 0, 0, pt(0, 0), pt(0, 2));
     try expectSelected(&s, "foo");
@@ -78,7 +85,7 @@ test "ide terminal select: a drag past the view scrolls it a line a step, more t
     defer lines.deinit(testing.allocator);
     for (0..10) |i| try lines.print(testing.allocator, "{d}\r\n", .{i});
     var s = try sessionOf(10, 2, lines.items);
-    defer s.screen.deinit();
+    defer end(&s);
     const above = s.screen.history.count;
     try testing.expectEqual(@as(usize, 9), above);
     const drag = sig(sf.left_dragging, 0);
@@ -103,7 +110,7 @@ test "ide terminal select: a drag past the view scrolls it a line a step, more t
 
 test "ide terminal select: a new width wraps the lines again, and the selection and the view keep to their text" {
     var s = try sessionOf(8, 2, "1\r\n2\r\n3\r\nabcdefgh\r\nxy");
-    defer s.screen.deinit();
+    defer end(&s);
     // "cdef", on the line of "abcdefgh"
     s.selection = .{ .anchor = pt(3, 2), .head = pt(3, 5) };
     // the view's top line is "2"

@@ -193,6 +193,26 @@ pub fn finish(self: *Server) void {
         self.io.sleep(.fromMilliseconds(20), .awake) catch {};
     }
     self.process.finish();
+    self.letGo();
+}
+
+/// A server whose `process` an earlier interface started for
+/// `language_id`; what was agreed with it is to be set (#787).
+pub fn adopt(gpa: Allocator, io: Io, process: *Process, language_id: []const u8) Allocator.Error!*Server {
+    const self = try gpa.create(Server);
+    self.* = .{ .gpa = gpa, .io = io, .process = process, .language_id = language_id };
+    return self;
+}
+
+/// Memory that lasts as long as the server.
+pub fn lasting(self: *Server) Allocator {
+    if (self.caps_arena == null) self.caps_arena = .init(self.gpa);
+    // zwanzig-disable-next-line optional-unwrap -- made just above
+    return self.caps_arena.?.allocator();
+}
+
+/// Frees it all but the process, which another has.
+pub fn letGo(self: *Server) void {
     const gpa = self.gpa;
     for (self.docs.items) |*d| freeDoc(gpa, d);
     self.docs.deinit(gpa);

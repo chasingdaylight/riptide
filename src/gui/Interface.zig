@@ -71,6 +71,10 @@ closing: ?ide.unsaved.Closing = null,
 asking: ?ide.unsaved.Closing = null,
 /// The text of the question asked last.
 question_arena: std.heap.ArenaAllocator,
+/// What `write` wrote.
+written_arena: std.heap.ArenaAllocator,
+/// Whether it was made from what the code before kept, its engine too.
+taken: bool,
 /// The name of the error behind the last `failed`.
 error_name: []const u8 = "",
 
@@ -82,6 +86,8 @@ var owner: ?win32.HWND = null;
 pub const table: line.Table = .{
     .make = make,
     .adopt = adopt,
+    .write = write,
+    .letGo = letGo,
     .end = end,
     .failure = failure,
     .windowMade = windowMade,
@@ -119,8 +125,9 @@ fn failure(handle: *Handle, name: *[]const u8) callconv(.c) void {
 
 fn make(start: *const line.Start, made: *line.Made) callconv(.c) Result {
     const self = start.gpa.create(Interface) catch return .out_of_memory;
+    const before = made_one;
     self.init(start, made) catch |err| {
-        made_one = null;
+        made_one = before;
         start.gpa.destroy(self);
         if (err == error.OutOfMemory) return .out_of_memory;
         made.failure = @errorName(err);
@@ -154,19 +161,18 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
         .input = undefined,
         .frame_arena = .init(gpa),
         .question_arena = .init(gpa),
+        .written_arena = .init(gpa),
+        .taken = start.before != null,
     };
     errdefer self.arena.deinit();
     const arena = self.arena.allocator();
-    const user = if (start.user_path) |p| try ide.user_file.load(arena, io, p) else null;
+    const user = if (start.before) |b| b.settings() orelse return error.BadSaved else if (start.user_path) |p| try ide.user_file.load(arena, io, p) else null;
     self.fonts = if (user) |text| try ide.font_settings.read(gpa, text) else .{ .gpa = gpa };
     errdefer self.fonts.deinit();
-    const opened = self.fonts.open(start.cache, io, .{ ide.Frame.main_font_path, ide.Frame.code_font_path }) catch |err| {
-        if (err == error.FontNotFound) made.no_font = .{ .main = ide.Frame.main_font_path, .code = ide.Frame.code_font_path };
-        return err;
-    };
+    const opened = try self.fonts.open(arena, start.cache, io);
     made.bad_font = opened.failed;
     const icon_font = try ui.icons.open(start.cache);
-    const faces = try ide.font_settings.faces(arena, start.cache, io, opened.main);
+    const faces = opened.faces;
     const fr = &self.frame;
     try fr.init(gpa, .{ .main = opened.main, .code = opened.code, .icons = icon_font, .strong = faces.strong, .emphasis = faces.emphasis, .strong_emphasis = faces.strong_emphasis }, user);
     errdefer fr.deinit();
@@ -174,7 +180,7 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
     fr.user_path = start.user_path;
     try fr.symbols.fromEnvironment(start.nt_symbol_path);
     // the theme file the user's theme names, which needs the two above
-    try fr.applyTheme();
+    if (start.before == null) try fr.applyTheme();
     fr.projects.process_options.wake = self.wake;
     fr.terminals.wake = self.wake;
     fr.terminals.profiles.found = start.profiles;
@@ -201,8 +207,15 @@ fn init(self: *Interface, start: *const line.Start, made: *line.Made) !void {
         else => {},
     }
     fr.packages.wake = .{ .ctx = self.wake.ctx, .func = self.wake.func };
-    if (start.project) |folder| try ide.project_commands.openProject(fr, folder);
-    if (start.open) |path| try fr.openFile(path);
+    if (start.before) |b| {
+        errdefer ide.saved.running.letGo(fr);
+        try ide.saved.whole.put(b, io, fr, &made.lost);
+        // the project's, which is there now
+        try fr.applyTheme();
+    } else {
+        if (start.project) |folder| try ide.project_commands.openProject(fr, folder);
+        if (start.open) |path| try fr.openFile(path);
+    }
     self.state = .init(gpa, start.cache);
     self.input = .init(gpa);
 }
@@ -212,6 +225,26 @@ fn adopt(handle: *Handle) callconv(.c) Result {
     self.io = own_io.make(self.gpa, &self.ios) catch return .out_of_memory;
     self.bind();
     return .ok;
+}
+
+fn write(handle: *Handle, out: *line.Written) callconv(.c) Result {
+    const self = of(handle);
+    out.* = .{};
+    if (self.closing != null or self.asking != null) {
+        out.waits = "the question asked is answered";
+        return .ok;
+    }
+    out.waits = ide.saved.settled.waitsUntil(&self.frame);
+    if (out.waits != null) return .ok;
+    _ = self.written_arena.reset(.free_all);
+    out.whole = ide.saved.whole.write(self.written_arena.allocator(), &self.frame) catch |err| return self.failed(err);
+    return .ok;
+}
+
+fn letGo(handle: *Handle) callconv(.c) void {
+    const self = of(handle);
+    ide.saved.running.letGo(&self.frame);
+    if (self.shown) |p| preview.close(p);
 }
 
 /// Sets what is kept that points into the program (`ide.Frame.bind`), with
@@ -235,7 +268,9 @@ fn bind(self: *Interface) void {
 fn end(handle: *Handle) callconv(.c) void {
     const self = of(handle);
     const gpa = self.gpa;
-    made_one = null;
+    // the next code's may be this program's own
+    if (made_one == self) made_one = null;
+    self.written_arena.deinit();
     self.question_arena.deinit();
     self.frame_arena.deinit();
     self.input.deinit();
@@ -250,6 +285,7 @@ fn end(handle: *Handle) callconv(.c) void {
 fn windowMade(handle: *Handle, hwnd: win32.HWND) callconv(.c) Result {
     const self = of(handle);
     self.surfaces = .init(self.gpa, win32.GetModuleHandleW(null), hwnd, self.procedures, &self.shown);
+    if (self.taken) return .ok;
     const debugger = &self.frame.debugger;
     var got: line.Debugger = .{};
     const result = self.starters.engine(self.starters.ctx, &self.frame.symbols.value, &got);
@@ -394,7 +430,7 @@ fn next(handle: *Handle, out: *line.Next) callconv(.c) void {
 }
 
 fn status(handle: *Handle, text: *const []const u8) callconv(.c) void {
-    of(handle).frame.setStatus(text.*);
+    of(handle).frame.sayForWindow(text.*);
 }
 
 fn mayClose(handle: *Handle) callconv(.c) bool {
@@ -494,4 +530,5 @@ fn clipboardImage(gpa: Allocator) Allocator.Error!?[]u8 {
 
 test {
     _ = @import("_test/interface.zig");
+    _ = @import("_test/over.zig");
 }

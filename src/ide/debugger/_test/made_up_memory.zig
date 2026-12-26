@@ -12,6 +12,7 @@ pub const space: core.Space = .{ .kind = core.SpaceKind.first_user_defined };
 pub const Memory = struct {
     bytes: [64]u8 = @splat(0),
     writes: u32 = 0,
+    arch: core.Arch = .x64,
 
     fn read(user: ?*anyopaque, _: core.Space, out: []u8, _: ?*core.SpaceRangeInfo, range: core.Range) bool {
         const m: *Memory = @ptrCast(@alignCast(user orelse return false));
@@ -31,7 +32,7 @@ pub const Memory = struct {
     /// A scope in `c` whose process is `m`, with one module over it.
     pub fn scope(m: *Memory, c: *eval.Ctx, a: std.mem.Allocator) core.Error!void {
         _ = try eval.scope.begin(c, a, .{
-            .arch = .x64,
+            .arch = m.arch,
             .ip_vaddr = base,
             .reg_space = .{ .kind = core.SpaceKind.first_user_defined + 1 },
             .process_space = space,

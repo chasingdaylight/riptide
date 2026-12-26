@@ -95,7 +95,7 @@ pub fn take(arena: Allocator, projects: *const projects_mod.Projects) Allocator.
     };
 }
 
-/// Opens `saved` in `projects`, which has none open.
+/// Opens `saved` in `projects`, in place of the one there.
 pub fn make(saved: *const Project, io: std.Io, projects: *projects_mod.Projects) Allocator.Error!void {
     var p: project_mod.Project = try .open(projects.gpa, io, saved.root);
     errdefer p.deinit();
@@ -108,6 +108,7 @@ pub fn make(saved: *const Project, io: std.Io, projects: *projects_mod.Projects)
     p.stales = saved.stales;
     p.commands_read_at = saved.commands_read_at;
     try saved.build.put(&p.build);
+    if (projects.current) |*old| old.deinit();
     projects.current = p;
     projects.named = saved.named;
 }

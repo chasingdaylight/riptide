@@ -17,7 +17,9 @@ const Terminals = @This();
 
 pub const Session = struct {
     tab: panels.Panel.Id,
-    screen: vt.Screen,
+    /// In memory of its own, as the shell's host may write into it: it goes
+    /// over to the interface's next code with the shell (#787).
+    screen: *vt.Screen,
     pty: ?Pty = null,
     /// The shell's exit code once it ended.
     exit: ?u32 = null,
@@ -64,6 +66,12 @@ pub const Session = struct {
     fn deinit(self: *Session, gpa: Allocator) void {
         if (self.pty) |p| p.close();
         self.screen.deinit();
+        gpa.destroy(self.screen);
+        self.free(gpa);
+    }
+
+    /// Frees all but the shell and its screen.
+    fn free(self: *Session, gpa: Allocator) void {
         self.output.deinit(gpa);
         gpa.free(self.command);
         gpa.free(self.title);
@@ -110,7 +118,7 @@ pub const Session = struct {
     /// The selected text, in `gpa`; null without a selection.
     pub fn selectedText(self: *const Session, gpa: Allocator) Allocator.Error!?[]u8 {
         const sel = self.selection orelse return null;
-        return try sel.text(gpa, &self.screen);
+        return try sel.text(gpa, self.screen);
     }
 
     /// The history's count of lines, before output or a resize moves them.
@@ -211,8 +219,11 @@ pub const Start = struct {
 pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, start_with: Start) Allocator.Error!*Session {
     const s = try self.gpa.create(Session);
     errdefer self.gpa.destroy(s);
-    s.* = .{ .tab = tab, .screen = try .init(self.gpa, size.columns, size.rows, self.profiles.lines()) };
-    errdefer s.screen.deinit();
+    const screen = try self.gpa.create(vt.Screen);
+    errdefer self.gpa.destroy(screen);
+    screen.* = try .init(self.gpa, size.columns, size.rows, self.profiles.lines());
+    errdefer screen.deinit();
+    s.* = .{ .tab = tab, .screen = screen };
     s.command = try self.gpa.dupe(u8, start_with.command);
     errdefer self.gpa.free(s.command);
     s.title = try self.gpa.dupe(u8, start_with.title);
@@ -229,6 +240,25 @@ pub fn open(self: *Terminals, tab: panels.Panel.Id, size: Pty.Size, start_with: 
     if (s.agent != null) self.agent_tab = tab;
     try self.start(s);
     return s;
+}
+
+/// A session of `tab` with a screen and a shell that an earlier interface
+/// opened, the rest of it to be set (#787).
+pub fn adopt(self: *Terminals, tab: panels.Panel.Id, screen: *vt.Screen, pty: ?Pty) Allocator.Error!*Session {
+    const s = try self.gpa.create(Session);
+    errdefer self.gpa.destroy(s);
+    s.* = .{ .tab = tab, .screen = screen, .pty = pty };
+    try self.list.append(self.gpa, s);
+    return s;
+}
+
+/// Forgets the sessions, whose shells and screens another interface has now.
+pub fn letGo(self: *Terminals) void {
+    for (self.list.items) |s| {
+        s.free(self.gpa);
+        self.gpa.destroy(s);
+    }
+    self.list.clearRetainingCapacity();
 }
 
 /// Starts the shell of `s` again, on a cleared screen, if it ended.
@@ -254,7 +284,7 @@ fn start(self: *Terminals, s: *Session) Allocator.Error!void {
     };
     s.seen = s.mark();
     s.seen_version = s.screen.version;
-    const on: Pty.On = .{ .size = .{ .columns = s.screen.columns, .rows = s.screen.rows }, .host = self.profiles.host, .screen = &s.screen };
+    const on: Pty.On = .{ .size = .{ .columns = s.screen.columns, .rows = s.screen.rows }, .host = self.profiles.host, .screen = s.screen };
     s.pty = st.open(self.gpa, s.command, s.cwd, s.env, on, self.wake) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.CannotStart => blk: {
@@ -267,7 +297,7 @@ fn start(self: *Terminals, s: *Session) Allocator.Error!void {
     s.screen.win32_keys = if (s.pty) |p| (if (p.lock != null) .always else .asked) else .off;
 }
 
-fn dupeEnv(gpa: Allocator, env: []const Pty.Var) Allocator.Error![]const Pty.Var {
+pub fn dupeEnv(gpa: Allocator, env: []const Pty.Var) Allocator.Error![]const Pty.Var {
     const out = try gpa.alloc(Pty.Var, env.len);
     var n: usize = 0;
     errdefer freeEnv(gpa, out[0..n]);
@@ -299,7 +329,7 @@ pub fn lastAgent(self: *const Terminals) ?*Session {
 /// view, when it is scrolled up, keep to their text, or the selection goes
 /// if its text left the history.
 pub fn resize(s: *Session, size: Pty.Size) Allocator.Error!void {
-    const screen = &s.screen;
+    const screen = s.screen;
     // only this thread changes it
     if (size.columns == screen.columns and size.rows == screen.rows) return;
     s.hold();
@@ -396,7 +426,7 @@ pub fn takeKeys(self: *Terminals, events: *core.EventList, arena: Allocator) All
     {
         s.hold();
         defer s.letGo();
-        try input.take(arena, events, &s.screen, s.selection != null, &bytes, &seen);
+        try input.take(arena, events, s.screen, s.selection != null, &bytes, &seen);
     }
     if (seen.typed) s.blink_from_us = self.now_us;
     if (s.running()) try (if (seen.typed) s.send(bytes.items) else s.tell(bytes.items)) else if (seen.enter and s.pty != null) try self.restart(s);

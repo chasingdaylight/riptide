@@ -16,6 +16,7 @@ pub const maps = @import("maps.zig");
 pub const scope_maps = @import("scope_maps.zig");
 pub const scope = @import("scope.zig");
 pub const lenses = @import("lenses.zig");
+pub const cpp_types = @import("cpp_types.zig");
 pub const zig_types = @import("zig_types.zig");
 pub const debug_log = @import("debug_log.zig");
 pub const strings = @import("strings.zig");

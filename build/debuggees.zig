@@ -1,6 +1,6 @@
 //! The programs the engine's tests debug (`src/debug/engine/_test`):
-//! console programs in C and Zig, compiled for x86_64-windows, one also for
-//! x86, with LLD, which writes a PDB beside each; those built with DWARF have
+//! console programs in C and Zig, compiled for x86_64-windows or x86, with
+//! LLD, which writes a PDB beside each; those built with DWARF have
 //! none of the program in theirs. The tests start them without a window in a job.
 
 const std = @import("std");
@@ -16,6 +16,7 @@ const Program = struct {
     dwarf: ?enum { v4, v5 } = null,
     optimize: std.builtin.Optimize = .debug,
     arch: std.Target.Cpu.Arch = .x86_64,
+    frame_pointer: bool = true,
 };
 
 const programs = [_]Program{
@@ -33,7 +34,11 @@ const programs = [_]Program{
     .{ .name = "conditions_dwarf", .src = "src/debug/engine/_test/conditions.c", .other = "src/debug/engine/_test/conditions_other.c", .dwarf = .v4 },
     .{ .name = "environment", .src = "src/debug/engine/_test/environment.c" },
     .{ .name = "exports", .src = "src/debug/engine/_test/exports.c" },
+    .{ .name = "frames", .src = "src/debug/engine/_test/frames.c", .optimize = .fast, .arch = .x86, .frame_pointer = false },
+    .{ .name = "frames_dwarf", .src = "src/debug/engine/_test/frames.c", .dwarf = .v5, .optimize = .fast, .arch = .x86, .frame_pointer = false },
     .{ .name = "interleaved", .src = "src/debug/engine/_test/interleaved.c" },
+    .{ .name = "library", .src = "src/debug/engine/_test/library.cpp" },
+    .{ .name = "throws", .src = "src/debug/engine/_test/throws.c" },
     .{ .name = "two_writers", .src = "src/debug/engine/_test/two_writers.c" },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
@@ -48,6 +53,7 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
             .target = targetOf(b, p.arch),
             .optimize = p.optimize,
             .strip = false,
+            .omit_frame_pointer = if (p.frame_pointer) null else true,
             .link_libc = if (is_zig) null else true,
             .dwarf_format = if (p.dwarf != null) .@"32" else null,
         });
@@ -55,7 +61,7 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
         const flags: []const []const u8 = if (p.dwarf) |v| switch (v) {
             .v4 => &(warn ++ .{"-gdwarf-4"}),
             .v5 => &(warn ++ .{"-gdwarf-5"}),
-        } else &warn;
+        } else if (std.mem.endsWith(u8, p.src, ".cpp")) &.{ "-std=c++20", "-Wall", "-Wextra", "-Werror" } else &warn;
         if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = flags });
         if (p.other) |other| mod.addCSourceFile(.{ .file = b.path(other), .flags = flags });
         // the same source again says nothing more to clangd

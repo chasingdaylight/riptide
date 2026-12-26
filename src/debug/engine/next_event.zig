@@ -48,7 +48,10 @@ pub fn next(c: *Ctrl, arena: Allocator, msg: *const Msg, ctrls: *demon.RunCtrls)
             _ = scratch_state.reset(.retain_capacity);
             // each in its place among what the program writes to its pipe
             ctrls.debug_strings_apart = output_pipe.reading(c);
-            const evs = try c.dmn.run(scratch_state.allocator(), ctrls.*);
+            var now = ctrls.*;
+            if (c.give_exception) now.ignore_previous_exception = false;
+            c.give_exception = false;
+            const evs = try c.dmn.run(scratch_state.allocator(), now);
             try c.dmn_events.ensureUnusedCapacity(c.gpa, evs.len);
             for (evs) |e| c.dmn_events.appendAssumeCapacity(try e.clone(c.dmn_arena.allocator()));
             new_events = evs.len != 0;
@@ -121,12 +124,12 @@ fn translate(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event) Alloc
         },
         .set_thread_name => try out.append(arena, .{ .kind = .thread_name, .msg_id = msg.msg_id, .entity = ev.thread, .parent = ev.process, .string = ev.string, .os_id = ev.code }),
         .set_thread_color => try out.append(arena, .{ .kind = .thread_color, .msg_id = msg.msg_id, .entity = ev.thread, .parent = ev.process, .os_id = ev.code, .rgba = @truncate(ev.user_data) }),
-        .set_vaddr_range_note => try out.append(arena, .{ .kind = .set_vaddr_range_note, .msg_id = msg.msg_id, .parent = ev.process, .vaddr_rng = .{ .min = ev.address, .max = ev.address + ev.size }, .string = ev.string }),
+        .set_vaddr_range_note => try out.append(arena, .{ .kind = .set_vaddr_range_note, .msg_id = msg.msg_id, .parent = ev.process, .vaddr_rng = .{ .min = ev.address, .max = ev.address +| ev.size }, .string = ev.string }),
         .set_breakpoint, .unset_breakpoint => try out.append(arena, .{
             .kind = if (ev.kind == .set_breakpoint) .set_breakpoint else .unset_breakpoint,
             .entity = ev.thread,
             .parent = ev.process,
-            .vaddr_rng = .{ .min = ev.address, .max = ev.address + ev.size },
+            .vaddr_rng = .{ .min = ev.address, .max = ev.address +| ev.size },
             .bp_flags = .fromTrapFlags(ev.flags),
         }),
         else => {},
@@ -217,7 +220,7 @@ pub fn loadModule(c: *Ctrl, arena: Allocator, msg: *const Msg, ev: demon.Event, 
         .parent = ev.process,
         .arch = ev.arch,
         .os_id = ev.code,
-        .vaddr_rng = .{ .min = ev.address, .max = ev.address + ev.size },
+        .vaddr_rng = .{ .min = ev.address, .max = ev.address +| ev.size },
         .rip_vaddr = ev.address,
         .timestamp = exe_timestamp,
         .string = module_path,

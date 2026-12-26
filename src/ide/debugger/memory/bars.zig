@@ -33,6 +33,8 @@ pub const Dims = struct {
     row_h: f32,
     cell_w: f32,
     glyph_w: f32,
+    /// An address's digits: 16, or 8 of a 32-bit program's.
+    addr_digits: u8,
     addr_w: f32,
 };
 

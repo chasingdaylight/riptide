@@ -275,7 +275,7 @@ fn remove(self: *Mcp, i: usize) void {
     _ = self.waiting.orderedRemove(i);
 }
 
-fn session(self: *Mcp, conn: u32) Allocator.Error!*Session {
+pub fn session(self: *Mcp, conn: u32) Allocator.Error!*Session {
     for (self.sessions.items) |*s| if (s.conn == conn) return s;
     try self.sessions.append(self.gpa, .{ .conn = conn, .server = .{ .info = self.server_info, .tools = self.tools } });
     return &self.sessions.items[self.sessions.items.len - 1];

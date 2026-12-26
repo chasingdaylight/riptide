@@ -97,6 +97,10 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
         var regs = try c.regBlock(snap.thread);
         try frames.append(arena, .{ .regs = regs });
         out.failed = false;
+        var access: rstd.artifact.Access = .init(c.gpa);
+        defer access.close(c.io);
+        const images = try scratch.alloc(uw.Range, if (snap.arch == .x86) snap.modules.len else 0);
+        for (images, snap.modules[0..images.len]) |*o, m| o.* = .{ .min = m.vaddr_range.min, .max = m.vaddr_range.max };
         var map: uw.MemoryMap = .{};
         defer map.deinit(c.gpa);
         while (!out.failed and frames.items.len <= max_steps) {
@@ -106,7 +110,7 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
 
             // ip -> module, its unwind data and its TLS
             var unwinder: uw.Unwinder = if (snap.arch == .x86) .pe_x86 else .null;
-            var module_info: uw.ModuleInfo = .{ .is_top = frames.items.len == 1 };
+            var module_info: uw.ModuleInfo = .{ .is_top = frames.items.len == 1, .images = images };
             var tls_vaddr: u64 = 0;
             if (snap.moduleFromVaddr(start_ip)) |m| {
                 const mi = try c.modules.get(scratch, m.handle);
@@ -116,14 +120,17 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
                 module_info.base_vaddr = m.vaddr_range.min;
                 module_info.pdata = if (mi.pdatas.len != 0) mi.pdatas else null;
                 tls_vaddr = c.moduleTlsVaddr(snap.thread, m.handle) orelse 0;
+                if (snap.arch == .x86 and !m.dbgi_key.isZero()) {
+                    if (try c.di.rdiFromKey(&access, m.dbgi_key, true, 0)) |p| module_info.frames = rstd.rdi.frames.table(p);
+                }
             }
 
             // every ten frames, start over from the next 4 KiB of stack
             if (frames.items.len % 10 == 0) {
                 const top = std.mem.alignBackward(u64, start_sp, memory.page_size);
-                if (!map.has(.{ .min = top, .max = top + memory.page_size })) {
+                if (!map.has(.{ .min = top, .max = top +| memory.page_size })) {
                     map.clear();
-                    try map.push(c.gpa, top, try memory.dataFromRange(c, scratch, snap.process, top, top + memory.page_size));
+                    try map.push(c.gpa, top, try memory.dataFromRange(c, scratch, snap.process, top, top +| memory.page_size));
                 }
             }
 
@@ -136,7 +143,9 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
                 if (step.status != .good) regs = restore;
                 switch (step.status) {
                     .failed_memory_read => {
-                        if (!try readMissed(c, scratch, &map, snap.process, step.missed_read)) out.failed = true;
+                        if (try readMissed(c, scratch, &map, snap.process, step.missed_read)) continue;
+                        // it may do without what is not there, once it knows
+                        if (!try map.markAbsent(c.gpa, step.missed_read)) out.failed = true;
                     },
                     .@"error" => out.failed = true,
                     .good => {
@@ -161,6 +170,8 @@ pub fn fromThread(c: *Ctrl, arena: Allocator, snap: Snapshot, max_steps: usize) 
 /// Reads the 4 KiB pages around a missed range into `map`, or else the
 /// range alone; false where neither reads.
 fn readMissed(c: *Ctrl, scratch: Allocator, map: *uw.MemoryMap, process: Handle, missed: uw.Range) Allocator.Error!bool {
+    // the last page of the address space holds no memory
+    if (missed.max > std.math.maxInt(u64) - memory.page_size) return false;
     const lo = std.mem.alignBackward(u64, missed.min, memory.page_size);
     const hi = std.mem.alignForward(u64, missed.max, memory.page_size);
     const rounded = try memory.dataFromRange(c, scratch, process, lo, hi);

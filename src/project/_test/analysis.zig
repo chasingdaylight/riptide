@@ -11,16 +11,43 @@ test "project analysis: clang-tidy runs the checks that are on" {
     defer arena.deinit();
     const a = arena.allocator();
     var on: analysis.Enabled = .full;
-    const both = (try analysis.tidyArgs(a, "clang-tidy", "C:/p/a.c", "C:/p", on)) orelse return error.TestUnexpectedResult;
-    try testing.expectEqualDeep(@as([]const []const u8, &.{ "clang-tidy", "--quiet", "--checks=-clang-diagnostic-*", "-p=C:/p", "C:/p/a.c" }), both);
+    const both = (try analysis.tidyArgs(a, "clang-tidy", "C:/p/a.c", "C:/p", on, &.{})) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualDeep(@as([]const []const u8, &.{ "clang-tidy", "--quiet", "--checks=clang-analyzer-*,-clang-diagnostic-*", "-p=C:/p", "C:/p/a.c" }), both);
     on.remove(.clang_analyzer);
-    const tidy = (try analysis.tidyArgs(a, "clang-tidy", "a.c", "", on)) orelse return error.TestUnexpectedResult;
-    try testing.expectEqualDeep(@as([]const []const u8, &.{ "clang-tidy", "--quiet", "--checks=-clang-diagnostic-*,-clang-analyzer-*", "a.c", "--" }), tidy);
+    const tidy = (try analysis.tidyArgs(a, "clang-tidy", "a.c", "", on, &.{})) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualDeep(@as([]const []const u8, &.{ "clang-tidy", "--quiet", "--checks=-clang-analyzer-*,-clang-diagnostic-*", "a.c", "--" }), tidy);
     on.remove(.clang_tidy);
-    try testing.expect(try analysis.tidyArgs(a, "clang-tidy", "a.c", "", on) == null);
+    try testing.expect(try analysis.tidyArgs(a, "clang-tidy", "a.c", "", on, &.{}) == null);
     on.insert(.clang_analyzer);
-    const analyzer = (try analysis.tidyArgs(a, "clang-tidy", "a.c", "", on)) orelse return error.TestUnexpectedResult;
-    try testing.expectEqualStrings("--checks=-*,clang-analyzer-*", analyzer[2]);
+    const analyzer = (try analysis.tidyArgs(a, "clang-tidy", "a.c", "", on, &.{})) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("--checks=-*,clang-analyzer-*,-clang-diagnostic-*", analyzer[2]);
+}
+
+test "project analysis: what the project's .clang-tidy turns off stays off" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var alone: analysis.Enabled = .full;
+    alone.remove(.clang_tidy);
+    // the configuration's checks, and what is asked for with clang-tidy's own checks and without
+    const cases = [_][3][]const u8{
+        .{ "", "clang-analyzer-*", "clang-analyzer-*" },
+        .{ "'-*,bugprone-*'", "bugprone-*,clang-analyzer-*", "clang-analyzer-*" },
+        .{ "'-clang-analyzer-deadcode.DeadStores'", "clang-analyzer-*,-clang-analyzer-deadcode.DeadStores", "clang-analyzer-*,-clang-analyzer-deadcode.DeadStores" },
+        .{ "'bugprone-*,-clang-analyzer-*'", "bugprone-*,clang-analyzer-*,-clang-analyzer-*", "clang-analyzer-*,-clang-analyzer-*" },
+        .{ "\"-*,\\nclang-analyzer-*,\\n-*DeadStores\\n\"", "clang-analyzer-*,-*DeadStores", "clang-analyzer-*,-*DeadStores" },
+        .{ "'clang-analyzer-core.*'", "clang-analyzer-core.*", "clang-analyzer-core.*" },
+        .{ "'*,-clang-analyzer-core.*'", "*,-clang-analyzer-core.*", "clang-analyzer-*,-clang-analyzer-core.*" },
+    };
+    for (cases) |c| {
+        const own = try analysis.checksOf(a, try a.print("---\r\nChecks:          {s}\r\nWarningsAsErrors: ''\r\n", .{c[0]}));
+        const both = (try analysis.tidyArgs(a, "clang-tidy", "a.c", "", .full, own)) orelse return error.TestUnexpectedResult;
+        try testing.expectEqualStrings(try a.print("--checks={s},-clang-diagnostic-*", .{c[1]}), both[2]);
+        const analyzer = (try analysis.tidyArgs(a, "clang-tidy", "a.c", "", alone, own)) orelse return error.TestUnexpectedResult;
+        try testing.expectEqualStrings(try a.print("--checks=-*,{s},-clang-diagnostic-*", .{c[2]}), analyzer[2]);
+    }
+    try testing.expectEqual(0, (try analysis.checksOf(a, "Error: no such file\n")).len);
+    try testing.expectEqualDeep(@as([]const []const u8, &.{ "clang-tidy", "--dump-config", "-p=C:/p", "a.c" }), try analysis.tidyConfigArgs(a, "clang-tidy", "a.c", "C:/p"));
 }
 
 test "project analysis: ast-check's problems are the file's, a check build's made absolute" {

@@ -69,7 +69,8 @@ const Window = struct {
 var window: Window = undefined;
 
 /// Opens the window and returns the program's exit code when it is
-/// closed; says on `out` which font is missing, if one is. The layout and
+/// closed; says on `out` which font of the user's cannot be read, if one
+/// cannot. The layout and
 /// the key bindings are read from the user's file at `user_path` and
 /// written back to it at the end, with the theme and the fonts, which are
 /// read from it too. The folder `project` is opened as the project, and
@@ -99,7 +100,7 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
     defer lasting.deinit();
     const starters = lasting.starters();
     var made: line.Made = .{};
-    switch (current.table.make(&.{
+    const start: line.Start = .{
         .gpa = gpa,
         .io = io,
         .cache = &cache,
@@ -113,19 +114,17 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         .profiles = profiles,
         .local_dir = local_dir,
         .nt_symbol_path = nt_symbol_path,
-    }, &made)) {
+    };
+    switch (current.table.make(&start, &made)) {
         .ok => {},
         .out_of_memory => return error.OutOfMemory,
         .failed => {
-            if (made.no_font) |f| {
-                try out.print("riptide: a font is missing; the window needs Segoe UI ({s}) and Consolas ({s})\n", .{ f.main, f.code });
-                return 1;
-            }
             try out.print("riptide: the window could not be made: {s}\n", .{made.failure});
             return error.InterfaceFailed;
         },
     }
-    const handle = made.handle orelse return error.InterfaceFailed;
+    // another one after a reload that changed the layout of what it keeps
+    var handle = made.handle orelse return error.InterfaceFailed;
     defer current.table.end(handle);
     if (made.bad_font) |p| try out.print("riptide: the font {s} could not be read; the default is used\n", .{p});
     window = .{
@@ -172,10 +171,14 @@ pub fn run(gpa: Allocator, io: std.Io, out: *std.Io.Writer, user_path: ?[]const 
         _ = win32.TranslateMessage(&msg);
         _ = win32.DispatchMessageW(&msg);
         // not while the mouse holds something
-        if (current.hot_reload and msg.message == win32.WM_TIMER and msg.wParam == live_timer and win32.GetCapture() == null) if (live.look(handle)) |said| {
-            current.table.status(handle, &said);
-            redraw(window.hwnd);
-        };
+        if (current.hot_reload and msg.message == win32.WM_TIMER and msg.wParam == live_timer and win32.GetCapture() == null) {
+            const said = live.look(&start, &window.ui, window.hwnd);
+            handle = window.ui;
+            if (said) |text| {
+                current.table.status(handle, &text);
+                redraw(window.hwnd);
+            }
+        }
     }
     var unsaved: ?[]const u8 = null;
     try check(current.table.save(handle, &unsaved));

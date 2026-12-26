@@ -32,9 +32,9 @@ pub fn cellText(byte: u8, bad: bool) []const u8 {
     return &hex_digits[byte];
 }
 
-/// A row's address, as the reference writes it.
-pub fn addressText(a: Allocator, vaddr: u64) Allocator.Error![]const u8 {
-    return a.print("0x{x:0>16}", .{vaddr});
+/// A row's address, as the reference writes it, in `digits` digits.
+pub fn addressText(a: Allocator, vaddr: u64, digits: u8) Allocator.Error![]const u8 {
+    return a.print("0x{x:0>[1]}", .{ vaddr, digits });
 }
 
 /// `bytes` as ASCII, a dot for each control, space or byte past 127.

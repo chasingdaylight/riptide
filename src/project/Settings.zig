@@ -64,7 +64,7 @@ analysis: analysis_mod.Enabled = .full,
 /// The step a check build makes: empty for `check`.
 check_step: []const u8 = "",
 /// The clang-tidy that runs C's checks: a path, or empty for `clang-tidy`
-/// on `PATH`.
+/// on `PATH`, else an installed package's.
 clang_tidy_program: []const u8 = "",
 /// The build's configurations, in `gpa`, and the name of the one current.
 configurations: []Configuration = &.{},
@@ -122,6 +122,13 @@ pub fn server(self: *const Settings, language: Language) []const u8 {
         .zig => self.zig_server,
         .c => self.c_server,
     };
+}
+
+/// The step `build` runs: the current configuration's, or `build_step`;
+/// empty for the build's default step.
+pub fn buildStep(self: *const Settings) []const u8 {
+    const c = self.current() orelse return self.build_step;
+    return if (c.build_step.len == 0) self.build_step else c.build_step;
 }
 
 /// The step `run` runs: `run_step`, or `run`.

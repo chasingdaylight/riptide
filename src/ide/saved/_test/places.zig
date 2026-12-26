@@ -131,7 +131,7 @@ test "ide saved places: every field is written or begun again" {
     const Texts = std.meta.Child(@FieldType(@FieldType(problem_texts.Texts, "list"), "items"));
     try expectFields(Texts, &.{ "id", "path", "text" }, &.{});
     // a check that runs is run again
-    try expectFields(analysis.Analysis, &.{ "root", "results", "seen", "build_wanted", "tidy_wanted", "told" }, &.{ "gpa", "jobs", "version", "redraw_in_us", "on" });
+    try expectFields(analysis.Analysis, &.{ "root", "results", "seen", "build_wanted", "tidy_wanted", "told" }, &.{ "gpa", "jobs", "version", "redraw_in_us", "on", "tidy_name", "tidy_missing", "tidy_packaged" });
     try expectFields(std.meta.Child(@FieldType(@FieldType(analysis.Analysis, "results"), "items")), &.{ "arena", "kind", "path", "version", "problems", "texts" }, &.{});
     try expectFields(std.meta.Child(@FieldType(@FieldType(analysis.Analysis, "seen"), "items")), &.{ "path", "version", "saves" }, &.{"changed_us"});
     try expectFields(text_lines.Lines, &.{ "anchors", "made", "built", "for_build" }, &.{ "gpa", "key", "now" });

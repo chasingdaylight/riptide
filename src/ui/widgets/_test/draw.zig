@@ -180,7 +180,7 @@ test "widgets: a few widgets drawn with a real font" {
     const arena = arena_state.allocator();
     var cache: font.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const sans = try fonts.open(&cache, fonts.segoe);
+    const sans = try fonts.open(&cache, fonts.main);
 
     // four colored texels across, two down
     var texture = try rgl.RgbaImage.init(arena, 4, 2, null);

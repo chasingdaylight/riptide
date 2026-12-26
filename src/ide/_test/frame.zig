@@ -26,11 +26,16 @@ pub const Fixture = struct {
 
     /// With what the frame keeps in `gpa`, over `testing.allocator`.
     pub fn initWith(self: *Fixture, gpa: std.mem.Allocator) !void {
+        return self.initUser(gpa, null);
+    }
+
+    /// `initWith`, with the text of a user's file.
+    pub fn initUser(self: *Fixture, gpa: std.mem.Allocator, user: ?[]const u8) !void {
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
-        const main = try fonts.open(&self.cache, fonts.segoe);
-        const code = try fonts.open(&self.cache, fonts.consolas);
-        try self.frame.init(gpa, .{ .main = main, .code = code }, null);
+        const main = try fonts.open(&self.cache, fonts.main);
+        const code = try fonts.open(&self.cache, fonts.code);
+        try self.frame.init(gpa, .{ .main = main, .code = code }, user);
         // on in its own tests only
         self.frame.analysis.on = false;
         self.h = .init(&self.cache);

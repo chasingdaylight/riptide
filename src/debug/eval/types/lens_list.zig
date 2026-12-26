@@ -60,7 +60,7 @@ fn gather(c: *Ctx, a: Allocator, space: core.Space, base_off: u64, link_off: u64
         try seen.put(c.gpa, off, {});
         var next: [8]u8 = @splat(0);
         const size: usize = @intCast(@min(link_size, next.len));
-        if (!c.spaceRead(space, next[0..size], null, .{ .min = off + link_off, .max = off + link_off + size })) break;
+        if (!c.spaceRead(space, next[0..size], null, .{ .min = off +| link_off, .max = off +| link_off +| size })) break;
         off = std.mem.readInt(u64, &next, .little);
     }
     return offs.items;

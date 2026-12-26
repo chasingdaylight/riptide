@@ -40,6 +40,10 @@ pub const font_url = "https://example.com/fonts/NotoSansJP-Regular.otf";
 pub const shell = @embedFile("manifests/shell.riptide_package");
 pub const shell_url = "https://example.com/shell/PowerShell.zip";
 
+/// A clang-tidy package's manifest.
+pub const tidy = @embedFile("manifests/tidy.riptide_package");
+pub const tidy_url = "https://example.com/tidy/clang-tidy.zip";
+
 /// `zls`'s manifest, whose download is `data`.
 pub fn fakeManifest(a: Allocator, data: []const u8) ![]const u8 {
     return withDownload(a, zls, data);

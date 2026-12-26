@@ -71,6 +71,7 @@ const projects_mod = @import("projects.zig");
 const properties_view = @import("properties_view.zig");
 const query_bar = @import("query_bar.zig");
 const shown = @import("shown.zig");
+const type_views_mod = @import("../project/type_views.zig");
 const ui = @import("../ui/__root__.zig");
 const text_view = @import("text_view.zig");
 const terminal = @import("terminal/__root__.zig");
@@ -98,9 +99,6 @@ const panels = ui.panels;
 const widgets = ui.widgets;
 
 const Frame = @This();
-
-pub const main_font_path = "C:\\Windows\\Fonts\\segoeui.ttf";
-pub const code_font_path = "C:\\Windows\\Fonts\\consola.ttf";
 
 /// `icons` is the icon font of `ui.icons`, null where none was opened (tests).
 /// The faces beside the main font are for Markdown (#524).
@@ -184,6 +182,7 @@ acp: agents.acp.Agents,
 trust: trust_mod.Trust,
 /// The user's file path maps (#731).
 user_path_maps: UserPathMaps,
+user_type_views: type_views_mod.Users,
 /// A change made that the user's file does not have, as it could not be
 /// written.
 user_unsaved: bool = false,
@@ -260,6 +259,8 @@ theme_arena: u1 = 0,
 /// The command last run that is listed, or what it said, for the status bar.
 status: []const u8 = "Ready",
 status_buf: [512]u8 = undefined,
+/// Whether the window said it (`sayForWindow`).
+status_of_window: bool = false,
 
 /// A form shown in a designer view, and where in the window.
 pub const Placement = struct { design: *Design, rect: Bounds };
@@ -333,6 +334,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
         .acp = .init(gpa),
         .trust = .init(gpa),
         .user_path_maps = .init(gpa),
+        .user_type_views = .init(gpa),
         .packages = .init(gpa),
     };
     self.panel_frame = .init(gpa, tree, &views.rules, &self.queue, &commands.table);
@@ -344,6 +346,7 @@ pub fn init(self: *Frame, gpa: Allocator, fonts: Fonts, user: ?[]const u8) Alloc
     if (user) |text| {
         try self.trust.read(text);
         _ = try self.user_path_maps.read(text);
+        try self.user_type_views.readAll(text);
     }
     self.bind(null);
 }
@@ -402,6 +405,7 @@ pub fn deinit(self: *Frame) void {
     self.agent_changes.deinit();
     self.trust.deinit();
     self.user_path_maps.deinit();
+    self.user_type_views.deinit();
     self.packages.deinit();
     self.problem_list.deinit();
     self.history.deinit();
@@ -825,19 +829,16 @@ fn openFonts(self: *Frame, s: *State) Allocator.Error!void {
     const cache = s.font_cache orelse return;
     const io = self.io orelse return;
     self.fonts_changed = false;
-    const opened = self.font_settings.open(cache, io, .{ main_font_path, code_font_path }) catch |err| switch (err) {
+    const opened = self.font_settings.open(s.buildArena(), cache, io) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            self.status = "The default fonts could not be read";
-            return;
-        },
+        // a carried font; a test opens them all
+        error.FontInvalid => return,
     };
     self.fonts.main = opened.main;
     self.fonts.code = opened.code;
-    const faces = try font_settings_mod.faces(s.buildArena(), cache, io, opened.main);
-    self.fonts.strong = faces.strong;
-    self.fonts.emphasis = faces.emphasis;
-    self.fonts.strong_emphasis = faces.strong_emphasis;
+    self.fonts.strong = opened.faces.strong;
+    self.fonts.emphasis = opened.faces.emphasis;
+    self.fonts.strong_emphasis = opened.faces.strong_emphasis;
     if (opened.failed) |p| self.setStatus(try s.buildArena().print("The font {s} could not be read; the default is used", .{p}));
     const others = try fallback_fonts.open(s.buildArena(), cache, io, self.font_settings.fallback_fonts, try self.packages.fonts(s.buildArena()));
     // setting them drops every glyph and run
@@ -852,12 +853,28 @@ pub fn setStatus(self: *Frame, text: []const u8) void {
     while (n < text.len and n > 0 and text[n] & 0xc0 == 0x80) n -= 1;
     @memcpy(self.status_buf[0..n], text[0..n]);
     self.status = self.status_buf[0..n];
+    self.status_of_window = false;
+}
+
+/// Shows what the window says, as of a new interface (`gui/live.zig`), which
+/// the end of the build that made that leaves standing (`endStatus`).
+pub fn sayForWindow(self: *Frame, text: []const u8) void {
+    self.setStatus(text);
+    self.status_of_window = true;
+}
+
+/// Shows how a build ended.
+pub fn endStatus(self: *Frame, how: []const u8) void {
+    var buf: [512]u8 = undefined;
+    // a command's name is put there without `setStatus`
+    if (!self.status_of_window or self.status.ptr != &self.status_buf) return self.setStatus(how);
+    self.setStatus(std.mem.print(&buf, "{s}. {s}", .{ how, self.status }) catch how);
 }
 
 /// The user file's config text: the layout, the key bindings, the theme,
 /// the fonts, the symbol settings, the recent projects, the package index,
 /// the terminal's settings, the agents', the trusted projects, the file
-/// path maps, the renderer and which unusual characters are marked.
+/// path maps, the type views, the renderer and which unusual characters are marked.
 pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     const layout = try panels.config.write(gpa, self.tree);
     defer gpa.free(layout);
@@ -881,6 +898,8 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(trusted);
     const maps = try self.user_path_maps.write(gpa);
     defer gpa.free(maps);
+    const type_views = try self.user_type_views.writeAll(gpa);
+    defer gpa.free(type_views);
     const renderer = try renderer_setting.write(gpa, self.renderer);
     defer gpa.free(renderer);
     const unusual = try unusual_setting.write(gpa, self.unusual_marking);
@@ -889,7 +908,7 @@ pub fn userText(self: *const Frame, gpa: Allocator) Allocator.Error![]u8 {
     defer gpa.free(infer);
     const full_dumps = try dump_setting.write(gpa, self.full_memory_crash_dumps);
     defer gpa.free(full_dumps);
-    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, renderer, unusual, infer, full_dumps });
+    return std.mem.concat(gpa, u8, &.{ layout, bindings, theme, fonts, symbols, recent, package_index, terminal_settings, acp_settings, trusted, maps, type_views, renderer, unusual, infer, full_dumps });
 }
 
 /// Writes the user's file for a change that is not to wait for the window
@@ -904,7 +923,7 @@ pub fn saveUserFile(self: *Frame, arena: Allocator) Allocator.Error!bool {
     return !self.user_unsaved;
 }
 
-/// Reads the trusted projects and the file path maps again from the user's
+/// Reads the trusted projects, the type views and the file path maps again from the user's
 /// file, which may have been edited since; as they are while it cannot be
 /// read, or does not have the last change. Whether the maps are the same.
 pub fn rereadUserFile(self: *Frame) Allocator.Error!bool {
@@ -914,6 +933,7 @@ pub fn rereadUserFile(self: *Frame) Allocator.Error!bool {
     defer arena_state.deinit();
     const text = try user_file.load(arena_state.allocator(), io, self.user_path orelse return true) orelse return true;
     try self.trust.read(text);
+    try self.user_type_views.readAll(text);
     return self.user_path_maps.read(text);
 }
 
