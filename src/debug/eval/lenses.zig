@@ -54,8 +54,8 @@ pub const table = [_]Lens{
     .{ .name = "slice", .array_like = true, .irext = &lens_slice.irext, .access = &lens_slice.access, .expand = .{ .info = &lens_slice.expandInfo, .range = &expand.indexRange } },
     .{ .name = "list", .array_like = true, .irext = &lens_list.irext, .access = &lens_list.access, .expand = .{ .info = &lens_list.expandInfo, .range = &expand.indexRange } },
     // for the C++ libraries' containers (#875), not the reference's
-    .{ .name = "links", .array_like = true, .irext = &lens_links.linksIrext, .access = &lens_links.access, .expand = .{ .info = &lens_links.expandInfo, .range = &expand.indexRange } },
-    .{ .name = "tree", .array_like = true, .irext = &lens_links.treeIrext, .access = &lens_links.access, .expand = .{ .info = &lens_links.expandInfo, .range = &expand.indexRange } },
+    .{ .name = "links", .array_like = true, .irext = &lens_links.linksIrext, .access = &lens_links.access, .expand = .{ .info = &lens_links.expandInfo, .range = &lens_links.expandRange } },
+    .{ .name = "tree", .array_like = true, .irext = &lens_links.treeIrext, .access = &lens_links.access, .expand = .{ .info = &lens_links.expandInfo, .range = &lens_links.expandRange } },
     // the interface's views
     .{ .name = "text" },
     .{ .name = "disasm" },

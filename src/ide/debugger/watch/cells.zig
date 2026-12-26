@@ -126,7 +126,7 @@ pub fn rowInfo(c: *eval.Ctx, a: Allocator, rules: *const viz.ExpandRuleTable, ro
     const block_type = try typeOf(c, block_type_key);
     const is_set = block_type.kind == .set;
 
-    if (block_type.flags & core.TypeFlag.editable_children != 0 or (row.eval.key.eql(.zero) and row.eval.expr.isNil())) info.expr_is_editable = true;
+    if (block_type.flags & core.TypeFlag.editable_children != 0 or (row.eval.key.eql(.zero) and row.eval.expr.isNil() and row.eval.note.len == 0)) info.expr_is_editable = true;
     if (!block_is_root and is_set and std.mem.eql(u8, block_type.name, "watches")) {
         const id = row.key.child_id;
         info.watch = if (id == collections.new_row_id) id else id -| 1;
@@ -230,7 +230,7 @@ pub const Text = struct {
     value: []const u8 = "",
     /// `value` is the evaluation's messages.
     is_error: bool = false,
-    /// Drawn faint: a settings entry that is disabled.
+    /// Drawn faint: a settings entry that is disabled, or a note.
     weak: bool = false,
     /// Before `value`: a title's icons.
     icons: []const titles.Icon = &.{},
@@ -275,6 +275,7 @@ pub fn cellText(c: *eval.Ctx, a: Allocator, row: *const viz.Row, cell: *const Ce
     } }}) };
     const e = cell.eval;
     if (cell.flags.title) return title(c, a, e);
+    if (e.note.len != 0) return .{ .value = if (cell.flags.no_eval) "..." else e.note, .weak = true };
 
     // errors
     if (e.msgs.max_kind != .null and !cell.flags.no_eval) {
