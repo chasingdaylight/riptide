@@ -148,7 +148,7 @@ RIPTIDE's debugger is a port of the RAD Debugger's engine. It debugs x64 and x86
 - **Threads and code:** Call Stack, Threads, Processes, Modules and Registers show the program's; a click on a frame or a thread selects it. Globals, Thread Locals, Types and Procedures list what the debug information has.
 - **Inferred parameters:** where the debug information no longer has a parameter's value, RIPTIDE infers what the function was given from its caller's code and shows it as `?!? 14 ?!?`; `infer_parameters` turns that off.
 - **Optimized programs:** a variable the compiler keeps in parts, some in registers and some in memory, is put together. A part it kept nowhere shows as `?`, as in `{?, 4, 1.5}`. A number that LLVM wrote for a variable that may have had others is shown as a guess, `?!? 3 ?!?`.
-- **Memory** shows bytes with the stack, functions and variables marked over them, and writes what you type. Alt+G goes to an address.
+- **Memory** shows bytes with the stack, functions and variables marked over them, and writes what you type. Alt+G goes to an address. Ctrl+F finds a text, as UTF-8 or UTF-16, hexadecimal bytes such as `48 65 6c`, or an expression's value: press Ctrl+F again, or a name beside the row, to choose which. Return, F3 and Shift+F3 go to the next match and the one before, and Escape stops a long search.
 - **Disassembly** shows the instructions around the stop with their source lines. While it has the focus, F10 and F11 go by instructions, and a click in its margin puts a breakpoint on an instruction or runs to it.
 - **Output:** what the program writes to its console, unless its target says otherwise, and with `OutputDebugString`, is in the Output view.
 

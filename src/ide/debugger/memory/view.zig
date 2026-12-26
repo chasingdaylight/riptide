@@ -20,10 +20,11 @@ const ui = @import("../../../ui/__root__.zig");
 const annotations = @import("annotations.zig");
 const ask_address = @import("ask_address.zig");
 const bars = @import("bars.zig");
+const find_bar = @import("find_bar.zig");
 const go_to = @import("go_to.zig");
 const keys = @import("keys.zig");
 const marks_mod = @import("marks.zig");
-const rows = @import("rows.zig");
+const row_view = @import("row_view.zig");
 const settings = @import("settings.zig");
 const Evaluator = @import("../Evaluator.zig");
 const Offers = @import("../Offers.zig");
@@ -70,6 +71,7 @@ pub const TabState = struct {
     asked: ?ask_address.Asked = null,
     buf: [256]u8 = undefined,
     edit: widgets.Edit = .{ .buffer = &.{} },
+    find: find_bar.State = .{},
 };
 
 /// Go To Address in Memory tab `id`: its address bar edited, with `expr`
@@ -98,6 +100,12 @@ pub fn selectionOf(fr: *Frame, id: ui.panels.Panel.Id) ?Range {
     if (!std.mem.eql(u8, t.view, name)) return null;
     const st = fr.panel_frame.states.find(TabState, id) orelse return null;
     return keys.selection(st.cur, settings.of(t).cursor_size);
+}
+
+/// What Memory tab `id` looks for; null for another tab.
+pub fn findOf(fr: *Frame, id: ui.panels.Panel.Id) Allocator.Error!?*find_bar.State {
+    const t = fr.tree.tabFromId(id) orelse return null;
+    return if (std.mem.eql(u8, t.view, name)) &(try fr.panel_frame.states.get(TabState, id)).find else null;
 }
 
 /// The bytes the tab's expression names in `space` (`rd_space_range_from_eval`),
@@ -142,6 +150,9 @@ pub fn build(ctx: Context) core.Error!void {
     const view = try viewRange(c, ctx.tab.expr, set.size);
     const st = try ctx.state(TabState);
     st.edit.buffer = &st.buf;
+    const cursor0 = set.cursor orelse view.min;
+    const mark0 = set.mark orelse cursor0;
+    const found = try find_bar.build(ctx, fr, c, &st.find, view, keys.selection(.{ .cursor = cursor0, .mark = mark0 }, set.cursor_size));
 
     // sizes
     const tab_fs = s.top(.font_size);
@@ -160,7 +171,7 @@ pub fn build(ctx: Context) core.Error!void {
         .addr_digits = digits,
         .addr_w = glyph_w * @as(f32, @floatFromInt(digits + 4)),
     };
-    const dim = ctx.rect.size();
+    const dim: core.PointF32 = .{ .x = ctx.rect.size().x, .y = ctx.rect.size().y - found.height };
     const list_h = @max(d.row_h, dim.y - d.bar_h * 3 - d.row_h);
     const cols = @max(1, columnsOf(set, dim.x, d));
     const last = if (view.max != 0) view.max - 1 else 0;
@@ -168,8 +179,6 @@ pub fn build(ctx: Context) core.Error!void {
     const view_rows: i64 = @intFromFloat(list_h / d.row_h);
 
     // the cursor and the mark, from the settings
-    const cursor0 = set.cursor orelse view.min;
-    const mark0 = set.mark orelse cursor0;
     st.cur.cursor = cursor0;
     st.cur.mark = mark0;
     if (st.inited and st.last_cursor != cursor0) {
@@ -178,9 +187,16 @@ pub fn build(ctx: Context) core.Error!void {
     }
     if (st.inited and (st.last_columns != cols or st.last_view.min != view.min or st.last_view.max != view.max)) st.center = true;
 
+    if (found.typing) st.addr_editing = false;
+    if (found.found) |r| {
+        st.cur.mark = r.min;
+        st.cur.cursor = @max(r.min, r.max -| set.cursor_size);
+        st.center = true;
+    }
+
     // the keyboard, while the view has it and the address bar does not
     _ = try s.push(.focus_active, .on);
-    const focused = s.isFocusActive() and !st.addr_editing;
+    const focused = s.isFocusActive() and !st.addr_editing and !found.typing;
     _ = s.pop(.focus_active);
     var failure: ?[]const u8 = null;
     if (focused) {
@@ -220,8 +236,7 @@ pub fn build(ctx: Context) core.Error!void {
     const sel = keys.selection(st.cur, set.cursor_size);
     const sel_last: Range = .{ .min = sel.min, .max = sel.max - 1 };
 
-    _ = try s.setNext(.fixed_width, dim.x);
-    _ = try s.setNext(.fixed_height, dim.y);
+    _ = try s.setNextRect(.{ .min = .{ .x = 0, .y = found.height }, .max = .{ .x = dim.x, .y = found.height + dim.y } });
     _ = try s.setNext(.child_layout_axis, .y);
     const container = try s.buildBoxFromPrint(0, "###memory_view_{d}", .{ctx.tab.id});
     _ = try s.push(.parent, container);
@@ -310,6 +325,7 @@ pub fn build(ctx: Context) core.Error!void {
     if (sig.hovering() or sig.dragging()) hover = byteAt(at, rows_box.rect.min, d, cols, viz.min);
     if (sig.pressed()) {
         st.addr_editing = false;
+        st.find.query.contents_focused = true;
         try fr.panel_frame.push(.focus_panel, .{ .panel = ctx.tab.panel.id });
     }
     if (sig.dragging() or sig.rightClicked()) if (hover) |h| {
@@ -327,7 +343,7 @@ pub fn build(ctx: Context) core.Error!void {
     while (r < vis.max) : (r += 1) {
         const row_min = view.min + @as(u64, @intCast(r)) * cols;
         if (row_min >= view.max) break;
-        try buildRow(s, a, d, .{ .min = row_min, .max = @min(row_min + cols, view.max) }, .{
+        try row_view.build(s, a, d, .{ .min = row_min, .max = @min(row_min + cols, view.max) }, .{
             .memory = memory,
             .bad = bad,
             .changed = changed,
@@ -348,7 +364,7 @@ pub fn build(ctx: Context) core.Error!void {
     sl.end(s);
     try bars.footer(s, d, &marks, st.cur.cursor, sel.len());
 
-    if (failure) |f| fr.setStatus(f);
+    if (failure orelse found.say) |f| fr.setStatus(f);
     clampCursor(&st.cur, view, cursor0, mark0);
     if (st.cur.cursor != cursor0) try ctx.setSetting("cursor", try a.print("0x{x}", .{st.cur.cursor}));
     if (st.cur.mark != mark0 or set.mark == null) try ctx.setSetting("mark", try a.print("0x{x}", .{st.cur.mark}));
@@ -393,123 +409,4 @@ fn byteAt(mouse: core.PointF32, origin: core.PointF32, d: bars.Dims, cols: u64, 
         col = @min(cols - 1, @as(u64, @intFromFloat(@max(0, rel_x - ascii_x) / d.glyph_w)));
     }
     return first + row * cols + col;
-}
-
-/// What a row is built from.
-const RowIn = struct {
-    memory: []const u8,
-    bad: []const u64,
-    changed: []const u64,
-    viz: Range,
-    marks: *const annotations.Marks,
-    sel_last: Range,
-    view_min: u64,
-    cols: u64,
-    row: u64,
-    hover: ?u64,
-    /// The bytes another view's hover lights.
-    lit: Range,
-    edit_digit: ?u8,
-    cursor: u64,
-    weak_cells: bool,
-};
-
-/// A row: its address, its cells and its ASCII text.
-fn buildRow(s: *core.State, a: Allocator, d: bars.Dims, range: Range, in: RowIn) core.Error!void {
-    _ = try s.setNext(.pref_width, .pct(1, 0));
-    _ = try s.setNext(.pref_height, .px(d.row_h, 1));
-    _ = try s.setNext(.child_layout_axis, .x);
-    const row = try s.buildBoxFromPrint(0, "###row_{x}", .{range.min});
-    _ = try s.push(.parent, row);
-    defer _ = s.pop(.parent);
-    _ = try s.push(.font, d.font);
-    defer _ = s.pop(.font);
-    _ = try s.push(.font_size, d.cell_fs);
-    defer _ = s.pop(.font_size);
-
-    const in_sel = in.sel_last.max >= range.min and in.sel_last.min < range.max;
-    if (!in_sel) _ = try s.setNextTag("weak");
-    _ = try s.setNext(.pref_width, .px(d.addr_w, 1));
-    _ = try widgets.label(s, try rows.addressText(a, range.min, d.addr_digits));
-
-    _ = try s.pushTag("weak");
-    const zero_color = try s.colorFromName("text");
-    _ = s.popTag();
-    _ = try s.pushTag("neutral");
-    const full_color = try s.colorFromName("text");
-    _ = s.popTag();
-    const text_color = try s.colorFromName("text");
-    var v = range.min;
-    while (v < range.min + in.cols) : (v += 1) {
-        _ = try s.setNext(.pref_width, .px(d.cell_w, 1));
-        if (v >= range.max) {
-            _ = try s.buildBoxFromKey(0, .zero);
-            continue;
-        }
-        const i: usize = @intCast(v - in.viz.min);
-        const byte = in.memory[i];
-        const is_bad = rows.bit(in.bad, i);
-        const is_changed = rows.bit(in.changed, i);
-        const is_lit = in.lit.min <= v and v < in.lit.max;
-        const selected = in.sel_last.min <= v and v <= in.sel_last.max;
-        var cell_flags = flag.draw_text | rows.outline(in.sel_last, in.view_min, in.cols, in.row, v);
-        if (in.hover == v) cell_flags |= flag.draw_border;
-        if (is_changed or is_bad or is_lit) {
-            _ = try s.setNextTag(if (is_bad) "bad_pop" else if (is_changed) "fresh" else "pop");
-            cell_flags |= flag.draw_background;
-        } else if (in.marks.last(v)) |an| if (try rows.background(s, an)) |bg| {
-            cell_flags |= flag.draw_background;
-            _ = try s.setNext(.background_color, bg);
-        };
-        if (in.weak_cells) _ = try s.setNextTag("weak");
-        _ = try s.setNext(.text_alignment, .center);
-        const cell = try s.buildBoxFromKey(cell_flags, .zero);
-        _ = try s.push(.parent, cell);
-        defer _ = s.pop(.parent);
-        var color = rows.byteColor(zero_color, full_color, byte);
-        if (selected or is_changed) color = if (selected) text_color else full_color;
-        var text = rows.cellText(byte, is_bad);
-        if (v == in.cursor) if (in.edit_digit) |dg| {
-            text = try a.dupe(u8, &.{dg});
-            _ = try s.pushTag("bad");
-            color = try s.colorFromName("text");
-            _ = s.popTag();
-        };
-        var list: rstd.rgl.drawlist.FStrList = .empty;
-        try list.push(a, .{ .string = text, .params = .{ .font = d.font, .raster_flags = s.top(.text_raster_flags), .color = color, .size = d.cell_fs } });
-        try s.equipDisplayFstrs(cell, &list);
-        try opener(s, d, in.marks, v);
-    }
-    _ = try s.spacer(.px(d.glyph_w * 1.5, 1));
-
-    // the ASCII text, the selection's part on its color
-    const lo: usize = @intCast(range.min - in.viz.min);
-    const ascii = try rows.asciiText(a, in.memory[lo..][0..@intCast(range.len())]);
-    const sel_lo: usize = @intCast(std.math.clamp(in.sel_last.min, range.min, range.max) - range.min);
-    const sel_hi: usize = @intCast(std.math.clamp(in.sel_last.max +| 1, range.min, range.max) - range.min);
-    const parts = [_][]const u8{ ascii[0..sel_lo], ascii[sel_lo..sel_hi], ascii[sel_hi..] };
-    for (parts, 0..) |part, k| {
-        if (part.len == 0) continue;
-        if (k == 1) _ = try s.setNextTag("selection");
-        _ = try s.setNext(.pref_width, .px(d.glyph_w * @as(f32, @floatFromInt(part.len)), 1));
-        _ = try s.setNext(.text_padding, 0);
-        _ = try s.buildBoxFromPrint(flag.draw_text | flag.disable_text_trunc | (if (k == 1) flag.draw_background else 0), "{s}", .{part});
-    }
-}
-
-/// The mark at the first byte of an annotation beginning at `v`, in its cell.
-fn opener(s: *core.State, d: bars.Dims, marks: *const annotations.Marks, v: u64) core.Error!void {
-    for (marks.at(v)) |id| {
-        const an = &marks.list.items[id];
-        if (an.range.min != v) continue;
-        const color = try rows.background(s, an) orelse continue;
-        const size = d.cell_w / 4;
-        _ = try s.setNext(.border_color, color);
-        _ = try s.setNext(.fixed_x, -size * 0.125);
-        _ = try s.setNext(.fixed_y, -size * 0.125);
-        _ = try s.setNext(.fixed_width, size);
-        _ = try s.setNext(.fixed_height, size);
-        _ = try s.buildBoxFromKey(flag.floating | flag.draw_side_left | flag.draw_side_top, .zero);
-        return;
-    }
 }

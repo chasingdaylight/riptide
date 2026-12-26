@@ -7,6 +7,7 @@ const eval = @import("../../debug/eval/__root__.zig");
 const ui = @import("../../ui/__root__.zig");
 const disasm_view = @import("../debugger/disasm/view.zig");
 const fields = @import("fields.zig");
+const find_bar = @import("../debugger/memory/find_bar.zig");
 const memory_view = @import("../debugger/memory/view.zig");
 const viz_views = @import("../debugger/viz_views/__root__.zig");
 const watch_table = @import("../debugger/watch/table.zig");
@@ -71,6 +72,9 @@ pub const Memory = struct {
     addr_editing: bool = false,
     go: bool = false,
     go_expr: bool = false,
+    find_kind: find_bar.Kind = .text,
+    find_backward: bool = false,
+    find_hit: Range = .{},
 
     /// An address asked of a debug adapter is asked for again: `go`.
     pub fn take(st: *const memory_view.TabState) Memory {
@@ -89,6 +93,9 @@ pub const Memory = struct {
             .addr_editing = st.addr_editing,
             .go = st.go or st.asked != null,
             .go_expr = if (st.asked) |a| a.of_bytes else st.go_expr,
+            .find_kind = st.find.kind,
+            .find_backward = st.find.backward,
+            .find_hit = st.find.hit,
         };
     }
 
@@ -104,6 +111,9 @@ pub const Memory = struct {
         st.addr_editing = self.addr_editing;
         st.go = self.go;
         st.go_expr = self.go_expr;
+        st.find.kind = self.find_kind;
+        st.find.backward = self.find_backward;
+        st.find.hit = self.find_hit;
     }
 };
 
