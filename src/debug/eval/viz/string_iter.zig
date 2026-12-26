@@ -289,7 +289,9 @@ fn expansionStep(c: *Ctx, a: Allocator, task: *Task, step: *Step, opener: []cons
     step.need_pop = false;
     var next_eval: [1]Eval = .{.nil};
     try data.rule.range(c, a, data.info.user_data, eval, params.filter, .{ .min = task.idx - 1, .max = task.idx }, &next_eval);
-    if (!next_eval[0].expr.isNil()) {
+    if (next_eval[0].note.len != 0) {
+        step.out = if (task.idx > 1) ", ..." else "...";
+    } else if (!next_eval[0].expr.isNil()) {
         step.new_task = taskOf(params.*, next_eval[0]);
         if (task.idx > 1) step.out = ", ";
     }
