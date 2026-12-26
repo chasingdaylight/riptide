@@ -70,6 +70,8 @@ dumps: Dumps,
 images: ImageFetcher,
 /// The exception the debuggees are stopped at, for a crash dump of them.
 exception: ?write_dump.Exception = null,
+/// The next demon run gives the program that exception.
+give_exception: bool = false,
 thread: std.Thread = undefined,
 modules: module_info.Cache,
 reg_cache: regs.Cache,

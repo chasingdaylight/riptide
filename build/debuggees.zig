@@ -37,6 +37,8 @@ const programs = [_]Program{
     .{ .name = "frames", .src = "src/debug/engine/_test/frames.c", .optimize = .fast, .arch = .x86, .frame_pointer = false },
     .{ .name = "frames_dwarf", .src = "src/debug/engine/_test/frames.c", .dwarf = .v5, .optimize = .fast, .arch = .x86, .frame_pointer = false },
     .{ .name = "interleaved", .src = "src/debug/engine/_test/interleaved.c" },
+    .{ .name = "library", .src = "src/debug/engine/_test/library.cpp" },
+    .{ .name = "throws", .src = "src/debug/engine/_test/throws.c" },
     .{ .name = "two_writers", .src = "src/debug/engine/_test/two_writers.c" },
     .{ .name = "waiter", .src = "src/debug/engine/_test/waiter.c" },
 };
@@ -59,7 +61,7 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
         const flags: []const []const u8 = if (p.dwarf) |v| switch (v) {
             .v4 => &(warn ++ .{"-gdwarf-4"}),
             .v5 => &(warn ++ .{"-gdwarf-5"}),
-        } else &warn;
+        } else if (std.mem.endsWith(u8, p.src, ".cpp")) &.{ "-std=c++20", "-Wall", "-Wextra", "-Werror" } else &warn;
         if (!is_zig) mod.addCSourceFile(.{ .file = b.path(p.src), .flags = flags });
         if (p.other) |other| mod.addCSourceFile(.{ .file = b.path(other), .flags = flags });
         // the same source again says nothing more to clangd
