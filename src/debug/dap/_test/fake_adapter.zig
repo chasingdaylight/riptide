@@ -147,7 +147,7 @@ const Fake = struct {
         const args = r.arguments;
         const cmd = r.command;
         if (eq(cmd, "initialize")) {
-            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportTerminateDebuggee = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsEvaluateForHovers = true, .supportsReadMemoryRequest = true, .supportsWriteMemoryRequest = true });
+            try self.respond(r.seq, cmd, .{ .supportsConfigurationDoneRequest = true, .supportsFunctionBreakpoints = true, .supportsInstructionBreakpoints = true, .supportsTerminateRequest = true, .supportTerminateDebuggee = true, .supportsSetVariable = true, .supportsSetExpression = true, .supportsGotoTargetsRequest = true, .supportsRestartFrame = true, .supportsEvaluateForHovers = true, .supportsReadMemoryRequest = true, .supportsWriteMemoryRequest = true });
             try self.event("progressStart", .{ .progressId = "p", .title = "Loading" });
             try self.event("initialized", null);
         } else if (eq(cmd, "launch")) {
@@ -245,6 +245,14 @@ const Fake = struct {
             try self.respond(r.seq, cmd, null);
             self.line = @intCast(types.optInt(args, "targetId") orelse 0);
             try self.stop("goto");
+        } else if (eq(cmd, "restartFrame")) {
+            if (types.optInt(args, "frameId") != 1010) {
+                try self.fail(r.seq, cmd, "This frame cannot be restarted.");
+                return true;
+            }
+            try self.respond(r.seq, cmd, null);
+            self.line = 10;
+            try self.stop("restart");
         } else if (eq(cmd, "setVariable") or eq(cmd, "setExpression")) {
             const name = types.optString(args, "name") orelse types.optString(args, "expression") orelse "";
             const n = std.fmt.parseInt(i64, types.optString(args, "value") orelse "", 10) catch null;
