@@ -49,7 +49,7 @@ pub const Fixture = struct {
     pub fn init(self: *Fixture) !void {
         self.cache = .init(testing.allocator);
         errdefer self.cache.deinit();
-        const main = try fonts.open(&self.cache, fonts.segoe);
+        const main = try fonts.open(&self.cache, fonts.main);
         self.h = .init(&self.cache);
         self.theme_arena = .init(testing.allocator);
         errdefer self.theme_arena.deinit();

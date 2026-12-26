@@ -21,9 +21,11 @@ Many keys are Visual Studio's; those of the debugger, the panels and the tabs ar
 
 ### Themes and fonts
 
+<!-- cspell:ignore Arimo -->
+
 - **Themes:** the palette lists eleven, among them light and dark ones after Visual Studio and Solarized. Edit User Theme opens User Settings, where you change single colors, copy a whole theme to change it (Fork Theme) and save the result under a name; it becomes a file in the folder `themes` beside the user file. Packages can add themes. A project can have a theme of its own, which Use Project Theme turns off for you.
-- **Fonts:** `main_font` is the interface's and `code_font` the code's, each a font file's path or an installed font's name; with Use Alternative Font For UI off, `font` is both. Alt+= and Alt+- change the window's font size, and Ctrl+Shift with the wheel a text tab's.
-- **What those fonts lack** is drawn with the fonts `fallback_fonts` names, then installed font packages, then the two that RIPTIDE carries (Droid Sans Fallback for Chinese, Japanese and Korean, Noto Color Emoji for emoji), then Windows's own.
+- **Fonts:** `main_font` is the interface's and `code_font` the code's, each a font file's path or an installed font's name; with Use Alternative Font For UI off, `font` is both. Where you name none, RIPTIDE's own are used, Arimo and JetBrains Mono, both with the icons of Nerd Fonts for the terminal's prompts. Forms are drawn in Windows's Segoe UI, as the programs made from them are. Alt+= and Alt+- change the window's font size, and Ctrl+Shift with the wheel a text tab's.
+- **What those fonts lack** is drawn with the fonts `fallback_fonts` names, then installed font packages, then two more that RIPTIDE carries (Droid Sans Fallback for Chinese, Japanese and Korean, Noto Color Emoji for emoji), then Windows's own.
 
 ### Drawing
 

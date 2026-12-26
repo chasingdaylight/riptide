@@ -3,7 +3,7 @@
 //! characters in one glyph and in colors, and their licenses kept here.
 
 const std = @import("std");
-const carried = @import("fallback_fonts");
+const carried = @import("carried_fonts");
 const fonts = @import("../../ui/core/_test/fonts.zig");
 const fallback_fonts = @import("../fallback_fonts.zig");
 const icons = @import("../../ui/icons/__root__.zig");
@@ -11,9 +11,8 @@ const fnt = @import("rstd").rgl.font.cache;
 
 const testing = std.testing;
 
-test "fallback fonts: the carried ones' licenses are those in licenses/" {
-    try testing.expectEqualStrings(carried.text_license, carried.kept_text_license);
-    try testing.expectEqualStrings(carried.emoji_license, carried.kept_emoji_license);
+test "fallback fonts: the carried fonts' licenses are those in licenses/" {
+    for (carried.licenses) |l| try testing.expectEqualStrings(l[0], l[1]);
 }
 
 test "fallback fonts: ideographs, kana and Hangul, and emoji in colors, each one glyph" {
@@ -21,7 +20,7 @@ test "fallback fonts: ideographs, kana and Hangul, and emoji in colors, each one
     defer arena.deinit();
     var cache: fnt.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const code = try fonts.open(&cache, fonts.consolas);
+    const code = try fonts.open(&cache, fonts.code);
     const opened = try fallback_fonts.open(arena.allocator(), &cache, testing.io, "", &.{});
     try testing.expectEqual(2, opened.tags.len);
     try testing.expect(opened.failed == null);
@@ -79,7 +78,7 @@ test "fallback fonts: a character that is text is drawn by an outline, the syste
     defer arena.deinit();
     var cache: fnt.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const code = try fonts.open(&cache, fonts.consolas);
+    const code = try fonts.open(&cache, fonts.code);
     cache.useSystemFallback(testing.io) catch return error.SkipZigTest;
     try cache.setFallbacks((try fallback_fonts.open(arena.allocator(), &cache, testing.io, "", &.{})).tags);
     for ([_][]const u8{ "\u{2714}", "\u{2764}", "\u{26A0}", "\u{2764}\u{FE0E}" }) |s| {

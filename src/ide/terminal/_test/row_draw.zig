@@ -5,6 +5,7 @@ const std = @import("std");
 const rstd = @import("rstd");
 const RowDraw = @import("../RowDraw.zig");
 const core = @import("../../../ui/core/__root__.zig");
+const fonts = @import("../../../ui/core/_test/fonts.zig");
 
 const testing = std.testing;
 const vt = rstd.vt;
@@ -60,15 +61,15 @@ test "ide terminal row: a character the code font lacks is a piece of its own" {
     const a = arena.allocator();
     var cache: rstd.rgl.font.cache.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const consolas = cache.tagFromPath(testing.io, "consola.ttf") catch return error.SkipZigTest;
+    const code = try fonts.open(&cache, fonts.code);
     var screen = try vt.Screen.init(testing.allocator, 5, 1, 0);
     defer screen.deinit();
-    // a check mark, which Consolas lacks, and a box drawing line, which it has
-    screen.feed("a\u{2714}\u{2500}b");
+    // a Georgian letter, which the code font lacks, and a box drawing line, which it has
+    screen.feed("a\u{10D0}\u{2500}b");
     const row = rowOf(screen.row(0));
-    const pieces = try row.pieces(a, &cache, .{ .font = consolas, .color = row.colors.fg, .size = 10 });
+    const pieces = try row.pieces(a, &cache, .{ .font = code, .color = row.colors.fg, .size = 10 });
     try testing.expectEqual(@as(usize, 3), pieces.len);
-    for ([_][]const u8{ "a", "\u{2714}", "\u{2500}b " }, [_]usize{ 1, 1, 3 }, pieces) |want, cells, p| {
+    for ([_][]const u8{ "a", "\u{10D0}", "\u{2500}b " }, [_]usize{ 1, 1, 3 }, pieces) |want, cells, p| {
         try testing.expectEqual(cells, p.cells);
         try testing.expectEqualStrings(want, text(p));
     }

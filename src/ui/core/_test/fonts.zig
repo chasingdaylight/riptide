@@ -1,18 +1,13 @@
-//! Test helpers: a cache with a font from the Windows fonts folder, or a
-//! skipped test when that font is missing.
+//! Test helpers: the fonts the program carries, for tests that measure or
+//! draw text.
 
-const std = @import("std");
 const font = @import("rstd").rgl.font.cache;
+const carried = @import("carried_fonts");
 
-const testing = std.testing;
+pub const main = carried.main;
+pub const code = carried.code;
 
-pub const consolas = "C:\\Windows\\Fonts\\consola.ttf";
-pub const segoe = "C:\\Windows\\Fonts\\segoeui.ttf";
-
-/// `path`'s tag in `cache`, or `error.SkipZigTest` when the file is missing.
-pub fn open(cache: *font.Cache, path: []const u8) !font.Tag {
-    return cache.tagFromPath(testing.io, path) catch |err| switch (err) {
-        error.FontNotFound => return error.SkipZigTest,
-        else => return err,
-    };
+/// The tag in `cache` of the carried font `data`.
+pub fn open(cache: *font.Cache, data: []const u8) font.Face.Error!font.Tag {
+    return cache.tagFromData(data);
 }

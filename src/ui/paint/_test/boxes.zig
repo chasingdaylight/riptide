@@ -210,7 +210,7 @@ test "paint: text is cut short with an ellipsis, unless truncation is off" {
     const arena = arena_state.allocator();
     var cache: font.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const sans = try fonts.open(&cache, fonts.segoe);
+    const sans = try fonts.open(&cache, fonts.main);
     var h: Harness = .init(&cache);
     defer h.deinit();
     h.theme = .{ .patterns = &theme_patterns };
@@ -254,7 +254,7 @@ test "paint: a label and two buttons, one hovered, drawn with a real font" {
     const arena = arena_state.allocator();
     var cache: font.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const sans = try fonts.open(&cache, fonts.segoe);
+    const sans = try fonts.open(&cache, fonts.main);
     var h: Harness = .init(&cache);
     defer h.deinit();
     h.theme = .{ .patterns = &theme_patterns };

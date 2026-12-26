@@ -123,7 +123,7 @@ test "ide debugger viz views: a bitmap from made-up pixels drawn without a windo
     try mem.scope(&c, a);
     var cache: font.Cache = .init(testing.allocator);
     defer cache.deinit();
-    const sans = try fonts.open(&cache, fonts.segoe);
+    const sans = try fonts.open(&cache, fonts.main);
 
     var h: harness.Harness = .init(&cache);
     defer h.deinit();
