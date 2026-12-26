@@ -63,6 +63,7 @@ pub fn add(b: *std.Build, options: *std.Build.Step.Options, commands: CompileCom
             .strip = false,
             .omit_frame_pointer = if (p.frame_pointer) null else true,
             .link_libc = if (is_zig) null else true,
+            // cspell:ignore libcpp
             .link_libcpp = if (p.cpp_library) true else null,
             .dwarf_format = if (p.dwarf != null) .@"32" else null,
         });
