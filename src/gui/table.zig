@@ -259,7 +259,8 @@ pub const Table = struct {
     /// Goes on with `answer` to the question asked last; `done` is whether
     /// what it was asked for goes on.
     answer: *const fn (ui: *Handle, question: Question, answer: Answer, done: *bool) callconv(.c) Result,
-    /// Writes the user's file; `unsaved` names the error that kept it from
+    /// Writes the session, unless `ask` did for the window, and the user's
+    /// file; `unsaved` names the error that kept it from
     /// being written, if one did.
     save: *const fn (ui: *Handle, unsaved: *?[]const u8) callconv(.c) Result,
 };

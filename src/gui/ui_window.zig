@@ -237,6 +237,11 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
             return 0;
         },
         win32.WM_CLOSE => {
+            takeIn(hwnd) catch |err| {
+                window.failure = err;
+                _ = win32.DestroyWindow(hwnd);
+                return 0;
+            };
             if (!current.table.mayClose(window.ui)) {
                 // the question is in the window, which must be seen
                 if (win32.IsIconic(hwnd) != 0) _ = win32.ShowWindow(hwnd, win32.SW_RESTORE);
@@ -253,6 +258,16 @@ fn wndProc(hwnd: win32.HWND, message: u32, wparam: win32.WPARAM, lparam: win32.L
         win32.WM_DESTROY => {
             current.table.windowGoing(window.ui);
             win32.PostQuitMessage(0);
+            return 0;
+        },
+        // Windows ends the program once this returns
+        win32.WM_ENDSESSION => {
+            if (wparam != 0) {
+                // what is there already is kept all the same
+                takeIn(hwnd) catch {};
+                var unsaved: ?[]const u8 = null;
+                _ = current.table.save(window.ui, &unsaved);
+            }
             return 0;
         },
         // the surfaces set their own
@@ -322,12 +337,7 @@ fn frame(hwnd: win32.HWND) !void {
     const height: u32 = @intCast(@max(client.bottom, 0));
     if (width == 0 or height == 0) return;
 
-    const hz = win32.GetDeviceCaps(hdc, win32.VREFRESH);
-    var out: line.FrameOut = .{};
-    try check(current.table.frame(w.ui, &.{ .hwnd = hwnd, .width = width, .height = height, .hz = @intCast(@max(hz, 0)), .dpi = win32.GetDpiForWindow(hwnd) }, &out));
-    // asked outside of painting
-    if (out.ask_close) _ = win32.PostMessageW(hwnd, ask_close, 0, 0);
-    if (out.exit) _ = win32.PostMessageW(hwnd, win32.WM_CLOSE, 0, 0);
+    try build(hwnd, hdc, width, height);
 
     _ = w.frame_arena.reset(.retain_capacity);
     const arena = w.frame_arena.allocator();
@@ -375,6 +385,37 @@ fn frame(hwnd: win32.HWND) !void {
     if (next.again) redraw(hwnd);
     // the same timer again, if it still runs
     if (next.redraw_in_us) |us| _ = win32.SetTimer(hwnd, redraw_timer, @intCast(std.math.clamp(us / 1000, 1, std.math.maxInt(u32))), null);
+}
+
+/// Builds a frame, which takes in the events since the last one.
+fn build(hwnd: win32.HWND, hdc: win32.HDC, width: u32, height: u32) !void {
+    const hz = win32.GetDeviceCaps(hdc, win32.VREFRESH);
+    var out: line.FrameOut = .{};
+    try check(current.table.frame(window.ui, &.{ .hwnd = hwnd, .width = width, .height = height, .hz = @intCast(@max(hz, 0)), .dpi = win32.GetDpiForWindow(hwnd) }, &out));
+    // asked outside of painting
+    if (out.ask_close) _ = win32.PostMessageW(hwnd, ask_close, 0, 0);
+    if (out.exit) _ = win32.PostMessageW(hwnd, win32.WM_CLOSE, 0, 0);
+}
+
+/// Takes in what was typed since the last frame, before the window closes:
+/// a key becomes a command in one frame, which runs in the next.
+fn takeIn(hwnd: win32.HWND) !void {
+    const hdc = win32.GetDC(hwnd) orelse return;
+    defer _ = win32.ReleaseDC(hwnd, hdc);
+    var r: win32.RECT = undefined;
+    _ = win32.GetClientRect(hwnd, &r);
+    // a minimized window has no size, and its views would scroll for it
+    var placement = std.mem.zeroInit(win32.WINDOWPLACEMENT, .{ .length = @sizeOf(win32.WINDOWPLACEMENT) });
+    if (win32.IsIconic(hwnd) != 0 and win32.GetWindowPlacement(hwnd, &placement) != 0) r = placement.rcNormalPosition;
+    const width: u32 = @intCast(@max(r.right - r.left, 0));
+    const height: u32 = @intCast(@max(r.bottom - r.top, 0));
+    if (width == 0 or height == 0) return;
+    for (0..4) |_| {
+        try build(hwnd, hdc, width, height);
+        var next: line.Next = .{};
+        current.table.next(window.ui, &next);
+        if (!next.again) return;
+    }
 }
 
 /// Draws the frames on the GPU when it can; the status bar says why not
