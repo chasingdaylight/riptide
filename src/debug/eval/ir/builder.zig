@@ -124,6 +124,17 @@ pub fn pushChild(parent: *IrNode, child: *IrNode) void {
     child.next = core.irnode_nil;
 }
 
+/// `n` for a tree of its own: a `$` hands the same node to each of its
+/// uses, and a child's `next` is its parent's. The reference shares it, and
+/// loses the offset of `$.a` in `$.a - $.b`.
+pub fn ownNode(a: Allocator, n: *IrNode) Allocator.Error!*IrNode {
+    if (n.isNil()) return n;
+    const copy = try a.create(IrNode);
+    copy.* = n.*;
+    copy.next = core.irnode_nil;
+    return copy;
+}
+
 /// `e_irtree_const_u`.
 pub fn constU(a: Allocator, v: u64) Allocator.Error!*IrNode {
     const op: EvalOp = if (v < 0x100) .const_u8 else if (v < 0x10000) .const_u16 else if (v < 0x1_0000_0000) .const_u32 else .const_u64;
