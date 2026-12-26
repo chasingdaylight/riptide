@@ -77,6 +77,12 @@ pub fn serverFor(installed: []const Installed, language: []const u8) ?*const Ins
     return null;
 }
 
+/// The first installed package, by name, with a clang-tidy.
+pub fn clangTidy(installed: []const Installed) ?*const Installed {
+    for (installed) |*i| if (i.manifest.clang_tidy != null) return i;
+    return null;
+}
+
 pub const CheckError = error{ WrongSize, WrongHash, CannotRead };
 
 /// Whether `sub_path` of `dir` is the file `d` names: its size and its
@@ -156,14 +162,15 @@ fn urlPath(url: []const u8) []const u8 {
     return url[0..end];
 }
 
-/// Whether what `m` names (its server's or profile's program, its theme's or
-/// font's file) is missing from `dir`.
+/// Whether what `m` names (its server's, profile's or clang-tidy's program, its
+/// theme's or font's file) is missing from `dir`.
 fn missing(arena: Allocator, io: Io, dir: Io.Dir, m: *const Manifest) Allocator.Error!bool {
     var names: std.ArrayList([]const u8) = .empty;
     if (m.language_server) |ls| try names.append(arena, ls.command);
     if (m.theme) |t| try names.append(arena, t.file);
     if (m.font) |f| try names.append(arena, f.file);
     if (m.terminal_profile) |t| try names.append(arena, t.command);
+    if (m.clang_tidy) |t| try names.append(arena, t.command);
     for (names.items) |n| {
         const st = dir.statFile(io, n, .{}) catch return true;
         if (st.kind != .file) return true;
