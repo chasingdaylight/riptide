@@ -134,7 +134,7 @@ pub fn poll(fr: *Frame) Allocator.Error!void {
     const e = p.build.end orelse return;
     const how = try output_mod.endLine(fr.output.buf.gpa, e, p.build.argv);
     defer fr.output.buf.gpa.free(how);
-    fr.setStatus(how);
+    fr.endStatus(how);
     if (p.build.tests_ended != fr.tests.seen) {
         fr.tests.seen = p.build.tests_ended;
         try fr.tests.take(p.build.tests);

@@ -73,7 +73,7 @@ pub fn userAndProject(fr: *Frame, arena: Allocator, out: *std.ArrayList(Item)) A
         .{ .name = "Project Theme", .detail = if (s.theme.theme.len != 0) s.theme.theme else "None", .command = themes.commands.edit_project_theme },
         .{ .name = "Form Language", .detail = @tagName(s.form_language), .command = file },
         .{ .name = "Zig", .detail = orDefault(s.zig), .command = file },
-        .{ .name = "Build Step", .detail = orDefault(s.build_step), .command = file },
+        .{ .name = "Build Step", .detail = orDefault(s.buildStep()), .command = file },
         .{ .name = "Run Step", .detail = s.runStep(), .command = file },
         .{ .name = "Build Configuration", .detail = if (s.current()) |c| c.name else "None", .command = "select_configuration" },
         .{ .name = "Zig Language Server", .detail = if (s.zig_server.len == 0) "None" else s.zig_server, .command = file },
