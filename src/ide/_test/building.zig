@@ -132,3 +132,20 @@ test "ide build: find_code_location, stop_build with nothing building, a folder 
     try f.step();
     try testing.expectEqualStrings("Not built: the project's folder has no build.zig", f.frame.status);
 }
+
+test "ide build: its end leaves what was said of a reload standing" {
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+    const fr = &f.frame;
+    fr.sayForWindow("The interface was reloaded");
+    fr.endStatus("Succeeded");
+    try testing.expectEqualStrings("Succeeded. The interface was reloaded", fr.status);
+    // said once
+    fr.endStatus("Succeeded");
+    try testing.expectEqualStrings("Succeeded", fr.status);
+    fr.sayForWindow("The interface was reloaded");
+    fr.status = "Build";
+    fr.endStatus("Succeeded");
+    try testing.expectEqualStrings("Succeeded", fr.status);
+}
