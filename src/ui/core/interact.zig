@@ -29,25 +29,24 @@ pub fn signalFromBox(self: *State, box: *Box) Signal {
     var sig: Signal = .{ .box = box, .event_flags = self.input.modifiers };
     const rect = box.clippedRect();
 
-    var ctx_menu_is_ancestor = false;
+    // an open menu covers what is under it, and its submenu the menu too
+    var in_submenu = false;
+    var in_menu = false;
     var p: ?*Box = box;
     while (p) |b| : (p = b.parent) {
-        if (b == self.ctx_menu_root) {
-            ctx_menu_is_ancestor = true;
-            break;
-        }
+        in_submenu = in_submenu or b == self.submenu.root;
+        in_menu = in_menu or b == self.ctx_menu_root or b == self.submenu.root;
     }
-    // an open menu covers what is under it
-    const blacklist: ?base.Bounds = if (!ctx_menu_is_ancestor and self.ctx_menu_open)
-        (if (self.ctx_menu_root) |m| m.rect else null)
-    else
-        null;
+    const covers: [2]?base.Bounds = .{
+        if (!in_menu and self.ctx_menu_open) (if (self.ctx_menu_root) |m| m.rect else null) else null,
+        if (!in_submenu and self.ctx_menu_open and !self.submenu.key.isZero()) (if (self.submenu.root) |m| m.rect else null) else null,
+    };
 
     var view_scrolled = false;
     var it: ?*event.EventNode = null;
     while (self.nextEvent(it)) |node| {
         it = node;
-        if (takeEvent(self, box, &sig, node.v, rect, blacklist, is_focus_hot, &view_scrolled)) self.eatEvent(node);
+        if (takeEvent(self, box, &sig, node.v, rect, &covers, is_focus_hot, &view_scrolled)) self.eatEvent(node);
     }
 
     if (view_scrolled) anim.clampView(box);
@@ -78,7 +77,7 @@ pub fn signalFromBox(self: *State, box: *Box) Signal {
         }
     };
 
-    const mouse_in = rect.contains(self.mouse) and !base.containsOpt(blacklist, self.mouse);
+    const mouse_in = rect.contains(self.mouse) and !covered(&covers, self.mouse);
     if (mouse_in) sig.f |= sf.mouse_over;
 
     // hovering, when no other box is hot or active
@@ -112,7 +111,7 @@ pub fn signalFromBox(self: *State, box: *Box) Signal {
     }
 
     // a click outside the menu closes it
-    if (!ctx_menu_is_ancestor and sig.f & (sf.left_pressed | sf.right_pressed | sf.middle_pressed) != 0) {
+    if (!in_menu and sig.f & (sf.left_pressed | sf.right_pressed | sf.middle_pressed) != 0) {
         self.ctxMenuClose();
     }
 
@@ -137,9 +136,9 @@ fn freeOrSelf(self: *const State, box: *const Box, b: MouseButton) bool {
 }
 
 /// What one event does to `box` and its signal; true when the box takes it.
-fn takeEvent(self: *State, box: *Box, sig: *Signal, evt: event.Event, rect: base.Bounds, blacklist: ?base.Bounds, is_focus_hot: bool, view_scrolled: *bool) bool {
+fn takeEvent(self: *State, box: *Box, sig: *Signal, evt: event.Event, rect: base.Bounds, covers: *const [2]?base.Bounds, is_focus_hot: bool, view_scrolled: *bool) bool {
     var taken = false;
-    const in_bounds = !base.containsOpt(blacklist, evt.pos) and rect.contains(evt.pos);
+    const in_bounds = !covered(covers, evt.pos) and rect.contains(evt.pos);
     const button = MouseButton.fromKey(evt.key);
     const b = button orelse .left;
     const i = b.index();
@@ -229,6 +228,10 @@ fn takeEvent(self: *State, box: *Box, sig: *Signal, evt: event.Event, rect: base
         }
     }
     return taken;
+}
+
+fn covered(covers: *const [2]?base.Bounds, pos: base.PointF32) bool {
+    return base.containsOpt(covers[0], pos) or base.containsOpt(covers[1], pos);
 }
 
 fn ancestorIsFocused(box: *const Box) bool {

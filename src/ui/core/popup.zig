@@ -11,11 +11,13 @@
 const base = @import("base.zig");
 const fnt = @import("rstd").rgl.font.cache;
 const key_mod = @import("key.zig");
+const menu_items = @import("menu_items.zig");
 const signal = @import("signal.zig");
 const size = @import("size.zig");
 const stacks = @import("stacks.zig");
 const Box = @import("Box.zig");
 const State = @import("State.zig");
+const submenu = @import("submenu.zig");
 
 const Key = key_mod.Key;
 const Size = size.Size;
@@ -121,6 +123,8 @@ pub fn ctxMenuOpen(self: *State, key: Key, anchor_box_key: Key, anchor_off: base
     self.ctx_menu_anchor_off = .{ .x = @trunc(anchor_off.x), .y = @trunc(anchor_off.y) };
     self.ctx_menu_touched_this_frame = true;
     self.ctx_menu_anchor_box_last_pos = .zero;
+    self.ctx_menu_items = .{};
+    submenu.submenuClose(self);
     if (self.ctx_menu_root) |r| {
         r.default_nav_focus_active_key = .zero;
         r.default_nav_focus_next_active_key = .zero;
@@ -137,38 +141,30 @@ pub fn ctxMenuClose(self: *State) void {
 /// `endCtxMenu` either way.
 pub fn beginCtxMenu(self: *State, key: Key) fnt.Error!bool {
     const r = roots(self);
-    _ = try self.push(.parent, r.root);
-    _ = try self.push(.parent, r.ctx_menu);
-    _ = try self.push(.pref_width, self.bottom(.pref_width));
-    _ = try self.push(.pref_height, self.bottom(.pref_height));
-    _ = try self.push(.focus_hot, .root);
-    _ = try self.push(.focus_active, .root);
-    _ = try self.pushTag(".");
+    try pushMenu(self, r.ctx_menu);
     const is_open = key.eql(self.ctx_menu_key) and self.ctx_menu_open;
     if (is_open) {
-        _ = try self.pushTag("floating");
-        defer _ = self.popTag();
         self.ctx_menu_touched_this_frame = true;
-        const m = r.ctx_menu;
-        m.flags |= flag.round_children_by_parent | flag.draw_background_blur | flag.draw_background |
-            flag.disable_focus_overlay | flag.draw_border | flag.clip | flag.clickable;
-        m.corner_radii = @splat(self.top(.font_size) * 0.25);
-        m.tags_key = self.topTagsKey();
-        m.blur_size = self.top(.blur_size);
-        m.text_color = try self.colorFromName("text");
-        m.background_color = try self.colorFromName("background");
-        _ = try self.spacer(self.em(1, 1));
+        try dress(self, r.ctx_menu);
+        try menu_items.begin(self, &self.ctx_menu_items, r.ctx_menu);
     }
     self.is_in_open_ctx_menu = is_open;
     return is_open;
 }
 
-/// `ui_end_ctx_menu`
-pub fn endCtxMenu(self: *State) fnt.Error!void {
-    if (self.is_in_open_ctx_menu) {
-        self.is_in_open_ctx_menu = false;
-        _ = try self.spacer(self.em(1, 1));
-    }
+/// Builds under the menu `menu`, with the stacks as at the start.
+pub fn pushMenu(self: *State, menu: *Box) fnt.Error!void {
+    _ = try self.push(.parent, roots(self).root);
+    _ = try self.push(.parent, menu);
+    _ = try self.push(.pref_width, self.bottom(.pref_width));
+    _ = try self.push(.pref_height, self.bottom(.pref_height));
+    _ = try self.push(.focus_hot, .root);
+    _ = try self.push(.focus_active, .root);
+    _ = try self.pushTag(".");
+}
+
+/// Ends `pushMenu`.
+pub fn popMenu(self: *State) void {
     _ = self.popTag();
     _ = self.pop(.focus_active);
     _ = self.pop(.focus_hot);
@@ -176,6 +172,28 @@ pub fn endCtxMenu(self: *State) fnt.Error!void {
     _ = self.pop(.pref_height);
     _ = self.pop(.parent);
     _ = self.pop(.parent);
+}
+
+/// Gives an open menu its looks.
+pub fn dress(self: *State, m: *Box) fnt.Error!void {
+    _ = try self.pushTag("floating");
+    defer _ = self.popTag();
+    m.flags |= flag.round_children_by_parent | flag.draw_background_blur | flag.draw_background |
+        flag.disable_focus_overlay | flag.draw_border | flag.clip | flag.clickable;
+    m.corner_radii = @splat(self.top(.font_size) * 0.25);
+    m.tags_key = self.topTagsKey();
+    m.blur_size = self.top(.blur_size);
+    m.text_color = try self.colorFromName("text");
+    m.background_color = try self.colorFromName("background");
+}
+
+/// `ui_end_ctx_menu`
+pub fn endCtxMenu(self: *State) fnt.Error!void {
+    if (self.is_in_open_ctx_menu) {
+        self.is_in_open_ctx_menu = false;
+        try menu_items.end(self, &self.ctx_menu_items, roots(self).ctx_menu);
+    }
+    popMenu(self);
 }
 
 /// `ui_ctx_menu_is_open`
