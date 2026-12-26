@@ -89,6 +89,54 @@ test "gui interface: a frame, a key, the questions and the user's file through t
     try testing.expect(written.len != 0);
 }
 
+test "gui interface: a font that cannot be read is said, with a project opened at the start (#858)" {
+    if (sysinfo.target.os.tag != .windows) return error.SkipZigTest;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const folder = try std.Io.Dir.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    const user = try std.Io.Dir.path.join(arena, &.{ folder, "user" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "user", .data = "code_font: \"No Such Font\"\n" });
+    try tmp.dir.createDirPath(testing.io, "project");
+    var environ: std.process.Environ.Map = .init(testing.allocator);
+    defer environ.deinit();
+    var cache: rstd.rgl.font.cache.Cache = .init(testing.allocator);
+    defer cache.deinit();
+    var lasting: Lasting = .init(testing.allocator, testing.io, &environ, null, wake);
+    defer lasting.deinit();
+    const starters = lasting.starters();
+    var made: line.Made = .{};
+    try testing.expectEqual(line.Result.ok, table.make(&.{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .cache = &cache,
+        .environ = &environ,
+        .wake = .{ .func = wake },
+        .procedures = &procedures.all,
+        .starters = &starters,
+        .user_path = user,
+        .project = try std.Io.Dir.path.join(arena, &.{ folder, "project" }),
+        .open = null,
+        .profiles = &.{},
+        .local_dir = null,
+        .nt_symbol_path = null,
+    }, &made));
+    const ui = made.handle orelse return error.TestUnexpectedResult;
+    defer table.end(ui);
+    const self: *Interface = @ptrCast(@alignCast(ui));
+    const hwnd = win32.GetDesktopWindow() orelse return error.SkipZigTest;
+    const in: line.FrameIn = .{ .hwnd = hwnd, .width = 1280, .height = 800, .hz = 60, .dpi = 96 };
+    var out: line.FrameOut = .{};
+    for (0..4) |_| {
+        try testing.expectEqual(line.Result.ok, table.frame(ui, &in, &out));
+        var next: line.Next = .{};
+        table.next(ui, &next);
+    }
+    try testing.expect(std.mem.startsWith(u8, self.frame.status, "The font No Such Font"));
+}
+
 test "gui interface: nothing that lasts keeps an error, whose number is each compilation's own" {
     const layout = rstd.layout;
     const nodes = try layout.reach(testing.allocator, &.{ layout.of(line.Table), layout.of(line.Start), layout.of(line.Made), layout.of(Interface) });
