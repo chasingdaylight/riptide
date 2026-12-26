@@ -221,7 +221,7 @@ fn addMembers(c: *Ctx, a: Allocator, base: []const u8, list: *List) core.Error!b
     if (e.irtree.mode == .null) return false;
     var key = try ops.unwrap(c, e.irtree.type_key, ops.Unwrap.all_decorative);
     // `.` reaches through one pointer, as `->` does
-    key = try ops.unwrap(c, try pointee(c, key), ops.Unwrap.all_decorative);
+    key = try ops.unwrap(c, try target(c, key), ops.Unwrap.all_decorative);
     for (try members.dataMembersFromKey(c, a, key)) |m| {
         if (m.kind != .data_field) continue;
         try list.add(.{ .kind = .member, .name = m.name, .text = m.name, .type = try string.fromKey(c, a, m.type_key) });
@@ -229,7 +229,7 @@ fn addMembers(c: *Ctx, a: Allocator, base: []const u8, list: *List) core.Error!b
     return true;
 }
 
-fn pointee(c: *Ctx, key: core.TypeKey) core.Error!core.TypeKey {
+fn target(c: *Ctx, key: core.TypeKey) core.Error!core.TypeKey {
     return switch (keys.kindFromKey(key)) {
         .ptr, .lref, .rref => try ops.direct(c, key),
         else => key,
